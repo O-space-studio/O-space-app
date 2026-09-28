@@ -41,3 +41,7 @@ Thumbs.db
 data/local/
 uploads/
 .cache/
+
+
+# ---- SETUP FILES ----
+SETUP.md
