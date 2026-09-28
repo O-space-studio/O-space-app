@@ -10,7 +10,7 @@ main ──●─────────●─────────●──
          feat/floorplan-editor   (short-lived, 1–3 days)
 ```
 
-1. **Pick or create an issue.** Assign yourself and move it to *In progress* on the board.
+1. **Pick or create an issue.** Assign yourself and move it to _In progress_ on the board.
 2. **Branch off the latest `main`:**
    ```bash
    git switch main && git pull
@@ -25,9 +25,9 @@ Never push directly to `main`. If you did it by accident, tell the team; don't f
 
 ## Naming
 
-| Thing | Convention | Example |
-| --- | --- | --- |
-| Branch | `type/issue-short-desc` | `feat/42-room-generator`, `fix/57-cors-error` |
+| Thing    | Convention                                                  | Example                                             |
+| -------- | ----------------------------------------------------------- | --------------------------------------------------- |
+| Branch   | `type/issue-short-desc`                                     | `feat/42-room-generator`, `fix/57-cors-error`       |
 | PR title | [Conventional Commits](https://www.conventionalcommits.org) | `feat(llm): generate room layouts from text prompt` |
 
 Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `build`, `perf`, `style`, `revert`.
@@ -47,11 +47,13 @@ Can't get a rebase to work? `git merge origin/main` is fine too, since everythin
 ## Reviews
 
 **As the author**
+
 - Keep PRs small (under ~400 changed lines). Split big features behind a flag or into stacked PRs.
 - Review your own diff first, and leave comments where the reasoning isn't obvious.
 - For UI changes, add a screenshot or GIF.
 
 **As a reviewer**
+
 - Respond within **one working day**. Unreviewed PRs are the #1 team slowdown.
 - Prefix optional comments with `nit:` so the author knows they aren't blockers.
 - Approve once the change is correct and safe. It doesn't have to be how you would have written it.
