@@ -1,0 +1,20 @@
+# Normalise line endings so Windows/macOS/Linux teammates don't fight over CRLF
+* text=auto eol=lf
+
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.pdf binary
+*.glb binary
+*.gltf -diff
+*.obj -diff
+*.fbx binary
+
+# Lockfiles: collapse in diffs, avoid merge noise
+package-lock.json -diff linguist-generated=true
+

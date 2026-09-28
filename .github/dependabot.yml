@@ -1,0 +1,20 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  # When a Python service is added later, add a block like:
+  # - package-ecosystem: pip
+  #   directory: /services/python
+  #   schedule:
+  #     interval: weekly

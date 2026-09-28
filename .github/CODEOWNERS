@@ -1,0 +1,14 @@
+# Who gets auto-requested for review. Last matching rule wins.
+# Replace the @handles with your teammates' GitHub usernames (or @YOUR-ORG/team-name).
+# Adjust the paths once the app is scaffolded and the folder layout is settled.
+#
+# NOTE: on a free org with a PRIVATE repo, this file is ignored. It starts working
+# once the org is on GitHub Team (free via GitHub Education). See SETUP.md.
+
+*                   @cy-handle
+
+/src/app/           @frontend-person-1 @frontend-person-2
+/src/components/    @frontend-person-1 @frontend-person-2
+/src/lib/llm/       @llm-person @cy-handle
+/src/lib/schema/    @cy-handle @llm-person
+/.github/           @cy-handle

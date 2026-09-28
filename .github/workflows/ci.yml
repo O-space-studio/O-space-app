@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Cancel superseded runs on the same branch/PR to save Actions minutes
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Job names below are the status check names referenced in the ruleset.
+  # If you rename a job, update .github/rulesets/main.json too.
+
+  secrets:
+    name: secret-scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Scan working tree for secrets (gitleaks)
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest \
+            dir /repo --redact --verbose --no-banner
+
+  app:
+    name: app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # Lets this workflow pass on the empty repo before the app is scaffolded.
+      - name: Check for package.json
+        id: check
+        run: |
+          if [ -f package.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "No package.json yet, skipping"; fi
+
+      - uses: actions/setup-node@v6
+        if: steps.check.outputs.present == 'true'
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        if: steps.check.outputs.present == 'true'
+        run: npm ci
+
+      - name: Format check
+        if: steps.check.outputs.present == 'true'
+        run: npm run format:check --if-present
+
+      - name: Lint
+        if: steps.check.outputs.present == 'true'
+        run: npm run lint --if-present
+
+      - name: Typecheck
+        if: steps.check.outputs.present == 'true'
+        run: npm run typecheck --if-present
+
+      - name: Test
+        if: steps.check.outputs.present == 'true'
+        run: npm test --if-present
+
+      - name: Build
+        if: steps.check.outputs.present == 'true'
+        run: npm run build --if-present
