@@ -6,13 +6,13 @@ AI-assisted home design for everyone. Describe your space in plain language and 
 
 ## Stack
 
-| Layer | Choice |
-| --- | --- |
-| Language | TypeScript, end to end |
-| Framework | Next.js (App Router): pages, API routes and server actions in one project |
-| Validation | zod: every API input and every LLM output is parsed against a schema |
-| LLM | Called server-side only, through a single wrapper in `src/lib/llm` |
-| Tooling | ESLint, Prettier, Husky + lint-staged, GitHub Actions CI |
+| Layer      | Choice                                                                    |
+| ---------- | ------------------------------------------------------------------------- |
+| Language   | TypeScript, end to end                                                    |
+| Framework  | Next.js (App Router): pages, API routes and server actions in one project |
+| Validation | zod: every API input and every LLM output is parsed against a schema      |
+| LLM        | Called server-side only, through a single wrapper in `src/lib/llm`        |
+| Tooling    | ESLint, Prettier, Husky + lint-staged, GitHub Actions CI                  |
 
 A separate Python service may be added later (under `services/`) if we need ML or geometry tooling that only exists in Python.
 
@@ -58,6 +58,98 @@ src/
     └── db/                   # Database access
 ```
 
+### Where does my code go?
+
+| I want to…                                        | Put it in                                                                       |
+| ------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Build a screen, button, form, canvas…             | `src/features/<feature>/components/`                                            |
+| Run code on the server (save data, call the LLM)  | `src/features/<feature>/server/`                                                |
+| Describe the shape of my feature's inputs/outputs | `src/features/<feature>/schema.ts`                                              |
+| Add a new page/URL (e.g. `/editor`)               | `src/app/editor/page.tsx`, which just renders your feature's component          |
+| Change what a room/wall/layout _is_               | `src/lib/schema/`: shared, needs a tech lead's review                           |
+| Call the LLM                                      | Import `generateStructured` from `@/lib/llm`. Don't touch the provider directly |
+| Use something from another feature                | Ask first. If two features need it, it probably belongs in `src/lib/`           |
+
+Feature folder names are short and kebab-case, matching the `feature:` label on the board, e.g. `src/features/room-editor/` ↔ `feature:room-editor`. `@/` is a shortcut for `src/`, so `@/lib/llm` means `src/lib/llm`.
+
+### The shared starter files in `src/lib`
+
+Each folder in `src/lib` has an `index.ts`. That's the file you get when you `import ... from "@/lib/<folder>"`, so it's the folder's public "front door". Right now there are two:
+
+**`src/lib/schema/index.ts`: the layout model.** It uses [zod](https://zod.dev) to describe the data the whole app agrees on: a `Point` (x, y in metres), a `Room` (id, name and a floor outline of at least 3 points), and a `Layout` (a version number plus a list of rooms). A zod schema does two jobs at once:
+
+- **A TypeScript type** for your editor and the type checker: `type Layout = z.infer<typeof Layout>`.
+- **A runtime check:** `Layout.parse(data)` throws if `data` doesn't have that shape. This matters because TypeScript types disappear when the code runs, so they can't protect you from a bad request or a confused LLM. `parse()` can.
+
+It's deliberately tiny. The team grows it in the first sprint (walls, doors, windows, furniture…). Since every feature depends on it, changes need a tech lead's review.
+
+**`src/lib/llm/index.ts`: the one door to the LLM.** It exports `generateStructured({ prompt, schema })`: you give it a prompt and a zod schema, and it gives you back data guaranteed to match that schema (or throws). It:
+
+- starts with `import "server-only"`, so if anyone imports it into browser code the build fails instead of leaking the API key;
+- reads the key from `LLM_API_KEY` (set in `.env.local`, never committed);
+- runs `schema.parse()` on the model's answer, so malformed output never reaches your feature.
+
+The actual provider call is a `TODO` until we pick a provider, so for now it always throws "LLM provider not wired up yet". Features can still be written against it today.
+
+`src/lib/db/` is an empty placeholder until we choose a database.
+
+### Example: adding a feature
+
+Say you're building `room-editor`. You'd end up with something like this (branch: `feat/12-room-editor`):
+
+`src/features/room-editor/schema.ts`: what goes in and out of your server code.
+
+```ts
+import { z } from "zod";
+
+export const RenameRoomInput = z.object({
+  roomId: z.string(),
+  name: z.string().min(1).max(50),
+});
+```
+
+`src/features/room-editor/server/actions.ts`: runs only on the server.
+
+```ts
+"use server"; // lets browser components call these functions
+import "server-only"; // build fails if this file ends up in the browser
+
+import { RenameRoomInput } from "../schema";
+
+export async function renameRoom(input: unknown) {
+  const { roomId, name } = RenameRoomInput.parse(input); // rule 3: parse first
+  // ...save it via lib/db once we have one
+  return { roomId, name };
+}
+```
+
+`src/features/room-editor/components/RoomEditor.tsx`: runs in the browser.
+
+```tsx
+"use client"; // needed for anything interactive (state, clicks, inputs)
+import { renameRoom } from "../server/actions";
+
+export function RoomEditor() {
+  return (
+    <button onClick={() => renameRoom({ roomId: "r1", name: "Kitchen" })}>
+      Rename
+    </button>
+  );
+}
+```
+
+`src/app/editor/page.tsx`: the route stays thin and just shows the feature.
+
+```tsx
+import { RoomEditor } from "@/features/room-editor/components/RoomEditor";
+
+export default function EditorPage() {
+  return <RoomEditor />;
+}
+```
+
+Then open http://localhost:3000/editor. If you need the LLM, call `generateStructured` from your `server/` code with a schema from `lib/schema` or your own `schema.ts`.
+
 ### Rules for server code
 
 Everyone writes server code here, so these apply to every PR:
@@ -86,14 +178,14 @@ npm run dev                     # http://localhost:3000
 
 ### Common commands
 
-| Command | What it does |
-| --- | --- |
-| `npm run dev` | Start the dev server |
-| `npm run lint` | Lint |
-| `npm run typecheck` | Type-check without building |
-| `npm run format` | Auto-format with Prettier |
-| `npm test` | Run tests |
-| `npm run build` | Production build (run this before pushing if you changed config) |
+| Command             | What it does                                                     |
+| ------------------- | ---------------------------------------------------------------- |
+| `npm run dev`       | Start the dev server                                             |
+| `npm run lint`      | Lint                                                             |
+| `npm run typecheck` | Type-check without building                                      |
+| `npm run format`    | Auto-format with Prettier                                        |
+| `npm test`          | Run tests (not set up yet, a test runner will be added later)    |
+| `npm run build`     | Production build (run this before pushing if you changed config) |
 
 ## How we work
 
@@ -102,12 +194,34 @@ npm run dev                     # http://localhost:3000
 - PR titles follow Conventional Commits, e.g. `feat(editor): drag to resize rooms` (CI checks this).
 - Full details: **[CONTRIBUTING.md](CONTRIBUTING.md)**. Repo admin setup: **[SETUP.md](SETUP.md)**.
 
+## AI coding assistants
+
+We use AI coding tools (Claude Code, Cursor, Copilot, Codex…). Two files in the repo root tell them how this project works:
+
+| File        | Read by                                   | What's in it                                                                |
+| ----------- | ----------------------------------------- | --------------------------------------------------------------------------- |
+| `AGENTS.md` | Most tools (Cursor, Copilot, Codex, etc.) | The actual instructions: the Next.js notice plus our team rules             |
+| `CLAUDE.md` | Claude Code                               | Just `@AGENTS.md`, meaning "read AGENTS.md", so there's one source of truth |
+
+The tool loads these automatically when you open the project, so you don't need to paste them in.
+
+**The Next.js block.** The part of `AGENTS.md` between `<!-- BEGIN:nextjs-agent-rules -->` and `<!-- END:nextjs-agent-rules -->` is managed by Next.js: `npm run dev` rewrites it if it's missing or outdated. It tells the AI that this Next.js version is newer than what it was trained on and to check the docs bundled in `node_modules/next/dist/docs/`. Don't edit inside the markers. If `npm run dev` changes that block, commit the change.
+
+**Our rules.** Everything below the END marker is ours. It restates the rules for server code so the AI follows them too. When the team agrees on a new convention, add it there in a normal PR, like any other change.
+
+**Using AI responsibly:**
+
+- **You own what you commit.** Read and understand every line before you open a PR. "The AI wrote it" isn't an answer in code review.
+- **Never paste secrets** (API keys, `.env.local`) or user data into a chat with an AI tool.
+- Keep AI changes as small as a normal PR, and ask it to follow the folder layout above.
+- If the AI suggests calling an LLM provider SDK directly, or putting a key in a `NEXT_PUBLIC_` variable, it's wrong. See the rules for server code.
+
 ## Team
 
-| Name | GitHub | Role |
-| --- | --- | --- |
-| Cy | [@MimosaNinosa](https://github.com/MimosaNinosa) | Tech lead |
-| LuLu | [@Dabberina](https://github.com/Dabberina) | Tech lead |
-| Reina | [@Reinatay](https://github.com/Reinatay) | Developer |
-| Fion  | [@nothingfuns](https://github.com/nothignfuns) | Developer and PM |
-| 123 | [@singaporeangoose](https://github.com/singaporeangoose) | Developer |
+| Name  | GitHub                                                   | Role             |
+| ----- | -------------------------------------------------------- | ---------------- |
+| Cy    | [@MimosaNinosa](https://github.com/MimosaNinosa)         | Tech lead        |
+| LuLu  | [@Dabberina](https://github.com/Dabberina)               | Tech lead        |
+| Reina | [@Reinatay](https://github.com/Reinatay)                 | Developer        |
+| Fion  | [@nothingfuns](https://github.com/nothignfuns)           | Developer and PM |
+| 123   | [@singaporeangoose](https://github.com/singaporeangoose) | Developer        |
