@@ -142,7 +142,7 @@ In `package.json`, change `"name": "scaffold-tmp"` to `"name": "spatial-studio"`
 
 ```json
 "scripts": {
-  "typecheck": "tsc --noEmit",
+  "typecheck": "next typegen && tsc --noEmit",
   "format": "prettier --write .",
   "format:check": "prettier --check ."
 },

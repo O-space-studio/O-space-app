@@ -69,6 +69,11 @@ src/
 | Change what a room/wall/layout _is_               | `src/lib/schema/`: shared, needs a tech lead's review                           |
 | Call the LLM                                      | Import `generateStructured` from `@/lib/llm`. Don't touch the provider directly |
 | Use something from another feature                | Ask first. If two features need it, it probably belongs in `src/lib/`           |
+| Add an image, icon or other static file           | `public/`, served from the site root (`public/logo.svg` → `/logo.svg`)          |
+| Write docs longer than a README section           | `docs/`                                                                         |
+| Add a new package                                 | `npm i <package>`, then commit both `package.json` and `package-lock.json`      |
+
+**Almost all day-to-day work happens in `src/`.** Outside it, the root folder holds config files that tools require to be there (`package.json`, `tsconfig.json`, `next.config.ts`, `eslint.config.mjs`, `.github/` etc.). Only change those on purpose, in their own PR, and expect a tech lead to review. Don't add new files to the root unless a tool requires them there.
 
 Feature folder names are short and kebab-case, matching the `feature:` label on the board, e.g. `src/features/room-editor/` ↔ `feature:room-editor`. `@/` is a shortcut for `src/`, so `@/lib/llm` means `src/lib/llm`.
 
@@ -192,7 +197,7 @@ npm run dev                     # http://localhost:3000
 - Every change goes through a pull request into `main`: one approval plus green CI, then squash-merge.
 - Branches: `type/issue-short-desc`, e.g. `feat/12-room-resize`.
 - PR titles follow Conventional Commits, e.g. `feat(editor): drag to resize rooms` (CI checks this).
-- Full details: **[CONTRIBUTING.md](CONTRIBUTING.md)**. Repo admin setup: **[SETUP.md](SETUP.md)**.
+- Full details: **[CONTRIBUTING.md](CONTRIBUTING.md)**. Repo admin setup: **[docs/SETUP.md](docs/SETUP.md)**.
 
 ## AI coding assistants
 
