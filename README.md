@@ -6,13 +6,14 @@ AI-assisted home design for everyone. Describe your space in plain language and 
 
 ## Stack
 
-| Layer      | Choice                                                                    |
-| ---------- | ------------------------------------------------------------------------- |
-| Language   | TypeScript, end to end                                                    |
-| Framework  | Next.js (App Router): pages, API routes and server actions in one project |
-| Validation | zod: every API input and every LLM output is parsed against a schema      |
-| LLM        | Called server-side only, through a single wrapper in `src/lib/llm`        |
-| Tooling    | ESLint, Prettier, Husky + lint-staged, GitHub Actions CI                  |
+| Layer      | Choice                                                                            |
+| ---------- | --------------------------------------------------------------------------------- |
+| Language   | TypeScript, end to end                                                            |
+| Framework  | Next.js (App Router): pages, API routes and server actions in one project         |
+| UI         | Tailwind CSS + shadcn/ui components (in `src/lib/ui`), next-themes for light/dark |
+| Validation | zod: every API input and every LLM output is parsed against a schema              |
+| LLM        | Called server-side only, through a single wrapper in `src/lib/llm`                |
+| Tooling    | ESLint, Prettier, Husky + lint-staged, GitHub Actions CI                          |
 
 A separate Python service may be added later (under `services/`) if we need ML or geometry tooling that only exists in Python.
 
@@ -55,23 +56,26 @@ src/
 └── lib/                      # Shared core: changes here affect every feature
     ├── schema/               # The layout model: rooms, walls, openings, furniture
     ├── llm/                  # The ONLY place that talks to the LLM provider
-    └── db/                   # Database access
+    ├── db/                   # Database access
+    ├── ui/                   # shadcn/ui components (Button, Slider…) + ThemeProvider
+    └── utils.ts              # cn() helper for merging Tailwind classes
 ```
 
 ### Where does my code go?
 
-| I want to…                                        | Put it in                                                                       |
-| ------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Build a screen, button, form, canvas…             | `src/features/<feature>/components/`                                            |
-| Run code on the server (save data, call the LLM)  | `src/features/<feature>/server/`                                                |
-| Describe the shape of my feature's inputs/outputs | `src/features/<feature>/schema.ts`                                              |
-| Add a new page/URL (e.g. `/editor`)               | `src/app/editor/page.tsx`, which just renders your feature's component          |
-| Change what a room/wall/layout _is_               | `src/lib/schema/`: shared, needs a tech lead's review                           |
-| Call the LLM                                      | Import `generateStructured` from `@/lib/llm`. Don't touch the provider directly |
-| Use something from another feature                | Ask first. If two features need it, it probably belongs in `src/lib/`           |
-| Add an image, icon or other static file           | `public/`, served from the site root (`public/logo.svg` → `/logo.svg`)          |
-| Write docs longer than a README section           | `docs/`                                                                         |
-| Add a new package                                 | `npm i <package>`, then commit both `package.json` and `package-lock.json`      |
+| I want to…                                         | Put it in                                                                       |
+| -------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Build a screen, button, form, canvas…              | `src/features/<feature>/components/`                                            |
+| Use a basic UI component (button, slider, dialog…) | Import from `@/lib/ui/<name>`. Missing one? `npx shadcn@latest add <name>`      |
+| Run code on the server (save data, call the LLM)   | `src/features/<feature>/server/`                                                |
+| Describe the shape of my feature's inputs/outputs  | `src/features/<feature>/schema.ts`                                              |
+| Add a new page/URL (e.g. `/editor`)                | `src/app/editor/page.tsx`, which just renders your feature's component          |
+| Change what a room/wall/layout _is_                | `src/lib/schema/`: shared, needs a tech lead's review                           |
+| Call the LLM                                       | Import `generateStructured` from `@/lib/llm`. Don't touch the provider directly |
+| Use something from another feature                 | Ask first. If two features need it, it probably belongs in `src/lib/`           |
+| Add an image, icon or other static file            | `public/`, served from the site root (`public/logo.svg` → `/logo.svg`)          |
+| Write docs longer than a README section            | `docs/`                                                                         |
+| Add a new package                                  | `npm i <package>`, then commit both `package.json` and `package-lock.json`      |
 
 **Almost all day-to-day work happens in `src/`.** Outside it, the root folder holds config files that tools require to be there (`package.json`, `tsconfig.json`, `next.config.ts`, `eslint.config.mjs`, `.github/` etc.). Only change those on purpose, in their own PR, and expect a tech lead to review. Don't add new files to the root unless a tool requires them there.
 
@@ -79,7 +83,7 @@ Feature folder names are short and kebab-case, matching the `feature:` label on 
 
 ### The shared starter files in `src/lib`
 
-Each folder in `src/lib` has an `index.ts`. That's the file you get when you `import ... from "@/lib/<folder>"`, so it's the folder's public "front door". Right now there are two:
+The logic folders in `src/lib` (`schema`, `llm`, `db`) each have an `index.ts`. That's the file you get when you `import ... from "@/lib/<folder>"`, so it's the folder's public "front door". Right now there are two:
 
 **`src/lib/schema/index.ts`: the layout model.** It uses [zod](https://zod.dev) to describe the data the whole app agrees on: a `Point` (x, y in metres), a `Room` (id, name and a floor outline of at least 3 points), and a `Layout` (a version number plus a list of rooms). A zod schema does two jobs at once:
 
@@ -97,6 +101,15 @@ It's deliberately tiny. The team grows it in the first sprint (walls, doors, win
 The actual provider call is a `TODO` until we pick a provider, so for now it always throws "LLM provider not wired up yet". Features can still be written against it today.
 
 `src/lib/db/` is an empty placeholder until we choose a database.
+
+**`src/lib/ui/`: shared UI components from [shadcn/ui](https://ui.shadcn.com).** There's no `index.ts` here: import each component from its own file, e.g. `import { Button } from "@/lib/ui/button"`. A few things to know:
+
+- **Adding a component:** run `npx shadcn@latest add <name>` (e.g. `card`, `input`). `components.json` in the root tells the CLI to put it in `src/lib/ui/`. Commit the new file plus any `package.json` / `package-lock.json` changes.
+- **Don't run `npx shadcn@latest init` again.** It was already run once for the repo and its output is committed. Re-running it can overwrite `globals.css` and `components.json`. A fresh clone only needs `npm ci`.
+- **Theme colours and fonts** live as CSS variables in `src/app/globals.css` (`:root` for light, `.dark` for dark). Use Tailwind classes like `bg-background` and `text-muted-foreground` instead of hard-coded colours so both themes work.
+- **Dark mode is class-based.** `ThemeProvider` (`src/lib/ui/theme-provider.tsx`, wrapped around the app in `src/app/layout.tsx`) uses [next-themes](https://github.com/pacocoursey/next-themes) to add `class="dark"` to `<html>`, following the system theme by default. `<html>` has `suppressHydrationWarning` because that class is set in the browser, so it can differ from the server-rendered HTML. Call `useTheme()` from `next-themes` in a client component to read or change the theme.
+
+The Next.js Dev Tools button in the bottom-left corner during `npm run dev` has its own theme setting. It only affects the Dev Tools panel, not the app.
 
 ### Example: adding a feature
 
