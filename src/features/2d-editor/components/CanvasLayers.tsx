@@ -1,0 +1,379 @@
+import {
+  formatMetres,
+  pointOnWall,
+  solidSpans,
+  toMetres,
+  wallLength,
+  type Vec,
+} from "../geometry";
+import {
+  CONFIDENCE_LOW,
+  CONFIDENCE_MEDIUM,
+  type Doc,
+  type EditorOpening,
+  type EditorWall,
+  type Origin,
+  type Phase,
+} from "../types";
+
+/** How an item is drawn: frozen imports are dark, the user's own are grey, doubtful reads are red. */
+type Tone = "imported" | "user" | "low" | "medium";
+
+const STROKE: Record<Tone, string> = {
+  imported: "stroke-foreground",
+  user: "stroke-muted-foreground",
+  low: "stroke-destructive",
+  medium: "stroke-destructive/50",
+};
+
+const FILL: Record<Tone, string> = {
+  imported: "fill-foreground",
+  user: "fill-muted-foreground",
+  low: "fill-destructive",
+  medium: "fill-destructive/50",
+};
+
+export function toneOf(
+  phase: Phase,
+  item: { origin: Origin; confidence?: number },
+): Tone {
+  if (phase === "review" && item.confidence !== undefined) {
+    if (item.confidence < CONFIDENCE_LOW) return "low";
+    if (item.confidence < CONFIDENCE_MEDIUM) return "medium";
+  }
+  return item.origin;
+}
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+const pt = (p: Point) => `${p.x},${p.y}`;
+
+function Label({ at, k, children }: { at: Vec; k: number; children: string }) {
+  return (
+    <text
+      x={at.x}
+      y={at.y}
+      fontSize={12 / k}
+      textAnchor="middle"
+      dominantBaseline="middle"
+      className="fill-foreground stroke-background"
+      strokeWidth={3.5 / k}
+      style={{ paintOrder: "stroke" }}
+    >
+      {children}
+    </text>
+  );
+}
+
+/** The solid parts of a wall; doors and windows leave gaps. */
+export function WallShape({
+  doc,
+  wall,
+  phase,
+  k,
+  highlight,
+}: {
+  doc: Doc;
+  wall: EditorWall;
+  phase: Phase;
+  k: number;
+  highlight: "selected" | "hover" | null;
+}) {
+  const geo = pointOnWall(doc, wall, 0);
+  if (!geo) return null;
+  const { a, b, u, length } = geo;
+  const width = Math.max(wall.thickness, 1.5 / k);
+  const tone = toneOf(phase, wall);
+  const at = (d: number) => ({ x: a.x + u.x * d, y: a.y + u.y * d });
+
+  return (
+    <g>
+      {highlight && (
+        <line
+          x1={a.x}
+          y1={a.y}
+          x2={b.x}
+          y2={b.y}
+          strokeWidth={width + 10 / k}
+          className={
+            highlight === "selected" ? "stroke-primary/30" : "stroke-primary/15"
+          }
+        />
+      )}
+      {solidSpans(doc, wall, length).map(([s0, s1]) => (
+        <line
+          key={s0}
+          x1={at(s0).x}
+          y1={at(s0).y}
+          x2={at(s1).x}
+          y2={at(s1).y}
+          strokeWidth={width}
+          className={STROKE[tone]}
+        />
+      ))}
+    </g>
+  );
+}
+
+/** Fills the notch where walls meet at a corner, so joints look solid. */
+export function Junctions({
+  doc,
+  phase,
+  k,
+}: {
+  doc: Doc;
+  phase: Phase;
+  k: number;
+}) {
+  return (
+    <>
+      {doc.nodes.map((n) => {
+        const touching = doc.walls.filter(
+          (w) => w.from === n.id || w.to === n.id,
+        );
+        if (touching.length === 0) return null;
+        const size = Math.max(...touching.map((w) => w.thickness), 1.5 / k);
+        return (
+          <rect
+            key={n.id}
+            x={n.x - size / 2}
+            y={n.y - size / 2}
+            width={size}
+            height={size}
+            className={FILL[toneOf(phase, touching[0])]}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+export function OpeningShape({
+  doc,
+  opening,
+  phase,
+  k,
+  highlight,
+  ghost,
+}: {
+  doc: Doc;
+  opening: Pick<EditorOpening, "wallId" | "type" | "offset" | "width"> &
+    Partial<EditorOpening>;
+  phase: Phase;
+  k: number;
+  highlight?: "selected" | "hover" | null;
+  /** Drawn as a placement preview; `ghost` says whether it is allowed. */
+  ghost?: "valid" | "invalid";
+}) {
+  const wall = doc.walls.find((w) => w.id === opening.wallId);
+  const geo = wall && pointOnWall(doc, wall, opening.offset);
+  if (!wall || !geo) return null;
+  const { u, n } = geo;
+  const start = geo.point;
+  const end = {
+    x: start.x + u.x * opening.width,
+    y: start.y + u.y * opening.width,
+  };
+  const t = Math.max(wall.thickness, 1.5 / k);
+  const line = 1.5 / k;
+  const tone: Tone = ghost
+    ? "user"
+    : toneOf(phase, {
+        origin: opening.origin ?? "user",
+        confidence: opening.confidence,
+      });
+  const stroke = ghost
+    ? ghost === "valid"
+      ? "stroke-primary/70"
+      : "stroke-destructive"
+    : STROKE[tone];
+
+  return (
+    <g>
+      {(highlight || ghost) && (
+        <line
+          x1={start.x}
+          y1={start.y}
+          x2={end.x}
+          y2={end.y}
+          strokeWidth={t + 10 / k}
+          className={
+            ghost
+              ? ghost === "valid"
+                ? "stroke-primary/15"
+                : "stroke-destructive/20"
+              : highlight === "selected"
+                ? "stroke-primary/30"
+                : "stroke-primary/15"
+          }
+        />
+      )}
+      {opening.type === "door" ? (
+        <>
+          {/* open leaf and its swing */}
+          <line
+            x1={start.x}
+            y1={start.y}
+            x2={start.x + n.x * opening.width}
+            y2={start.y + n.y * opening.width}
+            strokeWidth={line * 1.4}
+            className={stroke}
+          />
+          <path
+            d={`M ${pt(end)} A ${opening.width} ${opening.width} 0 0 1 ${pt({
+              x: start.x + n.x * opening.width,
+              y: start.y + n.y * opening.width,
+            })}`}
+            fill="none"
+            strokeWidth={line}
+            strokeDasharray={`${4 / k} ${3 / k}`}
+            className={stroke}
+          />
+        </>
+      ) : (
+        <path
+          d={[
+            `M ${pt({ x: start.x - n.x * (t / 2), y: start.y - n.y * (t / 2) })} L ${pt({ x: start.x + n.x * (t / 2), y: start.y + n.y * (t / 2) })}`,
+            `M ${pt({ x: end.x - n.x * (t / 2), y: end.y - n.y * (t / 2) })} L ${pt({ x: end.x + n.x * (t / 2), y: end.y + n.y * (t / 2) })}`,
+            `M ${pt({ x: start.x - n.x * (t / 6), y: start.y - n.y * (t / 6) })} L ${pt({ x: end.x - n.x * (t / 6), y: end.y - n.y * (t / 6) })}`,
+            `M ${pt({ x: start.x + n.x * (t / 6), y: start.y + n.y * (t / 6) })} L ${pt({ x: end.x + n.x * (t / 6), y: end.y + n.y * (t / 6) })}`,
+          ].join(" ")}
+          fill="none"
+          strokeWidth={line}
+          className={stroke}
+        />
+      )}
+    </g>
+  );
+}
+
+/** Length of each wall, shown only once the scale is known. */
+export function Dimensions({
+  doc,
+  k,
+  only,
+}: {
+  doc: Doc;
+  k: number;
+  only?: string;
+}) {
+  if (!doc.scale) return null;
+  const scale = doc.scale;
+  return (
+    <>
+      {doc.walls
+        .filter((w) => !only || w.id === only)
+        .map((w) => {
+          const geo = pointOnWall(doc, w, wallLength(doc, w) / 2);
+          if (!geo) return null;
+          const off = w.thickness / 2 + 11 / k;
+          return (
+            <Label
+              key={w.id}
+              k={k}
+              at={{
+                x: geo.point.x + geo.n.x * off,
+                y: geo.point.y + geo.n.y * off,
+              }}
+            >
+              {formatMetres(toMetres(scale, geo.length))}
+            </Label>
+          );
+        })}
+    </>
+  );
+}
+
+export function NodeDots({
+  doc,
+  k,
+  selectedId,
+}: {
+  doc: Doc;
+  k: number;
+  selectedId?: string;
+}) {
+  return (
+    <>
+      {doc.nodes.map((n) => (
+        <circle
+          key={n.id}
+          cx={n.x}
+          cy={n.y}
+          r={(n.id === selectedId ? 5.5 : 2.5) / k}
+          strokeWidth={1.5 / k}
+          className={
+            n.id === selectedId
+              ? "fill-background stroke-primary"
+              : "fill-muted-foreground stroke-transparent"
+          }
+        />
+      ))}
+    </>
+  );
+}
+
+export function SnapMarker({
+  at,
+  kind,
+  k,
+}: {
+  at: Vec;
+  kind: "node" | "wall" | "none";
+  k: number;
+}) {
+  return kind === "node" ? (
+    <circle
+      cx={at.x}
+      cy={at.y}
+      r={7 / k}
+      fill="none"
+      strokeWidth={1.5 / k}
+      className="stroke-primary"
+    />
+  ) : (
+    <circle
+      cx={at.x}
+      cy={at.y}
+      r={(kind === "wall" ? 4.5 : 3) / k}
+      className={kind === "wall" ? "fill-primary" : "fill-primary/50"}
+    />
+  );
+}
+
+/** A dashed line between two points with an optional length label. */
+export function GuideLine({
+  a,
+  b,
+  k,
+  thickness,
+  label,
+}: {
+  a: Vec;
+  b: Vec;
+  k: number;
+  thickness?: number;
+  label?: string;
+}) {
+  return (
+    <g>
+      <line
+        x1={a.x}
+        y1={a.y}
+        x2={b.x}
+        y2={b.y}
+        strokeWidth={Math.max(thickness ?? 0, 2 / k)}
+        strokeDasharray={thickness ? undefined : `${6 / k} ${4 / k}`}
+        className={thickness ? "stroke-primary/40" : "stroke-primary"}
+      />
+      {label && (
+        <Label k={k} at={{ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 12 / k }}>
+          {label}
+        </Label>
+      )}
+    </g>
+  );
+}
