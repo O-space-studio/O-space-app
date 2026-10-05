@@ -1,0 +1,276 @@
+{
+  "version": 1,
+  "reader": "opencv",
+  "scale": {
+    "metresPerUnit": 0.01962,
+    "source": "printed-area",
+    "confidence": 0.5
+  },
+  "nodes": [
+    {
+      "id": "n1",
+      "x": 284,
+      "y": 425
+    },
+    {
+      "id": "n2",
+      "x": 437,
+      "y": 425
+    },
+    {
+      "id": "n3",
+      "x": 437,
+      "y": 505
+    },
+    {
+      "id": "n4",
+      "x": 590,
+      "y": 505
+    },
+    {
+      "id": "n5",
+      "x": 590,
+      "y": 705
+    },
+    {
+      "id": "n6",
+      "x": 590,
+      "y": 825
+    },
+    {
+      "id": "n7",
+      "x": 510,
+      "y": 825
+    },
+    {
+      "id": "n8",
+      "x": 440,
+      "y": 825
+    },
+    {
+      "id": "n9",
+      "x": 440,
+      "y": 885
+    },
+    {
+      "id": "n10",
+      "x": 284,
+      "y": 885
+    },
+    {
+      "id": "n17",
+      "x": 284,
+      "y": 750
+    },
+    {
+      "id": "n12",
+      "x": 284,
+      "y": 665
+    },
+    {
+      "id": "n11",
+      "x": 510,
+      "y": 705
+    },
+    {
+      "id": "n16",
+      "x": 333,
+      "y": 665
+    },
+    {
+      "id": "n13",
+      "x": 443,
+      "y": 665
+    },
+    {
+      "id": "n14",
+      "x": 443,
+      "y": 750
+    },
+    {
+      "id": "n15",
+      "x": 333,
+      "y": 750
+    }
+  ],
+  "walls": [
+    {
+      "id": "w1",
+      "from": "n1",
+      "to": "n2",
+      "thickness": 14,
+      "confidence": 0.95
+    },
+    {
+      "id": "w2",
+      "from": "n2",
+      "to": "n3",
+      "thickness": 14,
+      "confidence": 0.95
+    },
+    {
+      "id": "w3",
+      "from": "n3",
+      "to": "n4",
+      "thickness": 14,
+      "confidence": 0.9
+    },
+    {
+      "id": "w4",
+      "from": "n4",
+      "to": "n5",
+      "thickness": 14,
+      "confidence": 0.95
+    },
+    {
+      "id": "w5",
+      "from": "n5",
+      "to": "n6",
+      "thickness": 14,
+      "confidence": 0.95
+    },
+    {
+      "id": "w6",
+      "from": "n6",
+      "to": "n7",
+      "thickness": 14,
+      "confidence": 0.9
+    },
+    {
+      "id": "w7",
+      "from": "n7",
+      "to": "n8",
+      "thickness": 14,
+      "confidence": 0.8
+    },
+    {
+      "id": "w8",
+      "from": "n8",
+      "to": "n9",
+      "thickness": 14,
+      "confidence": 0.95
+    },
+    {
+      "id": "w9",
+      "from": "n9",
+      "to": "n10",
+      "thickness": 14,
+      "confidence": 0.95
+    },
+    {
+      "id": "w10",
+      "from": "n10",
+      "to": "n17",
+      "thickness": 14,
+      "confidence": 0.95
+    },
+    {
+      "id": "w11",
+      "from": "n17",
+      "to": "n12",
+      "thickness": 14,
+      "confidence": 0.9
+    },
+    {
+      "id": "w12",
+      "from": "n12",
+      "to": "n1",
+      "thickness": 14,
+      "confidence": 0.95
+    },
+    {
+      "id": "w13",
+      "from": "n5",
+      "to": "n11",
+      "thickness": 14,
+      "confidence": 0.9
+    },
+    {
+      "id": "w14",
+      "from": "n11",
+      "to": "n7",
+      "thickness": 14,
+      "confidence": 0.9
+    },
+    {
+      "id": "w15",
+      "from": "n12",
+      "to": "n16",
+      "thickness": 8,
+      "confidence": 0.75
+    },
+    {
+      "id": "w16",
+      "from": "n16",
+      "to": "n13",
+      "thickness": 8,
+      "confidence": 0.75
+    },
+    {
+      "id": "w17",
+      "from": "n13",
+      "to": "n14",
+      "thickness": 8,
+      "confidence": 0.7
+    },
+    {
+      "id": "w18",
+      "from": "n14",
+      "to": "n15",
+      "thickness": 8,
+      "confidence": 0.7
+    },
+    {
+      "id": "w19",
+      "from": "n15",
+      "to": "n16",
+      "thickness": 8,
+      "confidence": 0.65
+    },
+    {
+      "id": "w20",
+      "from": "n17",
+      "to": "n15",
+      "thickness": 8,
+      "confidence": 0.6
+    }
+  ],
+  "openings": [
+    {
+      "id": "o1",
+      "wallId": "w1",
+      "type": "window",
+      "offset": 28,
+      "width": 100,
+      "confidence": 0.85
+    },
+    {
+      "id": "o2",
+      "wallId": "w3",
+      "type": "window",
+      "offset": 55,
+      "width": 85,
+      "confidence": 0.8
+    },
+    {
+      "id": "o3",
+      "wallId": "w7",
+      "type": "door",
+      "offset": 8,
+      "width": 54,
+      "confidence": 0.7
+    },
+    {
+      "id": "o4",
+      "wallId": "w16",
+      "type": "door",
+      "offset": 62,
+      "width": 42,
+      "confidence": 0.6
+    }
+  ],
+  "warnings": [
+    "Scale estimated from printed internal area (46 sqm); please verify.",
+    "Bathroom partitions are thin and may be incomplete."
+  ]
+}
