@@ -5,7 +5,8 @@ import {
   type Scale,
   type Underlay,
 } from "@/lib/schema";
-import { computeFaces, needsRedo } from "./faces";
+import { computeFaces, computeSurfaces, surfaceNeedsRedo } from "./faces";
+import { isAxisAligned, nodeMap } from "./geometry";
 import {
   addOpening,
   addNode,
@@ -62,7 +63,6 @@ export type Action =
       from: Anchor;
       to: Anchor;
       thickness: number;
-      ortho: boolean;
     }
   | { type: "add-node"; x: number; y: number }
   | {
@@ -74,7 +74,7 @@ export type Action =
     }
   | { type: "move-opening"; id: string; centre: number }
   | { type: "set-opening-width"; id: string; width: number }
-  | { type: "move-node"; id: string; x: number; y: number; ortho: boolean }
+  | { type: "move-node"; id: string; x: number; y: number }
   | { type: "delete"; kind: "wall" | "opening"; id: string }
   | { type: "set-scale"; scale: Scale | null }
   | { type: "set-height"; metres: number | null }
@@ -91,6 +91,7 @@ export function docFromLayout(layout: Layout): Doc {
     nodes: layout.nodes,
     walls: layout.walls,
     openings: layout.openings,
+    surfaces: layout.surfaces,
     underlay: layout.underlay,
   };
 }
@@ -109,30 +110,44 @@ function docFromDraft(draft: FloorplanDraft): Doc {
       ...o,
       origin: "imported" as const,
     })),
+    surfaces: [],
     underlay: draft.underlay,
   };
 }
 
+/** Walls that don't run north–south or east–west. Only a reader can make these. */
+export function crookedWalls(doc: Doc) {
+  const nodes = nodeMap(doc);
+  return doc.walls.filter((w) => {
+    const a = nodes.get(w.from);
+    const b = nodes.get(w.to);
+    return a && b && !isAxisAligned(a, b);
+  });
+}
+
+function crookedWarning(count: number) {
+  return count === 1
+    ? "1 wall isn't straight north–south or east–west (shown in red). Drag its points to straighten it before confirming."
+    : `${count} walls aren't straight north–south or east–west (shown in red). Drag their points to straighten them before confirming.`;
+}
+
 /**
- * The document as a `Layout`, ready to save. Finishes whose face has changed
- * since they were placed are marked `needsRedo`. Throws if it isn't valid.
+ * The document as a `Layout`, ready to save. Surfaces whose walls have changed
+ * since their finishes were placed are marked `needsRedo`. Throws if it isn't
+ * valid.
  */
 export function docToLayout(doc: Doc): Layout {
-  const faces = computeFaces(doc);
-  const walls = doc.walls.map((w) => {
-    if (!w.sides) return w;
-    const flag = (side: "left" | "right") => {
-      const stored = w.sides?.[side];
-      return stored && { ...stored, needsRedo: needsRedo(doc, w, side, faces) };
-    };
-    return { ...w, sides: { left: flag("left"), right: flag("right") } };
-  });
+  const current = computeSurfaces(doc, computeFaces(doc));
   return Layout.parse({
     version: 3,
     scale: doc.scale,
     ceilingHeightM: doc.ceilingHeightM,
     nodes: doc.nodes,
-    walls,
+    walls: doc.walls,
+    surfaces: doc.surfaces.map((s) => ({
+      ...s,
+      needsRedo: surfaceNeedsRedo(doc, s, current),
+    })),
     openings: doc.openings,
     underlay: doc.underlay,
   });
@@ -158,6 +173,8 @@ function replace(state: EditorState, op: Op): EditorState {
 }
 
 function confirm(state: EditorState): EditorState {
+  const crooked = crookedWalls(state.doc).length;
+  if (crooked > 0) return { ...state, error: crookedWarning(crooked) };
   try {
     const draft = FloorplanDraft.parse({
       version: 1,
@@ -198,15 +215,21 @@ function confirm(state: EditorState): EditorState {
 export function reducer(state: EditorState, action: Action): EditorState {
   const { doc, phase } = state;
   switch (action.type) {
-    case "load-draft":
+    case "load-draft": {
+      const loaded = docFromDraft(action.draft);
+      const crooked = crookedWalls(loaded).length;
       return {
         ...initialState,
         phase: "review",
-        doc: docFromDraft(action.draft),
-        warnings: action.draft.warnings,
+        doc: loaded,
+        warnings: [
+          ...(crooked > 0 ? [crookedWarning(crooked)] : []),
+          ...action.draft.warnings,
+        ],
         reader: action.draft.reader,
         loadId: state.loadId + 1,
       };
+    }
     case "load-layout":
       return {
         ...initialState,
@@ -231,7 +254,6 @@ export function reducer(state: EditorState, action: Action): EditorState {
           from: action.from,
           to: action.to,
           thickness: action.thickness,
-          ortho: action.ortho,
         }),
       );
     case "add-node":
@@ -256,13 +278,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
     case "move-node":
       return replace(
         state,
-        moveNode(
-          doc,
-          phase,
-          action.id,
-          { x: action.x, y: action.y },
-          action.ortho,
-        ),
+        moveNode(doc, phase, action.id, { x: action.x, y: action.y }),
       );
     case "delete":
       return commit(

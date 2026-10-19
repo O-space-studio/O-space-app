@@ -10,30 +10,44 @@ import {
   type Ref,
 } from "react";
 import {
+  EPS,
   boundingBox,
   defaultOpeningWidth,
+  dist,
   formatMetres,
+  fromMetres,
   hitTest,
   nearestWall,
   projectOnSegment,
   snapPoint,
   toMetres,
   wallEnds,
-  dist,
+  type Snap,
   type Vec,
 } from "../geometry";
-import { computeFaces } from "../faces";
+import {
+  SIDES,
+  computeFaces,
+  direction,
+  exitOffset,
+  faceAt,
+  facingVector,
+  lineThrough,
+} from "../faces";
 import { addNode, addOpening, addWall, isLocked, placeOpening } from "../ops";
+import type { Placement } from "../partition";
 import type { Action, EditorState } from "../state";
 import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
 import {
+  DimensionLine,
   Dimensions,
   FaceDimensions,
   FaceHighlight,
-  GuideLine,
   NodeDots,
   OpeningShape,
+  PartitionGhost,
   SnapMarker,
+  WallGhost,
   WallShape,
 } from "./CanvasLayers";
 import { useCanvasView, type View } from "./useCanvasView";
@@ -45,6 +59,12 @@ export interface CanvasHandle {
   fit(): void;
   zoomIn(): void;
   zoomOut(): void;
+  /**
+   * Finish the wall being drawn at a typed length, in metres, measured from
+   * the surface it leaves, in the direction the cursor last pointed. Returns
+   * why it couldn't, or null.
+   */
+  placeWall(lengthM: number): string | null;
 }
 
 type Drag =
@@ -63,9 +83,17 @@ interface Props {
   onRuler: (ruler: Ruler | null) => void;
   drawFrom: Anchor | null;
   onDrawFrom: (anchor: Anchor | null) => void;
+  /** Where a new wall would go from the current measurement, if anywhere. */
+  partition: Placement | null;
   onNotice: (message: string | null) => void;
   ref?: Ref<CanvasHandle>;
 }
+
+const neg = (v: Vec) => ({ x: -v.x, y: -v.y });
+const along = (p: Vec, d: Vec, t: number) => ({
+  x: p.x + d.x * t,
+  y: p.y + d.y * t,
+});
 
 /**
  * The drawing surface. Mount it with `key={state.loadId}` so the view re-fits
@@ -82,6 +110,7 @@ export function EditorCanvas({
   onRuler,
   drawFrom,
   onDrawFrom,
+  partition,
   onNotice,
   ref,
 }: Props) {
@@ -95,12 +124,6 @@ export function EditorCanvas({
   const [dragKind, setDragKind] = useState<Drag["kind"] | null>(null);
   const drag = useRef<Drag | null>(null);
   const spaceHeld = useRef(false);
-
-  useImperativeHandle(ref, () => ({
-    fit: () => nav.fit(boundingBox(doc)),
-    zoomIn: () => nav.zoomBy(1.25),
-    zoomOut: () => nav.zoomBy(0.8),
-  }));
 
   useEffect(() => {
     const isTyping = (e: KeyboardEvent) =>
@@ -123,13 +146,95 @@ export function EditorCanvas({
     };
   }, []);
 
-  const snapAt = (world: Vec) =>
-    snapPoint(doc, world, SNAP_PX / view.k, {
+  /**
+   * Where a new wall starts: a point, or the surface of an existing wall. A
+   * click anywhere inside a wall picks its nearer surface.
+   */
+  const startSnap = (world: Vec): Snap => {
+    const snap = snapPoint(doc, world, SNAP_PX / view.k, {
+      faces,
+      corners: false,
+      centrelines: false,
+    });
+    if (snap.kind !== "none") return snap;
+    const hit = hitTest(doc, world, view.k);
+    const f = hit?.kind === "wall" ? faces.get(hit.id) : undefined;
+    if (!hit || !f) return snap;
+    const [best] = SIDES.map((side) => ({
+      side,
+      proj: projectOnSegment(world, f[side].start, f[side].end),
+    })).sort((p, q) => p.proj.distance - q.proj.distance);
+    return {
+      point: best.proj.point,
+      kind: "face",
+      wallId: hit.id,
+      side: best.side,
+    };
+  };
+
+  const snapAt = (world: Vec): Snap => {
+    if (tool === "wall" && !drawFrom) return startSnap(world);
+    return snapPoint(doc, world, SNAP_PX / view.k, {
       from: tool === "wall" ? drawFrom : null,
-      ortho: tool === "wall" && settings.ortho,
+      ortho: tool === "wall",
       // Measuring can be taken along either face of a wall.
       faces: tool === "measure" || tool === "calibrate" ? faces : undefined,
     });
+  };
+
+  /** A start snap as data: on a surface, the node goes on the centreline behind it. */
+  const startAnchor = (snap: Snap): Anchor => {
+    const wall = snap.wallId && doc.walls.find((w) => w.id === snap.wallId);
+    const ends = wall && wallEnds(doc, wall);
+    if (snap.kind === "face" && ends) {
+      const p = projectOnSegment(snap.point, ends[0], ends[1]).point;
+      return { x: p.x, y: p.y };
+    }
+    return { x: snap.point.x, y: snap.point.y, nodeId: snap.nodeId };
+  };
+
+  /**
+   * The wall being drawn as the user sees it: from the surface it leaves to
+   * the surface it reaches (or its free end), with that visible length.
+   */
+  const wallPreview = (from: Anchor, to: Snap) => {
+    const centre = dist(from, to.point);
+    if (centre < EPS) return null;
+    const d = direction(from, to.point);
+    const startOff = exitOffset(doc, from, d);
+    const endOff = to.kind === "none" ? 0 : exitOffset(doc, to.point, neg(d));
+    return {
+      start: along(from, d, startOff),
+      end: along(to.point, d, -endOff),
+      visible: centre - startOff - endOff,
+      fromSurface: startOff > 0,
+      toSurface: endOff > 0,
+    };
+  };
+
+  useImperativeHandle(ref, () => ({
+    fit: () => nav.fit(boundingBox(doc)),
+    zoomIn: () => nav.zoomBy(1.25),
+    zoomOut: () => nav.zoomBy(0.8),
+    placeWall: (lengthM) => {
+      if (!drawFrom) return "Start the wall first.";
+      if (!doc.scale) return "Set the scale to type lengths.";
+      const aim = hover && snapAt(hover);
+      if (!aim || dist(drawFrom, aim.point) < EPS) {
+        return "Point the cursor the way the wall should go.";
+      }
+      const d = direction(drawFrom, aim.point);
+      const centre =
+        fromMetres(doc.scale, lengthM) + exitOffset(doc, drawFrom, d);
+      const end = along(drawFrom, d, centre);
+      const input = { from: drawFrom, to: end, thickness: settings.thickness };
+      const op = addWall(doc, phase, input);
+      if (!op.ok) return op.error;
+      dispatch({ type: "add-wall", ...input });
+      onDrawFrom(end);
+      return null;
+    },
+  }));
 
   const openingTool = tool === "door" || tool === "window";
 
@@ -176,20 +281,19 @@ export function EditorCanvas({
 
     if (tool === "wall") {
       const snap = snapAt(world);
+      if (!drawFrom) {
+        onDrawFrom(startAnchor(snap));
+        return;
+      }
       const anchor: Anchor = {
         x: snap.point.x,
         y: snap.point.y,
         nodeId: snap.nodeId,
       };
-      if (!drawFrom) {
-        onDrawFrom(anchor);
-        return;
-      }
       const input = {
         from: drawFrom,
         to: anchor,
         thickness: settings.thickness,
-        ortho: settings.ortho,
       };
       const op = addWall(doc, phase, input);
       if (!op.ok) {
@@ -275,13 +379,7 @@ export function EditorCanvas({
         dispatch({ type: "checkpoint" });
         d.started = true;
       }
-      dispatch({
-        type: "move-node",
-        id: d.id,
-        x: world.x,
-        y: world.y,
-        ortho: settings.ortho,
-      });
+      dispatch({ type: "move-node", id: d.id, x: world.x, y: world.y });
     } else {
       const opening = doc.openings.find((o) => o.id === d.id);
       const wall = opening && doc.walls.find((w) => w.id === opening.wallId);
@@ -291,9 +389,9 @@ export function EditorCanvas({
         dispatch({ type: "checkpoint" });
         d.started = true;
       }
-      const along =
+      const at =
         projectOnSegment(world, ends[0], ends[1]).t * dist(ends[0], ends[1]);
-      dispatch({ type: "move-opening", id: d.id, centre: along });
+      dispatch({ type: "move-opening", id: d.id, centre: at });
     }
   };
 
@@ -353,8 +451,54 @@ export function EditorCanvas({
     selection?.kind === "opening" ? selection.id : undefined;
   const k = view.k;
   const scale = doc.scale;
-  const lengthLabel = (a: Vec, b: Vec) =>
-    scale ? formatMetres(toMetres(scale, dist(a, b))) : undefined;
+  const metres = (units: number) =>
+    scale ? formatMetres(toMetres(scale, units)) : undefined;
+
+  const drawing =
+    tool === "wall" && drawFrom && snap ? wallPreview(drawFrom, snap) : null;
+  const drawingLabel =
+    drawing && drawing.visible > EPS && scale
+      ? `${metres(drawing.visible)}${
+          drawing.fromSurface && drawing.toSurface
+            ? " clear"
+            : drawing.fromSurface
+              ? " from wall surface"
+              : drawing.toSurface
+                ? " to wall surface"
+                : ""
+        }`
+      : undefined;
+  // The surfaces the new wall leaves and reaches, highlighted.
+  const drawingFaces = drawing
+    ? [
+        drawing.fromSurface && faceAt(doc, faces, drawing.start),
+        drawing.toSurface && faceAt(doc, faces, drawing.end),
+      ].filter((f) => !!f)
+    : [];
+
+  // A measurement along a face is drawn just off it, into the room.
+  const rulerEnd = ruler ? (ruler.b ?? snap?.point ?? ruler.a) : null;
+  const rulerLine =
+    ruler && rulerEnd && dist(ruler.a, rulerEnd) > EPS
+      ? lineThrough(doc, faces, ruler.a, rulerEnd)
+      : null;
+  const rulerAway =
+    rulerLine && rulerLine.along !== "centre"
+      ? facingVector(rulerLine.along)
+      : undefined;
+  const reference = doc.scale?.reference;
+  const referenceAway =
+    reference?.along && reference.along !== "centre"
+      ? facingVector(reference.along)
+      : undefined;
+  // The new wall's dimension runs alongside it, clear of its own thickness.
+  const drawingAway =
+    drawing && dist(drawing.start, drawing.end) > EPS
+      ? (() => {
+          const d = direction(drawing.start, drawing.end);
+          return { x: -d.y, y: d.x };
+        })()
+      : undefined;
 
   const cursor =
     dragKind === "pan"
@@ -371,7 +515,8 @@ export function EditorCanvas({
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
-      onPointerLeave={() => setHover(null)}
+      // While drawing, keep aiming where the cursor left, so a length can be typed.
+      onPointerLeave={() => !(tool === "wall" && drawFrom) && setHover(null)}
       onContextMenu={(e) => e.preventDefault()}
       aria-label="Floor plan canvas"
     >
@@ -441,22 +586,41 @@ export function EditorCanvas({
         {(tool === "measure" || tool === "calibrate") &&
           !ruler &&
           doc.scale?.reference && (
-            <GuideLine
+            <DimensionLine
               a={doc.scale.reference.a}
               b={doc.scale.reference.b}
               k={k}
-              label={`Scale: ${formatMetres(doc.scale.reference.lengthM)}`}
+              muted
+              away={referenceAway}
+              gap={referenceAway ? 18 / k : 0}
+              label={`Scale set here: ${formatMetres(doc.scale.reference.lengthM)}`}
             />
           )}
 
-        {tool === "wall" && drawFrom && snap && (
-          <GuideLine
-            a={drawFrom}
-            b={snap.point}
-            k={k}
-            thickness={settings.thickness}
-            label={lengthLabel(drawFrom, snap.point)}
-          />
+        {drawing && drawing.visible > EPS && (
+          <>
+            {drawingFaces.map((f) => (
+              <FaceHighlight
+                key={`${f.wall.id}-${f.side}`}
+                face={f.face}
+                k={k}
+              />
+            ))}
+            <WallGhost
+              a={drawing.start}
+              b={drawing.end}
+              thickness={settings.thickness}
+              k={k}
+            />
+            <DimensionLine
+              a={drawing.start}
+              b={drawing.end}
+              k={k}
+              label={drawingLabel}
+              away={drawingAway}
+              gap={settings.thickness / 2 + 12 / k}
+            />
+          </>
         )}
 
         {openingGhost && (
@@ -471,13 +635,15 @@ export function EditorCanvas({
 
         {ruler && (tool === "measure" || tool === "calibrate") && (
           <>
-            <GuideLine
+            <DimensionLine
               a={ruler.a}
-              b={ruler.b ?? snap?.point ?? ruler.a}
+              b={rulerEnd ?? ruler.a}
               k={k}
+              away={rulerAway}
+              gap={rulerAway ? 18 / k : 0}
               label={
                 tool === "measure"
-                  ? lengthLabel(ruler.a, ruler.b ?? snap?.point ?? ruler.a)
+                  ? metres(dist(ruler.a, ruler.b ?? snap?.point ?? ruler.a))
                   : undefined
               }
             />
@@ -486,12 +652,31 @@ export function EditorCanvas({
           </>
         )}
 
+        {tool === "measure" && partition && (
+          <PartitionGhost
+            mark={partition.mark}
+            farEdge={partition.farEdge}
+            out={partition.out}
+            thickness={settings.thickness}
+            k={k}
+          />
+        )}
+
         {marker?.kind === "face" && marker.wallId && marker.side && (
           <FaceHighlight face={faces.get(marker.wallId)?.[marker.side]} k={k} />
         )}
-        {marker && <SnapMarker at={marker.point} kind={marker.kind} k={k} />}
-        {drawFrom && tool === "wall" && (
-          <SnapMarker at={drawFrom} kind="node" k={k} />
+        {marker && !drawing && (
+          <SnapMarker at={marker.point} kind={marker.kind} k={k} />
+        )}
+        {drawing && (
+          <>
+            <SnapMarker at={drawing.start} kind="node" k={k} />
+            <SnapMarker
+              at={drawing.end}
+              kind={snap?.kind === "none" ? "none" : "node"}
+              k={k}
+            />
+          </>
         )}
       </g>
     </svg>

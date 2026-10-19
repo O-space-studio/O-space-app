@@ -4,6 +4,7 @@ import type {
   Node,
   Opening,
   Scale,
+  Surface,
   Underlay,
   Wall,
 } from "@/lib/schema";
@@ -20,6 +21,8 @@ export interface Doc {
   nodes: Node[];
   walls: EditorWall[];
   openings: EditorOpening[];
+  /** Finishes, kept as loaded. The 2D editor never shows or edits them. */
+  surfaces: Surface[];
   underlay?: Underlay;
 }
 
@@ -55,6 +58,7 @@ export const emptyDoc: Doc = {
   nodes: [],
   walls: [],
   openings: [],
+  surfaces: [],
 };
 
 /** Below LOW the item is flagged red, below MEDIUM it is flagged lighter. */
@@ -62,8 +66,6 @@ export const CONFIDENCE_LOW = 0.5;
 export const CONFIDENCE_MEDIUM = 0.8;
 
 export interface Settings {
-  /** Walls snap to horizontal/vertical. Turning this off allows any angle. */
-  ortho: boolean;
   showDimensions: boolean;
   /** Thickness of newly drawn walls, in drawing units. */
   thickness: number;

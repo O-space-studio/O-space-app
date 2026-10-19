@@ -2,6 +2,7 @@ import { faceLength, leftNormal, type Face, type WallFaces } from "../faces";
 import {
   EPS,
   formatMetres,
+  isAxisAligned,
   pointOnWall,
   solidSpans,
   toMetres,
@@ -92,7 +93,8 @@ export function WallShape({
   const geo = pointOnWall(doc, wall, 0);
   if (!geo || !faces) return null;
   const { a, b, u, length } = geo;
-  const tone = toneOf(phase, wall);
+  // Walls must run north–south or east–west; a reader's crooked one shows red.
+  const tone = isAxisAligned(a, b) ? toneOf(phase, wall) : "low";
   const half = wall.thickness / 2;
   const left = leftNormal(u);
   const across = (d: number, sign: 1 | -1) => ({
@@ -324,40 +326,6 @@ export function SnapMarker({
   );
 }
 
-/** A dashed line between two points with an optional length label. */
-export function GuideLine({
-  a,
-  b,
-  k,
-  thickness,
-  label,
-}: {
-  a: Vec;
-  b: Vec;
-  k: number;
-  thickness?: number;
-  label?: string;
-}) {
-  return (
-    <g>
-      <line
-        x1={a.x}
-        y1={a.y}
-        x2={b.x}
-        y2={b.y}
-        strokeWidth={Math.max(thickness ?? 0, 2 / k)}
-        strokeDasharray={thickness ? undefined : `${6 / k} ${4 / k}`}
-        className={thickness ? "stroke-primary/40" : "stroke-primary"}
-      />
-      {label && (
-        <Label k={k} at={{ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 12 / k }}>
-          {label}
-        </Label>
-      )}
-    </g>
-  );
-}
-
 /** One face of a wall drawn as a strong line, to show which side is meant. */
 export function FaceHighlight({ face, k }: { face?: Face; k: number }) {
   if (!face) return null;
@@ -408,5 +376,154 @@ export function FaceDimensions({
         );
       })}
     </>
+  );
+}
+
+/**
+ * A measurement drawn like an architect's dimension: a line with short ticks
+ * across each end, so it is clear exactly where it starts and stops. With
+ * `away` (a unit direction) and `gap`, the line is pulled off the thing being
+ * measured, with thin extension lines back to the measured points, so it
+ * doesn't hide under a wall's edge.
+ */
+export function DimensionLine({
+  a,
+  b,
+  k,
+  label,
+  muted,
+  away,
+  gap = 0,
+}: {
+  a: Vec;
+  b: Vec;
+  k: number;
+  label?: string;
+  muted?: boolean;
+  away?: Vec;
+  gap?: number;
+}) {
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  const across =
+    len > 0 ? { x: -(b.y - a.y) / len, y: (b.x - a.x) / len } : null;
+  const n = away ?? across;
+  const shift = (p: Vec) =>
+    n ? { x: p.x + n.x * gap, y: p.y + n.y * gap } : p;
+  const [p, q] = [shift(a), shift(b)];
+  const tick = 6 / k;
+  const stroke = muted ? "stroke-primary/60" : "stroke-primary";
+  return (
+    <g pointerEvents="none">
+      {gap > 0 &&
+        [
+          [a, p],
+          [b, q],
+        ].map(([from, to], i) => (
+          <line
+            key={`ext-${i}`}
+            x1={from.x}
+            y1={from.y}
+            x2={to.x + (n?.x ?? 0) * tick}
+            y2={to.y + (n?.y ?? 0) * tick}
+            strokeWidth={0.75 / k}
+            className={stroke}
+          />
+        ))}
+      <line
+        x1={p.x}
+        y1={p.y}
+        x2={q.x}
+        y2={q.y}
+        strokeWidth={1.5 / k}
+        className={stroke}
+      />
+      {across &&
+        [p, q].map((end, i) => (
+          <line
+            key={i}
+            x1={end.x - across.x * tick}
+            y1={end.y - across.y * tick}
+            x2={end.x + across.x * tick}
+            y2={end.y + across.y * tick}
+            strokeWidth={1.5 / k}
+            className={stroke}
+          />
+        ))}
+      {label && n && (
+        <Label
+          k={k}
+          at={{
+            x: (p.x + q.x) / 2 + n.x * (14 / k),
+            y: (p.y + q.y) / 2 + n.y * (14 / k),
+          }}
+        >
+          {label}
+        </Label>
+      )}
+    </g>
+  );
+}
+
+/** The new wall being drawn, from the surface it leaves to where it ends. */
+export function WallGhost({
+  a,
+  b,
+  thickness,
+  k,
+}: {
+  a: Vec;
+  b: Vec;
+  thickness: number;
+  k: number;
+}) {
+  return (
+    <line
+      x1={a.x}
+      y1={a.y}
+      x2={b.x}
+      y2={b.y}
+      strokeWidth={Math.max(thickness, 2 / k)}
+      className="stroke-primary/35"
+      pointerEvents="none"
+    />
+  );
+}
+
+/**
+ * Where a new wall will sit after measuring along a face: its footprint
+ * starting at the mark, growing out of the face. Shows which side of the mark
+ * it takes.
+ */
+export function PartitionGhost({
+  mark,
+  farEdge,
+  out,
+  thickness,
+  k,
+}: {
+  mark: Vec;
+  farEdge: Vec;
+  out: Vec;
+  thickness: number;
+  k: number;
+}) {
+  const reach = Math.max(thickness * 4, 48 / k);
+  const tip = (p: Vec) => ({ x: p.x + out.x * reach, y: p.y + out.y * reach });
+  const label = {
+    x: (mark.x + farEdge.x) / 2 + out.x * (reach + 12 / k),
+    y: (mark.y + farEdge.y) / 2 + out.y * (reach + 12 / k),
+  };
+  return (
+    <g pointerEvents="none">
+      <polygon
+        points={[mark, farEdge, tip(farEdge), tip(mark)].map(pt).join(" ")}
+        strokeWidth={1.5 / k}
+        strokeDasharray={`${4 / k} ${3 / k}`}
+        className="fill-primary/25 stroke-primary"
+      />
+      <Label at={label} k={k}>
+        New wall
+      </Label>
+    </g>
   );
 }

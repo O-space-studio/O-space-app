@@ -15,7 +15,7 @@ import {
 import { Field, FieldLabel } from "@/lib/ui/field";
 import { Input } from "@/lib/ui/input";
 import { Item, ItemActions, ItemTitle } from "@/lib/ui/item";
-import { computeFaces, faceLength } from "../faces";
+import { SIDES, computeFaces, faceLength, facingOf } from "../faces";
 import { formatMetres, fromMetres, toMetres, wallLength } from "../geometry";
 import { isLocked } from "../ops";
 import type { Action } from "../state";
@@ -116,15 +116,21 @@ export function SelectionCard({
               ? formatMetres(toMetres(scale, wallLength(doc, wall)))
               : "Set the scale to measure"}
           </Row>
-          {scale && faces && (
-            <Row label="Each face">
-              {formatMetres(toMetres(scale, faceLength(doc, wall, faces.left)))}{" "}
-              ·{" "}
-              {formatMetres(
-                toMetres(scale, faceLength(doc, wall, faces.right)),
-              )}
-            </Row>
-          )}
+          {scale &&
+            faces &&
+            SIDES.map((side) => {
+              const facing = facingOf(doc, wall, side);
+              return (
+                <Row
+                  key={side}
+                  label={`${facing[0].toUpperCase()}${facing.slice(1)} face`}
+                >
+                  {formatMetres(
+                    toMetres(scale, faceLength(doc, wall, faces[side])),
+                  )}
+                </Row>
+              );
+            })}
           <Row label="Thickness">
             {scale
               ? `${Math.round(toMetres(scale, wall.thickness) * 1000)} mm`

@@ -1,5 +1,5 @@
-import type { Node, Scale, WallSideName } from "@/lib/schema";
-import type { WallFaces } from "./faces";
+import { AXIS_TOLERANCE, type Node, type Scale } from "@/lib/schema";
+import type { Side, WallFaces } from "./faces";
 import type { Doc, EditorOpening, EditorWall } from "./types";
 
 export interface Vec {
@@ -10,7 +10,7 @@ export interface Vec {
 /** Two points closer than this are the same point. */
 export const EPS = 1e-3;
 /** A wall within this many units of horizontal/vertical counts as axis-aligned. */
-export const AXIS_EPS = 0.5;
+export const AXIS_EPS = AXIS_TOLERANCE;
 
 export const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -103,7 +103,7 @@ export interface Snap {
   kind: "node" | "corner" | "wall" | "face" | "none";
   nodeId?: string;
   wallId?: string;
-  side?: WallSideName;
+  side?: Side;
 }
 
 function insideOpening(doc: Doc, wallId: string, along: number) {
@@ -131,9 +131,13 @@ export function snapPoint(
     from?: Vec | null;
     ortho?: boolean;
     faces?: Map<string, WallFaces>;
+    /** With `faces`: also snap to face corners (default on). */
+    corners?: boolean;
+    /** Also snap to wall centrelines (default on). */
+    centrelines?: boolean;
   } = {},
 ): Snap {
-  const { from, ortho, faces } = opts;
+  const { from, ortho, faces, corners = true, centrelines = true } = opts;
   let base = cursor;
   let axis: "h" | "v" | null = null;
   if (from && ortho) {
@@ -165,7 +169,7 @@ export function snapPoint(
     };
   }
 
-  if (faces && axis === null) {
+  if (faces && corners && axis === null) {
     let corner: Snap | null = null;
     let cornerDist = radius;
     for (const [wallId, f] of faces) {
@@ -195,7 +199,7 @@ export function snapPoint(
       }
     }
   }
-  for (const w of doc.walls) {
+  for (const w of centrelines ? doc.walls : []) {
     const a = nodes.get(w.from);
     const b = nodes.get(w.to);
     if (!a || !b) continue;

@@ -84,7 +84,7 @@ function splitWall(doc: Doc, wallId: string, p: Vec) {
       nodes: [...doc.nodes, { id: nodeId, x: proj.point.x, y: proj.point.y }],
       walls: [
         ...doc.walls.map((w) => (w.id === wallId ? { ...w, to: nodeId } : w)),
-        { ...wall, id: secondId, from: nodeId, sides: undefined },
+        { ...wall, id: secondId, from: nodeId },
       ],
       openings: doc.openings.map((o) =>
         o.wallId === wallId && o.offset >= at - EPS
@@ -147,12 +147,12 @@ export function addNode(doc: Doc, point: Vec): Op {
 export function addWall(
   doc: Doc,
   phase: Phase,
-  input: { from: Anchor; to: Anchor; thickness: number; ortho: boolean },
+  input: { from: Anchor; to: Anchor; thickness: number },
 ): Op {
-  const { from, to, thickness, ortho } = input;
+  const { from, to, thickness } = input;
   if (dist(from, to) < EPS) return fail("That wall is too short.");
-  if (ortho && !isAxisAligned(from, to)) {
-    return fail("Right angles are on: walls must be horizontal or vertical.");
+  if (!isAxisAligned(from, to)) {
+    return fail("Walls run north–south or east–west only.");
   }
 
   const first = resolveAnchor(doc, from);
@@ -216,17 +216,11 @@ export function deleteWall(doc: Doc, phase: Phase, id: string): Op {
 }
 
 /**
- * Where a node may go. With right angles on, a wall that was horizontal or
- * vertical must stay so, which pins the matching coordinate to its other end.
- * (A corner joins both, so it can't move at all.)
+ * Where a node may go. Its walls must stay north–south or east–west, which
+ * pins the matching coordinate to each wall's other end. (A corner joins
+ * both, so it can't move at all.)
  */
-export function constrainNodeMove(
-  doc: Doc,
-  nodeId: string,
-  p: Vec,
-  ortho: boolean,
-): Vec {
-  if (!ortho) return p;
+export function constrainNodeMove(doc: Doc, nodeId: string, p: Vec): Vec {
   const nodes = nodeMap(doc);
   const out = { ...p };
   for (const w of doc.walls) {
@@ -240,18 +234,12 @@ export function constrainNodeMove(
   return out;
 }
 
-export function moveNode(
-  doc: Doc,
-  phase: Phase,
-  id: string,
-  p: Vec,
-  ortho: boolean,
-): Op {
+export function moveNode(doc: Doc, phase: Phase, id: string, p: Vec): Op {
   const touching = doc.walls.filter((w) => w.from === id || w.to === id);
   if (touching.some((w) => isLocked(phase, w.origin))) {
     return fail("Walls from the floor plan are frozen and can't be moved.");
   }
-  const target = constrainNodeMove(doc, id, p, ortho);
+  const target = constrainNodeMove(doc, id, p);
   const moved: Doc = {
     ...doc,
     nodes: doc.nodes.map((n) => (n.id === id ? { ...n, ...target } : n)),

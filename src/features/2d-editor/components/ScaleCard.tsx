@@ -62,7 +62,7 @@ export function ScaleCard({
           a: ruler.a,
           b: ruler.b,
           lengthM: value,
-          ...(line ?? {}),
+          ...(line ? { along: line.along } : {}),
         },
       },
     });

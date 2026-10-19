@@ -13,13 +13,15 @@ import {
   CardTitle,
 } from "@/lib/ui/card";
 import { TooltipProvider } from "@/lib/ui/tooltip";
-import type { Vec } from "../geometry";
-import { addNode, deleteOpening, deleteWall } from "../ops";
+import { computeFaces } from "../faces";
+import { deleteOpening, deleteWall } from "../ops";
+import { placeFromMeasurement } from "../partition";
 import { parseEditorFile, type EditorFile } from "../schema";
 import { SAMPLES } from "../samples";
 import { docToLayout, initialState, reducer } from "../state";
 import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
 import { EditorCanvas, type CanvasHandle } from "./EditorCanvas";
+import { LengthBox } from "./LengthBox";
 import { MeasureCard } from "./MeasureCard";
 import { SelectionCard } from "./SelectionCard";
 import { SidePanel } from "./SidePanel";
@@ -27,7 +29,6 @@ import { Toolbar } from "./Toolbar";
 import { ToolPalette } from "./ToolPalette";
 
 const INITIAL_SETTINGS: Settings = {
-  ortho: true,
   showDimensions: false,
   thickness: 8,
   showUnderlay: true,
@@ -49,8 +50,8 @@ function hintFor(tool: Tool, drawing: boolean, scaleKnown: boolean) {
       return "Click to select. Drag a point or a door/window to move it. Drag empty space to pan, scroll to zoom.";
     case "wall":
       return drawing
-        ? "Click to place the next point. Ending on a wall or point finishes the line. Esc to stop."
-        : "Click to start a wall. It snaps to points and walls.";
+        ? "Click where the wall ends, or type its length. Lengths are measured from the wall surface it starts on. Ending on a wall finishes; Esc to stop."
+        : "Click the wall surface a new wall should come out of (it lights up), or a point. Walls run north–south or east–west.";
     case "node":
       return "Click on a wall to drop a point there. The wall is split in two, so you can start a new wall from it.";
     case "door":
@@ -58,7 +59,7 @@ function hintFor(tool: Tool, drawing: boolean, scaleKnown: boolean) {
       return "Hover a wall and click to place. Only walls you drew can take new openings.";
     case "measure":
       return scaleKnown
-        ? "Click two points to measure, then drop a point at either end."
+        ? "Click two points to measure. Points snap to wall surfaces and corners; the lit-up surface is the one you are measuring along."
         : "Set the scale to measure.";
     case "calibrate":
       return "Click two points a known distance apart, then type the real length in the panel.";
@@ -84,13 +85,46 @@ export function Editor2D() {
   const [ruler, setRuler] = useState<Ruler | null>(null);
   const [drawFrom, setDrawFrom] = useState<Anchor | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Which side of a measured mark a new wall goes; reset with each measurement.
+  const [flipped, setFlipped] = useState(false);
   const canvas = useRef<CanvasHandle>(null);
+  const lengthInput = useRef<HTMLInputElement>(null);
   const jsonInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const planInput = useRef<HTMLInputElement>(null);
 
   const { doc, phase } = state;
   const message = state.error ?? notice;
+
+  const updateRuler = (next: Ruler | null) => {
+    setRuler(next);
+    setFlipped(false);
+  };
+
+  const placement =
+    tool === "measure" && ruler?.b
+      ? placeFromMeasurement(
+          doc,
+          computeFaces(doc),
+          ruler,
+          settings.thickness,
+          flipped,
+        )
+      : null;
+
+  // A card shows in the bottom-right corner while measuring or typing a length.
+  const bottomCard =
+    (tool === "measure" && !!ruler?.b) ||
+    (tool === "wall" && !!drawFrom && !!doc.scale);
+
+  /** Switch to drawing a wall that starts where the measurement put it. */
+  const startWallFromMeasurement = () => {
+    if (!placement) return;
+    setTool("wall");
+    updateRuler(null);
+    setDrawFrom({ x: placement.anchor.x, y: placement.anchor.y });
+    setNotice(null);
+  };
 
   const selectTool = useCallback(
     (next: Tool) => {
@@ -180,18 +214,6 @@ export function Editor2D() {
     reader.readAsDataURL(file);
   };
 
-  const dropPoint = (p: Vec) => {
-    const op = addNode(doc, p);
-    if (!op.ok) {
-      setNotice(op.error);
-      return;
-    }
-    dispatch({ type: "add-node", x: p.x, y: p.y });
-    const created = op.doc.nodes.at(-1);
-    if (created) setSelection({ kind: "node", id: created.id });
-    setRuler(null);
-  };
-
   const exportLayout = () => {
     try {
       download(
@@ -241,12 +263,17 @@ export function Editor2D() {
         setNotice(null);
         dispatch({ type: "dismiss-error" });
         if (drawFrom) setDrawFrom(null);
-        else if (ruler) setRuler(null);
+        else if (ruler) updateRuler(null);
         else setSelection(null);
       } else if (key === "enter") {
         setDrawFrom(null);
       } else if (key === "delete" || key === "backspace") {
         deleteSelected();
+      } else if (tool === "wall" && drawFrom && /^[0-9.]$/.test(key)) {
+        // Typing a number while drawing goes straight into the length box.
+        lengthInput.current?.focus();
+      } else if (key === "x" && placement) {
+        setFlipped((f) => !f);
       } else if (key === "f") {
         canvas.current?.fit();
       } else if (TOOL_KEYS[key]) {
@@ -288,9 +315,10 @@ export function Editor2D() {
               selection={selection}
               onSelect={setSelection}
               ruler={ruler}
-              onRuler={setRuler}
+              onRuler={updateRuler}
               drawFrom={drawFrom}
               onDrawFrom={setDrawFrom}
+              partition={placement}
               onNotice={setNotice}
             />
 
@@ -369,14 +397,32 @@ export function Editor2D() {
                 <MeasureCard
                   doc={doc}
                   ruler={ruler}
-                  onDrop={dropPoint}
-                  onClear={() => setRuler(null)}
+                  placement={placement}
+                  onFlip={() => setFlipped((f) => !f)}
+                  onStartWall={startWallFromMeasurement}
+                  onClear={() => updateRuler(null)}
+                />
+              </div>
+            )}
+
+            {tool === "wall" && drawFrom && doc.scale && (
+              <div className="absolute right-3 bottom-3">
+                <LengthBox
+                  inputRef={lengthInput}
+                  onPlace={(m) => {
+                    const problem = canvas.current?.placeWall(m) ?? null;
+                    // Back to the canvas, ready for the next wall in the chain.
+                    if (!problem) lengthInput.current?.blur();
+                    return problem;
+                  }}
                 />
               </div>
             )}
 
             {phase !== "empty" && (
-              <p className="pointer-events-none absolute bottom-3 left-3 max-w-[70%] rounded-md bg-background/85 px-2.5 py-1.5 text-xs text-muted-foreground ring-1 ring-foreground/10">
+              <p
+                className={`pointer-events-none absolute bottom-3 left-3 rounded-md bg-background/85 px-2.5 py-1.5 text-xs text-muted-foreground ring-1 ring-foreground/10 ${bottomCard ? "max-w-[calc(100%-20rem)]" : "max-w-[70%]"}`}
+              >
                 {hintFor(tool, !!drawFrom, !!doc.scale)}
               </p>
             )}
@@ -393,7 +439,7 @@ export function Editor2D() {
               onTool={selectTool}
               onSettings={(change) => setSettings((s) => ({ ...s, ...change }))}
               onSelect={setSelection}
-              onRuler={setRuler}
+              onRuler={updateRuler}
             />
           </aside>
         </div>

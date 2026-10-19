@@ -1,35 +1,41 @@
 "use client";
 
-import { CircleDot, X } from "lucide-react";
+import { ArrowLeftRight, PenLine, X } from "lucide-react";
 import { Button } from "@/lib/ui/button";
 import { Card, CardContent } from "@/lib/ui/card";
-import { dist, formatMetres, toMetres, type Vec } from "../geometry";
+import { Kbd } from "@/lib/ui/kbd";
 import { computeFaces, describeLine, lineThrough } from "../faces";
-import { addNode } from "../ops";
+import { dist, formatMetres, toMetres } from "../geometry";
+import type { Placement } from "../partition";
 import type { Doc, Ruler } from "../types";
 
-/** The result of a measurement, with a way to drop points where it started or ended. */
+/**
+ * The result of a measurement. When it ran along a wall face, a new wall can
+ * be started from it: its near face goes exactly at the end of the
+ * measurement, so the measured length is the clear room size.
+ */
 export function MeasureCard({
   doc,
   ruler,
-  onDrop,
+  placement,
+  onFlip,
+  onStartWall,
   onClear,
 }: {
   doc: Doc;
   ruler: Ruler;
-  onDrop: (p: Vec) => void;
+  placement: Placement | null;
+  onFlip: () => void;
+  onStartWall: () => void;
   onClear: () => void;
 }) {
   const { a, b } = ruler;
   if (!b || !doc.scale) return null;
-
-  const ends: { label: string; at: Vec }[] = [
-    { label: "Add point at start", at: a },
-    { label: "Add point at end", at: b },
-  ];
+  const line = lineThrough(doc, computeFaces(doc), a, b);
+  const onFace = !!line && line.along !== "centre";
 
   return (
-    <Card className="w-64 gap-2 py-3 shadow-sm">
+    <Card className="w-72 gap-2 py-3 shadow-sm">
       <CardContent className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <span className="text-sm text-muted-foreground">Distance</span>
@@ -45,21 +51,39 @@ export function MeasureCard({
             </Button>
           </span>
         </div>
-        <p className="text-xs text-muted-foreground">
-          {describeLine(lineThrough(doc, computeFaces(doc), a, b))}
-        </p>
-        {ends.map(({ label, at }) => (
-          <Button
-            key={label}
-            variant="outline"
-            size="sm"
-            disabled={!addNode(doc, at).ok}
-            onClick={() => onDrop(at)}
-          >
-            <CircleDot />
-            {label}
-          </Button>
-        ))}
+        <p className="text-xs text-muted-foreground">{describeLine(line)}.</p>
+
+        {placement ? (
+          <>
+            <p className="text-xs text-muted-foreground">
+              A new wall here would start with its near face at the end of this
+              measurement (shown dashed), so the space you measured stays
+              exactly this size.
+            </p>
+            <div className="flex gap-2">
+              <Button size="sm" className="flex-1" onClick={onStartWall}>
+                <PenLine />
+                Start a wall here
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onFlip}
+                aria-label="Put the wall on the other side of the mark"
+              >
+                <ArrowLeftRight />
+                <Kbd>X</Kbd>
+              </Button>
+            </div>
+          </>
+        ) : (
+          onFace && (
+            <p className="text-xs text-muted-foreground">
+              A wall can&apos;t start here: it would run off the end of the wall
+              or into a door or window.
+            </p>
+          )
+        )}
       </CardContent>
     </Card>
   );

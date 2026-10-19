@@ -65,18 +65,6 @@ export function SettingsCard({
       <CardContent>
         <FieldGroup className="gap-4">
           <Setting
-            id="ortho"
-            label="Right angles"
-            hint="Walls snap to horizontal or vertical"
-          >
-            <Switch
-              id="ortho"
-              checked={settings.ortho}
-              onCheckedChange={(ortho) => onSettings({ ortho })}
-            />
-          </Setting>
-
-          <Setting
             id="dims"
             label="Show lengths"
             hint={scale ? "Label every wall" : "Needs the scale"}

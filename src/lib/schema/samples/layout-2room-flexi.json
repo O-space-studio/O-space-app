@@ -119,37 +119,7 @@
       "from": "n4",
       "to": "n5",
       "thickness": 14,
-      "origin": "imported",
-      "sides": {
-        "right": {
-          "finishedAgainst": {
-            "lengthM": 3.649,
-            "heightM": 2.6,
-            "openings": []
-          },
-          "needsRedo": false,
-          "finishes": [
-            {
-              "id": "f1",
-              "material": "HUE-1-1",
-              "thicknessMm": 2,
-              "from": 0,
-              "to": 2,
-              "bottom": 0,
-              "top": 2.6
-            },
-            {
-              "id": "f2",
-              "material": "TOUCH-03",
-              "thicknessMm": 12,
-              "from": 2,
-              "to": 3.649,
-              "bottom": 0.9,
-              "top": 2.1
-            }
-          ]
-        }
-      }
+      "origin": "imported"
     },
     {
       "id": "w5",
@@ -296,6 +266,67 @@
       "offset": 62,
       "width": 42,
       "origin": "imported"
+    }
+  ],
+  "surfaces": [
+    {
+      "id": "s1",
+      "runs": "north-south",
+      "at": 583,
+      "from": 512,
+      "to": 698,
+      "facing": "west",
+      "finishedAgainst": {
+        "lengthM": 3.649,
+        "heightM": 2.6,
+        "openings": []
+      },
+      "needsRedo": false,
+      "finishes": [
+        {
+          "id": "f1",
+          "material": "HUE-1-1",
+          "thicknessMm": 2,
+          "from": 0,
+          "to": 2,
+          "bottom": 0,
+          "top": 2.6
+        },
+        {
+          "id": "f2",
+          "material": "TOUCH-03",
+          "thicknessMm": 12,
+          "from": 2,
+          "to": 3.649,
+          "bottom": 0.9,
+          "top": 2.1
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "runs": "east-west",
+      "at": 754,
+      "from": 291,
+      "to": 447,
+      "facing": "south",
+      "finishedAgainst": {
+        "lengthM": 3.061,
+        "heightM": 2.6,
+        "openings": []
+      },
+      "needsRedo": false,
+      "finishes": [
+        {
+          "id": "f3",
+          "material": "TOUCH-03",
+          "thicknessMm": 12,
+          "from": 0.5,
+          "to": 2,
+          "bottom": 0.9,
+          "top": 2.1
+        }
+      ]
     }
   ]
 }

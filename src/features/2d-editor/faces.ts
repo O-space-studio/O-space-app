@@ -1,5 +1,14 @@
-import type { FaceSnapshot, WallSideName } from "@/lib/schema";
-import { EPS, dist, nodeMap, openingsOn, toMetres, type Vec } from "./geometry";
+import type { FaceSnapshot, Facing, Surface } from "@/lib/schema";
+import {
+  AXIS_EPS,
+  EPS,
+  dist,
+  nodeMap,
+  openingsOn,
+  projectOnSegment,
+  toMetres,
+  type Vec,
+} from "./geometry";
 import type { Doc, EditorWall } from "./types";
 
 /**
@@ -11,10 +20,17 @@ import type { Doc, EditorWall } from "./types";
  * faces meet. One rule covers free ends, L corners, T junctions and crossings.
  * Very sharp angles would make a long spike, so past MITRE_LIMIT the corner is
  * cut flat instead.
+ *
+ * Internally a face is the "left" or "right" one relative to the wall's
+ * from → to direction. Nothing outside this file should care: everything
+ * user-facing or saved names faces by compass direction (`facingOf`).
  */
 
 /** Corners further than this many half-thicknesses from the node are bevelled. */
 const MITRE_LIMIT = 4;
+
+export type Side = "left" | "right";
+export const SIDES: Side[] = ["left", "right"];
 
 /** One face of a wall, running in the wall's from → to direction. */
 export interface Face {
@@ -30,12 +46,13 @@ export interface WallFaces {
 }
 
 const add = (a: Vec, b: Vec) => ({ x: a.x + b.x, y: a.y + b.y });
+const sub = (a: Vec, b: Vec) => ({ x: a.x - b.x, y: a.y - b.y });
 const scale = (a: Vec, k: number) => ({ x: a.x * k, y: a.y * k });
 const cross = (a: Vec, b: Vec) => a.x * b.y - a.y * b.x;
 const dot = (a: Vec, b: Vec) => a.x * b.x + a.y * b.y;
 
-/** Unit direction of a wall from its `from` node to its `to` node. */
-function direction(a: Vec, b: Vec): Vec {
+/** Unit direction from `a` to `b`. */
+export function direction(a: Vec, b: Vec): Vec {
   const len = dist(a, b);
   return { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
 }
@@ -50,7 +67,7 @@ export const leftNormal = (u: Vec): Vec => ({ x: u.y, y: -u.x });
 function intersect(p1: Vec, d1: Vec, p2: Vec, d2: Vec): Vec | null {
   const c = cross(d1, d2);
   if (Math.abs(c) < 1e-9) return null;
-  const s = cross({ x: p2.x - p1.x, y: p2.y - p1.y }, d2) / c;
+  const s = cross(sub(p2, p1), d2) / c;
   return add(p1, scale(d1, s));
 }
 
@@ -142,52 +159,240 @@ export function computeFaces(
   return result;
 }
 
-/** Length of a face along its wall. */
-export function faceLength(doc: Doc, wall: EditorWall, face: Face) {
+function wallDirection(doc: Doc, wall: EditorWall) {
   const nodes = nodeMap(doc);
   const a = nodes.get(wall.from);
   const b = nodes.get(wall.to);
-  if (!a || !b) return 0;
-  const u = direction(a, b);
-  return Math.max(
-    0,
-    dot({ x: face.end.x - face.start.x, y: face.end.y - face.start.y }, u),
+  return a && b && dist(a, b) >= EPS ? { a, b, u: direction(a, b) } : null;
+}
+
+/** Which way one face of a wall looks on the drawing. */
+export function facingOf(doc: Doc, wall: EditorWall, side: Side): Facing {
+  const geo = wallDirection(doc, wall);
+  const left = geo ? leftNormal(geo.u) : { x: 0, y: -1 };
+  const n = side === "left" ? left : scale(left, -1);
+  if (Math.abs(n.y) >= Math.abs(n.x)) return n.y < 0 ? "north" : "south";
+  return n.x < 0 ? "west" : "east";
+}
+
+/** The unit direction a face looks in, on the drawing (+y is south). */
+export function facingVector(facing: Facing): Vec {
+  return {
+    north: { x: 0, y: -1 },
+    south: { x: 0, y: 1 },
+    east: { x: 1, y: 0 },
+    west: { x: -1, y: 0 },
+  }[facing];
+}
+
+/** Length of a face along its wall. */
+export function faceLength(doc: Doc, wall: EditorWall, face: Face) {
+  const geo = wallDirection(doc, wall);
+  return geo ? Math.max(0, dot(sub(face.end, face.start), geo.u)) : 0;
+}
+
+const onSegment = (p: Vec, s: Vec, e: Vec) => {
+  const len = dist(s, e);
+  if (len < EPS) return dist(p, s) < 0.01;
+  const u = direction(s, e);
+  const t = dot(sub(p, s), u);
+  return Math.abs(cross(u, sub(p, s))) < 0.01 && t > -0.01 && t < len + 0.01;
+};
+
+/** The wall face a point lies on, if any. */
+export function faceAt(doc: Doc, faces: Map<string, WallFaces>, p: Vec) {
+  for (const w of doc.walls) {
+    const f = faces.get(w.id);
+    if (!f) continue;
+    for (const side of SIDES) {
+      if (onSegment(p, f[side].start, f[side].end)) {
+        return { wall: w, side, face: f[side], facing: facingOf(doc, w, side) };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Which line of which wall both points lie on: one of its faces (by compass
+ * direction) or its centreline. Used to say what a measurement ran along.
+ */
+export function lineThrough(
+  doc: Doc,
+  faces: Map<string, WallFaces>,
+  p: Vec,
+  q: Vec,
+): { wall: EditorWall; side?: Side; along: Facing | "centre" } | null {
+  for (const w of doc.walls) {
+    const f = faces.get(w.id);
+    const geo = wallDirection(doc, w);
+    if (!f || !geo) continue;
+    for (const side of SIDES) {
+      const { start, end } = f[side];
+      if (onSegment(p, start, end) && onSegment(q, start, end)) {
+        return { wall: w, side, along: facingOf(doc, w, side) };
+      }
+    }
+    if (onSegment(p, geo.a, geo.b) && onSegment(q, geo.a, geo.b)) {
+      return { wall: w, along: "centre" };
+    }
+  }
+  return null;
+}
+
+/** Plain-language description of what a measurement ran along. */
+export function describeLine(
+  line: { along?: Facing | "centre" } | null | undefined,
+) {
+  if (!line?.along) return "Between two points";
+  return line.along === "centre"
+    ? "Along the middle of a wall"
+    : `Along the ${line.along} face of a wall`;
+}
+
+/**
+ * How far a new wall leaving `p` in direction `d` travels inside existing
+ * walls before it comes out of a surface: half the thickness of the thickest
+ * wall it crosses there. Zero in open space or when carrying straight on from
+ * the end of a wall. Lengths users see are measured from that surface.
+ */
+export function exitOffset(doc: Doc, p: Vec, d: Vec) {
+  const nodes = nodeMap(doc);
+  let offset = 0;
+  for (const w of doc.walls) {
+    const a = nodes.get(w.from);
+    const b = nodes.get(w.to);
+    if (!a || !b || dist(a, b) < EPS) continue;
+    if (projectOnSegment(p, a, b).distance > EPS) continue;
+    const across = Math.abs(dot(direction(a, b), d)) < 0.5;
+    if (across) offset = Math.max(offset, w.thickness / 2);
+  }
+  return offset;
+}
+
+// ---------------------------------------------------------------- surfaces
+
+/**
+ * A straight stretch of wall face, made of one or more faces that meet end to
+ * end. Same coordinates as a saved `Surface`, plus which faces it is made of.
+ */
+export interface SurfaceGeo {
+  runs: Surface["runs"];
+  at: number;
+  from: number;
+  to: number;
+  facing: Facing;
+  parts: { wall: EditorWall; side: Side }[];
+}
+
+/** Coordinates closer than this, in drawing units, are the same. */
+const SAME_UNITS = 0.01;
+
+/**
+ * Every surface in the layout. Two faces join when they lie on the same line,
+ * face the same way, and one ends exactly where the next begins. Where another
+ * wall attaches on that side, its thickness leaves a gap, so they don't.
+ */
+export function computeSurfaces(
+  doc: Doc,
+  faces: Map<string, WallFaces>,
+): SurfaceGeo[] {
+  const pieces: SurfaceGeo[] = [];
+  for (const w of doc.walls) {
+    const f = faces.get(w.id);
+    const geo = wallDirection(doc, w);
+    if (!f || !geo) continue;
+    const runs: Surface["runs"] =
+      Math.abs(geo.a.y - geo.b.y) <= AXIS_EPS ? "east-west" : "north-south";
+    for (const side of SIDES) {
+      const { start, end } = f[side];
+      const [along, across] = runs === "east-west" ? ["x", "y"] : ["y", "x"];
+      const lo = Math.min(start[along as "x"], end[along as "x"]);
+      const hi = Math.max(start[along as "x"], end[along as "x"]);
+      if (hi - lo < EPS) continue;
+      pieces.push({
+        runs,
+        at: (start[across as "y"] + end[across as "y"]) / 2,
+        from: lo,
+        to: hi,
+        facing: facingOf(doc, w, side),
+        parts: [{ wall: w, side }],
+      });
+    }
+  }
+
+  const key = (s: SurfaceGeo) => `${s.runs}|${s.facing}`;
+  pieces.sort(
+    (p, q) => key(p).localeCompare(key(q)) || p.at - q.at || p.from - q.from,
+  );
+  const merged: SurfaceGeo[] = [];
+  for (const piece of pieces) {
+    const last = merged.at(-1);
+    if (
+      last &&
+      key(last) === key(piece) &&
+      Math.abs(last.at - piece.at) < SAME_UNITS &&
+      Math.abs(last.to - piece.from) < SAME_UNITS
+    ) {
+      last.to = Math.max(last.to, piece.to);
+      last.parts.push(...piece.parts);
+    } else {
+      merged.push({ ...piece, parts: [...piece.parts] });
+    }
+  }
+  return merged;
+}
+
+/** The current surface at the same place as a saved one, if it still exists. */
+export function matchSurface(
+  saved: Pick<Surface, "runs" | "facing" | "at" | "from" | "to">,
+  surfaces: SurfaceGeo[],
+) {
+  return surfaces.find(
+    (s) =>
+      s.runs === saved.runs &&
+      s.facing === saved.facing &&
+      Math.abs(s.at - saved.at) < SAME_UNITS &&
+      Math.abs(s.from - saved.from) < SAME_UNITS &&
+      Math.abs(s.to - saved.to) < SAME_UNITS,
   );
 }
 
 /**
- * The face as finishes see it, in metres: its length, the room height, and
- * where each opening sits along it. Null without a scale or ceiling height,
- * since finishes can't be placed then.
+ * A surface as finishes see it, in metres: its length, the room height, and
+ * where each opening sits along it from its west or north end. Null without a
+ * scale or ceiling height, since finishes can't be placed then.
  */
-export function faceSnapshot(
+export function surfaceSnapshot(
   doc: Doc,
-  wall: EditorWall,
-  face: Face,
+  surface: SurfaceGeo,
 ): FaceSnapshot | null {
   if (!doc.scale || doc.ceilingHeightM === null) return null;
-  const nodes = nodeMap(doc);
-  const a = nodes.get(wall.from);
-  const b = nodes.get(wall.to);
-  if (!a || !b) return null;
-  const u = direction(a, b);
-  // How far along the centreline the face starts (negative on an outer corner).
-  const shift = dot({ x: face.start.x - a.x, y: face.start.y - a.y }, u);
   // Rounded to the millimetre so saved files stay readable.
   const m = (units: number) =>
     Math.round(toMetres(doc.scale!, units) * 1000) / 1000;
+  const along = surface.runs === "east-west" ? "x" : "y";
+  const openings = surface.parts.flatMap(({ wall }) => {
+    const geo = wallDirection(doc, wall);
+    if (!geo) return [];
+    return openingsOn(doc, wall.id).map((o) => {
+      const p = add(geo.a, scale(geo.u, o.offset))[along];
+      const q = add(geo.a, scale(geo.u, o.offset + o.width))[along];
+      return {
+        id: o.id,
+        from: m(Math.min(p, q) - surface.from),
+        to: m(Math.max(p, q) - surface.from),
+      };
+    });
+  });
   return {
-    lengthM: m(faceLength(doc, wall, face)),
+    lengthM: m(surface.to - surface.from),
     heightM: doc.ceilingHeightM,
-    openings: openingsOn(doc, wall.id).map((o) => ({
-      id: o.id,
-      from: m(o.offset - shift),
-      to: m(o.offset + o.width - shift),
-    })),
+    openings: openings.sort((p, q) => p.from - q.from),
   };
 }
 
-/** Faces closer than this, in metres, count as unchanged. */
+/** Surfaces closer than this, in metres, count as unchanged. */
 const SAME_M = 0.005;
 
 export function sameFace(a: FaceSnapshot, b: FaceSnapshot) {
@@ -203,64 +408,17 @@ export function sameFace(a: FaceSnapshot, b: FaceSnapshot) {
   );
 }
 
-/** Whether the finishes on one side of a wall no longer match their face. */
-export function needsRedo(
-  doc: Doc,
-  wall: EditorWall,
-  side: WallSideName,
-  faces: Map<string, WallFaces>,
-) {
-  const stored = wall.sides?.[side];
-  if (!stored || stored.finishes.length === 0) return false;
-  const face = faces.get(wall.id)?.[side];
-  const now = face && faceSnapshot(doc, wall, face);
-  return !now || !sameFace(now, stored.finishedAgainst);
-}
-
 /**
- * Which line of which wall both points lie on: one of its faces or its
- * centreline. Used to record what a scale measurement referred to.
+ * Whether a saved surface's finishes need redoing: the surface is gone (it was
+ * cut, shortened or extended), or it has changed since they were placed.
  */
-export function lineThrough(
+export function surfaceNeedsRedo(
   doc: Doc,
-  faces: Map<string, WallFaces>,
-  p: Vec,
-  q: Vec,
-): { wallId: string; along: WallSideName | "centre" } | null {
-  const nodes = nodeMap(doc);
-  const onSegment = (x: Vec, s: Vec, e: Vec) => {
-    const len = dist(s, e);
-    if (len < EPS) return false;
-    const u = direction(s, e);
-    const t = dot({ x: x.x - s.x, y: x.y - s.y }, u);
-    const off = Math.abs(cross(u, { x: x.x - s.x, y: x.y - s.y }));
-    return off < 0.01 && t > -0.01 && t < len + 0.01;
-  };
-  for (const w of doc.walls) {
-    const f = faces.get(w.id);
-    const a = nodes.get(w.from);
-    const b = nodes.get(w.to);
-    if (!f || !a || !b) continue;
-    const lines: [WallSideName | "centre", Vec, Vec][] = [
-      ["left", f.left.start, f.left.end],
-      ["right", f.right.start, f.right.end],
-      ["centre", a, b],
-    ];
-    for (const [along, s, e] of lines) {
-      if (onSegment(p, s, e) && onSegment(q, s, e)) {
-        return { wallId: w.id, along };
-      }
-    }
-  }
-  return null;
-}
-
-/** Plain-language description of what a measurement ran along. */
-export function describeLine(
-  line: { along?: WallSideName | "centre" } | null | undefined,
+  saved: Surface,
+  surfaces: SurfaceGeo[],
 ) {
-  if (!line?.along) return "Between two points";
-  return line.along === "centre"
-    ? "Along the middle of a wall"
-    : "Along one face of a wall";
+  if (saved.finishes.length === 0) return false;
+  const now = matchSurface(saved, surfaces);
+  const snapshot = now && surfaceSnapshot(doc, now);
+  return !snapshot || !sameFace(snapshot, saved.finishedAgainst);
 }
