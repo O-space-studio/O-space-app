@@ -11,6 +11,7 @@ import {
   addOpening,
   addNode,
   addWall,
+  deleteNode,
   deleteOpening,
   deleteWall,
   moveNode,
@@ -77,7 +78,7 @@ export type Action =
   | { type: "set-opening-width"; id: string; width: number }
   | { type: "move-node"; id: string; x: number; y: number }
   | { type: "slide-wall"; id: string; shift: number }
-  | { type: "delete"; kind: "wall" | "opening"; id: string }
+  | { type: "delete"; kind: "wall" | "opening" | "node"; id: string }
   | { type: "set-scale"; scale: Scale | null }
   | { type: "set-height"; metres: number | null }
   | { type: "set-underlay"; underlay: Underlay | undefined }
@@ -289,7 +290,9 @@ export function reducer(state: EditorState, action: Action): EditorState {
         state,
         action.kind === "wall"
           ? deleteWall(doc, phase, action.id)
-          : deleteOpening(doc, phase, action.id),
+          : action.kind === "node"
+            ? deleteNode(doc, phase, action.id)
+            : deleteOpening(doc, phase, action.id),
       );
     case "set-scale":
       return commit(state, {

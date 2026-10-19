@@ -14,7 +14,7 @@ import {
 } from "@/lib/ui/card";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { computeFaces } from "../faces";
-import { deleteOpening, deleteWall } from "../ops";
+import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
 import { parseEditorFile, type EditorFile } from "../schema";
 import { SAMPLES } from "../samples";
@@ -226,11 +226,13 @@ export function Editor2D() {
   };
 
   const deleteSelected = () => {
-    if (!selection || selection.kind === "node") return;
+    if (!selection) return;
     const op =
       selection.kind === "wall"
         ? deleteWall(doc, phase, selection.id)
-        : deleteOpening(doc, phase, selection.id);
+        : selection.kind === "node"
+          ? deleteNode(doc, phase, selection.id)
+          : deleteOpening(doc, phase, selection.id);
     if (!op.ok) {
       setNotice(op.error);
       return;

@@ -200,6 +200,110 @@ function prune(doc: Doc): Doc {
   return { ...doc, nodes: doc.nodes.filter((n) => used.has(n.id)) };
 }
 
+/** What kind of point a node is, from the walls that meet there. */
+export function nodeRole(
+  doc: Doc,
+  id: string,
+): "loose" | "end" | "split" | "corner" | "junction" {
+  const nodes = nodeMap(doc);
+  const node = nodes.get(id);
+  const touching = doc.walls.filter((w) => w.from === id || w.to === id);
+  if (!node || touching.length === 0) return "loose";
+  if (touching.length === 1) return "end";
+  if (touching.length > 2) return "junction";
+  const [p, q] = touching.map((w) => nodes.get(w.from === id ? w.to : w.from));
+  if (!p || !q) return "corner";
+  const d1 = { x: p.x - node.x, y: p.y - node.y };
+  const d2 = { x: q.x - node.x, y: q.y - node.y };
+  const straight =
+    Math.abs(d1.x * d2.y - d1.y * d2.x) <= AXIS_EPS * Math.hypot(d1.x, d1.y) &&
+    d1.x * d2.x + d1.y * d2.y < 0;
+  return straight ? "split" : "corner";
+}
+
+/**
+ * Remove a point. Only a point partway along a straight wall can go: the two
+ * pieces either side join back into one wall, keeping its doors and windows
+ * where they are, so nothing visible changes. Anything else would change the
+ * walls' shape, so it's refused with what to do instead.
+ */
+export function deleteNode(doc: Doc, phase: Phase, id: string): Op {
+  const role = nodeRole(doc, id);
+  if (role === "loose") {
+    return ok({ ...doc, nodes: doc.nodes.filter((n) => n.id !== id) });
+  }
+  if (role === "end") {
+    return fail("This is the end of a wall. Delete the wall instead.");
+  }
+  if (role === "junction") {
+    return fail(
+      "Several walls meet here. Delete the walls attached here first, until only a straight wall passes through.",
+    );
+  }
+  if (role === "corner") {
+    return fail(
+      "Walls turn a corner here, so removing the point would change their shape.",
+    );
+  }
+
+  const [a, b] = doc.walls.filter((w) => w.from === id || w.to === id);
+  if (Math.abs(a.thickness - b.thickness) > EPS) {
+    return fail(
+      "The walls either side are different thicknesses, so they can't join into one.",
+    );
+  }
+  if (a.origin !== b.origin) {
+    return fail(
+      "One side is from the floor plan and the other is yours, so they can't join into one.",
+    );
+  }
+  // Joining two frozen halves gives back the same wall, so it is allowed.
+
+  const nodes = nodeMap(doc);
+  const start = nodes.get(a.from === id ? a.to : a.from)!;
+  const end = nodes.get(b.from === id ? b.to : b.from)!;
+  const length = dist(start, end);
+  const u = { x: (end.x - start.x) / length, y: (end.y - start.y) / length };
+  const along = (p: Vec) => (p.x - start.x) * u.x + (p.y - start.y) * u.y;
+
+  // Re-measure each opening from the joined wall's start, from where it is now.
+  const reoffset = (o: EditorOpening): EditorOpening => {
+    const w = o.wallId === a.id ? a : b;
+    const from = nodes.get(w.from)!;
+    const to = nodes.get(w.to)!;
+    const len = dist(from, to);
+    const dir = { x: (to.x - from.x) / len, y: (to.y - from.y) / len };
+    const at = (t: number) => ({
+      x: from.x + dir.x * t,
+      y: from.y + dir.y * t,
+    });
+    const p = along(at(o.offset));
+    const q = along(at(o.offset + o.width));
+    return { ...o, wallId: a.id, offset: Math.min(p, q) };
+  };
+
+  const confidence =
+    a.confidence === undefined && b.confidence === undefined
+      ? undefined
+      : Math.min(a.confidence ?? 1, b.confidence ?? 1);
+  const joined: EditorWall = {
+    ...a,
+    from: start.id,
+    to: end.id,
+    ...(confidence === undefined ? {} : { confidence }),
+  };
+  return ok({
+    ...doc,
+    nodes: doc.nodes.filter((n) => n.id !== id),
+    walls: doc.walls
+      .filter((w) => w.id !== b.id)
+      .map((w) => (w.id === a.id ? joined : w)),
+    openings: doc.openings.map((o) =>
+      o.wallId === a.id || o.wallId === b.id ? reoffset(o) : o,
+    ),
+  });
+}
+
 export function deleteWall(doc: Doc, phase: Phase, id: string): Op {
   const wall = doc.walls.find((w) => w.id === id);
   if (!wall) return fail("That wall no longer exists.");

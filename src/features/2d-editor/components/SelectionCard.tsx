@@ -17,7 +17,7 @@ import { Input } from "@/lib/ui/input";
 import { Item, ItemActions, ItemTitle } from "@/lib/ui/item";
 import { SIDES, computeFaces, faceLength, facingOf } from "../faces";
 import { formatMetres, fromMetres, toMetres, wallLength } from "../geometry";
-import { isLocked } from "../ops";
+import { deleteNode, isLocked, nodeRole } from "../ops";
 import type { Action } from "../state";
 import type { Doc, Phase, Selection } from "../types";
 
@@ -85,7 +85,7 @@ export function SelectionCard({
     return null;
   }
 
-  const remove = (kind: "wall" | "opening", id: string) => {
+  const remove = (kind: "wall" | "opening" | "node", id: string) => {
     dispatch({ type: "delete", kind, id });
     onSelect(null);
   };
@@ -222,19 +222,48 @@ export function SelectionCard({
     );
   }
 
+  const role = nodeRole(doc, node!.id);
+  const removal = deleteNode(doc, phase, node!.id);
+  const about = {
+    loose: ["Loose point", "Not part of any wall."],
+    end: [
+      "End of a wall",
+      doc.walls.some(
+        (w) =>
+          (w.from === node!.id || w.to === node!.id) &&
+          isLocked(phase, w.origin),
+      )
+        ? "Part of the floor plan, which is frozen."
+        : "Drag it to make the wall longer or shorter.",
+    ],
+    split: [
+      "Point on a wall",
+      "Splits a straight wall in two. Delete it to join the wall back up.",
+    ],
+    corner: ["Corner", "Where two walls turn. Drag a wall to move it."],
+    junction: ["Junction", "Where several walls meet. Drag a wall to move it."],
+  }[role];
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Corner point</CardTitle>
-        <CardDescription>
-          Where walls meet. Drag it to move it, if its walls are yours.
-        </CardDescription>
+        <CardTitle>{about[0]}</CardTitle>
+        <CardDescription>{about[1]}</CardDescription>
       </CardHeader>
-      <CardContent>
-        <Row label="Position">
-          {node!.x.toFixed(0)}, {node!.y.toFixed(0)}
-        </Row>
-      </CardContent>
+      {!removal.ok && role !== "end" && (
+        <CardContent>
+          <p className="text-xs text-muted-foreground">{removal.error}</p>
+        </CardContent>
+      )}
+      <CardFooter>
+        <Button
+          variant="destructive"
+          size="sm"
+          disabled={!removal.ok}
+          onClick={() => remove("node", node!.id)}
+        >
+          <Trash2 /> Delete point
+        </Button>
+      </CardFooter>
     </Card>
   );
 }
