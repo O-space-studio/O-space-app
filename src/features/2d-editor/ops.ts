@@ -310,13 +310,19 @@ export function deleteWall(doc: Doc, phase: Phase, id: string): Op {
   if (isLocked(phase, wall.origin)) {
     return fail("Walls from the floor plan are frozen and can't be deleted.");
   }
-  return ok(
-    prune({
-      ...doc,
-      walls: doc.walls.filter((w) => w.id !== id),
-      openings: doc.openings.filter((o) => o.wallId !== id),
-    }),
-  );
+  let next = prune({
+    ...doc,
+    walls: doc.walls.filter((w) => w.id !== id),
+    openings: doc.openings.filter((o) => o.wallId !== id),
+  });
+  // Where the wall was attached partway along another wall, that wall was
+  // split for it. Join it back up, when that can be done cleanly.
+  for (const nodeId of [wall.from, wall.to]) {
+    if (nodeRole(next, nodeId) !== "split") continue;
+    const joined = deleteNode(next, phase, nodeId);
+    if (joined.ok) next = joined.doc;
+  }
+  return ok(next);
 }
 
 /**
