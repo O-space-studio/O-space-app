@@ -1,4 +1,6 @@
+import { faceLength, leftNormal, type Face, type WallFaces } from "../faces";
 import {
+  EPS,
   formatMetres,
   pointOnWall,
   solidSpans,
@@ -68,86 +70,74 @@ function Label({ at, k, children }: { at: Vec; k: number; children: string }) {
   );
 }
 
-/** The solid parts of a wall; doors and windows leave gaps. */
+/**
+ * A wall's filled shape, from its computed faces, so corners meet cleanly.
+ * Doors and windows cut gaps straight across it.
+ */
 export function WallShape({
   doc,
   wall,
+  faces,
   phase,
   k,
   highlight,
 }: {
   doc: Doc;
   wall: EditorWall;
+  faces: WallFaces | undefined;
   phase: Phase;
   k: number;
   highlight: "selected" | "hover" | null;
 }) {
   const geo = pointOnWall(doc, wall, 0);
-  if (!geo) return null;
+  if (!geo || !faces) return null;
   const { a, b, u, length } = geo;
-  const width = Math.max(wall.thickness, 1.5 / k);
   const tone = toneOf(phase, wall);
-  const at = (d: number) => ({ x: a.x + u.x * d, y: a.y + u.y * d });
+  const half = wall.thickness / 2;
+  const left = leftNormal(u);
+  const across = (d: number, sign: 1 | -1) => ({
+    x: a.x + u.x * d + left.x * half * sign,
+    y: a.y + u.y * d + left.y * half * sign,
+  });
+
+  // Each solid stretch keeps the mitred corners at the wall's own ends.
+  const pieces = solidSpans(doc, wall, length).map(([s0, s1]) => {
+    const atStart = s0 < EPS;
+    const atEnd = s1 > length - EPS;
+    return [
+      atStart ? faces.left.start : across(s0, 1),
+      atEnd ? faces.left.end : across(s1, 1),
+      ...(atEnd ? [b] : []),
+      atEnd ? faces.right.end : across(s1, -1),
+      atStart ? faces.right.start : across(s0, -1),
+      ...(atStart ? [a] : []),
+    ];
+  });
 
   return (
     <g>
       {highlight && (
-        <line
-          x1={a.x}
-          y1={a.y}
-          x2={b.x}
-          y2={b.y}
-          strokeWidth={width + 10 / k}
+        <polygon
+          points={faces.outline.map(pt).join(" ")}
+          strokeWidth={10 / k}
+          strokeLinejoin="round"
           className={
-            highlight === "selected" ? "stroke-primary/30" : "stroke-primary/15"
+            highlight === "selected"
+              ? "fill-primary/30 stroke-primary/30"
+              : "fill-primary/15 stroke-primary/15"
           }
         />
       )}
-      {solidSpans(doc, wall, length).map(([s0, s1]) => (
-        <line
-          key={s0}
-          x1={at(s0).x}
-          y1={at(s0).y}
-          x2={at(s1).x}
-          y2={at(s1).y}
-          strokeWidth={width}
-          className={STROKE[tone]}
+      {pieces.map((piece, i) => (
+        <polygon
+          key={i}
+          points={piece.map(pt).join(" ")}
+          strokeWidth={0.75 / k}
+          strokeLinejoin="round"
+          className={`${FILL[tone]} ${STROKE[tone]}`}
         />
       ))}
     </g>
-  );
-}
-
-/** Fills the notch where walls meet at a corner, so joints look solid. */
-export function Junctions({
-  doc,
-  phase,
-  k,
-}: {
-  doc: Doc;
-  phase: Phase;
-  k: number;
-}) {
-  return (
-    <>
-      {doc.nodes.map((n) => {
-        const touching = doc.walls.filter(
-          (w) => w.from === n.id || w.to === n.id,
-        );
-        if (touching.length === 0) return null;
-        const size = Math.max(...touching.map((w) => w.thickness), 1.5 / k);
-        return (
-          <rect
-            key={n.id}
-            x={n.x - size / 2}
-            y={n.y - size / 2}
-            width={size}
-            height={size}
-            className={FILL[toneOf(phase, touching[0])]}
-          />
-        );
-      })}
-    </>
   );
 }
 
@@ -250,39 +240,29 @@ export function OpeningShape({
   );
 }
 
-/** Length of each wall, shown only once the scale is known. */
-export function Dimensions({
-  doc,
-  k,
-  only,
-}: {
-  doc: Doc;
-  k: number;
-  only?: string;
-}) {
+/** Centreline length of every wall, shown only once the scale is known. */
+export function Dimensions({ doc, k }: { doc: Doc; k: number }) {
   if (!doc.scale) return null;
   const scale = doc.scale;
   return (
     <>
-      {doc.walls
-        .filter((w) => !only || w.id === only)
-        .map((w) => {
-          const geo = pointOnWall(doc, w, wallLength(doc, w) / 2);
-          if (!geo) return null;
-          const off = w.thickness / 2 + 11 / k;
-          return (
-            <Label
-              key={w.id}
-              k={k}
-              at={{
-                x: geo.point.x + geo.n.x * off,
-                y: geo.point.y + geo.n.y * off,
-              }}
-            >
-              {formatMetres(toMetres(scale, geo.length))}
-            </Label>
-          );
-        })}
+      {doc.walls.map((w) => {
+        const geo = pointOnWall(doc, w, wallLength(doc, w) / 2);
+        if (!geo) return null;
+        const off = w.thickness / 2 + 11 / k;
+        return (
+          <Label
+            key={w.id}
+            k={k}
+            at={{
+              x: geo.point.x + geo.n.x * off,
+              y: geo.point.y + geo.n.y * off,
+            }}
+          >
+            {formatMetres(toMetres(scale, geo.length))}
+          </Label>
+        );
+      })}
     </>
   );
 }
@@ -322,10 +302,10 @@ export function SnapMarker({
   k,
 }: {
   at: Vec;
-  kind: "node" | "wall" | "none";
+  kind: "node" | "corner" | "wall" | "face" | "none";
   k: number;
 }) {
-  return kind === "node" ? (
+  return kind === "node" || kind === "corner" ? (
     <circle
       cx={at.x}
       cy={at.y}
@@ -338,8 +318,8 @@ export function SnapMarker({
     <circle
       cx={at.x}
       cy={at.y}
-      r={(kind === "wall" ? 4.5 : 3) / k}
-      className={kind === "wall" ? "fill-primary" : "fill-primary/50"}
+      r={(kind === "none" ? 3 : 4.5) / k}
+      className={kind === "none" ? "fill-primary/50" : "fill-primary"}
     />
   );
 }
@@ -375,5 +355,58 @@ export function GuideLine({
         </Label>
       )}
     </g>
+  );
+}
+
+/** One face of a wall drawn as a strong line, to show which side is meant. */
+export function FaceHighlight({ face, k }: { face?: Face; k: number }) {
+  if (!face) return null;
+  return (
+    <line
+      x1={face.start.x}
+      y1={face.start.y}
+      x2={face.end.x}
+      y2={face.end.y}
+      strokeWidth={3 / k}
+      strokeLinecap="round"
+      className="stroke-primary"
+    />
+  );
+}
+
+/** The length of each face of one wall, written just outside that face. */
+export function FaceDimensions({
+  doc,
+  wallId,
+  faces,
+  k,
+}: {
+  doc: Doc;
+  wallId: string;
+  faces?: WallFaces;
+  k: number;
+}) {
+  const wall = doc.walls.find((w) => w.id === wallId);
+  const geo = wall && pointOnWall(doc, wall, 0);
+  if (!doc.scale || !wall || !faces || !geo) return null;
+  const scale = doc.scale;
+  const left = leftNormal(geo.u);
+  return (
+    <>
+      {(["left", "right"] as const).map((side) => {
+        const face = faces[side];
+        const sign = side === "left" ? 1 : -1;
+        const off = 11 / k;
+        const mid = {
+          x: (face.start.x + face.end.x) / 2 + left.x * off * sign,
+          y: (face.start.y + face.end.y) / 2 + left.y * off * sign,
+        };
+        return (
+          <Label key={side} at={mid} k={k}>
+            {formatMetres(toMetres(scale, faceLength(doc, wall, face)))}
+          </Label>
+        );
+      })}
+    </>
   );
 }

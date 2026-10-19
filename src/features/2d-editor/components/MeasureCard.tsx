@@ -4,6 +4,7 @@ import { CircleDot, X } from "lucide-react";
 import { Button } from "@/lib/ui/button";
 import { Card, CardContent } from "@/lib/ui/card";
 import { dist, formatMetres, toMetres, type Vec } from "../geometry";
+import { computeFaces, describeLine, lineThrough } from "../faces";
 import { addNode } from "../ops";
 import type { Doc, Ruler } from "../types";
 
@@ -44,6 +45,9 @@ export function MeasureCard({
             </Button>
           </span>
         </div>
+        <p className="text-xs text-muted-foreground">
+          {describeLine(lineThrough(doc, computeFaces(doc), a, b))}
+        </p>
         {ends.map(({ label, at }) => (
           <Button
             key={label}

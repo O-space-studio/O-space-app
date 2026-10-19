@@ -3,6 +3,7 @@
 import {
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -21,13 +22,15 @@ import {
   dist,
   type Vec,
 } from "../geometry";
+import { computeFaces } from "../faces";
 import { addNode, addOpening, addWall, isLocked, placeOpening } from "../ops";
 import type { Action, EditorState } from "../state";
 import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
 import {
   Dimensions,
+  FaceDimensions,
+  FaceHighlight,
   GuideLine,
-  Junctions,
   NodeDots,
   OpeningShape,
   SnapMarker,
@@ -83,6 +86,7 @@ export function EditorCanvas({
   ref,
 }: Props) {
   const { doc, phase } = state;
+  const faces = useMemo(() => computeFaces(doc), [doc]);
   const svgRef = useRef<SVGSVGElement>(null);
   const [initialBox] = useState(() => boundingBox(doc));
   const nav = useCanvasView(svgRef, initialBox);
@@ -123,6 +127,8 @@ export function EditorCanvas({
     snapPoint(doc, world, SNAP_PX / view.k, {
       from: tool === "wall" ? drawFrom : null,
       ortho: tool === "wall" && settings.ortho,
+      // Measuring can be taken along either face of a wall.
+      faces: tool === "measure" || tool === "calibrate" ? faces : undefined,
     });
 
   const openingTool = tool === "door" || tool === "window";
@@ -388,6 +394,7 @@ export function EditorCanvas({
             key={w.id}
             doc={doc}
             wall={w}
+            faces={faces.get(w.id)}
             phase={phase}
             k={k}
             highlight={
@@ -399,7 +406,6 @@ export function EditorCanvas({
             }
           />
         ))}
-        <Junctions doc={doc} phase={phase} k={k} />
         {doc.openings.map((o) => (
           <OpeningShape
             key={o.id}
@@ -422,11 +428,26 @@ export function EditorCanvas({
           selectedId={selection?.kind === "node" ? selection.id : undefined}
         />
 
-        {settings.showDimensions ? (
-          <Dimensions doc={doc} k={k} />
-        ) : (
-          selectedWall && <Dimensions doc={doc} k={k} only={selectedWall} />
+        {settings.showDimensions && <Dimensions doc={doc} k={k} />}
+        {selectedWall && (
+          <FaceDimensions
+            doc={doc}
+            wallId={selectedWall}
+            faces={faces.get(selectedWall)}
+            k={k}
+          />
         )}
+
+        {(tool === "measure" || tool === "calibrate") &&
+          !ruler &&
+          doc.scale?.reference && (
+            <GuideLine
+              a={doc.scale.reference.a}
+              b={doc.scale.reference.b}
+              k={k}
+              label={`Scale: ${formatMetres(doc.scale.reference.lengthM)}`}
+            />
+          )}
 
         {tool === "wall" && drawFrom && snap && (
           <GuideLine
@@ -465,6 +486,9 @@ export function EditorCanvas({
           </>
         )}
 
+        {marker?.kind === "face" && marker.wallId && marker.side && (
+          <FaceHighlight face={faces.get(marker.wallId)?.[marker.side]} k={k} />
+        )}
         {marker && <SnapMarker at={marker.point} kind={marker.kind} k={k} />}
         {drawFrom && tool === "wall" && (
           <SnapMarker at={drawFrom} kind="node" k={k} />

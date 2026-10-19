@@ -15,6 +15,7 @@ import {
 import { Field, FieldLabel } from "@/lib/ui/field";
 import { Input } from "@/lib/ui/input";
 import { Item, ItemActions, ItemTitle } from "@/lib/ui/item";
+import { computeFaces, faceLength } from "../faces";
 import { formatMetres, fromMetres, toMetres, wallLength } from "../geometry";
 import { isLocked } from "../ops";
 import type { Action } from "../state";
@@ -91,6 +92,7 @@ export function SelectionCard({
 
   if (wall) {
     const frozen = isLocked(phase, wall.origin);
+    const faces = computeFaces(doc).get(wall.id);
     return (
       <Card>
         <CardHeader>
@@ -109,11 +111,20 @@ export function SelectionCard({
           )}
         </CardHeader>
         <CardContent className="flex flex-col gap-1.5">
-          <Row label="Length">
+          <Row label="Length (middle)">
             {scale
               ? formatMetres(toMetres(scale, wallLength(doc, wall)))
               : "Set the scale to measure"}
           </Row>
+          {scale && faces && (
+            <Row label="Each face">
+              {formatMetres(toMetres(scale, faceLength(doc, wall, faces.left)))}{" "}
+              ·{" "}
+              {formatMetres(
+                toMetres(scale, faceLength(doc, wall, faces.right)),
+              )}
+            </Row>
+          )}
           <Row label="Thickness">
             {scale
               ? `${Math.round(toMetres(scale, wall.thickness) * 1000)} mm`

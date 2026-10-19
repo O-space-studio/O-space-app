@@ -7,6 +7,9 @@ import { z } from "zod";
  *   `scale` converts them to metres; while it is null, measuring is disabled.
  * - Rooms are not stored. They are inferred visually from the walls.
  * - Nothing here limits wall angles. Right-angle drawing is an editor rule.
+ * - A wall is its centreline plus a thickness. Its two faces, and the corners
+ *   where faces meet, are computed from the walls around each node, so they
+ *   are never stored and can't go stale.
  */
 
 export const Point = z.object({ x: z.number(), y: z.number() });
@@ -16,12 +19,88 @@ export const Node = Point.extend({ id: z.string().min(1) });
 /** Imported walls come from a confirmed floorplan and are frozen. */
 export const WallOrigin = z.enum(["imported", "user"]);
 
+/**
+ * The two faces of a wall, named as seen on screen by someone walking along
+ * the wall from its `from` node to its `to` node.
+ */
+export const WallSideName = z.enum(["left", "right"]);
+
+/**
+ * One finish panel on a wall face: a rectangle in metres. `from`/`to` run
+ * along the face from its start corner (the end at the wall's `from` node);
+ * `bottom`/`top` are heights above the floor. Panels never overlap.
+ */
+export const Finish = z
+  .object({
+    id: z.string().min(1),
+    material: z.string().min(1), // id in the materials catalogue
+    thicknessMm: z.number().positive(),
+    from: z.number().min(0),
+    to: z.number(),
+    bottom: z.number().min(0),
+    top: z.number(),
+  })
+  .refine((f) => f.to > f.from && f.top > f.bottom, {
+    message: "A finish needs a positive width and height",
+  });
+
+/**
+ * A face as it was when its finishes were placed, in metres. Openings are
+ * measured along the face like finishes. When the face no longer matches,
+ * the finishes on it need redoing.
+ */
+export const FaceSnapshot = z.object({
+  lengthM: z.number().positive(),
+  heightM: z.number().positive(),
+  openings: z.array(
+    z.object({ id: z.string().min(1), from: z.number(), to: z.number() }),
+  ),
+});
+
+export const WallSide = z
+  .object({
+    finishes: z.array(Finish),
+    finishedAgainst: FaceSnapshot,
+    /** Set by the 2D editor when the face has changed since `finishedAgainst`. */
+    needsRedo: z.boolean().default(false),
+  })
+  .superRefine((side, ctx) => {
+    const { lengthM, heightM } = side.finishedAgainst;
+    side.finishes.forEach((f, i) => {
+      if (f.to > lengthM + 1e-6 || f.top > heightM + 1e-6) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Finish doesn't fit on its face",
+          path: ["finishes", i],
+        });
+      }
+      side.finishes.slice(0, i).forEach((g) => {
+        const overlaps =
+          f.from < g.to - 1e-6 &&
+          g.from < f.to - 1e-6 &&
+          f.bottom < g.top - 1e-6 &&
+          g.bottom < f.top - 1e-6;
+        if (overlaps) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Finish "${f.id}" overlaps "${g.id}"`,
+            path: ["finishes", i],
+          });
+        }
+      });
+    });
+  });
+
 export const Wall = z.object({
   id: z.string().min(1),
   from: z.string().min(1), // node id
   to: z.string().min(1), // node id
   thickness: z.number().positive(), // drawing units
   origin: WallOrigin,
+  /** Finishes on each face. Placed in 3D; the 2D editor only keeps them. */
+  sides: z
+    .object({ left: WallSide.optional(), right: WallSide.optional() })
+    .optional(),
 });
 
 export const OpeningType = z.enum(["door", "window"]);
@@ -43,9 +122,24 @@ export const ScaleSource = z.enum([
   "user", // typed in or measured by the user
 ]);
 
+/**
+ * Where a scale set by the user was measured: the two points picked, the real
+ * length typed for them, and, if both points lie on one wall, which line of
+ * that wall they were on. A wall's faces can differ in length, so this says
+ * which one the length refers to.
+ */
+export const ScaleReference = z.object({
+  a: Point,
+  b: Point,
+  lengthM: z.number().positive(),
+  wallId: z.string().min(1).optional(),
+  along: z.enum(["left", "right", "centre"]).optional(),
+});
+
 export const Scale = z.object({
   metresPerUnit: z.number().positive(),
   source: ScaleSource,
+  reference: ScaleReference.optional(),
 });
 
 /** The uploaded image shown faintly behind the walls. Same units as the nodes. */
@@ -58,7 +152,7 @@ export const Underlay = z.object({
 
 export const Layout = z
   .object({
-    version: z.literal(2),
+    version: z.literal(3),
     scale: Scale.nullable(),
     ceilingHeightM: z.number().positive().nullable(), // used by 3D, not by the 2D view
     nodes: z.array(Node),
@@ -108,6 +202,11 @@ export const Layout = z
 export type Point = z.infer<typeof Point>;
 export type Node = z.infer<typeof Node>;
 export type Wall = z.infer<typeof Wall>;
+export type WallSideName = z.infer<typeof WallSideName>;
+export type WallSide = z.infer<typeof WallSide>;
+export type Finish = z.infer<typeof Finish>;
+export type FaceSnapshot = z.infer<typeof FaceSnapshot>;
+export type ScaleReference = z.infer<typeof ScaleReference>;
 export type Opening = z.infer<typeof Opening>;
 export type Scale = z.infer<typeof Scale>;
 export type Underlay = z.infer<typeof Underlay>;

@@ -75,6 +75,8 @@ function splitWall(doc: Doc, wallId: string, p: Vec) {
     "w",
     doc.walls.map((w) => w.id),
   );
+  // Finishes stay on the first half, where the face no longer matches, so
+  // they get flagged for redoing. The new half starts bare.
   return {
     nodeId,
     doc: {
@@ -82,7 +84,7 @@ function splitWall(doc: Doc, wallId: string, p: Vec) {
       nodes: [...doc.nodes, { id: nodeId, x: proj.point.x, y: proj.point.y }],
       walls: [
         ...doc.walls.map((w) => (w.id === wallId ? { ...w, to: nodeId } : w)),
-        { ...wall, id: secondId, from: nodeId },
+        { ...wall, id: secondId, from: nodeId, sides: undefined },
       ],
       openings: doc.openings.map((o) =>
         o.wallId === wallId && o.offset >= at - EPS

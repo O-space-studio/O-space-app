@@ -14,7 +14,8 @@ import {
 } from "@/lib/ui/card";
 import { Field, FieldLabel } from "@/lib/ui/field";
 import { Input } from "@/lib/ui/input";
-import { dist } from "../geometry";
+import { computeFaces, describeLine, lineThrough } from "../faces";
+import { dist, formatMetres } from "../geometry";
 import type { Action } from "../state";
 import { CONFIDENCE_MEDIUM, type Doc, type Ruler, type Tool } from "../types";
 
@@ -50,10 +51,20 @@ export function ScaleCard({
     measured !== null && measured > 0 && Number.isFinite(value) && value > 0;
 
   const apply = () => {
-    if (!valid) return;
+    if (!valid || !ruler?.b) return;
+    const line = lineThrough(doc, computeFaces(doc), ruler.a, ruler.b);
     dispatch({
       type: "set-scale",
-      scale: { metresPerUnit: value / measured, source: "user" },
+      scale: {
+        metresPerUnit: value / measured,
+        source: "user",
+        reference: {
+          a: ruler.a,
+          b: ruler.b,
+          lengthM: value,
+          ...(line ?? {}),
+        },
+      },
     });
     setMetres("");
     onRuler(null);
@@ -80,6 +91,13 @@ export function ScaleCard({
           {scale
             ? `1 unit = ${(scale.metresPerUnit * 1000).toFixed(1)} mm`
             : "Measuring is switched off until the scale is set."}
+          {scale?.reference && (
+            <>
+              <br />
+              Set from {formatMetres(scale.reference.lengthM)}:{" "}
+              {describeLine(scale.reference).toLowerCase()}.
+            </>
+          )}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
@@ -101,6 +119,20 @@ export function ScaleCard({
             )}
             {ruler && !ruler.b && (
               <p className="text-sm">Now click the second point.</p>
+            )}
+            {!ruler && (
+              <p className="text-xs text-muted-foreground">
+                Points snap to the corners and faces of walls. The highlighted
+                face is the one you are measuring along.
+              </p>
+            )}
+            {ruler?.b && (
+              <p className="text-xs text-muted-foreground">
+                {describeLine(
+                  lineThrough(doc, computeFaces(doc), ruler.a, ruler.b),
+                )}
+                .
+              </p>
             )}
             {measured !== null && (
               <Field>

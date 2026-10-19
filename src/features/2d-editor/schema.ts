@@ -18,7 +18,7 @@ export function parseEditorFile(text: string): EditorFile {
   if (draft.success) return { kind: "draft", draft: draft.data };
 
   const version = (json as { version?: unknown } | null)?.version;
-  const issues = (version === 2 ? layout : draft).error.issues
+  const issues = (version === 3 ? layout : draft).error.issues
     .slice(0, 3)
     .map((i) => `${i.path.join(".") || "file"}: ${i.message}`);
   throw new Error(`Not a valid floor plan file. ${issues.join("; ")}`);

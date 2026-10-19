@@ -161,7 +161,7 @@ export function Editor2D() {
           open({
             kind: "layout",
             layout: Layout.parse({
-              version: 2,
+              version: 3,
               scale: doc.scale,
               ceilingHeightM: doc.ceilingHeightM,
               nodes: [],

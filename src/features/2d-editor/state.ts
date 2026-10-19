@@ -5,6 +5,7 @@ import {
   type Scale,
   type Underlay,
 } from "@/lib/schema";
+import { computeFaces, needsRedo } from "./faces";
 import {
   addOpening,
   addNode,
@@ -112,14 +113,26 @@ function docFromDraft(draft: FloorplanDraft): Doc {
   };
 }
 
-/** The document as a `Layout`, ready to save. Throws if it isn't valid. */
+/**
+ * The document as a `Layout`, ready to save. Finishes whose face has changed
+ * since they were placed are marked `needsRedo`. Throws if it isn't valid.
+ */
 export function docToLayout(doc: Doc): Layout {
+  const faces = computeFaces(doc);
+  const walls = doc.walls.map((w) => {
+    if (!w.sides) return w;
+    const flag = (side: "left" | "right") => {
+      const stored = w.sides?.[side];
+      return stored && { ...stored, needsRedo: needsRedo(doc, w, side, faces) };
+    };
+    return { ...w, sides: { left: flag("left"), right: flag("right") } };
+  });
   return Layout.parse({
-    version: 2,
+    version: 3,
     scale: doc.scale,
     ceilingHeightM: doc.ceilingHeightM,
     nodes: doc.nodes,
-    walls: doc.walls,
+    walls,
     openings: doc.openings,
     underlay: doc.underlay,
   });

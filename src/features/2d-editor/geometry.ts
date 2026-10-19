@@ -1,4 +1,5 @@
-import type { Node, Scale } from "@/lib/schema";
+import type { Node, Scale, WallSideName } from "@/lib/schema";
+import type { WallFaces } from "./faces";
 import type { Doc, EditorOpening, EditorWall } from "./types";
 
 export interface Vec {
@@ -98,9 +99,11 @@ export function boundingBox(doc: Doc) {
 
 export interface Snap {
   point: Vec;
-  kind: "node" | "wall" | "none";
+  /** `corner` and `face` are only offered when measuring, via `opts.faces`. */
+  kind: "node" | "corner" | "wall" | "face" | "none";
   nodeId?: string;
   wallId?: string;
+  side?: WallSideName;
 }
 
 function insideOpening(doc: Doc, wallId: string, along: number) {
@@ -116,14 +119,21 @@ function insideOpening(doc: Doc, wallId: string, along: number) {
  * constrained to the horizontal or vertical line through `from`, and walls are
  * only snapped where they cross that line. This is what keeps drawn walls at
  * right angles; with `ortho` off, drawing is free.
+ *
+ * With `faces`, the corners and faces of walls are snap targets too, so a
+ * measurement can be taken along either side of a wall, not just its middle.
  */
 export function snapPoint(
   doc: Doc,
   cursor: Vec,
   radius: number,
-  opts: { from?: Vec | null; ortho?: boolean } = {},
+  opts: {
+    from?: Vec | null;
+    ortho?: boolean;
+    faces?: Map<string, WallFaces>;
+  } = {},
 ): Snap {
-  const { from, ortho } = opts;
+  const { from, ortho, faces } = opts;
   let base = cursor;
   let axis: "h" | "v" | null = null;
   if (from && ortho) {
@@ -155,9 +165,36 @@ export function snapPoint(
     };
   }
 
+  if (faces && axis === null) {
+    let corner: Snap | null = null;
+    let cornerDist = radius;
+    for (const [wallId, f] of faces) {
+      for (const side of ["left", "right"] as const) {
+        for (const p of [f[side].start, f[side].end]) {
+          const d = dist(p, base);
+          if (d <= cornerDist) {
+            corner = { point: p, kind: "corner", wallId, side };
+            cornerDist = d;
+          }
+        }
+      }
+    }
+    if (corner) return corner;
+  }
+
   const nodes = nodeMap(doc);
   let best: Snap | null = null;
   let bestDist = Infinity;
+  if (faces && axis === null) {
+    for (const [wallId, f] of faces) {
+      for (const side of ["left", "right"] as const) {
+        const proj = projectOnSegment(base, f[side].start, f[side].end);
+        if (proj.distance > radius || proj.distance >= bestDist) continue;
+        best = { point: proj.point, kind: "face", wallId, side };
+        bestDist = proj.distance;
+      }
+    }
+  }
   for (const w of doc.walls) {
     const a = nodes.get(w.from);
     const b = nodes.get(w.to);

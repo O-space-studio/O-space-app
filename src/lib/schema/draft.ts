@@ -11,7 +11,7 @@ const Confidence = z.number().min(0).max(1);
 
 export const ReaderKind = z.enum(["opencv", "vector", "ai", "manual"]);
 
-export const DraftWall = Wall.omit({ origin: true }).extend({
+export const DraftWall = Wall.omit({ origin: true, sides: true }).extend({
   confidence: Confidence,
 });
 
@@ -45,7 +45,7 @@ export type FloorplanDraft = z.infer<typeof FloorplanDraft>;
  */
 export function confirmDraft(draft: FloorplanDraft): Layout {
   return Layout.parse({
-    version: 2,
+    version: 3,
     scale: draft.scale && {
       metresPerUnit: draft.scale.metresPerUnit,
       source: draft.scale.source,
