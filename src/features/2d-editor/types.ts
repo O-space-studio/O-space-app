@@ -31,7 +31,7 @@ export interface Doc {
 export type Phase = "empty" | "review" | "edit";
 
 export type Tool =
-  "select" | "wall" | "door" | "window" | "measure" | "calibrate";
+  "select" | "wall" | "node" | "door" | "window" | "measure" | "calibrate";
 
 export type OpeningType = Opening["type"];
 export type Origin = Wall["origin"];

@@ -12,8 +12,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/lib/ui/card";
+import { Field, FieldLabel } from "@/lib/ui/field";
 import { Input } from "@/lib/ui/input";
-import { Label } from "@/lib/ui/label";
+import { Item, ItemActions, ItemTitle } from "@/lib/ui/item";
 import { formatMetres, fromMetres, toMetres, wallLength } from "../geometry";
 import { isLocked } from "../ops";
 import type { Action } from "../state";
@@ -27,10 +28,12 @@ function Row({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-2 text-sm">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="text-right">{children}</span>
-    </div>
+    <Item size="xs" className="flex-nowrap justify-between border-0 px-0 py-0">
+      <ItemTitle className="font-normal text-muted-foreground">
+        {label}
+      </ItemTitle>
+      <ItemActions className="text-right">{children}</ItemActions>
+    </Item>
   );
 }
 
@@ -78,17 +81,7 @@ export function SelectionCard({
   const { scale } = doc;
 
   if (!wall && !opening && !node) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Nothing selected</CardTitle>
-          <CardDescription>
-            Use the select tool and click a wall, door or window to see its
-            details.
-          </CardDescription>
-        </CardHeader>
-      </Card>
-    );
+    return null;
   }
 
   const remove = (kind: "wall" | "opening", id: string) => {
@@ -174,10 +167,10 @@ export function SelectionCard({
           )}
         </CardHeader>
         <CardContent className="flex flex-col gap-2">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="opening-width">
+          <Field>
+            <FieldLabel htmlFor="opening-width">
               Width ({scale ? "m" : "units"})
-            </Label>
+            </FieldLabel>
             <Input
               // remounts when the width changes elsewhere (undo, another edit)
               key={`${opening.id}-${opening.width}`}
@@ -191,7 +184,7 @@ export function SelectionCard({
               onBlur={(e) => commit(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
-          </div>
+          </Field>
           {opening.confidence !== undefined && phase === "review" && (
             <Row label="Confidence">
               {Math.round(opening.confidence * 100)}%

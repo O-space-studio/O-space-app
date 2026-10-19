@@ -7,6 +7,7 @@ import {
 } from "@/lib/schema";
 import {
   addOpening,
+  addNode,
   addWall,
   deleteOpening,
   deleteWall,
@@ -62,6 +63,7 @@ export type Action =
       thickness: number;
       ortho: boolean;
     }
+  | { type: "add-node"; x: number; y: number }
   | {
       type: "add-opening";
       wallId: string;
@@ -219,6 +221,8 @@ export function reducer(state: EditorState, action: Action): EditorState {
           ortho: action.ortho,
         }),
       );
+    case "add-node":
+      return commit(state, addNode(doc, { x: action.x, y: action.y }));
     case "add-opening":
       return commit(
         state,

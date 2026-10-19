@@ -6,7 +6,6 @@ import type { Action, EditorState } from "../state";
 import type { Ruler, Selection, Settings, Tool } from "../types";
 import { ReviewCard } from "./ReviewCard";
 import { ScaleCard } from "./ScaleCard";
-import { SelectionCard } from "./SelectionCard";
 import { SettingsCard } from "./SettingsCard";
 
 export function SidePanel({
@@ -65,13 +64,6 @@ export function SidePanel({
         dispatch={dispatch}
         onTool={onTool}
         onRuler={onRuler}
-      />
-      <SelectionCard
-        doc={doc}
-        phase={phase}
-        selection={selection}
-        dispatch={dispatch}
-        onSelect={onSelect}
       />
       <SettingsCard
         doc={doc}

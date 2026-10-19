@@ -12,8 +12,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/lib/ui/card";
+import { Field, FieldLabel } from "@/lib/ui/field";
 import { Input } from "@/lib/ui/input";
-import { Label } from "@/lib/ui/label";
 import { dist } from "../geometry";
 import type { Action } from "../state";
 import { CONFIDENCE_MEDIUM, type Doc, type Ruler, type Tool } from "../types";
@@ -103,10 +103,10 @@ export function ScaleCard({
               <p className="text-sm">Now click the second point.</p>
             )}
             {measured !== null && (
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="real-length">
+              <Field>
+                <FieldLabel htmlFor="real-length">
                   Real length between the points (m)
-                </Label>
+                </FieldLabel>
                 <div className="flex gap-2">
                   <Input
                     id="real-length"
@@ -123,7 +123,7 @@ export function ScaleCard({
                     Apply
                   </Button>
                 </div>
-              </div>
+              </Field>
             )}
             <Button variant="ghost" size="sm" onClick={() => onTool("select")}>
               Cancel

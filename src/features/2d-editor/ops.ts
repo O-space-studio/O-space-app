@@ -123,6 +123,25 @@ function resolveAnchor(doc: Doc, anchor: Anchor) {
   };
 }
 
+/** Drop a point on a wall, splitting it in two. Points only live on walls. */
+export function addNode(doc: Doc, point: Vec): Op {
+  if (doc.nodes.some((n) => dist(n, point) < EPS)) {
+    return fail("There is already a point there.");
+  }
+  const nodes = nodeMap(doc);
+  for (const w of doc.walls) {
+    const a = nodes.get(w.from);
+    const b = nodes.get(w.to);
+    if (a && b && projectOnSegment(point, a, b).distance < EPS) {
+      const split = splitWall(doc, w.id, point);
+      return split
+        ? ok(split.doc)
+        : fail("Points can't go inside a door or window.");
+    }
+  }
+  return fail("Points can only go on a wall.");
+}
+
 export function addWall(
   doc: Doc,
   phase: Phase,

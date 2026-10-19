@@ -21,7 +21,7 @@ import {
   dist,
   type Vec,
 } from "../geometry";
-import { addOpening, addWall, isLocked, placeOpening } from "../ops";
+import { addNode, addOpening, addWall, isLocked, placeOpening } from "../ops";
 import type { Action, EditorState } from "../state";
 import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
 import {
@@ -196,6 +196,27 @@ export function EditorCanvas({
       return;
     }
 
+    if (tool === "node") {
+      const hit = snapAt(world);
+      if (hit.kind === "node") {
+        onSelect({ kind: "node", id: hit.nodeId! });
+        return;
+      }
+      if (hit.kind !== "wall") {
+        onNotice("Click on a wall to add a point.");
+        return;
+      }
+      const op = addNode(doc, hit.point);
+      if (!op.ok) {
+        onNotice(op.error);
+        return;
+      }
+      dispatch({ type: "add-node", x: hit.point.x, y: hit.point.y });
+      const created = op.doc.nodes.at(-1);
+      if (created) onSelect({ kind: "node", id: created.id });
+      return;
+    }
+
     if (openingTool) {
       const near = nearestWall(doc, world, 14 / view.k);
       if (!near) return;
@@ -281,9 +302,15 @@ export function EditorCanvas({
       ? hitTest(doc, hover, view.k, { nodes: false })
       : null;
   const snap =
-    hover && (tool === "wall" || tool === "measure" || tool === "calibrate")
+    hover &&
+    (tool === "wall" ||
+      tool === "node" ||
+      tool === "measure" ||
+      tool === "calibrate")
       ? snapAt(hover)
       : null;
+  // The add-point tool only works on walls, so don't show a marker in open space.
+  const marker = tool === "node" && snap?.kind === "none" ? null : snap;
 
   let openingGhost: {
     opening: {
@@ -438,7 +465,7 @@ export function EditorCanvas({
           </>
         )}
 
-        {snap && <SnapMarker at={snap.point} kind={snap.kind} k={k} />}
+        {marker && <SnapMarker at={marker.point} kind={marker.kind} k={k} />}
         {drawFrom && tool === "wall" && (
           <SnapMarker at={drawFrom} kind="node" k={k} />
         )}

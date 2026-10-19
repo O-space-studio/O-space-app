@@ -1,6 +1,6 @@
 "use client";
 
-import { FilePlus, FolderOpen, Layers, X } from "lucide-react";
+import { FilePlus, Layers, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { Layout } from "@/lib/schema";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
@@ -13,14 +13,18 @@ import {
   CardTitle,
 } from "@/lib/ui/card";
 import { TooltipProvider } from "@/lib/ui/tooltip";
-import { deleteOpening, deleteWall } from "../ops";
+import type { Vec } from "../geometry";
+import { addNode, deleteOpening, deleteWall } from "../ops";
 import { parseEditorFile, type EditorFile } from "../schema";
 import { SAMPLES } from "../samples";
 import { docToLayout, initialState, reducer } from "../state";
 import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
 import { EditorCanvas, type CanvasHandle } from "./EditorCanvas";
+import { MeasureCard } from "./MeasureCard";
+import { SelectionCard } from "./SelectionCard";
 import { SidePanel } from "./SidePanel";
 import { Toolbar } from "./Toolbar";
+import { ToolPalette } from "./ToolPalette";
 
 const INITIAL_SETTINGS: Settings = {
   ortho: true,
@@ -34,6 +38,7 @@ const TOOL_KEYS: Record<string, Tool> = {
   w: "wall",
   d: "door",
   n: "window",
+  p: "node",
   m: "measure",
   c: "calibrate",
 };
@@ -46,12 +51,14 @@ function hintFor(tool: Tool, drawing: boolean, scaleKnown: boolean) {
       return drawing
         ? "Click to place the next point. Ending on a wall or point finishes the line. Esc to stop."
         : "Click to start a wall. It snaps to points and walls.";
+    case "node":
+      return "Click on a wall to drop a point there. The wall is split in two, so you can start a new wall from it.";
     case "door":
     case "window":
       return "Hover a wall and click to place. Only walls you drew can take new openings.";
     case "measure":
       return scaleKnown
-        ? "Click two points to measure."
+        ? "Click two points to measure, then drop a point at either end."
         : "Set the scale to measure.";
     case "calibrate":
       return "Click two points a known distance apart, then type the real length in the panel.";
@@ -80,6 +87,7 @@ export function Editor2D() {
   const canvas = useRef<CanvasHandle>(null);
   const jsonInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
+  const planInput = useRef<HTMLInputElement>(null);
 
   const { doc, phase } = state;
   const message = state.error ?? notice;
@@ -172,6 +180,18 @@ export function Editor2D() {
     reader.readAsDataURL(file);
   };
 
+  const dropPoint = (p: Vec) => {
+    const op = addNode(doc, p);
+    if (!op.ok) {
+      setNotice(op.error);
+      return;
+    }
+    dispatch({ type: "add-node", x: p.x, y: p.y });
+    const created = op.doc.nodes.at(-1);
+    if (created) setSelection({ kind: "node", id: created.id });
+    setRuler(null);
+  };
+
   const exportLayout = () => {
     try {
       download(
@@ -242,11 +262,8 @@ export function Editor2D() {
       <div className="flex h-dvh flex-col bg-background">
         <Toolbar
           phase={phase}
-          tool={tool}
-          scaleKnown={!!doc.scale}
           canUndo={state.past.length > 0}
           canRedo={state.future.length > 0}
-          onTool={selectTool}
           onUndo={() => dispatch({ type: "undo" })}
           onRedo={() => dispatch({ type: "redo" })}
           onFit={() => canvas.current?.fit()}
@@ -283,8 +300,8 @@ export function Editor2D() {
                   <CardHeader>
                     <CardTitle>Open a floor plan</CardTitle>
                     <CardDescription>
-                      Review a reader&apos;s output, open a saved layout, or
-                      start from scratch.
+                      Upload a floor plan to trace, try the sample, or start
+                      from scratch.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="flex flex-col gap-2">
@@ -293,9 +310,9 @@ export function Editor2D() {
                     </Button>
                     <Button
                       variant="outline"
-                      onClick={() => jsonInput.current?.click()}
+                      onClick={() => planInput.current?.click()}
                     >
-                      <FolderOpen /> Open JSON file
+                      <Upload /> Upload a floor plan
                     </Button>
                     <Button variant="outline" onClick={newBlank}>
                       <FilePlus /> Start blank
@@ -324,6 +341,37 @@ export function Editor2D() {
                     <X />
                   </Button>
                 </Alert>
+              </div>
+            )}
+
+            {phase !== "empty" && (
+              <ToolPalette
+                tool={tool}
+                scaleKnown={!!doc.scale}
+                onTool={selectTool}
+              />
+            )}
+
+            {phase !== "empty" && (
+              <div className="absolute top-3 right-3 w-72 max-w-[calc(100%-5.5rem)] empty:hidden">
+                <SelectionCard
+                  doc={doc}
+                  phase={phase}
+                  selection={selection}
+                  dispatch={dispatch}
+                  onSelect={setSelection}
+                />
+              </div>
+            )}
+
+            {tool === "measure" && ruler?.b && (
+              <div className="absolute right-3 bottom-3">
+                <MeasureCard
+                  doc={doc}
+                  ruler={ruler}
+                  onDrop={dropPoint}
+                  onClear={() => setRuler(null)}
+                />
               </div>
             )}
 
@@ -358,6 +406,18 @@ export function Editor2D() {
           onChange={(e) => {
             const file = e.target.files?.[0];
             if (file) void openJson(file);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={planInput}
+          type="file"
+          accept="image/*,application/pdf"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            // TODO: hand the file to a floor plan reader once one exists.
+            if (file) setNotice("Reading floor plans isn't available yet.");
             e.target.value = "";
           }}
         />
