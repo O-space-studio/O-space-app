@@ -234,6 +234,162 @@ export function constrainNodeMove(doc: Doc, nodeId: string, p: Vec): Vec {
   return out;
 }
 
+/** Which way a wall slides: across itself. A north–south wall moves along x. */
+export function slideAxis(doc: Doc, wall: EditorWall): "x" | "y" | null {
+  const ends = wallEnds(doc, wall);
+  if (!ends) return null;
+  return Math.abs(ends[0].x - ends[1].x) <= AXIS_EPS ? "x" : "y";
+}
+
+/**
+ * The straight run a wall belongs to: it and every wall continuing it in line,
+ * through points where walls were split. They slide together.
+ */
+export function straightRun(doc: Doc, wall: EditorWall): EditorWall[] {
+  const axis = slideAxis(doc, wall);
+  if (!axis) return [wall];
+  const nodes = nodeMap(doc);
+  const inLine = (w: EditorWall) => {
+    const a = nodes.get(w.from);
+    const b = nodes.get(w.to);
+    const ref = nodes.get(wall.from);
+    return (
+      !!a &&
+      !!b &&
+      !!ref &&
+      Math.abs(a[axis] - ref[axis]) <= AXIS_EPS &&
+      Math.abs(b[axis] - ref[axis]) <= AXIS_EPS
+    );
+  };
+  const run = new Map([[wall.id, wall]]);
+  const queue = [wall];
+  while (queue.length) {
+    const w = queue.pop()!;
+    for (const other of doc.walls) {
+      if (run.has(other.id) || !inLine(other)) continue;
+      const touches = [other.from, other.to].some(
+        (n) => n === w.from || n === w.to,
+      );
+      if (touches) {
+        run.set(other.id, other);
+        queue.push(other);
+      }
+    }
+  }
+  return [...run.values()];
+}
+
+/**
+ * Slide a wall sideways by `shift` drawing units, keeping it straight. The
+ * whole straight run it belongs to moves together. Every other wall attached
+ * to it slides its end along and gets longer or shorter; doors and windows on
+ * those stay where they are.
+ *
+ * Walls from the floor plan never change shape: the run can't include one,
+ * and an attached point may slide along one only partway along a straight
+ * frozen run (frozen halves either side), which just moves where it's split.
+ */
+export function slideWall(
+  doc: Doc,
+  phase: Phase,
+  id: string,
+  shift: number,
+): Op {
+  const wall = doc.walls.find((w) => w.id === id);
+  if (!wall) return fail("That wall no longer exists.");
+  const axis = slideAxis(doc, wall);
+  if (!axis) return fail("That wall no longer exists.");
+  const run = straightRun(doc, wall);
+  if (isLocked(phase, wall.origin)) {
+    return fail("Walls from the floor plan are frozen and can't be moved.");
+  }
+  if (run.some((w) => isLocked(phase, w.origin))) {
+    return fail(
+      "This wall lines up with a wall from the floor plan, which is frozen, so it can't slide.",
+    );
+  }
+  if (Math.abs(shift) < EPS) return ok(doc);
+  const nodes = nodeMap(doc);
+  const inRun = new Set(run.map((w) => w.id));
+
+  const moved = new Map<string, Vec>();
+  for (const w of run) {
+    for (const nodeId of [w.from, w.to]) {
+      const n = nodes.get(nodeId);
+      if (n && !moved.has(nodeId)) {
+        moved.set(nodeId, { ...n, [axis]: n[axis] + shift });
+      }
+    }
+  }
+  for (const nodeId of moved.keys()) {
+    const p = nodes.get(nodeId)!;
+    const sides = doc.walls
+      .filter(
+        (w) =>
+          !inRun.has(w.id) &&
+          (w.from === nodeId || w.to === nodeId) &&
+          isLocked(phase, w.origin),
+      )
+      .map((w) => {
+        const other = nodes.get(w.from === nodeId ? w.to : w.from)!;
+        return Math.sign(other[axis] - p[axis]);
+      });
+    const midRun = sides.length === 2 && sides[0] !== sides[1];
+    if (sides.length > 0 && !midRun) {
+      return fail(
+        "That would change the length of a wall from the floor plan, which is frozen.",
+      );
+    }
+  }
+
+  const next: Doc = {
+    ...doc,
+    nodes: doc.nodes.map((n) =>
+      moved.has(n.id) ? { ...n, ...moved.get(n.id)! } : n,
+    ),
+  };
+  const after = nodeMap(next);
+  let openings = next.openings;
+  for (const w of next.walls) {
+    if (inRun.has(w.id) || (!moved.has(w.from) && !moved.has(w.to))) continue;
+    const length = wallLength(next, w);
+    if (length < EPS) return fail("That would collapse a wall.");
+    // Opening offsets run from the `from` end; if it moved, shift them back
+    // so doors and windows stay put.
+    const from = after.get(w.from);
+    const to = after.get(w.to);
+    if (moved.has(w.from) && from && to) {
+      const was = nodes.get(w.from)!;
+      const u = { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
+      const s = (from.x - was.x) * u.x + (from.y - was.y) * u.y;
+      openings = openings.map((o) =>
+        o.wallId === w.id ? { ...o, offset: o.offset - s } : o,
+      );
+    }
+    const off = openings.some(
+      (o) =>
+        o.wallId === w.id &&
+        (o.offset < -EPS || o.offset + o.width > length + EPS),
+    );
+    if (off) return fail("A door or window would end up off its wall.");
+  }
+
+  for (const w of run) {
+    const a = after.get(w.from);
+    const b = after.get(w.to);
+    if (!a || !b) continue;
+    for (const other of next.walls) {
+      if (inRun.has(other.id)) continue;
+      const c = after.get(other.from);
+      const d = after.get(other.to);
+      if (c && d && wallsOverlap(a, b, c, d)) {
+        return fail("That would run into another wall.");
+      }
+    }
+  }
+  return ok({ ...next, openings });
+}
+
 export function moveNode(doc: Doc, phase: Phase, id: string, p: Vec): Op {
   const touching = doc.walls.filter((w) => w.from === id || w.to === id);
   if (touching.some((w) => isLocked(phase, w.origin))) {

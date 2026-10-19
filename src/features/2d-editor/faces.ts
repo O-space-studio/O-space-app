@@ -422,3 +422,57 @@ export function surfaceNeedsRedo(
   const snapshot = now && surfaceSnapshot(doc, now);
   return !snapshot || !sameFace(snapshot, saved.finishedAgainst);
 }
+
+/**
+ * Clear distances across the rooms either side of a wall: from each of its
+ * faces to the nearest parallel surface facing it that overlaps the wall.
+ * `side` is -1 for the west (or north) side and 1 for the east (or south).
+ * Sides with nothing opposite are left out.
+ */
+export function clearances(
+  doc: Doc,
+  wall: EditorWall,
+  faces: Map<string, WallFaces>,
+  surfaces: SurfaceGeo[],
+): { from: Vec; to: Vec; units: number; side: -1 | 1 }[] {
+  const geo = wallDirection(doc, wall);
+  const f = faces.get(wall.id);
+  if (!geo || !f) return [];
+  const northSouth = Math.abs(geo.a.x - geo.b.x) <= AXIS_EPS;
+  const [across, along] = northSouth
+    ? (["x", "y"] as const)
+    : (["y", "x"] as const);
+  const runs: Surface["runs"] = northSouth ? "north-south" : "east-west";
+  const lo = Math.min(geo.a[along], geo.b[along]);
+  const hi = Math.max(geo.a[along], geo.b[along]);
+  const faceAt = SIDES.map((side) => f[side].start[across]);
+  const near = Math.min(...faceAt);
+  const far = Math.max(...faceAt);
+  const point = (a: number, b: number): Vec =>
+    northSouth ? { x: a, y: b } : { x: b, y: a };
+
+  const result: { from: Vec; to: Vec; units: number; side: -1 | 1 }[] = [];
+  for (const [mine, sign, facing] of [
+    [near, -1, northSouth ? "east" : "south"],
+    [far, 1, northSouth ? "west" : "north"],
+  ] as const) {
+    let best: { at: number; mid: number } | null = null;
+    for (const s of surfaces) {
+      if (s.runs !== runs || s.facing !== facing) continue;
+      if ((s.at - mine) * sign <= EPS) continue;
+      const overlap = Math.min(hi, s.to) - Math.max(lo, s.from);
+      if (overlap <= EPS) continue;
+      if (best && Math.abs(s.at - mine) >= Math.abs(best.at - mine)) continue;
+      best = { at: s.at, mid: (Math.max(lo, s.from) + Math.min(hi, s.to)) / 2 };
+    }
+    if (best) {
+      result.push({
+        from: point(best.at, best.mid),
+        to: point(mine, best.mid),
+        units: Math.abs(mine - best.at),
+        side: sign,
+      });
+    }
+  }
+  return result;
+}

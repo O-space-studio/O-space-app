@@ -27,6 +27,7 @@ import {
 } from "../geometry";
 import {
   SIDES,
+  clearances,
   computeFaces,
   computeSurfaces,
   direction,
@@ -35,7 +36,15 @@ import {
   facingVector,
   lineThrough,
 } from "../faces";
-import { addNode, addOpening, addWall, isLocked, placeOpening } from "../ops";
+import {
+  addNode,
+  addOpening,
+  addWall,
+  isLocked,
+  placeOpening,
+  slideAxis,
+  slideWall,
+} from "../ops";
 import type { Placement } from "../partition";
 import type { Action, EditorState } from "../state";
 import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
@@ -71,7 +80,16 @@ export interface CanvasHandle {
 type Drag =
   | { kind: "pan"; x: number; y: number; view: View }
   | { kind: "node"; id: string; started: boolean }
-  | { kind: "opening"; id: string; started: boolean };
+  | { kind: "opening"; id: string; started: boolean }
+  | {
+      kind: "wall";
+      id: string;
+      started: boolean;
+      /** Where the drag began, and how far the wall has slid so far. */
+      origin: Vec;
+      applied: number;
+      warned: boolean;
+    };
 
 interface Props {
   state: EditorState;
@@ -124,6 +142,7 @@ export function EditorCanvas({
   const { view } = nav;
   const [hover, setHover] = useState<Vec | null>(null);
   const [dragKind, setDragKind] = useState<Drag["kind"] | null>(null);
+  const [slidingWall, setSlidingWall] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
   const spaceHeld = useRef(false);
 
@@ -270,6 +289,18 @@ export function EditorCanvas({
           e.currentTarget.setPointerCapture(e.pointerId);
           setDragKind("node");
         }
+      } else if (hit.kind === "wall") {
+        // Dragging a wall slides it sideways; slideWall says if it can't.
+        drag.current = {
+          kind: "wall",
+          id: hit.id,
+          started: false,
+          origin: world,
+          applied: 0,
+          warned: false,
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDragKind("wall");
       } else if (hit.kind === "opening") {
         const opening = doc.openings.find((o) => o.id === hit.id);
         if (opening && !isLocked(phase, opening.origin)) {
@@ -376,6 +407,8 @@ export function EditorCanvas({
         tx: d.view.tx + e.clientX - d.x,
         ty: d.view.ty + e.clientY - d.y,
       });
+    } else if (d.kind === "wall") {
+      slide(d, world);
     } else if (d.kind === "node") {
       if (!d.started) {
         dispatch({ type: "checkpoint" });
@@ -400,6 +433,56 @@ export function EditorCanvas({
   const endDrag = () => {
     drag.current = null;
     setDragKind(null);
+    setSlidingWall(null);
+  };
+
+  /**
+   * Slide the dragged wall to follow the cursor across itself. With a scale,
+   * the clear distance to the nearest parallel surface snaps to whole
+   * centimetres, so a room can be set to an exact width.
+   */
+  const slide = (d: Extract<Drag, { kind: "wall" }>, world: Vec) => {
+    const wall = doc.walls.find((w) => w.id === d.id);
+    const axis = wall && slideAxis(doc, wall);
+    if (!wall || !axis) return;
+    const total = world[axis] - d.origin[axis];
+    if (!d.started && Math.abs(total) * view.k < 3) return;
+
+    let shift = total - d.applied;
+    const trial = slideWall(doc, phase, d.id, shift);
+    if (trial.ok && doc.scale) {
+      const moved = trial.doc;
+      const movedWall = moved.walls.find((w) => w.id === d.id)!;
+      const movedFaces = computeFaces(moved);
+      const [gap] = clearances(
+        moved,
+        movedWall,
+        movedFaces,
+        computeSurfaces(moved, movedFaces),
+      );
+      if (gap) {
+        const metres = toMetres(doc.scale, gap.units);
+        const target = fromMetres(doc.scale, Math.round(metres * 100) / 100);
+        // Moving the wall towards +axis widens the gap on its -1 side.
+        shift += (target - gap.units) * -gap.side;
+      }
+    }
+    const op = slideWall(doc, phase, d.id, shift);
+    if (!op.ok) {
+      if (!d.warned) onNotice(op.error);
+      d.warned = true;
+      return;
+    }
+    if (!d.started) {
+      dispatch({ type: "checkpoint" });
+      d.started = true;
+      setSlidingWall(d.id);
+    }
+    if (Math.abs(shift) < EPS) return;
+    dispatch({ type: "slide-wall", id: d.id, shift });
+    d.applied += shift;
+    d.warned = false;
+    onNotice(null);
   };
 
   // ---- what to draw on top of the document
@@ -578,7 +661,21 @@ export function EditorCanvas({
         {settings.showDimensions && (
           <SurfaceDimensions doc={doc} surfaces={surfaces} k={k} />
         )}
-        {selectedWall && (
+        {slidingWall &&
+          (() => {
+            const wall = doc.walls.find((w) => w.id === slidingWall);
+            if (!wall || !scale) return null;
+            return clearances(doc, wall, faces, surfaces).map((gap) => (
+              <DimensionLine
+                key={gap.side}
+                a={gap.from}
+                b={gap.to}
+                k={k}
+                label={`${metres(gap.units)} clear`}
+              />
+            ));
+          })()}
+        {selectedWall && !slidingWall && (
           <FaceDimensions
             doc={doc}
             wallId={selectedWall}

@@ -47,7 +47,7 @@ const TOOL_KEYS: Record<string, Tool> = {
 function hintFor(tool: Tool, drawing: boolean, scaleKnown: boolean) {
   switch (tool) {
     case "select":
-      return "Click to select. Drag a point or a door/window to move it. Drag empty space to pan, scroll to zoom.";
+      return "Click to select. Drag a wall to slide it sideways (the gap to the next wall snaps to whole centimetres). Drag a point or a door/window to move it. Drag empty space to pan, scroll to zoom.";
     case "wall":
       return drawing
         ? "Click where the wall ends, or type its length. Lengths are measured from the wall surface it starts on. Ending on a wall finishes; Esc to stop."

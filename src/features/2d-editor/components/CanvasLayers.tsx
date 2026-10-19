@@ -145,8 +145,17 @@ export function WallShape({
         />
       ))}
       {highlight && (
+        // Just the wall's own body, between its face corners, so it stops
+        // flat at the surface of any wall it meets.
         <polygon
-          points={faces.outline.map(pt).join(" ")}
+          points={[
+            faces.left.start,
+            faces.left.end,
+            faces.right.end,
+            faces.right.start,
+          ]
+            .map(pt)
+            .join(" ")}
           strokeWidth={(highlight === "selected" ? 2.5 : 1.5) / k}
           strokeLinejoin="round"
           className={ACCENT[highlight]}

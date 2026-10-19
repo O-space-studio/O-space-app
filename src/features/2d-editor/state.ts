@@ -15,6 +15,7 @@ import {
   deleteWall,
   moveNode,
   moveOpening,
+  slideWall,
   setOpeningWidth,
   type Op,
 } from "./ops";
@@ -75,6 +76,7 @@ export type Action =
   | { type: "move-opening"; id: string; centre: number }
   | { type: "set-opening-width"; id: string; width: number }
   | { type: "move-node"; id: string; x: number; y: number }
+  | { type: "slide-wall"; id: string; shift: number }
   | { type: "delete"; kind: "wall" | "opening"; id: string }
   | { type: "set-scale"; scale: Scale | null }
   | { type: "set-height"; metres: number | null }
@@ -280,6 +282,8 @@ export function reducer(state: EditorState, action: Action): EditorState {
         state,
         moveNode(doc, phase, action.id, { x: action.x, y: action.y }),
       );
+    case "slide-wall":
+      return replace(state, slideWall(doc, phase, action.id, action.shift));
     case "delete":
       return commit(
         state,
