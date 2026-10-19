@@ -1,4 +1,11 @@
-import { faceLength, leftNormal, type Face, type WallFaces } from "../faces";
+import {
+  faceLength,
+  facingVector,
+  leftNormal,
+  type Face,
+  type SurfaceGeo,
+  type WallFaces,
+} from "../faces";
 import {
   EPS,
   formatMetres,
@@ -6,7 +13,6 @@ import {
   pointOnWall,
   solidSpans,
   toMetres,
-  wallLength,
   type Vec,
 } from "../geometry";
 import {
@@ -18,6 +24,17 @@ import {
   type Origin,
   type Phase,
 } from "../types";
+
+/**
+ * Selection, hover and placement are drawn in blue: the theme's own colours
+ * are greys, which vanish against walls drawn in the same greys.
+ */
+const ACCENT = {
+  fill: "fill-blue-500",
+  stroke: "stroke-blue-500",
+  selected: "fill-blue-500/60 stroke-blue-500",
+  hover: "fill-blue-500/30 stroke-blue-500/70",
+} as const;
 
 /** How an item is drawn: frozen imports are dark, the user's own are grey, doubtful reads are red. */
 type Tone = "imported" | "user" | "low" | "medium";
@@ -118,18 +135,6 @@ export function WallShape({
 
   return (
     <g>
-      {highlight && (
-        <polygon
-          points={faces.outline.map(pt).join(" ")}
-          strokeWidth={10 / k}
-          strokeLinejoin="round"
-          className={
-            highlight === "selected"
-              ? "fill-primary/30 stroke-primary/30"
-              : "fill-primary/15 stroke-primary/15"
-          }
-        />
-      )}
       {pieces.map((piece, i) => (
         <polygon
           key={i}
@@ -139,6 +144,14 @@ export function WallShape({
           className={`${FILL[tone]} ${STROKE[tone]}`}
         />
       ))}
+      {highlight && (
+        <polygon
+          points={faces.outline.map(pt).join(" ")}
+          strokeWidth={(highlight === "selected" ? 2.5 : 1.5) / k}
+          strokeLinejoin="round"
+          className={ACCENT[highlight]}
+        />
+      )}
     </g>
   );
 }
@@ -179,7 +192,7 @@ export function OpeningShape({
       });
   const stroke = ghost
     ? ghost === "valid"
-      ? "stroke-primary/70"
+      ? ACCENT.stroke
       : "stroke-destructive"
     : STROKE[tone];
 
@@ -195,11 +208,11 @@ export function OpeningShape({
           className={
             ghost
               ? ghost === "valid"
-                ? "stroke-primary/15"
+                ? "stroke-blue-500/25"
                 : "stroke-destructive/20"
               : highlight === "selected"
-                ? "stroke-primary/30"
-                : "stroke-primary/15"
+                ? "stroke-blue-500/60"
+                : "stroke-blue-500/30"
           }
         />
       )}
@@ -242,29 +255,41 @@ export function OpeningShape({
   );
 }
 
-/** Centreline length of every wall, shown only once the scale is known. */
-export function Dimensions({ doc, k }: { doc: Doc; k: number }) {
+/**
+ * The length of every wall surface, written just off it on the side it faces.
+ * These are the lengths of the walls as built: what a room measures inside.
+ * Surfaces too short to label at this zoom are skipped.
+ */
+export function SurfaceDimensions({
+  doc,
+  surfaces,
+  k,
+}: {
+  doc: Doc;
+  surfaces: SurfaceGeo[];
+  k: number;
+}) {
   if (!doc.scale) return null;
   const scale = doc.scale;
   return (
     <>
-      {doc.walls.map((w) => {
-        const geo = pointOnWall(doc, w, wallLength(doc, w) / 2);
-        if (!geo) return null;
-        const off = w.thickness / 2 + 11 / k;
-        return (
-          <Label
-            key={w.id}
-            k={k}
-            at={{
-              x: geo.point.x + geo.n.x * off,
-              y: geo.point.y + geo.n.y * off,
-            }}
-          >
-            {formatMetres(toMetres(scale, geo.length))}
-          </Label>
-        );
-      })}
+      {surfaces
+        .filter((s) => (s.to - s.from) * k >= 48)
+        .map((s) => {
+          const mid = (s.from + s.to) / 2;
+          const at =
+            s.runs === "east-west" ? { x: mid, y: s.at } : { x: s.at, y: mid };
+          const away = facingVector(s.facing);
+          return (
+            <Label
+              key={`${s.runs}-${s.facing}-${s.at}-${s.from}`}
+              k={k}
+              at={{ x: at.x + away.x * (10 / k), y: at.y + away.y * (10 / k) }}
+            >
+              {formatMetres(toMetres(scale, s.to - s.from))}
+            </Label>
+          );
+        })}
     </>
   );
 }
@@ -289,7 +314,7 @@ export function NodeDots({
           strokeWidth={1.5 / k}
           className={
             n.id === selectedId
-              ? "fill-background stroke-primary"
+              ? `${ACCENT.fill} stroke-white`
               : "fill-muted-foreground stroke-transparent"
           }
         />
@@ -307,21 +332,20 @@ export function SnapMarker({
   kind: "node" | "corner" | "wall" | "face" | "none";
   k: number;
 }) {
-  return kind === "node" || kind === "corner" ? (
+  // Black with a white ring, so it shows on white walls and dark space alike.
+  const r =
+    kind === "node" || kind === "corner" ? 6 : kind === "none" ? 3.5 : 5;
+  return (
     <circle
       cx={at.x}
       cy={at.y}
-      r={7 / k}
-      fill="none"
-      strokeWidth={1.5 / k}
-      className="stroke-primary"
-    />
-  ) : (
-    <circle
-      cx={at.x}
-      cy={at.y}
-      r={(kind === "none" ? 3 : 4.5) / k}
-      className={kind === "none" ? "fill-primary/50" : "fill-primary"}
+      r={r / k}
+      strokeWidth={2 / k}
+      className={
+        kind === "none"
+          ? "fill-neutral-950/70 stroke-white/80"
+          : "fill-neutral-950 stroke-white"
+      }
     />
   );
 }
@@ -335,9 +359,9 @@ export function FaceHighlight({ face, k }: { face?: Face; k: number }) {
       y1={face.start.y}
       x2={face.end.x}
       y2={face.end.y}
-      strokeWidth={3 / k}
+      strokeWidth={4 / k}
       strokeLinecap="round"
-      className="stroke-primary"
+      className={ACCENT.stroke}
     />
   );
 }
@@ -483,7 +507,7 @@ export function WallGhost({
       x2={b.x}
       y2={b.y}
       strokeWidth={Math.max(thickness, 2 / k)}
-      className="stroke-primary/35"
+      className="stroke-blue-500/45"
       pointerEvents="none"
     />
   );
@@ -519,7 +543,7 @@ export function PartitionGhost({
         points={[mark, farEdge, tip(farEdge), tip(mark)].map(pt).join(" ")}
         strokeWidth={1.5 / k}
         strokeDasharray={`${4 / k} ${3 / k}`}
-        className="fill-primary/25 stroke-primary"
+        className="fill-blue-500/30 stroke-blue-500"
       />
       <Label at={label} k={k}>
         New wall

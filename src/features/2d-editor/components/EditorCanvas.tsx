@@ -28,6 +28,7 @@ import {
 import {
   SIDES,
   computeFaces,
+  computeSurfaces,
   direction,
   exitOffset,
   faceAt,
@@ -40,13 +41,13 @@ import type { Action, EditorState } from "../state";
 import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
 import {
   DimensionLine,
-  Dimensions,
   FaceDimensions,
   FaceHighlight,
   NodeDots,
   OpeningShape,
   PartitionGhost,
   SnapMarker,
+  SurfaceDimensions,
   WallGhost,
   WallShape,
 } from "./CanvasLayers";
@@ -116,6 +117,7 @@ export function EditorCanvas({
 }: Props) {
   const { doc, phase } = state;
   const faces = useMemo(() => computeFaces(doc), [doc]);
+  const surfaces = useMemo(() => computeSurfaces(doc, faces), [doc, faces]);
   const svgRef = useRef<SVGSVGElement>(null);
   const [initialBox] = useState(() => boundingBox(doc));
   const nav = useCanvasView(svgRef, initialBox);
@@ -573,7 +575,9 @@ export function EditorCanvas({
           selectedId={selection?.kind === "node" ? selection.id : undefined}
         />
 
-        {settings.showDimensions && <Dimensions doc={doc} k={k} />}
+        {settings.showDimensions && (
+          <SurfaceDimensions doc={doc} surfaces={surfaces} k={k} />
+        )}
         {selectedWall && (
           <FaceDimensions
             doc={doc}
