@@ -17,6 +17,7 @@ import {
   formatMetres,
   fromMetres,
   hitTest,
+  minWallLength,
   nearestWall,
   projectOnSegment,
   snapPoint,
@@ -167,12 +168,16 @@ export function EditorCanvas({
     };
   }, []);
 
+  // Snapping reaches at least the shortest wall allowed, however far in you
+  // zoom, so a click can't land a few millimetres from an existing point.
+  const snapRadius = Math.max(SNAP_PX / view.k, minWallLength(doc));
+
   /**
    * Where a new wall starts: a point, or the surface of an existing wall. A
    * click anywhere inside a wall picks its nearer surface.
    */
   const startSnap = (world: Vec): Snap => {
-    const snap = snapPoint(doc, world, SNAP_PX / view.k, {
+    const snap = snapPoint(doc, world, snapRadius, {
       faces,
       corners: false,
       centrelines: false,
@@ -195,7 +200,7 @@ export function EditorCanvas({
 
   const snapAt = (world: Vec): Snap => {
     if (tool === "wall" && !drawFrom) return startSnap(world);
-    return snapPoint(doc, world, SNAP_PX / view.k, {
+    return snapPoint(doc, world, snapRadius, {
       from: tool === "wall" ? drawFrom : null,
       ortho: tool === "wall",
       // Measuring can be taken along either face of a wall.

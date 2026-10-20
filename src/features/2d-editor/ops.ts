@@ -3,6 +3,7 @@ import {
   EPS,
   dist,
   isAxisAligned,
+  minWallLength,
   nodeMap,
   openingsOn,
   projectOnSegment,
@@ -44,27 +45,38 @@ function nextId(prefix: string, ids: string[]) {
 
 // ------------------------------------------------------------------- walls
 
+type Placed = { doc: Doc; nodeId: string } | { error: string };
+
 /**
  * Put a new node on a wall, splitting it in two. Openings move to whichever half
- * they sit on. Returns null if the point is inside a door or window.
+ * they sit on. A point right at an end reuses that end; one just short of it
+ * would leave a stub of wall, so it is refused, as is a point inside a door or
+ * window.
  */
-function splitWall(doc: Doc, wallId: string, p: Vec) {
+function splitWall(doc: Doc, wallId: string, p: Vec): Placed {
   const wall = doc.walls.find((w) => w.id === wallId);
   const ends = wall && wallEnds(doc, wall);
-  if (!wall || !ends) return null;
+  if (!wall || !ends) return { error: "That wall no longer exists." };
   const [a, b] = ends;
   const length = dist(a, b);
   const proj = projectOnSegment(p, a, b);
   const at = proj.t * length;
+  const min = minWallLength(doc);
 
-  if (at < EPS) return { doc, nodeId: a.id };
-  if (at > length - EPS) return { doc, nodeId: b.id };
+  if (at < AXIS_EPS) return { doc, nodeId: a.id };
+  if (at > length - AXIS_EPS) return { doc, nodeId: b.id };
+  if (at < min || at > length - min) {
+    return {
+      error:
+        "That's a hair from the end of the wall. Use the corner point itself.",
+    };
+  }
   if (
     openingsOn(doc, wallId).some(
       (o) => at > o.offset + EPS && at < o.offset + o.width - EPS,
     )
   ) {
-    return null;
+    return { error: "That's inside a door or window." };
   }
 
   const nodeId = nextId(
@@ -95,12 +107,18 @@ function splitWall(doc: Doc, wallId: string, p: Vec) {
   };
 }
 
-/** The node at an anchor: reuse one, split a wall under it, or create one. */
-function resolveAnchor(doc: Doc, anchor: Anchor) {
+/**
+ * The node at an anchor: reuse one (any point within AXIS_EPS is the same
+ * point, which keeps walls to it straight), split a wall under it, or create
+ * one.
+ */
+function resolveAnchor(doc: Doc, anchor: Anchor): Placed {
   if (anchor.nodeId && doc.nodes.some((n) => n.id === anchor.nodeId)) {
     return { doc, nodeId: anchor.nodeId };
   }
-  const near = doc.nodes.find((n) => dist(n, anchor) < EPS);
+  const near = doc.nodes
+    .filter((n) => dist(n, anchor) <= AXIS_EPS)
+    .sort((p, q) => dist(p, anchor) - dist(q, anchor))[0];
   if (near) return { doc, nodeId: near.id };
 
   const nodes = nodeMap(doc);
@@ -127,7 +145,7 @@ function resolveAnchor(doc: Doc, anchor: Anchor) {
 
 /** Drop a point on a wall, splitting it in two. Points only live on walls. */
 export function addNode(doc: Doc, point: Vec): Op {
-  if (doc.nodes.some((n) => dist(n, point) < EPS)) {
+  if (doc.nodes.some((n) => dist(n, point) < minWallLength(doc))) {
     return fail("There is already a point there.");
   }
   const nodes = nodeMap(doc);
@@ -136,9 +154,7 @@ export function addNode(doc: Doc, point: Vec): Op {
     const b = nodes.get(w.to);
     if (a && b && projectOnSegment(point, a, b).distance < EPS) {
       const split = splitWall(doc, w.id, point);
-      return split
-        ? ok(split.doc)
-        : fail("Points can't go inside a door or window.");
+      return "error" in split ? fail(split.error) : ok(split.doc);
     }
   }
   return fail("Points can only go on a wall.");
@@ -150,16 +166,17 @@ export function addWall(
   input: { from: Anchor; to: Anchor; thickness: number },
 ): Op {
   const { from, to, thickness } = input;
-  if (dist(from, to) < EPS) return fail("That wall is too short.");
+  if (dist(from, to) < minWallLength(doc)) {
+    return fail("That wall is too short.");
+  }
   if (!isAxisAligned(from, to)) {
     return fail("Walls run north–south or east–west only.");
   }
 
   const first = resolveAnchor(doc, from);
-  const second = first && resolveAnchor(first.doc, to);
-  if (!first || !second) {
-    return fail("Walls can't start or end inside a door or window.");
-  }
+  if ("error" in first) return fail(first.error);
+  const second = resolveAnchor(first.doc, to);
+  if ("error" in second) return fail(second.error);
   if (first.nodeId === second.nodeId) return fail("That wall is too short.");
 
   const next = second.doc;
@@ -173,6 +190,10 @@ export function addWall(
   const nodes = nodeMap(next);
   const a = nodes.get(first.nodeId)!;
   const b = nodes.get(second.nodeId)!;
+  if (dist(a, b) < minWallLength(next)) return fail("That wall is too short.");
+  if (!isAxisAligned(a, b)) {
+    return fail("Walls run north–south or east–west only.");
+  }
   for (const w of next.walls) {
     const c = nodes.get(w.from);
     const d = nodes.get(w.to);
@@ -213,11 +234,14 @@ export function nodeRole(
   if (touching.length > 2) return "junction";
   const [p, q] = touching.map((w) => nodes.get(w.from === id ? w.to : w.from));
   if (!p || !q) return "corner";
-  const d1 = { x: p.x - node.x, y: p.y - node.y };
-  const d2 = { x: q.x - node.x, y: q.y - node.y };
+  // Walls run north–south or east–west, so classify each by the axis it
+  // mostly runs along rather than by its exact angle.
+  const axisOf = (o: Vec) =>
+    Math.abs(o.x - node.x) >= Math.abs(o.y - node.y) ? "x" : "y";
+  const axis = axisOf(p);
   const straight =
-    Math.abs(d1.x * d2.y - d1.y * d2.x) <= AXIS_EPS * Math.hypot(d1.x, d1.y) &&
-    d1.x * d2.x + d1.y * d2.y < 0;
+    axis === axisOf(q) &&
+    Math.sign(p[axis] - node[axis]) * Math.sign(q[axis] - node[axis]) < 0;
   return straight ? "split" : "corner";
 }
 
@@ -262,6 +286,11 @@ export function deleteNode(doc: Doc, phase: Phase, id: string): Op {
   const nodes = nodeMap(doc);
   const start = nodes.get(a.from === id ? a.to : a.from)!;
   const end = nodes.get(b.from === id ? b.to : b.from)!;
+  if (!isAxisAligned(start, end)) {
+    return fail(
+      "The two pieces don't quite line up, so they can't join into one.",
+    );
+  }
   const length = dist(start, end);
   const u = { x: (end.x - start.x) / length, y: (end.y - start.y) / length };
   const along = (p: Vec) => (p.x - start.x) * u.x + (p.y - start.y) * u.y;
@@ -463,7 +492,9 @@ export function slideWall(
   for (const w of next.walls) {
     if (inRun.has(w.id) || (!moved.has(w.from) && !moved.has(w.to))) continue;
     const length = wallLength(next, w);
-    if (length < EPS) return fail("That would collapse a wall.");
+    if (length < minWallLength(next)) {
+      return fail("That would make a wall too short.");
+    }
     // Opening offsets run from the `from` end; if it moved, shift them back
     // so doors and windows stay put.
     const from = after.get(w.from);
@@ -514,7 +545,9 @@ export function moveNode(doc: Doc, phase: Phase, id: string, p: Vec): Op {
   let openings = moved.openings;
   for (const w of touching) {
     const length = wallLength(moved, w);
-    if (length < EPS) return fail("That would collapse a wall.");
+    if (length < minWallLength(moved)) {
+      return fail("That would make a wall too short.");
+    }
     const cuts = openingsOn(moved, w.id);
     if (cuts.reduce((sum, o) => sum + o.width, 0) > length) {
       return fail("A door or window would no longer fit on that wall.");
@@ -645,4 +678,103 @@ export function deleteOpening(doc: Doc, phase: Phase, id: string): Op {
     return fail("Doors and windows from the floor plan are frozen.");
   }
   return ok({ ...doc, openings: doc.openings.filter((o) => o.id !== id) });
+}
+
+// ------------------------------------------------------------------ repair
+
+/**
+ * Collapse one too-short wall by merging its two points: keep one, move the
+ * other's walls onto it, keeping their doors and windows where they are.
+ * Null if every way of doing it would leave a wall crooked or too short.
+ */
+function collapseWall(doc: Doc, stub: EditorWall): Doc | null {
+  const min = minWallLength(doc);
+  const degree = (id: string) =>
+    doc.walls.filter((w) => w.from === id || w.to === id).length;
+  const first =
+    degree(stub.from) >= degree(stub.to)
+      ? [stub.from, stub.to]
+      : [stub.to, stub.from];
+  const nodes = nodeMap(doc);
+
+  for (const [keep, drop] of [first, [first[1], first[0]]]) {
+    const kept = nodes.get(keep);
+    const gone = nodes.get(drop);
+    if (!kept || !gone) return null;
+    const walls = doc.walls
+      .filter((w) => w.id !== stub.id)
+      .map((w) => ({
+        ...w,
+        from: w.from === drop ? keep : w.from,
+        to: w.to === drop ? keep : w.to,
+      }));
+    const next: Doc = {
+      ...doc,
+      nodes: doc.nodes.filter((n) => n.id !== drop),
+      walls,
+      openings: doc.openings.filter((o) => o.wallId !== stub.id),
+    };
+    const after = nodeMap(next);
+    let openings = next.openings;
+    let fits = true;
+    for (const w of walls) {
+      const was = doc.walls.find((x) => x.id === w.id)!;
+      if (was.from !== drop && was.to !== drop) continue;
+      const a = after.get(w.from);
+      const b = after.get(w.to);
+      if (!a || !b || dist(a, b) < min || !isAxisAligned(a, b)) {
+        fits = false;
+        break;
+      }
+      const length = dist(a, b);
+      if (was.from === drop) {
+        const u = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+        const s = (kept.x - gone.x) * u.x + (kept.y - gone.y) * u.y;
+        openings = openings.map((o) =>
+          o.wallId === w.id ? { ...o, offset: o.offset - s } : o,
+        );
+      }
+      if (
+        openings.some(
+          (o) =>
+            o.wallId === w.id &&
+            (o.offset < -EPS || o.offset + o.width > length + EPS),
+        )
+      ) {
+        fits = false;
+        break;
+      }
+    }
+    const pairs = walls.map((w) => [w.from, w.to].sort().join("|"));
+    if (fits && new Set(pairs).size === pairs.length) {
+      return { ...next, openings };
+    }
+  }
+  return null;
+}
+
+/**
+ * Remove walls shorter than the minimum, left by older versions of the editor
+ * or by a reader, by merging their points. Ones that can't be merged cleanly
+ * are left for the user. Returns the tidied document and how many went.
+ */
+export function removeStubs(doc: Doc): { doc: Doc; removed: number } {
+  const min = minWallLength(doc);
+  const tried = new Set<string>();
+  let current = doc;
+  let removed = 0;
+  for (;;) {
+    const stub = current.walls.find(
+      (w) => !tried.has(w.id) && wallLength(current, w) < min,
+    );
+    if (!stub) break;
+    const merged = collapseWall(current, stub);
+    if (merged) {
+      current = merged;
+      removed++;
+    } else {
+      tried.add(stub.id);
+    }
+  }
+  return { doc: current, removed };
 }

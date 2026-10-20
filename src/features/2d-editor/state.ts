@@ -16,6 +16,7 @@ import {
   deleteWall,
   moveNode,
   moveOpening,
+  removeStubs,
   slideWall,
   setOpeningWidth,
   type Op,
@@ -219,7 +220,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
   const { doc, phase } = state;
   switch (action.type) {
     case "load-draft": {
-      const loaded = docFromDraft(action.draft);
+      const loaded = removeStubs(docFromDraft(action.draft)).doc;
       const crooked = crookedWalls(loaded).length;
       return {
         ...initialState,
@@ -237,7 +238,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
       return {
         ...initialState,
         phase: "edit",
-        doc: docFromLayout(action.layout),
+        doc: removeStubs(docFromLayout(action.layout)).doc,
         loadId: state.loadId + 1,
       };
     case "new-blank":

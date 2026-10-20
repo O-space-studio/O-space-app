@@ -51,6 +51,16 @@ export const toMetres = (scale: Scale, units: number) =>
 export const fromMetres = (scale: Scale, metres: number) =>
   metres / scale.metresPerUnit;
 
+/**
+ * The shortest wall allowed, in drawing units: a centimetre, but never so
+ * short that its direction is lost inside AXIS_EPS (a wall within AXIS_EPS of
+ * straight has to be clearly longer than that to say which way it runs).
+ * Points closer together than this are treated as the same point.
+ */
+export function minWallLength(doc: Pick<Doc, "scale">) {
+  return Math.max(2 * AXIS_EPS, doc.scale ? fromMetres(doc.scale, 0.01) : 0);
+}
+
 export function formatMetres(m: number) {
   return `${m.toFixed(2)} m`;
 }
