@@ -1,16 +1,16 @@
-"""Vectorise the floor plan PNGs in src/lib/plans into walls, doors and windows.
+"""Vectorise a floor plan image into a FloorplanDraft (src/lib/schema/draft.ts) for the 2D editor.
 
     pip install opencv-python-headless numpy rapidocr onnxruntime
+    python src/features/plan-vectorizer/vectorize.py --image PLAN.png --out DRAFT.json
+
+vectorises one image (the editor's upload, via POST /api/plans/vectorize) and writes the draft, with the
+image as its underlay. Coordinates are source-image pixels.
+
     python src/features/plan-vectorizer/vectorize.py [--debug DIR]
-    npx prettier --write src/features/plan-vectorizer/plans.json
 
-Writes plans.json next to this file (shape: see schema.ts). Coordinates are source-image pixels.
---debug also writes one overlay PNG per plan: walls red, windows blue, doors green (thick = doorway,
-thin = leaf as drawn), measured dimension lines magenta. Takes about a minute for the 13 plans.
-
-    python src/features/plan-vectorizer/vectorize.py --image PLAN.png --out RESULT.json
-
-vectorises one image (used by the /plans upload) and writes {plan, scaleNote} to RESULT.json.
+checks every PNG in src/lib/plans (door counts, draft validity). --debug also writes one overlay PNG per
+plan: wall outlines red, windows blue, doors green (thick = doorway, thin = leaf as drawn), measured
+dimension lines magenta, draft centreline walls and nodes yellow. Takes about a minute for the 13 plans.
 rapidocr is optional: without it every plan comes back unscaled and the user sets the scale by hand.
 
 How the three classes are told apart in these plans:
@@ -25,11 +25,10 @@ or "3.0m", and each is paired with the thin line it labels, cut at the ticks eit
 the plan has only one.
 """
 
-import glob, json, os, re, sys
+import base64, glob, json, os, re, sys
 import cv2, numpy as np
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-PLANS = os.path.join(HERE, "../../lib/plans")
+PLANS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib/plans")
 
 
 def wall_mask(g):
@@ -189,6 +188,98 @@ def polygons(mask):
     return [dict(outer=simp[i], holes=[simp[j] for j in range(len(cs)) if hier[0][j][3] == i]) for i in range(len(cs)) if hier[0][i][3] < 0]
 
 
+def to_draft(wall, t, plan, note):
+    """Centreline walls between shared nodes, with the doors and windows as openings on them."""
+    m = wall.copy()  # bridge each opening so its wall runs straight through it
+    for x0, y0, x1, y1 in plan["windows"]:
+        cx, cy, r = int((x0 + x1) / 2), int((y0 + y1) / 2), int(t / 2)
+        box = (x0 - r, cy - r, x1 + r, cy + r) if x1 - x0 >= y1 - y0 else (cx - r, y0 - r, cx + r, y1 + r)  # glazing stops short of the wall
+        cv2.rectangle(m, box[:2], box[2:], 1, -1)
+    for d in plan["doors"]:
+        cv2.line(m, d["hinge"], d["closed"], 1, max(int(t), 1))
+    # [axis, c, a0, a1, thickness]: axis 0 runs east-west along y = c from x = a0 to a1; axis 1 is north-south,
+    # stored transposed. Every coordinate is a multiple of 0.5, so the arithmetic below stays exact.
+    segs = []
+    for axis, mm, ww in ((0, m, wall), (1, m.T.copy(), wall.T.copy())):
+        runs = cv2.morphologyEx(mm, cv2.MORPH_OPEN, np.ones((1, max(int(2 * t), 3)), np.uint8))
+        n, lab, st, _ = cv2.connectedComponentsWithStats(runs)
+        for i in range(1, n):
+            x, y, w, h, _ = st[i]
+            comp = (lab[y : y + h, x : x + w] == i) & (ww[y : y + h, x : x + w] > 0)  # bridges don't count
+            cnt = comp.sum(0)
+            if not cnt.any():
+                continue
+            th = float(np.median(cnt[cnt > 0]))
+            if w < 1.5 * th:  # a column or blob, not a wall
+                continue
+            mid = (comp * np.arange(y, y + h)[:, None]).sum(0)[cnt > 0] / cnt[cnt > 0]
+            segs.append([axis, round(2 * float(np.median(mid)) + 1) / 2, float(x), float(x + w), round(th, 1)])
+    # walls meet on centrelines: pull each end that stops at (or runs into) a crossing wall onto its centreline
+    for a in segs:
+        for e in (2, 3):
+            near = [b for b in segs if b[0] != a[0] and b[2] - t / 2 <= a[1] <= b[3] + t / 2 and abs(a[e] - b[1]) <= (a[4] + b[4] + t) / 2]
+            if near:
+                a[e] = min(near, key=lambda b: abs(a[e] - b[1]))[1]
+    nodes, walls = {}, []
+
+    def node(x, y):
+        return nodes.setdefault((x, y), dict(id=f"n{len(nodes) + 1}", x=x, y=y))["id"]
+
+    for axis, c, a0, a1, th in segs:
+        cuts = sorted({a0, a1, *(b[1] for b in segs if b[0] != axis and a0 < b[1] < a1 and b[2] <= c <= b[3])})
+        pt = (lambda a: (a, c)) if axis == 0 else (lambda a: (c, a))
+        for p, q in zip(cuts, cuts[1:]):
+            if q - p >= 1:
+                walls.append({"id": f"w{len(walls) + 1}", "from": node(*pt(p)), "to": node(*pt(q)), "thickness": th, "axis": axis, "c": c, "a0": p, "a1": q})
+    openings, missed = [], []
+
+    def opening(kind, axis, c, a0, a1):
+        on = [w for w in walls if w["axis"] == axis and abs(w["c"] - c) <= (w["thickness"] + t) / 2 and w["a0"] <= (a0 + a1) / 2 <= w["a1"]]
+        if not on:
+            return missed.append(kind)
+        w = min(on, key=lambda w: abs(w["c"] - c))
+        lo, hi = max(a0, w["a0"]), min(a1, w["a1"])
+        openings.append(dict(id=f"o{len(openings) + 1}", wallId=w["id"], type=kind, offset=lo - w["a0"], width=hi - lo, confidence=0.9))
+
+    for x0, y0, x1, y1 in plan["windows"]:
+        if x1 - x0 >= y1 - y0:
+            opening("window", 0, (y0 + y1 + 1) / 2, x0, x1 + 1)
+        else:
+            opening("window", 1, (x0 + x1 + 1) / 2, y0, y1 + 1)
+    for d in plan["doors"]:
+        (hx, hy), (cx, cy) = d["hinge"], d["closed"]
+        if abs(cx - hx) >= abs(cy - hy):
+            opening("door", 0, (hy + cy + 1) / 2, min(hx, cx), max(hx, cx))
+        else:
+            opening("door", 1, (hx + cx + 1) / 2, min(hy, cy), max(hy, cy))
+    sc = plan["scale"]
+    warnings = [f"No scale was read from the plan: {note}. Set it in the side panel."] if note else []
+    if missed:
+        warnings.append(f"{len(missed)} door(s) or window(s) on the plan didn't line up with a wall, so they were left out.")
+    return dict(
+        version=1,
+        reader="opencv",
+        scale=sc and dict(metresPerUnit=sc["metresPerPx"], source="printed-dimension", confidence=0.9 if sc["confidence"] == "high" else 0.6),
+        nodes=list(nodes.values()),
+        # shortcut: constant confidence, score per item once detection exposes one
+        walls=[{k: w[k] for k in ("id", "from", "to", "thickness")} | dict(confidence=0.9) for w in walls],
+        openings=openings,
+        warnings=warnings,
+    )
+
+
+def check(draft):
+    """What Layout.parse would reject when the user confirms the draft."""
+    nodes = {n["id"]: n for n in draft["nodes"]}
+    length = {}
+    for w in draft["walls"]:
+        a, b = nodes[w["from"]], nodes[w["to"]]
+        assert (a["x"] == b["x"]) != (a["y"] == b["y"]), f"{w['id']} isn't a straight north-south or east-west wall"
+        length[w["id"]] = abs(a["x"] - b["x"]) + abs(a["y"] - b["y"])
+    for o in draft["openings"]:
+        assert 0 < o["width"] and o["offset"] + o["width"] <= length[o["wallId"]], f"{o['id']} doesn't fit on its wall"
+
+
 def vectorize(path):
     im = cv2.imread(path)
     g = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
@@ -202,10 +293,11 @@ def vectorize(path):
     mids = [((d["hinge"][0] + d["closed"][0]) / 2, (d["hinge"][1] + d["closed"][1]) / 2) for d in ds]
     wins = [w for w in wins if not any(w[0] - 3 <= x <= w[2] + 3 and w[1] - 3 <= y <= w[3] + 3 for x, y in mids)]
     scale, note = detect_scale(im, thin)
-    return im, dict(size=[im.shape[1], im.shape[0]], walls=polygons(wall), windows=wins, doors=ds, scale=scale), note
+    plan = dict(walls=polygons(wall), windows=wins, doors=ds, scale=scale)
+    return im, plan, to_draft(wall, t, plan, note)
 
 
-def overlay(im, plan):
+def overlay(im, plan, draft):
     o = im.copy()
     for p in plan["walls"]:
         cv2.polylines(o, [np.array(r) for r in [p["outer"], *p["holes"]]], True, (0, 0, 255), 2)
@@ -217,6 +309,11 @@ def overlay(im, plan):
         cv2.circle(o, d["hinge"], 4, (0, 180, 0), -1)
     for s in (plan["scale"] or {}).get("samples", []):
         cv2.line(o, s["a"], s["b"], (255, 0, 255), 2)
+    nodes = {n["id"]: (round(n["x"]), round(n["y"])) for n in draft["nodes"]}
+    for w in draft["walls"]:
+        cv2.line(o, nodes[w["from"]], nodes[w["to"]], (0, 200, 255), 1)
+    for p in nodes.values():
+        cv2.circle(o, p, 2, (0, 200, 255), -1)
     return o
 
 
@@ -225,21 +322,23 @@ DOORS = dict(p6_116=8, p6_123=7, p6_131=4, p6_145=4, p6_174=8, p6_191=5, p6_97=4
 
 if __name__ == "__main__":
     if "--image" in sys.argv:
-        _, plan, note = vectorize(sys.argv[sys.argv.index("--image") + 1])
+        path = sys.argv[sys.argv.index("--image") + 1]
+        im, _, draft = vectorize(path)
+        mime = "image/png" if path.lower().endswith(".png") else "image/jpeg"
+        with open(path, "rb") as f:
+            src = f"data:{mime};base64,{base64.b64encode(f.read()).decode()}"
+        draft["underlay"] = dict(src=src, width=im.shape[1], height=im.shape[0], opacity=0.4)
         with open(sys.argv[sys.argv.index("--out") + 1], "w") as f:
-            json.dump(dict(plan=plan, scaleNote=note), f, separators=(",", ":"))
+            json.dump(draft, f, separators=(",", ":"))
         sys.exit()
     debug = sys.argv[sys.argv.index("--debug") + 1] if "--debug" in sys.argv else None
-    out = {}
     for path in sorted(glob.glob(os.path.join(PLANS, "*.png"))):
         name = os.path.splitext(os.path.basename(path))[0]
-        im, plan, note = vectorize(path)
-        out[name] = plan
-        print(name, *(f"{k}={len(plan[k])}" for k in ("walls", "windows", "doors")), note or f"scale={plan['scale']['metresPerPx']:.5f}")
+        im, plan, draft = vectorize(path)
+        print(name, *(f"{k}={len(draft[k])}" for k in ("walls", "openings")), f"doors={len(plan['doors'])}", *draft["warnings"])
         if debug:
             os.makedirs(debug, exist_ok=True)
-            cv2.imwrite(os.path.join(debug, name + ".png"), overlay(im, plan))
+            cv2.imwrite(os.path.join(debug, name + ".png"), overlay(im, plan, draft))
         assert plan["walls"] and plan["windows"], name
         assert len(plan["doors"]) == DOORS.get(name, len(plan["doors"])), f"{name}: expected {DOORS[name]} doors"
-    with open(os.path.join(HERE, "plans.json"), "w") as f:
-        json.dump(out, f, separators=(",", ":"))
+        check(draft)

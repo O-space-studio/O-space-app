@@ -4,7 +4,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { UploadInput, UploadResult } from "../schema";
+import { FloorplanDraft } from "@/lib/schema";
+import { UploadInput } from "../schema";
 
 const run = promisify(execFile);
 const SCRIPT = path.join(
@@ -14,7 +15,7 @@ const SCRIPT = path.join(
 
 // POST /api/plans/vectorize, multipart with one `file`. Runs vectorize.py on it, so it needs a local
 // Python with OpenCV (see the script's docstring); PLAN_VECTORIZER_PYTHON picks the interpreter.
-// Dev-only: this is the temporary visualizer's backend, not something to expose in production.
+// Dev-only: the 2D editor's upload until the reader runs somewhere other than a local Python.
 export async function POST(request: Request) {
   if (process.env.NODE_ENV === "production") {
     return new Response(null, { status: 404 });
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
       { timeout: 120_000, maxBuffer: 16 * 1024 * 1024 },
     );
     return Response.json(
-      UploadResult.parse(JSON.parse(await readFile(out, "utf8"))),
+      FloorplanDraft.parse(JSON.parse(await readFile(out, "utf8"))),
     );
   } catch (err) {
     console.error("vectorize.py failed", err);
