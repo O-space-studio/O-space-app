@@ -20,6 +20,13 @@ import { formatMetres, fromMetres, toMetres, wallLength } from "../geometry";
 import { deleteNode, isLocked, nodeRole } from "../ops";
 import type { Action } from "../state";
 import type { Doc, Phase, Selection } from "../types";
+import type { WallKind } from "@/lib/schema";
+
+const WALL_KIND_LABEL: Record<WallKind, string> = {
+  structural: "Structural",
+  "non-structural": "Non-structural",
+  "gable-end": "Gable end",
+};
 
 function Row({
   label,
@@ -111,6 +118,7 @@ export function SelectionCard({
           )}
         </CardHeader>
         <CardContent className="flex flex-col gap-1.5">
+          {wall.kind && <Row label="Type">{WALL_KIND_LABEL[wall.kind]}</Row>}
           <Row label="Length (middle)">
             {scale
               ? formatMetres(toMetres(scale, wallLength(doc, wall)))
