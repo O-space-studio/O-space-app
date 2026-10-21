@@ -1,0 +1,351 @@
+import { AXIS_TOLERANCE, type Node, type Scale } from "@/lib/schema";
+import type { Side, WallFaces } from "./faces";
+import type { Doc, EditorOpening, EditorWall } from "./types";
+
+export interface Vec {
+  x: number;
+  y: number;
+}
+
+/** Two points closer than this are the same point. */
+export const EPS = 1e-3;
+/** A wall within this many units of horizontal/vertical counts as axis-aligned. */
+export const AXIS_EPS = AXIS_TOLERANCE;
+
+export const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y);
+
+export function projectOnSegment(p: Vec, a: Vec, b: Vec) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  const t =
+    len2 === 0
+      ? 0
+      : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+  const point = { x: a.x + t * dx, y: a.y + t * dy };
+  return { t, point, distance: dist(p, point) };
+}
+
+export function nodeMap(doc: Doc) {
+  return new Map<string, Node>(doc.nodes.map((n) => [n.id, n]));
+}
+
+export function wallEnds(doc: Doc, wall: EditorWall): [Node, Node] | null {
+  const nodes = nodeMap(doc);
+  const a = nodes.get(wall.from);
+  const b = nodes.get(wall.to);
+  return a && b ? [a, b] : null;
+}
+
+export function wallLength(doc: Doc, wall: EditorWall) {
+  const ends = wallEnds(doc, wall);
+  return ends ? dist(ends[0], ends[1]) : 0;
+}
+
+export const isAxisAligned = (a: Vec, b: Vec) =>
+  Math.abs(a.x - b.x) <= AXIS_EPS || Math.abs(a.y - b.y) <= AXIS_EPS;
+
+export const toMetres = (scale: Scale, units: number) =>
+  units * scale.metresPerUnit;
+
+export const fromMetres = (scale: Scale, metres: number) =>
+  metres / scale.metresPerUnit;
+
+/**
+ * The shortest wall allowed, in drawing units: a centimetre, but never so
+ * short that its direction is lost inside AXIS_EPS (a wall within AXIS_EPS of
+ * straight has to be clearly longer than that to say which way it runs).
+ * Points closer together than this are treated as the same point.
+ */
+export function minWallLength(doc: Pick<Doc, "scale">) {
+  return Math.max(2 * AXIS_EPS, doc.scale ? fromMetres(doc.scale, 0.01) : 0);
+}
+
+export function formatMetres(m: number) {
+  return `${m.toFixed(2)} m`;
+}
+
+/** Openings on a wall, ordered along it. */
+export function openingsOn(doc: Doc, wallId: string): EditorOpening[] {
+  return doc.openings
+    .filter((o) => o.wallId === wallId)
+    .sort((a, b) => a.offset - b.offset);
+}
+
+/** The parts of a wall that are solid, i.e. not cut by a door or window. */
+export function solidSpans(doc: Doc, wall: EditorWall, length: number) {
+  const spans: [number, number][] = [];
+  let cursor = 0;
+  for (const o of openingsOn(doc, wall.id)) {
+    if (o.offset > cursor + EPS) spans.push([cursor, o.offset]);
+    cursor = Math.max(cursor, o.offset + o.width);
+  }
+  if (length > cursor + EPS) spans.push([cursor, length]);
+  return spans;
+}
+
+/** What the view should frame: the walls if there are any, otherwise the underlay image. */
+export function boundingBox(doc: Doc) {
+  const points: Vec[] = doc.nodes.length
+    ? doc.nodes
+    : doc.underlay
+      ? [
+          { x: 0, y: 0 },
+          { x: doc.underlay.width, y: doc.underlay.height },
+        ]
+      : [];
+  if (points.length === 0) return null;
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  return {
+    minX: Math.min(...xs),
+    minY: Math.min(...ys),
+    maxX: Math.max(...xs),
+    maxY: Math.max(...ys),
+  };
+}
+
+// ---------------------------------------------------------------- snapping
+
+export interface Snap {
+  point: Vec;
+  /** `corner` and `face` are only offered when measuring, via `opts.faces`. */
+  kind: "node" | "corner" | "wall" | "face" | "none";
+  nodeId?: string;
+  wallId?: string;
+  side?: Side;
+}
+
+function insideOpening(doc: Doc, wallId: string, along: number) {
+  return openingsOn(doc, wallId).some(
+    (o) => along > o.offset + EPS && along < o.offset + o.width - EPS,
+  );
+}
+
+/**
+ * Snap a cursor position to the nearest node or wall within `radius`.
+ *
+ * With `ortho` and a `from` point (a wall being drawn), the result is first
+ * constrained to the horizontal or vertical line through `from`, and walls are
+ * only snapped where they cross that line. This is what keeps drawn walls at
+ * right angles; with `ortho` off, drawing is free.
+ *
+ * With `faces`, the corners and faces of walls are snap targets too, so a
+ * measurement can be taken along either side of a wall, not just its middle.
+ */
+export function snapPoint(
+  doc: Doc,
+  cursor: Vec,
+  radius: number,
+  opts: {
+    from?: Vec | null;
+    ortho?: boolean;
+    faces?: Map<string, WallFaces>;
+    /** With `faces`: also snap to face corners (default on). */
+    corners?: boolean;
+    /** Also snap to wall centrelines (default on). */
+    centrelines?: boolean;
+  } = {},
+): Snap {
+  const { from, ortho, faces, corners = true, centrelines = true } = opts;
+  let base = cursor;
+  let axis: "h" | "v" | null = null;
+  if (from && ortho) {
+    if (Math.abs(cursor.x - from.x) >= Math.abs(cursor.y - from.y)) {
+      base = { x: cursor.x, y: from.y };
+      axis = "h";
+    } else {
+      base = { x: from.x, y: cursor.y };
+      axis = "v";
+    }
+  }
+
+  let bestNode: Node | null = null;
+  let bestNodeDist = Infinity;
+  for (const n of doc.nodes) {
+    if (from && dist(n, from) < EPS) continue;
+    const d = dist(n, base);
+    if (d > radius || d >= bestNodeDist) continue;
+    if (axis === "h" && Math.abs(n.y - from!.y) > AXIS_EPS) continue;
+    if (axis === "v" && Math.abs(n.x - from!.x) > AXIS_EPS) continue;
+    bestNode = n;
+    bestNodeDist = d;
+  }
+  if (bestNode) {
+    return {
+      point: { x: bestNode.x, y: bestNode.y },
+      kind: "node",
+      nodeId: bestNode.id,
+    };
+  }
+
+  if (faces && corners && axis === null) {
+    let corner: Snap | null = null;
+    let cornerDist = radius;
+    for (const [wallId, f] of faces) {
+      for (const side of ["left", "right"] as const) {
+        for (const p of [f[side].start, f[side].end]) {
+          const d = dist(p, base);
+          if (d <= cornerDist) {
+            corner = { point: p, kind: "corner", wallId, side };
+            cornerDist = d;
+          }
+        }
+      }
+    }
+    if (corner) return corner;
+  }
+
+  const nodes = nodeMap(doc);
+  let best: Snap | null = null;
+  let bestDist = Infinity;
+  if (faces && axis === null) {
+    for (const [wallId, f] of faces) {
+      for (const side of ["left", "right"] as const) {
+        const proj = projectOnSegment(base, f[side].start, f[side].end);
+        if (proj.distance > radius || proj.distance >= bestDist) continue;
+        best = { point: proj.point, kind: "face", wallId, side };
+        bestDist = proj.distance;
+      }
+    }
+  }
+  for (const w of centrelines ? doc.walls : []) {
+    const a = nodes.get(w.from);
+    const b = nodes.get(w.to);
+    if (!a || !b) continue;
+    let point: Vec;
+    let d: number;
+    if (axis === null) {
+      const proj = projectOnSegment(base, a, b);
+      point = proj.point;
+      d = proj.distance;
+    } else if (axis === "h") {
+      if (Math.abs(b.y - a.y) < 1e-9) continue;
+      const t = (from!.y - a.y) / (b.y - a.y);
+      if (t < 0 || t > 1) continue;
+      point = { x: a.x + t * (b.x - a.x), y: from!.y };
+      d = Math.abs(point.x - base.x);
+    } else {
+      if (Math.abs(b.x - a.x) < 1e-9) continue;
+      const t = (from!.x - a.x) / (b.x - a.x);
+      if (t < 0 || t > 1) continue;
+      point = { x: from!.x, y: a.y + t * (b.y - a.y) };
+      d = Math.abs(point.y - base.y);
+    }
+    if (d > radius || d >= bestDist) continue;
+    if (insideOpening(doc, w.id, dist(a, point))) continue;
+    best = { point, kind: "wall", wallId: w.id };
+    bestDist = d;
+  }
+  return best ?? { point: base, kind: "none" };
+}
+
+// ---------------------------------------------------------------- hit tests
+
+export type Hit =
+  | { kind: "node"; id: string }
+  | { kind: "opening"; id: string }
+  | { kind: "wall"; id: string }
+  | null;
+
+/** What is under the cursor. `k` is the zoom factor, so tolerances stay constant on screen. */
+export function hitTest(
+  doc: Doc,
+  p: Vec,
+  k: number,
+  opts: { nodes?: boolean } = {},
+): Hit {
+  if (opts.nodes) {
+    const r = 9 / k;
+    let best: Node | null = null;
+    let bestD = Infinity;
+    for (const n of doc.nodes) {
+      const d = dist(n, p);
+      if (d <= r && d < bestD) {
+        best = n;
+        bestD = d;
+      }
+    }
+    if (best) return { kind: "node", id: best.id };
+  }
+
+  const nodes = nodeMap(doc);
+  let bestWall: EditorWall | null = null;
+  let bestWallDist = Infinity;
+  for (const w of doc.walls) {
+    const a = nodes.get(w.from);
+    const b = nodes.get(w.to);
+    if (!a || !b) continue;
+    const proj = projectOnSegment(p, a, b);
+    const tol = Math.max(w.thickness / 2, 6 / k);
+    if (proj.distance > tol) continue;
+
+    const along = proj.t * dist(a, b);
+    const opening = openingsOn(doc, w.id).find(
+      (o) => along >= o.offset && along <= o.offset + o.width,
+    );
+    if (opening) return { kind: "opening", id: opening.id };
+
+    if (proj.distance < bestWallDist) {
+      bestWall = w;
+      bestWallDist = proj.distance;
+    }
+  }
+  return bestWall ? { kind: "wall", id: bestWall.id } : null;
+}
+
+/** Nearest wall to a point, with the distance along it. For placing doors and windows. */
+export function nearestWall(doc: Doc, p: Vec, tolerance: number) {
+  const nodes = nodeMap(doc);
+  let best: { wall: EditorWall; along: number; distance: number } | null = null;
+  for (const w of doc.walls) {
+    const a = nodes.get(w.from);
+    const b = nodes.get(w.to);
+    if (!a || !b) continue;
+    const proj = projectOnSegment(p, a, b);
+    if (proj.distance > tolerance + w.thickness / 2) continue;
+    if (!best || proj.distance < best.distance) {
+      best = { wall: w, along: proj.t * dist(a, b), distance: proj.distance };
+    }
+  }
+  return best;
+}
+
+/** Position a point `along` a wall, plus the wall's unit direction and normal. */
+export function pointOnWall(doc: Doc, wall: EditorWall, along: number) {
+  const ends = wallEnds(doc, wall);
+  if (!ends) return null;
+  const [a, b] = ends;
+  const len = dist(a, b);
+  const u = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+  return {
+    a,
+    b,
+    length: len,
+    u,
+    n: { x: -u.y, y: u.x },
+    point: { x: a.x + u.x * along, y: a.y + u.y * along },
+  };
+}
+
+/** True when two collinear walls share a stretch longer than a hair. */
+export function wallsOverlap(a1: Vec, a2: Vec, b1: Vec, b2: Vec) {
+  const len = dist(a1, a2);
+  if (len < EPS) return false;
+  const u = { x: (a2.x - a1.x) / len, y: (a2.y - a1.y) / len };
+  const off = (p: Vec) => Math.abs(u.x * (p.y - a1.y) - u.y * (p.x - a1.x));
+  if (off(b1) > 0.05 || off(b2) > 0.05) return false;
+  const along = (p: Vec) => u.x * (p.x - a1.x) + u.y * (p.y - a1.y);
+  const lo = Math.max(0, Math.min(along(b1), along(b2)));
+  const hi = Math.min(len, Math.max(along(b1), along(b2)));
+  return hi - lo > 0.5;
+}
+
+/** Standard sizes, converted to drawing units when the scale is known. */
+export function defaultOpeningWidth(
+  type: "door" | "window",
+  scale: Scale | null,
+) {
+  const metres = type === "door" ? 0.9 : 1.2;
+  return scale ? fromMetres(scale, metres) : type === "door" ? 50 : 80;
+}

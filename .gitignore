@@ -44,3 +44,7 @@ Thumbs.db
 data/local/
 uploads/
 .cache/
+
+
+# ---- Miscellaneous ----
+.claude/launch.json

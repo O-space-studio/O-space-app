@@ -1,0 +1,486 @@
+"use client";
+
+import { FilePlus, Layers, Upload, X } from "lucide-react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { Layout } from "@/lib/schema";
+import { Alert, AlertDescription } from "@/lib/ui/alert";
+import { Button } from "@/lib/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/lib/ui/card";
+import { TooltipProvider } from "@/lib/ui/tooltip";
+import { computeFaces } from "../faces";
+import { deleteNode, deleteOpening, deleteWall } from "../ops";
+import { placeFromMeasurement } from "../partition";
+import { parseEditorFile, type EditorFile } from "../schema";
+import { SAMPLES } from "../samples";
+import { docToLayout, initialState, reducer } from "../state";
+import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
+import { EditorCanvas, type CanvasHandle } from "./EditorCanvas";
+import { LengthBox } from "./LengthBox";
+import { MeasureCard } from "./MeasureCard";
+import { SelectionCard } from "./SelectionCard";
+import { SidePanel } from "./SidePanel";
+import { Toolbar } from "./Toolbar";
+import { ToolPalette } from "./ToolPalette";
+
+const INITIAL_SETTINGS: Settings = {
+  showDimensions: false,
+  thickness: 8,
+  showUnderlay: true,
+};
+
+const TOOL_KEYS: Record<string, Tool> = {
+  v: "select",
+  w: "wall",
+  d: "door",
+  n: "window",
+  p: "node",
+  m: "measure",
+  c: "calibrate",
+};
+
+function hintFor(tool: Tool, drawing: boolean, scaleKnown: boolean) {
+  switch (tool) {
+    case "select":
+      return "Click to select. Drag a wall to slide it sideways (the gap to the next wall snaps to whole centimetres). Drag a point or a door/window to move it. Drag empty space to pan, scroll to zoom.";
+    case "wall":
+      return drawing
+        ? "Click where the wall ends, or type its length. Lengths are measured from the wall surface it starts on. Ending on a wall finishes; Esc to stop."
+        : "Click the wall surface a new wall should come out of (it lights up), or a point. Walls run north–south or east–west.";
+    case "node":
+      return "Click on a wall to drop a point there. The wall is split in two, so you can start a new wall from it.";
+    case "door":
+    case "window":
+      return "Hover a wall and click to place. Only walls you drew can take new openings.";
+    case "measure":
+      return scaleKnown
+        ? "Click two points to measure. Points snap to wall surfaces and corners; the lit-up surface is the one you are measuring along."
+        : "Set the scale to measure.";
+    case "calibrate":
+      return "Click two points a known distance apart, then type the real length in the panel.";
+  }
+}
+
+function download(filename: string, text: string) {
+  const url = URL.createObjectURL(
+    new Blob([text], { type: "application/json" }),
+  );
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function Editor2D() {
+  const [state, dispatch] = useReducer(reducer, initialState);
+  const [tool, setTool] = useState<Tool>("select");
+  const [selection, setSelection] = useState<Selection>(null);
+  const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS);
+  const [ruler, setRuler] = useState<Ruler | null>(null);
+  const [drawFrom, setDrawFrom] = useState<Anchor | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  // Which side of a measured mark a new wall goes; reset with each measurement.
+  const [flipped, setFlipped] = useState(false);
+  const canvas = useRef<CanvasHandle>(null);
+  const lengthInput = useRef<HTMLInputElement>(null);
+  const jsonInput = useRef<HTMLInputElement>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const planInput = useRef<HTMLInputElement>(null);
+
+  const { doc, phase } = state;
+  const message = state.error ?? notice;
+
+  const updateRuler = (next: Ruler | null) => {
+    setRuler(next);
+    setFlipped(false);
+  };
+
+  const placement =
+    tool === "measure" && ruler?.b
+      ? placeFromMeasurement(
+          doc,
+          computeFaces(doc),
+          ruler,
+          settings.thickness,
+          flipped,
+        )
+      : null;
+
+  // A card shows in the bottom-right corner while measuring or typing a length.
+  const bottomCard =
+    (tool === "measure" && !!ruler?.b) ||
+    (tool === "wall" && !!drawFrom && !!doc.scale);
+
+  /** Switch to drawing a wall that starts where the measurement put it. */
+  const startWallFromMeasurement = () => {
+    if (!placement) return;
+    setTool("wall");
+    updateRuler(null);
+    setDrawFrom({ x: placement.anchor.x, y: placement.anchor.y });
+    setNotice(null);
+  };
+
+  const selectTool = useCallback(
+    (next: Tool) => {
+      if (next === "measure" && !doc.scale) {
+        setNotice("Set the scale first, then measuring will work.");
+        return;
+      }
+      setTool(next);
+      setRuler(null);
+      setDrawFrom(null);
+      setNotice(null);
+    },
+    [doc.scale],
+  );
+
+  const open = (file: EditorFile) => {
+    dispatch(
+      file.kind === "draft"
+        ? { type: "load-draft", draft: file.draft }
+        : { type: "load-layout", layout: file.layout },
+    );
+    setSelection(null);
+    setTool("select");
+    setRuler(null);
+    setDrawFrom(null);
+    setNotice(null);
+    setSettings((s) => ({ ...s, showUnderlay: true }));
+  };
+
+  const loadSample = (id: string) => {
+    const sample = SAMPLES.find((s) => s.id === id);
+    if (sample) open(sample.load());
+  };
+
+  const newBlank = () => {
+    dispatch({ type: "new-blank" });
+    setSelection(null);
+    setTool("select");
+    setRuler(null);
+    setDrawFrom(null);
+    setNotice(null);
+  };
+
+  const openJson = async (file: File) => {
+    try {
+      open(parseEditorFile(await file.text()));
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Couldn't open that file.");
+    }
+  };
+
+  const addUnderlay = (file: File) => {
+    const reader = new FileReader();
+    reader.onerror = () => setNotice("Couldn't read that image.");
+    reader.onload = () => {
+      const src = String(reader.result);
+      const img = new Image();
+      img.onerror = () => setNotice("That doesn't look like an image.");
+      img.onload = () => {
+        const underlay = {
+          src,
+          width: img.naturalWidth,
+          height: img.naturalHeight,
+          opacity: 0.4,
+        };
+        if (doc.walls.length === 0) {
+          // Nothing drawn yet: start a fresh layout so the view fits the image.
+          open({
+            kind: "layout",
+            layout: Layout.parse({
+              version: 3,
+              scale: doc.scale,
+              ceilingHeightM: doc.ceilingHeightM,
+              nodes: [],
+              walls: [],
+              openings: [],
+              underlay,
+            }),
+          });
+        } else {
+          dispatch({ type: "set-underlay", underlay });
+          setSettings((s) => ({ ...s, showUnderlay: true }));
+        }
+      };
+      img.src = src;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const exportLayout = () => {
+    try {
+      download(
+        "floor-plan-layout.json",
+        JSON.stringify(docToLayout(doc), null, 2),
+      );
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Couldn't export the layout.");
+    }
+  };
+
+  const deleteSelected = () => {
+    if (!selection) return;
+    const op =
+      selection.kind === "wall"
+        ? deleteWall(doc, phase, selection.id)
+        : selection.kind === "node"
+          ? deleteNode(doc, phase, selection.id)
+          : deleteOpening(doc, phase, selection.id);
+    if (!op.ok) {
+      setNotice(op.error);
+      return;
+    }
+    dispatch({ type: "delete", kind: selection.kind, id: selection.id });
+    setSelection(null);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && key === "z") {
+        e.preventDefault();
+        dispatch({ type: e.shiftKey ? "redo" : "undo" });
+      } else if ((e.ctrlKey || e.metaKey) && key === "y") {
+        e.preventDefault();
+        dispatch({ type: "redo" });
+      } else if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      } else if (key === "escape") {
+        setNotice(null);
+        dispatch({ type: "dismiss-error" });
+        if (drawFrom) setDrawFrom(null);
+        else if (ruler) updateRuler(null);
+        else setSelection(null);
+      } else if (key === "enter") {
+        setDrawFrom(null);
+      } else if (key === "delete" || key === "backspace") {
+        deleteSelected();
+      } else if (tool === "wall" && drawFrom && /^[0-9.]$/.test(key)) {
+        // Typing a number while drawing goes straight into the length box.
+        lengthInput.current?.focus();
+      } else if (key === "x" && placement) {
+        setFlipped((f) => !f);
+      } else if (key === "f") {
+        canvas.current?.fit();
+      } else if (TOOL_KEYS[key]) {
+        selectTool(TOOL_KEYS[key]);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  return (
+    <TooltipProvider>
+      <div className="flex h-dvh flex-col bg-background">
+        <Toolbar
+          phase={phase}
+          canUndo={state.past.length > 0}
+          canRedo={state.future.length > 0}
+          onUndo={() => dispatch({ type: "undo" })}
+          onRedo={() => dispatch({ type: "redo" })}
+          onFit={() => canvas.current?.fit()}
+          onZoomIn={() => canvas.current?.zoomIn()}
+          onZoomOut={() => canvas.current?.zoomOut()}
+          onLoadSample={loadSample}
+          onOpenFile={() => jsonInput.current?.click()}
+          onAddUnderlay={() => imageInput.current?.click()}
+          onNewBlank={newBlank}
+          onExport={exportLayout}
+        />
+
+        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+          <main className="relative min-h-64 min-w-0 flex-1">
+            <EditorCanvas
+              key={state.loadId}
+              ref={canvas}
+              state={state}
+              dispatch={dispatch}
+              tool={tool}
+              settings={settings}
+              selection={selection}
+              onSelect={setSelection}
+              ruler={ruler}
+              onRuler={updateRuler}
+              drawFrom={drawFrom}
+              onDrawFrom={setDrawFrom}
+              partition={placement}
+              onNotice={setNotice}
+            />
+
+            {phase === "empty" && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+                <Card className="pointer-events-auto w-full max-w-sm">
+                  <CardHeader>
+                    <CardTitle>Open a floor plan</CardTitle>
+                    <CardDescription>
+                      Upload a floor plan to trace, try the sample, or start
+                      from scratch.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-2">
+                    <Button onClick={() => loadSample(SAMPLES[0].id)}>
+                      <Layers /> Try the sample plan
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => planInput.current?.click()}
+                    >
+                      <Upload /> Upload a floor plan
+                    </Button>
+                    <Button variant="outline" onClick={newBlank}>
+                      <FilePlus /> Start blank
+                    </Button>
+                  </CardContent>
+                </Card>
+              </div>
+            )}
+
+            {message && (
+              <div className="absolute inset-x-3 top-3 mx-auto max-w-md">
+                <Alert variant="destructive" className="pr-9 shadow-sm">
+                  <AlertDescription className="text-destructive">
+                    {message}
+                  </AlertDescription>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="Dismiss"
+                    className="absolute top-1.5 right-1.5"
+                    onClick={() => {
+                      setNotice(null);
+                      dispatch({ type: "dismiss-error" });
+                    }}
+                  >
+                    <X />
+                  </Button>
+                </Alert>
+              </div>
+            )}
+
+            {phase !== "empty" && (
+              <ToolPalette
+                tool={tool}
+                scaleKnown={!!doc.scale}
+                onTool={selectTool}
+              />
+            )}
+
+            {phase !== "empty" && (
+              <div className="absolute top-3 right-3 w-72 max-w-[calc(100%-5.5rem)] empty:hidden">
+                <SelectionCard
+                  doc={doc}
+                  phase={phase}
+                  selection={selection}
+                  dispatch={dispatch}
+                  onSelect={setSelection}
+                />
+              </div>
+            )}
+
+            {tool === "measure" && ruler?.b && (
+              <div className="absolute right-3 bottom-3">
+                <MeasureCard
+                  doc={doc}
+                  ruler={ruler}
+                  placement={placement}
+                  onFlip={() => setFlipped((f) => !f)}
+                  onStartWall={startWallFromMeasurement}
+                  onClear={() => updateRuler(null)}
+                />
+              </div>
+            )}
+
+            {tool === "wall" && drawFrom && doc.scale && (
+              <div className="absolute right-3 bottom-3">
+                <LengthBox
+                  inputRef={lengthInput}
+                  onPlace={(m) => {
+                    const problem = canvas.current?.placeWall(m) ?? null;
+                    // Back to the canvas, ready for the next wall in the chain.
+                    if (!problem) lengthInput.current?.blur();
+                    return problem;
+                  }}
+                />
+              </div>
+            )}
+
+            {phase !== "empty" && (
+              <p
+                className={`pointer-events-none absolute bottom-3 left-3 rounded-md bg-background/85 px-2.5 py-1.5 text-xs text-muted-foreground ring-1 ring-foreground/10 ${bottomCard ? "max-w-[calc(100%-20rem)]" : "max-w-[70%]"}`}
+              >
+                {hintFor(tool, !!drawFrom, !!doc.scale)}
+              </p>
+            )}
+          </main>
+
+          <aside className="flex max-h-[45vh] w-full shrink-0 flex-col gap-3 overflow-y-auto border-t bg-sidebar p-3 [&>*]:shrink-0 md:max-h-none md:w-80 md:border-t-0 md:border-l">
+            <SidePanel
+              state={state}
+              dispatch={dispatch}
+              tool={tool}
+              settings={settings}
+              selection={selection}
+              ruler={ruler}
+              onTool={selectTool}
+              onSettings={(change) => setSettings((s) => ({ ...s, ...change }))}
+              onSelect={setSelection}
+              onRuler={updateRuler}
+            />
+          </aside>
+        </div>
+
+        <input
+          ref={jsonInput}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void openJson(file);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={planInput}
+          type="file"
+          accept="image/*,application/pdf"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            // TODO: hand the file to a floor plan reader once one exists.
+            if (file) setNotice("Reading floor plans isn't available yet.");
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={imageInput}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) addUnderlay(file);
+            e.target.value = "";
+          }}
+        />
+      </div>
+    </TooltipProvider>
+  );
+}
