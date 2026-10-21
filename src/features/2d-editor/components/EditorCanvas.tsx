@@ -1,0 +1,790 @@
+"use client";
+
+import {
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type Ref,
+} from "react";
+import {
+  EPS,
+  boundingBox,
+  defaultOpeningWidth,
+  dist,
+  formatMetres,
+  fromMetres,
+  hitTest,
+  minWallLength,
+  nearestWall,
+  projectOnSegment,
+  snapPoint,
+  toMetres,
+  wallEnds,
+  type Snap,
+  type Vec,
+} from "../geometry";
+import {
+  SIDES,
+  clearances,
+  computeFaces,
+  computeSurfaces,
+  direction,
+  exitOffset,
+  faceAt,
+  facingVector,
+  lineThrough,
+} from "../faces";
+import {
+  addNode,
+  addOpening,
+  addWall,
+  isLocked,
+  placeOpening,
+  slideAxis,
+  slideWall,
+} from "../ops";
+import type { Placement } from "../partition";
+import type { Action, EditorState } from "../state";
+import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
+import {
+  DimensionLine,
+  FaceDimensions,
+  FaceHighlight,
+  NodeDots,
+  OpeningShape,
+  PartitionGhost,
+  SnapMarker,
+  SurfaceDimensions,
+  WallGhost,
+  WallShape,
+} from "./CanvasLayers";
+import { useCanvasView, type View } from "./useCanvasView";
+
+/** How close, in screen pixels, the cursor must be to snap to something. */
+const SNAP_PX = 10;
+
+export interface CanvasHandle {
+  fit(): void;
+  zoomIn(): void;
+  zoomOut(): void;
+  /**
+   * Finish the wall being drawn at a typed length, in metres, measured from
+   * the surface it leaves, in the direction the cursor last pointed. Returns
+   * why it couldn't, or null.
+   */
+  placeWall(lengthM: number): string | null;
+}
+
+type Drag =
+  | { kind: "pan"; x: number; y: number; view: View }
+  | { kind: "node"; id: string; started: boolean }
+  | { kind: "opening"; id: string; started: boolean }
+  | {
+      kind: "wall";
+      id: string;
+      started: boolean;
+      /** Where the drag began, and how far the wall has slid so far. */
+      origin: Vec;
+      applied: number;
+      warned: boolean;
+    };
+
+interface Props {
+  state: EditorState;
+  dispatch: Dispatch<Action>;
+  tool: Tool;
+  settings: Settings;
+  selection: Selection;
+  onSelect: (selection: Selection) => void;
+  ruler: Ruler | null;
+  onRuler: (ruler: Ruler | null) => void;
+  drawFrom: Anchor | null;
+  onDrawFrom: (anchor: Anchor | null) => void;
+  /** Where a new wall would go from the current measurement, if anywhere. */
+  partition: Placement | null;
+  onNotice: (message: string | null) => void;
+  ref?: Ref<CanvasHandle>;
+}
+
+const neg = (v: Vec) => ({ x: -v.x, y: -v.y });
+const along = (p: Vec, d: Vec, t: number) => ({
+  x: p.x + d.x * t,
+  y: p.y + d.y * t,
+});
+
+/**
+ * The drawing surface. Mount it with `key={state.loadId}` so the view re-fits
+ * whenever a new file is loaded.
+ */
+export function EditorCanvas({
+  state,
+  dispatch,
+  tool,
+  settings,
+  selection,
+  onSelect,
+  ruler,
+  onRuler,
+  drawFrom,
+  onDrawFrom,
+  partition,
+  onNotice,
+  ref,
+}: Props) {
+  const { doc, phase } = state;
+  const faces = useMemo(() => computeFaces(doc), [doc]);
+  const surfaces = useMemo(() => computeSurfaces(doc, faces), [doc, faces]);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [initialBox] = useState(() => boundingBox(doc));
+  const nav = useCanvasView(svgRef, initialBox);
+  const { view } = nav;
+  const [hover, setHover] = useState<Vec | null>(null);
+  const [dragKind, setDragKind] = useState<Drag["kind"] | null>(null);
+  const [slidingWall, setSlidingWall] = useState<string | null>(null);
+  const drag = useRef<Drag | null>(null);
+  const spaceHeld = useRef(false);
+
+  useEffect(() => {
+    const isTyping = (e: KeyboardEvent) =>
+      e.target instanceof HTMLElement &&
+      (e.target.tagName === "INPUT" || e.target.isContentEditable);
+    const down = (e: KeyboardEvent) => {
+      if (e.code === "Space" && !isTyping(e)) {
+        spaceHeld.current = true;
+        e.preventDefault();
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code === "Space") spaceHeld.current = false;
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+  }, []);
+
+  // Snapping reaches at least the shortest wall allowed, however far in you
+  // zoom, so a click can't land a few millimetres from an existing point.
+  const snapRadius = Math.max(SNAP_PX / view.k, minWallLength(doc));
+
+  /**
+   * Where a new wall starts: a point, or the surface of an existing wall. A
+   * click anywhere inside a wall picks its nearer surface.
+   */
+  const startSnap = (world: Vec): Snap => {
+    const snap = snapPoint(doc, world, snapRadius, {
+      faces,
+      corners: false,
+      centrelines: false,
+    });
+    if (snap.kind !== "none") return snap;
+    const hit = hitTest(doc, world, view.k);
+    const f = hit?.kind === "wall" ? faces.get(hit.id) : undefined;
+    if (!hit || !f) return snap;
+    const [best] = SIDES.map((side) => ({
+      side,
+      proj: projectOnSegment(world, f[side].start, f[side].end),
+    })).sort((p, q) => p.proj.distance - q.proj.distance);
+    return {
+      point: best.proj.point,
+      kind: "face",
+      wallId: hit.id,
+      side: best.side,
+    };
+  };
+
+  const snapAt = (world: Vec): Snap => {
+    if (tool === "wall" && !drawFrom) return startSnap(world);
+    return snapPoint(doc, world, snapRadius, {
+      from: tool === "wall" ? drawFrom : null,
+      ortho: tool === "wall",
+      // Measuring can be taken along either face of a wall.
+      faces: tool === "measure" || tool === "calibrate" ? faces : undefined,
+    });
+  };
+
+  /** A start snap as data: on a surface, the node goes on the centreline behind it. */
+  const startAnchor = (snap: Snap): Anchor => {
+    const wall = snap.wallId && doc.walls.find((w) => w.id === snap.wallId);
+    const ends = wall && wallEnds(doc, wall);
+    if (snap.kind === "face" && ends) {
+      const p = projectOnSegment(snap.point, ends[0], ends[1]).point;
+      return { x: p.x, y: p.y };
+    }
+    return { x: snap.point.x, y: snap.point.y, nodeId: snap.nodeId };
+  };
+
+  /**
+   * The wall being drawn as the user sees it: from the surface it leaves to
+   * the surface it reaches (or its free end), with that visible length.
+   */
+  const wallPreview = (from: Anchor, to: Snap) => {
+    const centre = dist(from, to.point);
+    if (centre < EPS) return null;
+    const d = direction(from, to.point);
+    const startOff = exitOffset(doc, from, d);
+    const endOff = to.kind === "none" ? 0 : exitOffset(doc, to.point, neg(d));
+    return {
+      start: along(from, d, startOff),
+      end: along(to.point, d, -endOff),
+      visible: centre - startOff - endOff,
+      fromSurface: startOff > 0,
+      toSurface: endOff > 0,
+    };
+  };
+
+  useImperativeHandle(ref, () => ({
+    fit: () => nav.fit(boundingBox(doc)),
+    zoomIn: () => nav.zoomBy(1.25),
+    zoomOut: () => nav.zoomBy(0.8),
+    placeWall: (lengthM) => {
+      if (!drawFrom) return "Start the wall first.";
+      if (!doc.scale) return "Set the scale to type lengths.";
+      const aim = hover && snapAt(hover);
+      if (!aim || dist(drawFrom, aim.point) < EPS) {
+        return "Point the cursor the way the wall should go.";
+      }
+      const d = direction(drawFrom, aim.point);
+      const centre =
+        fromMetres(doc.scale, lengthM) + exitOffset(doc, drawFrom, d);
+      const end = along(drawFrom, d, centre);
+      const input = { from: drawFrom, to: end, thickness: settings.thickness };
+      const op = addWall(doc, phase, input);
+      if (!op.ok) return op.error;
+      dispatch({ type: "add-wall", ...input });
+      onDrawFrom(end);
+      return null;
+    },
+  }));
+
+  const openingTool = tool === "door" || tool === "window";
+
+  const startPan = (e: React.PointerEvent<SVGSVGElement>) => {
+    drag.current = { kind: "pan", x: e.clientX, y: e.clientY, view };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragKind("pan");
+  };
+
+  const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.button === 1 || e.button === 2 || spaceHeld.current) {
+      startPan(e);
+      return;
+    }
+    if (e.button !== 0) return;
+    const world = nav.toWorld(e.clientX, e.clientY);
+    onNotice(null);
+
+    if (tool === "select") {
+      const hit = hitTest(doc, world, view.k, { nodes: true });
+      onSelect(hit);
+      if (!hit) {
+        startPan(e);
+      } else if (hit.kind === "node") {
+        const frozen = doc.walls.some(
+          (w) =>
+            (w.from === hit.id || w.to === hit.id) && isLocked(phase, w.origin),
+        );
+        if (!frozen) {
+          drag.current = { kind: "node", id: hit.id, started: false };
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setDragKind("node");
+        }
+      } else if (hit.kind === "wall") {
+        // Dragging a wall slides it sideways; slideWall says if it can't.
+        drag.current = {
+          kind: "wall",
+          id: hit.id,
+          started: false,
+          origin: world,
+          applied: 0,
+          warned: false,
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDragKind("wall");
+      } else if (hit.kind === "opening") {
+        const opening = doc.openings.find((o) => o.id === hit.id);
+        if (opening && !isLocked(phase, opening.origin)) {
+          drag.current = { kind: "opening", id: hit.id, started: false };
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setDragKind("opening");
+        }
+      }
+      return;
+    }
+
+    if (tool === "wall") {
+      const snap = snapAt(world);
+      if (!drawFrom) {
+        onDrawFrom(startAnchor(snap));
+        return;
+      }
+      const anchor: Anchor = {
+        x: snap.point.x,
+        y: snap.point.y,
+        nodeId: snap.nodeId,
+      };
+      const input = {
+        from: drawFrom,
+        to: anchor,
+        thickness: settings.thickness,
+      };
+      const op = addWall(doc, phase, input);
+      if (!op.ok) {
+        onNotice(op.error);
+        return;
+      }
+      dispatch({ type: "add-wall", ...input });
+      // Ending on an existing wall or point closes the chain; ending in open space continues it.
+      onDrawFrom(snap.kind === "none" ? anchor : null);
+      return;
+    }
+
+    if (tool === "node") {
+      const hit = snapAt(world);
+      if (hit.kind === "node") {
+        onSelect({ kind: "node", id: hit.nodeId! });
+        return;
+      }
+      if (hit.kind !== "wall") {
+        onNotice("Click on a wall to add a point.");
+        return;
+      }
+      const op = addNode(doc, hit.point);
+      if (!op.ok) {
+        onNotice(op.error);
+        return;
+      }
+      dispatch({ type: "add-node", x: hit.point.x, y: hit.point.y });
+      const created = op.doc.nodes.at(-1);
+      if (created) onSelect({ kind: "node", id: created.id });
+      return;
+    }
+
+    if (openingTool) {
+      const near = nearestWall(doc, world, 14 / view.k);
+      if (!near) return;
+      const input = {
+        wallId: near.wall.id,
+        type: tool as "door" | "window",
+        centre: near.along,
+        width: defaultOpeningWidth(tool as "door" | "window", doc.scale),
+      };
+      const op = addOpening(doc, phase, input);
+      if (!op.ok) {
+        onNotice(op.error);
+        return;
+      }
+      dispatch({
+        type: "add-opening",
+        wallId: input.wallId,
+        openingType: input.type,
+        centre: input.centre,
+        width: input.width,
+      });
+      const created = op.doc.openings.at(-1);
+      if (created) onSelect({ kind: "opening", id: created.id });
+      return;
+    }
+
+    // measure and calibrate
+    if (tool === "measure" && !doc.scale) {
+      onNotice("Set the scale before measuring.");
+      return;
+    }
+    const p = snapAt(world).point;
+    onRuler(!ruler || ruler.b ? { a: p, b: null } : { a: ruler.a, b: p });
+  };
+
+  const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const world = nav.toWorld(e.clientX, e.clientY);
+    setHover(world);
+    const d = drag.current;
+    if (!d) return;
+
+    if (d.kind === "pan") {
+      nav.setView({
+        k: d.view.k,
+        tx: d.view.tx + e.clientX - d.x,
+        ty: d.view.ty + e.clientY - d.y,
+      });
+    } else if (d.kind === "wall") {
+      slide(d, world);
+    } else if (d.kind === "node") {
+      if (!d.started) {
+        dispatch({ type: "checkpoint" });
+        d.started = true;
+      }
+      dispatch({ type: "move-node", id: d.id, x: world.x, y: world.y });
+    } else {
+      const opening = doc.openings.find((o) => o.id === d.id);
+      const wall = opening && doc.walls.find((w) => w.id === opening.wallId);
+      const ends = wall && wallEnds(doc, wall);
+      if (!opening || !ends) return;
+      if (!d.started) {
+        dispatch({ type: "checkpoint" });
+        d.started = true;
+      }
+      const at =
+        projectOnSegment(world, ends[0], ends[1]).t * dist(ends[0], ends[1]);
+      dispatch({ type: "move-opening", id: d.id, centre: at });
+    }
+  };
+
+  const endDrag = () => {
+    drag.current = null;
+    setDragKind(null);
+    setSlidingWall(null);
+  };
+
+  /**
+   * Slide the dragged wall to follow the cursor across itself. With a scale,
+   * the clear distance to the nearest parallel surface snaps to whole
+   * centimetres, so a room can be set to an exact width.
+   */
+  const slide = (d: Extract<Drag, { kind: "wall" }>, world: Vec) => {
+    const wall = doc.walls.find((w) => w.id === d.id);
+    const axis = wall && slideAxis(doc, wall);
+    if (!wall || !axis) return;
+    const total = world[axis] - d.origin[axis];
+    if (!d.started && Math.abs(total) * view.k < 3) return;
+
+    let shift = total - d.applied;
+    const trial = slideWall(doc, phase, d.id, shift);
+    if (trial.ok && doc.scale) {
+      const moved = trial.doc;
+      const movedWall = moved.walls.find((w) => w.id === d.id)!;
+      const movedFaces = computeFaces(moved);
+      const [gap] = clearances(
+        moved,
+        movedWall,
+        movedFaces,
+        computeSurfaces(moved, movedFaces),
+      );
+      if (gap) {
+        const metres = toMetres(doc.scale, gap.units);
+        const target = fromMetres(doc.scale, Math.round(metres * 100) / 100);
+        // Moving the wall towards +axis widens the gap on its -1 side.
+        shift += (target - gap.units) * -gap.side;
+      }
+    }
+    const op = slideWall(doc, phase, d.id, shift);
+    if (!op.ok) {
+      if (!d.warned) onNotice(op.error);
+      d.warned = true;
+      return;
+    }
+    if (!d.started) {
+      dispatch({ type: "checkpoint" });
+      d.started = true;
+      setSlidingWall(d.id);
+    }
+    if (Math.abs(shift) < EPS) return;
+    dispatch({ type: "slide-wall", id: d.id, shift });
+    d.applied += shift;
+    d.warned = false;
+    onNotice(null);
+  };
+
+  // ---- what to draw on top of the document
+  const hovered =
+    tool === "select" && hover && dragKind === null
+      ? hitTest(doc, hover, view.k, { nodes: false })
+      : null;
+  const snap =
+    hover &&
+    (tool === "wall" ||
+      tool === "node" ||
+      tool === "measure" ||
+      tool === "calibrate")
+      ? snapAt(hover)
+      : null;
+  // The add-point tool only works on walls, so don't show a marker in open space.
+  const marker = tool === "node" && snap?.kind === "none" ? null : snap;
+
+  let openingGhost: {
+    opening: {
+      wallId: string;
+      type: "door" | "window";
+      offset: number;
+      width: number;
+    };
+    valid: boolean;
+  } | null = null;
+  if (openingTool && hover) {
+    const near = nearestWall(doc, hover, 14 / view.k);
+    if (near) {
+      const type = tool as "door" | "window";
+      const width = defaultOpeningWidth(type, doc.scale);
+      const placed = placeOpening(doc, near.wall.id, near.along, width);
+      const frozen = isLocked(phase, near.wall.origin);
+      openingGhost = {
+        opening: {
+          wallId: near.wall.id,
+          type,
+          offset: placed.ok
+            ? placed.offset
+            : Math.max(0, near.along - width / 2),
+          width,
+        },
+        valid: placed.ok && !frozen,
+      };
+    }
+  }
+
+  const selectedWall = selection?.kind === "wall" ? selection.id : undefined;
+  const selectedOpening =
+    selection?.kind === "opening" ? selection.id : undefined;
+  const k = view.k;
+  const scale = doc.scale;
+  const metres = (units: number) =>
+    scale ? formatMetres(toMetres(scale, units)) : undefined;
+
+  const drawing =
+    tool === "wall" && drawFrom && snap ? wallPreview(drawFrom, snap) : null;
+  const drawingLabel =
+    drawing && drawing.visible > EPS && scale
+      ? `${metres(drawing.visible)}${
+          drawing.fromSurface && drawing.toSurface
+            ? " clear"
+            : drawing.fromSurface
+              ? " from wall surface"
+              : drawing.toSurface
+                ? " to wall surface"
+                : ""
+        }`
+      : undefined;
+  // The surfaces the new wall leaves and reaches, highlighted.
+  const drawingFaces = drawing
+    ? [
+        drawing.fromSurface && faceAt(doc, faces, drawing.start),
+        drawing.toSurface && faceAt(doc, faces, drawing.end),
+      ].filter((f) => !!f)
+    : [];
+
+  // A measurement along a face is drawn just off it, into the room.
+  const rulerEnd = ruler ? (ruler.b ?? snap?.point ?? ruler.a) : null;
+  const rulerLine =
+    ruler && rulerEnd && dist(ruler.a, rulerEnd) > EPS
+      ? lineThrough(doc, faces, ruler.a, rulerEnd)
+      : null;
+  const rulerAway =
+    rulerLine && rulerLine.along !== "centre"
+      ? facingVector(rulerLine.along)
+      : undefined;
+  const reference = doc.scale?.reference;
+  const referenceAway =
+    reference?.along && reference.along !== "centre"
+      ? facingVector(reference.along)
+      : undefined;
+  // The new wall's dimension runs alongside it, clear of its own thickness.
+  const drawingAway =
+    drawing && dist(drawing.start, drawing.end) > EPS
+      ? (() => {
+          const d = direction(drawing.start, drawing.end);
+          return { x: -d.y, y: d.x };
+        })()
+      : undefined;
+
+  const cursor =
+    dragKind === "pan"
+      ? "cursor-grabbing"
+      : tool === "select"
+        ? "cursor-default"
+        : "cursor-crosshair";
+
+  return (
+    <svg
+      ref={svgRef}
+      className={`size-full touch-none bg-muted/40 select-none ${cursor}`}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      // While drawing, keep aiming where the cursor left, so a length can be typed.
+      onPointerLeave={() => !(tool === "wall" && drawFrom) && setHover(null)}
+      onContextMenu={(e) => e.preventDefault()}
+      aria-label="Floor plan canvas"
+    >
+      <g transform={`translate(${view.tx} ${view.ty}) scale(${view.k})`}>
+        {doc.underlay && settings.showUnderlay && (
+          <image
+            href={doc.underlay.src}
+            x={0}
+            y={0}
+            width={doc.underlay.width}
+            height={doc.underlay.height}
+            opacity={doc.underlay.opacity}
+            preserveAspectRatio="none"
+            pointerEvents="none"
+          />
+        )}
+
+        {doc.walls.map((w) => (
+          <WallShape
+            key={w.id}
+            doc={doc}
+            wall={w}
+            faces={faces.get(w.id)}
+            phase={phase}
+            k={k}
+            highlight={
+              w.id === selectedWall
+                ? "selected"
+                : hovered?.kind === "wall" && hovered.id === w.id
+                  ? "hover"
+                  : null
+            }
+          />
+        ))}
+        {doc.openings.map((o) => (
+          <OpeningShape
+            key={o.id}
+            doc={doc}
+            opening={o}
+            phase={phase}
+            k={k}
+            highlight={
+              o.id === selectedOpening
+                ? "selected"
+                : hovered?.kind === "opening" && hovered.id === o.id
+                  ? "hover"
+                  : null
+            }
+          />
+        ))}
+        <NodeDots
+          doc={doc}
+          k={k}
+          selectedId={selection?.kind === "node" ? selection.id : undefined}
+        />
+
+        {settings.showDimensions && (
+          <SurfaceDimensions doc={doc} surfaces={surfaces} k={k} />
+        )}
+        {slidingWall &&
+          (() => {
+            const wall = doc.walls.find((w) => w.id === slidingWall);
+            if (!wall || !scale) return null;
+            return clearances(doc, wall, faces, surfaces).map((gap) => (
+              <DimensionLine
+                key={gap.side}
+                a={gap.from}
+                b={gap.to}
+                k={k}
+                label={`${metres(gap.units)} clear`}
+              />
+            ));
+          })()}
+        {selectedWall && !slidingWall && (
+          <FaceDimensions
+            doc={doc}
+            wallId={selectedWall}
+            faces={faces.get(selectedWall)}
+            k={k}
+          />
+        )}
+
+        {(tool === "measure" || tool === "calibrate") &&
+          !ruler &&
+          doc.scale?.reference && (
+            <DimensionLine
+              a={doc.scale.reference.a}
+              b={doc.scale.reference.b}
+              k={k}
+              muted
+              away={referenceAway}
+              gap={referenceAway ? 18 / k : 0}
+              label={`Scale set here: ${formatMetres(doc.scale.reference.lengthM)}`}
+            />
+          )}
+
+        {drawing && drawing.visible > EPS && (
+          <>
+            {drawingFaces.map((f) => (
+              <FaceHighlight
+                key={`${f.wall.id}-${f.side}`}
+                face={f.face}
+                k={k}
+              />
+            ))}
+            <WallGhost
+              a={drawing.start}
+              b={drawing.end}
+              thickness={settings.thickness}
+              k={k}
+            />
+            <DimensionLine
+              a={drawing.start}
+              b={drawing.end}
+              k={k}
+              label={drawingLabel}
+              away={drawingAway}
+              gap={settings.thickness / 2 + 12 / k}
+            />
+          </>
+        )}
+
+        {openingGhost && (
+          <OpeningShape
+            doc={doc}
+            opening={openingGhost.opening}
+            phase={phase}
+            k={k}
+            ghost={openingGhost.valid ? "valid" : "invalid"}
+          />
+        )}
+
+        {ruler && (tool === "measure" || tool === "calibrate") && (
+          <>
+            <DimensionLine
+              a={ruler.a}
+              b={rulerEnd ?? ruler.a}
+              k={k}
+              away={rulerAway}
+              gap={rulerAway ? 18 / k : 0}
+              label={
+                tool === "measure"
+                  ? metres(dist(ruler.a, ruler.b ?? snap?.point ?? ruler.a))
+                  : undefined
+              }
+            />
+            <SnapMarker at={ruler.a} kind="node" k={k} />
+            {ruler.b && <SnapMarker at={ruler.b} kind="node" k={k} />}
+          </>
+        )}
+
+        {tool === "measure" && partition && (
+          <PartitionGhost
+            mark={partition.mark}
+            farEdge={partition.farEdge}
+            out={partition.out}
+            thickness={settings.thickness}
+            k={k}
+          />
+        )}
+
+        {marker?.kind === "face" && marker.wallId && marker.side && (
+          <FaceHighlight face={faces.get(marker.wallId)?.[marker.side]} k={k} />
+        )}
+        {marker && !drawing && (
+          <SnapMarker at={marker.point} kind={marker.kind} k={k} />
+        )}
+        {drawing && (
+          <>
+            <SnapMarker at={drawing.start} kind="node" k={k} />
+            <SnapMarker
+              at={drawing.end}
+              kind={snap?.kind === "none" ? "none" : "node"}
+              k={k}
+            />
+          </>
+        )}
+      </g>
+    </svg>
+  );
+}

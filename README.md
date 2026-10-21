@@ -54,7 +54,7 @@ src/
 │       ├── schema.ts         # zod schemas for this feature's inputs and outputs
 │       └── *.test.ts
 └── lib/                      # Shared core: changes here affect every feature
-    ├── schema/               # The layout model: rooms, walls, openings, furniture
+    ├── schema/               # The layout model: walls, openings, surfaces, finishes
     ├── llm/                  # The ONLY place that talks to the LLM provider
     ├── db/                   # Database access
     ├── ui/                   # shadcn/ui components (Button, Slider…) + ThemeProvider
@@ -85,12 +85,22 @@ Feature folder names are short and kebab-case, matching the `feature:` label on 
 
 The logic folders in `src/lib` (`schema`, `llm`, `db`) each have an `index.ts`. That's the file you get when you `import ... from "@/lib/<folder>"`, so it's the folder's public "front door". Right now there are two:
 
-**`src/lib/schema/index.ts`: the layout model.** It uses [zod](https://zod.dev) to describe the data the whole app agrees on: a `Point` (x, y in metres), a `Room` (id, name and a floor outline of at least 3 points), and a `Layout` (a version number plus a list of rooms). A zod schema does two jobs at once:
+**`src/lib/schema/index.ts`: the layout model.** It uses [zod](https://zod.dev) to describe the data the whole app agrees on, from two files:
+
+- **`layout.ts`: the `Layout`** the 2D editor loads, edits and saves (version 3).
+  - Each wall is a centreline between two `nodes` plus a `thickness`, and every wall runs north–south or east–west. The faces of a wall, and the corners where faces meet, aren't stored: they're computed from the walls (see `src/features/2d-editor/faces.ts`).
+  - Coordinates are drawing units (pixels of the uploaded plan). `scale` converts them to metres and records which wall surface it was measured on.
+  - Doors and windows are `openings` on a wall.
+  - Finishes live on `surfaces`: straight stretches of wall face, identified by their coordinates and the compass direction they face (north is the top of the drawing), so they survive walls being split.
+  - Rooms aren't stored.
+- **`draft.ts`: the `FloorplanDraft`** a floor plan reader produces for the user to review: the same geometry plus confidence scores. `confirmDraft()` turns it into a `Layout`.
+
+`samples/` has an example of each. A zod schema does two jobs at once:
 
 - **A TypeScript type** for your editor and the type checker: `type Layout = z.infer<typeof Layout>`.
 - **A runtime check:** `Layout.parse(data)` throws if `data` doesn't have that shape. This matters because TypeScript types disappear when the code runs, so they can't protect you from a bad request or a confused LLM. `parse()` can.
 
-It's deliberately tiny. The team grows it in the first sprint (walls, doors, windows, furniture…). Since every feature depends on it, changes need a tech lead's review.
+Since every feature depends on it, changes need a tech lead's review.
 
 **`src/lib/llm/index.ts`: the one door to the LLM.** It exports `generateStructured({ prompt, schema })`: you give it a prompt and a zod schema, and it gives you back data guaranteed to match that schema (or throws). It:
 

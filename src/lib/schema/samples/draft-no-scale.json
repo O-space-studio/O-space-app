@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "reader": "ai",
+  "scale": null,
+  "nodes": [
+    {
+      "id": "a",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "b",
+      "x": 600,
+      "y": 0
+    },
+    {
+      "id": "c",
+      "x": 600,
+      "y": 400
+    },
+    {
+      "id": "d",
+      "x": 0,
+      "y": 400
+    },
+    {
+      "id": "e",
+      "x": 300,
+      "y": 0
+    },
+    {
+      "id": "f",
+      "x": 300,
+      "y": 400
+    }
+  ],
+  "walls": [
+    {
+      "id": "w1",
+      "from": "a",
+      "to": "b",
+      "thickness": 12,
+      "confidence": 0.9
+    },
+    {
+      "id": "w2",
+      "from": "b",
+      "to": "c",
+      "thickness": 12,
+      "confidence": 0.9
+    },
+    {
+      "id": "w3",
+      "from": "c",
+      "to": "d",
+      "thickness": 12,
+      "confidence": 0.9
+    },
+    {
+      "id": "w4",
+      "from": "d",
+      "to": "a",
+      "thickness": 12,
+      "confidence": 0.85
+    },
+    {
+      "id": "w5",
+      "from": "e",
+      "to": "f",
+      "thickness": 6,
+      "confidence": 0.3
+    }
+  ],
+  "openings": [
+    {
+      "id": "o1",
+      "wallId": "w1",
+      "type": "window",
+      "offset": 100,
+      "width": 120,
+      "confidence": 0.6
+    },
+    {
+      "id": "o2",
+      "wallId": "w5",
+      "type": "door",
+      "offset": 150,
+      "width": 50,
+      "confidence": 0.4
+    }
+  ],
+  "warnings": [
+    "No scale found on the plan.",
+    "Wall w5 is faint; may be furniture."
+  ]
+}
