@@ -89,6 +89,7 @@ The logic folders in `src/lib` (`schema`, `llm`, `db`) each have an `index.ts`. 
 
 - **`layout.ts`: the `Layout`** the 2D editor loads, edits and saves (version 3).
   - Each wall is a centreline between two `nodes` plus a `thickness`, and every wall runs north–south or east–west. The faces of a wall, and the corners where faces meet, aren't stored: they're computed from the walls (see `src/features/2d-editor/faces.ts`).
+  - A wall may have a `kind` (structural, non-structural or gable end) when the floor plan it was read from says.
   - Coordinates are drawing units (pixels of the uploaded plan). `scale` converts them to metres and records which wall surface it was measured on.
   - Doors and windows are `openings` on a wall.
   - Finishes live on `surfaces`: straight stretches of wall face, identified by their coordinates and the compass direction they face (north is the top of the drawing), so they survive walls being split.

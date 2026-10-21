@@ -26,12 +26,20 @@ export const AXIS_TOLERANCE = 0.5;
 /** Imported walls come from a confirmed floorplan and are frozen. */
 export const WallOrigin = z.enum(["imported", "user"]);
 
+/**
+ * What a wall is built as, when the plan says. HDB plans draw structural walls
+ * solid, non-structural ones as two lines, and gable end walls as two lines
+ * with a narrower pair inside.
+ */
+export const WallKind = z.enum(["structural", "non-structural", "gable-end"]);
+
 export const Wall = z.object({
   id: z.string().min(1),
   from: z.string().min(1), // node id
   to: z.string().min(1), // node id
   thickness: z.number().positive(), // drawing units
   origin: WallOrigin,
+  kind: WallKind.optional(), // unknown for user-drawn walls and plans that draw every wall the same
 });
 
 /** Which way a wall face looks, on the drawing (north = top). */
@@ -232,6 +240,7 @@ export const Layout = z
 
 export type Point = z.infer<typeof Point>;
 export type Node = z.infer<typeof Node>;
+export type WallKind = z.infer<typeof WallKind>;
 export type Wall = z.infer<typeof Wall>;
 export type Facing = z.infer<typeof Facing>;
 export type Surface = z.infer<typeof Surface>;
