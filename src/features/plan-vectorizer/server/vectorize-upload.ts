@@ -1,0 +1,61 @@
+import "server-only";
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import { FloorplanDraft } from "@/lib/schema";
+import { UploadInput } from "../schema";
+
+const run = promisify(execFile);
+const SCRIPT = path.join(
+  process.cwd(),
+  "src/features/plan-vectorizer/vectorize.py",
+);
+
+// POST /api/plans/vectorize, multipart with one `file`. Runs vectorize.py on it, so it needs a local
+// Python with OpenCV (see the script's docstring); PLAN_VECTORIZER_PYTHON picks the interpreter.
+// Dev-only: the 2D editor's upload until the reader runs somewhere other than a local Python.
+export async function POST(request: Request) {
+  if (process.env.NODE_ENV === "production") {
+    return new Response(null, { status: 404 });
+  }
+  const parsed = UploadInput.safeParse({
+    file: (await request.formData()).get("file"),
+  });
+  if (!parsed.success) {
+    return Response.json(
+      { error: "Upload a PNG or JPEG under 20 MB" },
+      { status: 400 },
+    );
+  }
+  const { file } = parsed.data;
+  const dir = await mkdtemp(path.join(tmpdir(), "plan-vectorizer-"));
+  try {
+    const image = path.join(
+      dir,
+      file.type === "image/png" ? "in.png" : "in.jpg",
+    );
+    const out = path.join(dir, "out.json");
+    await writeFile(image, Buffer.from(await file.arrayBuffer()));
+    await run(
+      process.env.PLAN_VECTORIZER_PYTHON ?? "python",
+      [SCRIPT, "--image", image, "--out", out],
+      { timeout: 120_000, maxBuffer: 16 * 1024 * 1024 },
+    );
+    return Response.json(
+      FloorplanDraft.parse(JSON.parse(await readFile(out, "utf8"))),
+    );
+  } catch (err) {
+    console.error("vectorize.py failed", err);
+    return Response.json(
+      {
+        error:
+          "Vectorising failed. Is Python with opencv-python-headless installed? See the server log.",
+      },
+      { status: 500 },
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}

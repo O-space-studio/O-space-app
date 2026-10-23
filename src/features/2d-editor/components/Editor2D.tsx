@@ -2,7 +2,7 @@
 
 import { FilePlus, Layers, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { Layout } from "@/lib/schema";
+import { FloorplanDraft, Layout } from "@/lib/schema";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { Button } from "@/lib/ui/button";
 import {
@@ -85,6 +85,7 @@ export function Editor2D() {
   const [ruler, setRuler] = useState<Ruler | null>(null);
   const [drawFrom, setDrawFrom] = useState<Anchor | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
   // Which side of a measured mark a new wall goes; reset with each measurement.
   const [flipped, setFlipped] = useState(false);
   const canvas = useRef<CanvasHandle>(null);
@@ -173,6 +174,32 @@ export function Editor2D() {
       open(parseEditorFile(await file.text()));
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "Couldn't open that file.");
+    }
+  };
+
+  /** Send an image to the floor plan reader and open its draft for review. */
+  const readPlan = async (file: File) => {
+    setReading(true);
+    setNotice(null);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const res = await fetch("/api/plans/vectorize", { method: "POST", body });
+      const json: unknown = await res.json().catch(() => null);
+      if (!res.ok) {
+        const error = (json as { error?: unknown } | null)?.error;
+        setNotice(
+          typeof error === "string"
+            ? error
+            : "Reading floor plans isn't available here.",
+        );
+        return;
+      }
+      open({ kind: "draft", draft: FloorplanDraft.parse(json) });
+    } catch {
+      setNotice("Couldn't read that floor plan.");
+    } finally {
+      setReading(false);
     }
   };
 
@@ -340,9 +367,11 @@ export function Editor2D() {
                     </Button>
                     <Button
                       variant="outline"
+                      disabled={reading}
                       onClick={() => planInput.current?.click()}
                     >
-                      <Upload /> Upload a floor plan
+                      <Upload />{" "}
+                      {reading ? "Reading floor plan…" : "Upload a floor plan"}
                     </Button>
                     <Button variant="outline" onClick={newBlank}>
                       <FilePlus /> Start blank
@@ -460,12 +489,11 @@ export function Editor2D() {
         <input
           ref={planInput}
           type="file"
-          accept="image/*,application/pdf"
+          accept="image/png,image/jpeg"
           hidden
           onChange={(e) => {
             const file = e.target.files?.[0];
-            // TODO: hand the file to a floor plan reader once one exists.
-            if (file) setNotice("Reading floor plans isn't available yet.");
+            if (file) void readPlan(file);
             e.target.value = "";
           }}
         />
