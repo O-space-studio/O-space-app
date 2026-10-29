@@ -79,7 +79,7 @@ export function Toolbar(props: Props) {
   const { phase } = props;
   return (
     <header className="flex flex-wrap items-center gap-2 border-b bg-background px-3 py-2">
-      <h1 className="mr-2 text-sm font-semibold tracking-tight">2D editor</h1>
+      <h1 className="mr-2 font-sans text-caption">2D editor</h1>
 
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
