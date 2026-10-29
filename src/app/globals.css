@@ -48,73 +48,81 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Light mode: the "O.space-light" mode in Figma. Hex = the Figma primitive. */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --background: oklch(0.97 0.007 88.6); /* #F7F5F0 neutral/50 */
+  --foreground: oklch(0.263 0.0015 197.1); /* #242525 neutral/900 */
+  --card: oklch(1 0 0); /* #FFFFFF neutral/0 */
+  --card-foreground: oklch(0.263 0.0015 197.1); /* #242525 neutral/900 */
+  --popover: oklch(1 0 0); /* #FFFFFF neutral/0 */
+  --popover-foreground: oklch(0.263 0.0015 197.1); /* #242525 neutral/900 */
+  --primary: oklch(0.326 0.044 34.7); /* #482C25 brown */
+  --primary-foreground: oklch(0.97 0.007 88.6); /* #F7F5F0 neutral/50 */
+  --secondary: oklch(0.807 0.041 69.6); /* #D2BCA4 sand */
+  --secondary-foreground: oklch(0.326 0.044 34.7); /* #482C25 brown */
+  --muted: oklch(0.941 0.012 84.6); /* #EFEBE3 neutral/100 */
+  --muted-foreground: oklch(0.47 0.011 72.5); /* #5F5A54 neutral/600 */
+  --accent: oklch(0.919 0.021 112.6); /* #E4E6D6 olive/100 */
+  --accent-foreground: oklch(0.263 0.0015 197.1); /* #242525 neutral/900 */
+  --destructive: oklch(0.5 0.182 29.5); /* #B42318 destructive/600 */
+  --border: oklch(0.861 0.02 77.3); /* #D9D0C3 neutral/300 */
+  --input: oklch(0.807 0.041 69.6); /* #D2BCA4 sand */
+  --ring: oklch(0.556 0.059 116.4); /* #717850 olive/500 */
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar: oklch(0.97 0.007 88.6); /* #F7F5F0 neutral/50 */
+  --sidebar-foreground: oklch(0.263 0.0015 197.1); /* #242525 neutral/900 */
+  --sidebar-primary: oklch(0.326 0.044 34.7); /* #482C25 brown */
+  --sidebar-primary-foreground: oklch(0.97 0.007 88.6); /* #F7F5F0 neutral/50 */
+  --sidebar-accent: oklch(0.919 0.021 112.6); /* #E4E6D6 olive/100 */
+  --sidebar-accent-foreground: oklch(
+    0.263 0.0015 197.1
+  ); /* #242525 neutral/900 */
+  --sidebar-border: oklch(0.807 0.041 69.6); /* #D2BCA4 sand */
+  --sidebar-ring: oklch(0.556 0.059 116.4); /* #717850 olive/500 */
 }
 
+/*
+ * Dark mode: not designed in Figma yet, so derived from the same primitives
+ * (light and dark swapped). "Not in Figma" values are in-between shades with
+ * no primitive. Replace with an O.space-dark mode once one exists.
+ */
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --background: oklch(0.263 0.0015 197.1); /* #242525 neutral/900 */
+  --foreground: oklch(0.97 0.007 88.6); /* #F7F5F0 neutral/50 */
+  --card: oklch(0.305 0.006 72); /* #312F2C, not in Figma */
+  --card-foreground: oklch(0.97 0.007 88.6); /* #F7F5F0 neutral/50 */
+  --popover: oklch(0.305 0.006 72); /* #312F2C, not in Figma */
+  --popover-foreground: oklch(0.97 0.007 88.6); /* #F7F5F0 neutral/50 */
+  --primary: oklch(0.807 0.041 69.6); /* #D2BCA4 sand */
+  --primary-foreground: oklch(0.326 0.044 34.7); /* #482C25 brown */
+  --secondary: oklch(0.326 0.044 34.7); /* #482C25 brown */
+  --secondary-foreground: oklch(0.97 0.007 88.6); /* #F7F5F0 neutral/50 */
+  --muted: oklch(0.34 0.008 72); /* #3B3733, not in Figma */
+  --muted-foreground: oklch(0.76 0.016 75); /* #B7B0A6, not in Figma */
+  --accent: oklch(0.453 0.0495 117.1); /* #545A3A olive/700 */
+  --accent-foreground: oklch(0.919 0.021 112.6); /* #E4E6D6 olive/100 */
+  --destructive: oklch(0.779 0.0839 28.3); /* #E8A399 destructive/200 */
+  --border: oklch(0.97 0.007 88.6 / 12%); /* neutral/50 at 12% */
+  --input: oklch(0.97 0.007 88.6 / 16%); /* neutral/50 at 16% */
+  --ring: oklch(0.556 0.059 116.4); /* #717850 olive/500 */
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --sidebar: oklch(0.305 0.006 72); /* #312F2C, not in Figma */
+  --sidebar-foreground: oklch(0.97 0.007 88.6); /* #F7F5F0 neutral/50 */
+  --sidebar-primary: oklch(0.807 0.041 69.6); /* #D2BCA4 sand */
+  --sidebar-primary-foreground: oklch(0.326 0.044 34.7); /* #482C25 brown */
+  --sidebar-accent: oklch(0.453 0.0495 117.1); /* #545A3A olive/700 */
+  --sidebar-accent-foreground: oklch(0.919 0.021 112.6); /* #E4E6D6 olive/100 */
+  --sidebar-border: oklch(0.97 0.007 88.6 / 12%); /* neutral/50 at 12% */
+  --sidebar-ring: oklch(0.556 0.059 116.4); /* #717850 olive/500 */
 }
 
 @layer base {
