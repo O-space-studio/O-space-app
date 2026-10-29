@@ -1,5 +1,6 @@
 import {
   AXIS_EPS,
+  DOOR_HEIGHT_M,
   EPS,
   OPENING_PANEL_MM,
   dist,
@@ -14,7 +15,15 @@ import {
   wallsOverlap,
   type Vec,
 } from "./geometry";
-import { buildingOffset, direction } from "./faces";
+import {
+  buildingOffset,
+  computeFaces,
+  computeSurfaces,
+  direction,
+  matchSurface,
+  surfaceSnapshot,
+} from "./faces";
+import type { Surface } from "@/lib/schema";
 import type {
   Anchor,
   Doc,
@@ -821,4 +830,76 @@ export function removeStubs(doc: Doc): { doc: Doc; removed: number } {
     }
   }
   return { doc: current, removed };
+}
+
+// ---------------------------------------------------------------- finishes
+
+/** Thickness recorded for a finish. The catalogue doesn't give one. */
+// ponytail: one thickness for every material; read it from the catalogue once it has one.
+export const FINISH_MM = 9;
+
+type Place = Pick<Surface, "runs" | "facing" | "at" | "from" | "to">;
+
+/**
+ * Cover a whole wall face with one material, floor to ceiling, around its
+ * openings (and above doors). `null` takes the finish off. Only faces made
+ * entirely of walls the user drew can be finished.
+ */
+export function paintSurface(
+  doc: Doc,
+  place: Place,
+  material: string | null,
+): Op {
+  const surface = matchSurface(place, computeSurfaces(doc, computeFaces(doc)));
+  if (!surface) return fail("That wall face has changed. Pick it again.");
+  if (surface.parts.some((p) => p.wall.origin !== "user")) {
+    return fail("Only walls you drew can take a finish.");
+  }
+  const snapshot = surfaceSnapshot(doc, surface);
+  if (!snapshot) return fail("Set the scale and ceiling height first.");
+  const rest = doc.surfaces.filter((s) => !matchSurface(s, [surface]));
+  if (!material) return ok({ ...doc, surfaces: rest });
+
+  const { lengthM, heightM } = snapshot;
+  const rects: [number, number, number, number][] = [];
+  let cursor = 0;
+  for (const o of snapshot.openings) {
+    if (o.from > cursor + 0.001) rects.push([cursor, o.from, 0, heightM]);
+    const door = doc.openings.find((d) => d.id === o.id)?.type === "door";
+    if (door && heightM > DOOR_HEIGHT_M + 0.001) {
+      rects.push([o.from, o.to, DOOR_HEIGHT_M, heightM]);
+    }
+    cursor = Math.max(cursor, o.to);
+  }
+  if (lengthM > cursor + 0.001) rects.push([cursor, lengthM, 0, heightM]);
+
+  const id = nextId(
+    "s",
+    rest.map((s) => s.id),
+  );
+  return ok({
+    ...doc,
+    surfaces: [
+      ...rest,
+      {
+        id,
+        runs: surface.runs,
+        at: surface.at,
+        from: surface.from,
+        to: surface.to,
+        facing: surface.facing,
+        finishedAgainst: snapshot,
+        needsRedo: false,
+        finishes: rects.map(([from, to, bottom, top], i) => ({
+          id: `${id}-f${i + 1}`,
+          material,
+          thicknessMm: FINISH_MM,
+          from,
+          to,
+          bottom,
+          top,
+        })),
+      },
+    ],
+  });
 }

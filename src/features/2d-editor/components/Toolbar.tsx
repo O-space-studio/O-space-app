@@ -28,6 +28,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/lib/ui/tooltip";
 import { SAMPLES } from "../samples";
 import type { Phase } from "../types";
 
+export type View = "2d" | "3d";
+
 function IconButton({
   label,
   onClick,
@@ -73,6 +75,10 @@ interface Props {
   onAddUnderlay: () => void;
   onNewBlank: () => void;
   onExport: () => void;
+  view: View;
+  /** Why 3D isn't available yet, or null when it is. */
+  no3d: string | null;
+  onView: (view: View) => void;
 }
 
 export function Toolbar(props: Props) {
@@ -126,6 +132,36 @@ export function Toolbar(props: Props) {
         </DropdownMenuContent>
       </DropdownMenu>
 
+      {phase !== "empty" && (
+        <div className="flex items-center rounded-lg border p-0.5">
+          <Button
+            variant={props.view === "2d" ? "secondary" : "ghost"}
+            size="sm"
+            aria-pressed={props.view === "2d"}
+            onClick={() => props.onView("2d")}
+          >
+            2D
+          </Button>
+          <Tooltip>
+            {/* A disabled button gets no pointer events, so the span carries the tooltip. */}
+            <TooltipTrigger render={<span />}>
+              <Button
+                variant={props.view === "3d" ? "secondary" : "ghost"}
+                size="sm"
+                aria-pressed={props.view === "3d"}
+                disabled={!!props.no3d}
+                onClick={() => props.onView("3d")}
+              >
+                3D
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {props.no3d ?? "See the walls in 3D and choose finishes"}
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      )}
+
       <div className="ml-auto flex items-center gap-1">
         <IconButton
           label="Undo (Ctrl+Z)"
@@ -141,16 +177,20 @@ export function Toolbar(props: Props) {
         >
           <Redo2 />
         </IconButton>
-        <Separator orientation="vertical" className="mx-1 h-6" />
-        <IconButton label="Zoom out" onClick={props.onZoomOut}>
-          <ZoomOut />
-        </IconButton>
-        <IconButton label="Zoom in" onClick={props.onZoomIn}>
-          <ZoomIn />
-        </IconButton>
-        <IconButton label="Fit to screen (F)" onClick={props.onFit}>
-          <Maximize />
-        </IconButton>
+        {props.view === "2d" && (
+          <>
+            <Separator orientation="vertical" className="mx-1 h-6" />
+            <IconButton label="Zoom out" onClick={props.onZoomOut}>
+              <ZoomOut />
+            </IconButton>
+            <IconButton label="Zoom in" onClick={props.onZoomIn}>
+              <ZoomIn />
+            </IconButton>
+            <IconButton label="Fit to screen (F)" onClick={props.onFit}>
+              <Maximize />
+            </IconButton>
+          </>
+        )}
       </div>
     </header>
   );
