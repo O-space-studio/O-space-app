@@ -356,6 +356,9 @@ export function wallsOverlap(a1: Vec, a2: Vec, b1: Vec, b2: Vec) {
 /** Width of one door or glass panel, in mm. Openings on user walls come in whole panels. */
 export const OPENING_PANEL_MM = 900;
 
+/** Height of a door panel. Above it the wall carries on up to the ceiling. */
+export const DOOR_HEIGHT_M = 2.1;
+
 /** Standard sizes, converted to drawing units when the scale is known. */
 export function defaultOpeningWidth(
   type: "door" | "window",

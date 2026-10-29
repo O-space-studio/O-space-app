@@ -1,0 +1,288 @@
+import type { Facing } from "@/lib/schema";
+import {
+  computeFaces,
+  computeSurfaces,
+  facingVector,
+  surfaceNeedsRedo,
+  type SurfaceGeo,
+} from "./faces";
+import {
+  DOOR_HEIGHT_M,
+  EPS,
+  boundingBox,
+  dist,
+  openingsOn,
+  solidSpans,
+  wallEnds,
+  type Vec,
+} from "./geometry";
+import type { Doc, Origin } from "./types";
+
+/**
+ * The layout as the 3D view draws it, in metres. The 3D axes are x = east,
+ * y = up and z = south, with the layout centred on the origin.
+ */
+
+/** Plan windows are ordinary windows; the user's glass panels are full height. */
+const WINDOW_SILL_M = 0.9;
+/** Finishes float this far off their face so they don't flicker into it. */
+const FINISH_GAP_M = 0.001;
+
+/** A piece of wall: a floor outline (x, z) raised from `bottom` to `top`. */
+export interface Prism {
+  outline: Vec[];
+  bottom: number;
+  top: number;
+  glass: boolean;
+  origin: Origin;
+}
+
+/** One finish rectangle: corners in 3D, wound to face out, with UVs in metres. */
+export interface Quad {
+  positions: [number, number, number][];
+  uvs: [number, number][];
+}
+
+export type FinishQuad = Quad & { material: string };
+
+/** A pane of glass, as a light source: daylight comes in through it. */
+export interface Window {
+  /** Middle of the pane, in 3D. */
+  centre: [number, number, number];
+  /** One way out of the pane, horizontal; light goes both ways. */
+  normal: [number, number, number];
+  width: number;
+  height: number;
+  /** Half the wall's thickness: how far the pane's faces are from `centre`. */
+  depth: number;
+}
+
+export interface Scene3D {
+  prisms: Prism[];
+  windows: Window[];
+  finishes: FinishQuad[];
+  /** Saved finishes whose wall face has changed, so they aren't shown. */
+  stale: number;
+  /** Half the layout's extent, to frame the camera. */
+  radius: number;
+}
+
+/** The part of a polygon where `t(p)` lies between `lo` and `hi`. */
+function clip(poly: Vec[], t: (p: Vec) => number, lo: number, hi: number) {
+  const cut = (pts: Vec[], keep: (v: number) => boolean, edge: number) =>
+    pts.flatMap((p, i) => {
+      const q = pts[(i + 1) % pts.length];
+      const out: Vec[] = keep(t(p)) ? [p] : [];
+      if (keep(t(p)) !== keep(t(q))) {
+        const k = (edge - t(p)) / (t(q) - t(p));
+        out.push({ x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k });
+      }
+      return out;
+    });
+  let out = poly;
+  if (Number.isFinite(lo)) out = cut(out, (v) => v >= lo, lo);
+  if (Number.isFinite(hi)) out = cut(out, (v) => v <= hi, hi);
+  return out;
+}
+
+/**
+ * `lowPlan` cuts the plan's walls down to half the ceiling height, so the
+ * walls being finished are easy to see over them.
+ */
+export function buildScene(doc: Doc, lowPlan = false): Scene3D | null {
+  const { scale, ceilingHeightM: height } = doc;
+  const box = boundingBox(doc);
+  if (!scale || height === null || !box) return null;
+  const m = scale.metresPerUnit;
+  const cx = ((box.minX + box.maxX) / 2) * m;
+  const cz = ((box.minY + box.maxY) / 2) * m;
+  /** Drawing units to 3D floor coordinates (x, z), as a Vec. */
+  const floor = (p: Vec): Vec => ({ x: p.x * m - cx, y: p.y * m - cz });
+
+  const faces = computeFaces(doc);
+  const prisms: Prism[] = [];
+  const windows: Window[] = [];
+  for (const wall of doc.walls) {
+    const ends = wallEnds(doc, wall);
+    const shape = faces.get(wall.id)?.outline;
+    if (!ends || !shape) continue;
+    const [a, b] = ends;
+    const length = dist(a, b);
+    const u = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+    const t = (p: Vec) => (p.x - a.x) * u.x + (p.y - a.y) * u.y;
+    const pane = (from: number, to: number, bottom: number, top: number) => {
+      const mid = floor({
+        x: a.x + (u.x * (from + to)) / 2,
+        y: a.y + (u.y * (from + to)) / 2,
+      });
+      windows.push({
+        centre: [mid.x, (bottom + top) / 2, mid.y],
+        normal: [u.y, 0, -u.x],
+        width: (to - from) * m,
+        height: top - bottom,
+        depth: (wall.thickness / 2) * m,
+      });
+    };
+    const add = (
+      from: number,
+      to: number,
+      bottom: number,
+      top: number,
+      glass = false,
+    ) => {
+      if (lowPlan && wall.origin === "imported")
+        top = Math.min(top, height / 2);
+      if (top - bottom < 0.001) return;
+      // Wall ends keep their mitred corners; only cuts at openings are square.
+      const lo = from <= EPS ? -Infinity : from;
+      const hi = to >= length - EPS ? Infinity : to;
+      const outline = clip(shape, t, lo, hi).map(floor);
+      if (outline.length >= 3) {
+        prisms.push({ outline, bottom, top, glass, origin: wall.origin });
+      }
+    };
+
+    for (const [from, to] of solidSpans(doc, wall, length)) {
+      add(from, to, 0, height);
+    }
+    for (const o of openingsOn(doc, wall.id)) {
+      const [from, to] = [o.offset, o.offset + o.width];
+      const head = Math.min(DOOR_HEIGHT_M, height);
+      if (o.type === "door") {
+        add(from, to, head, height);
+      } else if (o.origin === "user") {
+        add(from, to, 0, height, true);
+        pane(from, to, 0, height);
+      } else {
+        add(from, to, 0, Math.min(WINDOW_SILL_M, head));
+        add(from, to, Math.min(WINDOW_SILL_M, head), head, true);
+        pane(from, to, Math.min(WINDOW_SILL_M, head), head);
+        add(from, to, head, height);
+      }
+    }
+  }
+
+  const surfaces = computeSurfaces(doc, faces);
+  const finishes: FinishQuad[] = [];
+  let stale = 0;
+  for (const saved of doc.surfaces) {
+    if (saved.finishes.length === 0) continue;
+    if (surfaceNeedsRedo(doc, saved, surfaces)) {
+      stale++;
+      continue;
+    }
+    for (const f of saved.finishes) {
+      finishes.push({
+        material: f.material,
+        ...faceRect(doc, saved, f, FINISH_GAP_M)!,
+      });
+    }
+  }
+
+  const radius =
+    (Math.max(box.maxX - box.minX, box.maxY - box.minY) * m) / 2 || 1;
+  return { prisms, windows, finishes, stale, radius };
+}
+
+type Place = Pick<SurfaceGeo, "runs" | "facing" | "at" | "from">;
+
+/**
+ * A rectangle on a wall face, in 3D. `from`/`to` run along the face from its
+ * west or north end and `bottom`/`top` are heights, all in metres; `gap`
+ * lifts it off the face.
+ */
+export function faceRect(
+  doc: Doc,
+  place: Place,
+  rect: { from: number; to: number; bottom: number; top: number },
+  gap: number,
+): Quad | null {
+  const box = boundingBox(doc);
+  if (!doc.scale || !box) return null;
+  const m = doc.scale.metresPerUnit;
+  const cx = ((box.minX + box.maxX) / 2) * m;
+  const cz = ((box.minY + box.maxY) / 2) * m;
+  const n = facingVector(place.facing);
+  const eastWest = place.runs === "east-west";
+  const across = place.at * m + gap * (eastWest ? n.y : n.x);
+  const point = (along: number, y: number): [number, number, number] =>
+    eastWest
+      ? [place.from * m + along - cx, y, across - cz]
+      : [across - cx, y, place.from * m + along - cz];
+  const corners: [number, number][] = [
+    [rect.from, rect.bottom],
+    [rect.to, rect.bottom],
+    [rect.to, rect.top],
+    [rect.from, rect.top],
+  ];
+  // Faces looking north or east see `along` running to their left, so the
+  // winding flips to keep the front side outward, and the texture is
+  // mirrored back so it reads left to right.
+  const flip = place.facing === "north" || place.facing === "east";
+  const order = flip ? [1, 0, 3, 2] : [0, 1, 2, 3];
+  return {
+    positions: order.map((i) => point(...corners[i])),
+    uvs: order.map((i) => [
+      flip ? -corners[i][0] : corners[i][0],
+      corners[i][1],
+    ]),
+  };
+}
+
+/** The whole of a wall face, floor to ceiling, just off it: for highlighting. */
+export function wholeFace(doc: Doc, surface: SurfaceGeo) {
+  if (!doc.scale || doc.ceilingHeightM === null) return null;
+  const length = (surface.to - surface.from) * doc.scale.metresPerUnit;
+  return faceRect(
+    doc,
+    surface,
+    { from: 0, to: length, bottom: 0, top: doc.ceilingHeightM },
+    0.004,
+  );
+}
+
+/** Which way a hit face looks, from its 3D normal. Null for tops and floors. */
+function facingFrom(nx: number, ny: number, nz: number): Facing | null {
+  if (Math.abs(ny) > 0.5) return null;
+  if (Math.abs(nz) >= Math.abs(nx)) return nz < 0 ? "north" : "south";
+  return nx < 0 ? "west" : "east";
+}
+
+/**
+ * The wall face under a click in the 3D view: `point` and `normal` are the
+ * hit's world position and face normal. Null if nothing matches.
+ */
+export function surfaceAtHit(
+  doc: Doc,
+  point: [number, number, number],
+  normal: [number, number, number],
+): SurfaceGeo | null {
+  const box = boundingBox(doc);
+  const facing = facingFrom(...normal);
+  if (!doc.scale || !box || !facing) return null;
+  const m = doc.scale.metresPerUnit;
+  const x = (point[0] + ((box.minX + box.maxX) / 2) * m) / m;
+  const y = (point[2] + ((box.minY + box.maxY) / 2) * m) / m;
+  const runs =
+    facing === "north" || facing === "south" ? "east-west" : "north-south";
+  const [along, across] = runs === "east-west" ? [x, y] : [y, x];
+  // A click can land on a finish, a little proud of the face.
+  const near = 0.02 / m;
+  const candidates = computeSurfaces(doc, computeFaces(doc)).filter(
+    (s) =>
+      s.runs === runs &&
+      s.facing === facing &&
+      Math.abs(s.at - across) < near &&
+      along > s.from - near &&
+      along < s.to + near,
+  );
+  return (
+    candidates.sort(
+      (p, q) => Math.abs(p.at - across) - Math.abs(q.at - across),
+    )[0] ?? null
+  );
+}
+
+/** Whether a face can take a finish: every wall in it was drawn by the user. */
+export const canFinish = (surface: SurfaceGeo) =>
+  surface.parts.every((p) => p.wall.origin === "user");

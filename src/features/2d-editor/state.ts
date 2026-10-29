@@ -3,6 +3,7 @@ import {
   Layout,
   confirmDraft,
   type Scale,
+  type Surface,
   type Underlay,
 } from "@/lib/schema";
 import { computeFaces, computeSurfaces, surfaceNeedsRedo } from "./faces";
@@ -16,6 +17,7 @@ import {
   deleteWall,
   moveNode,
   moveOpening,
+  paintSurface,
   removeStubs,
   slideWall,
   setOpeningWidth,
@@ -82,6 +84,11 @@ export type Action =
   | { type: "delete"; kind: "wall" | "opening" | "node"; id: string }
   | { type: "set-scale"; scale: Scale | null }
   | { type: "set-height"; metres: number | null }
+  | {
+      type: "paint-surface";
+      place: Pick<Surface, "runs" | "facing" | "at" | "from" | "to">;
+      material: string | null;
+    }
   | { type: "set-underlay"; underlay: Underlay | undefined }
   | { type: "set-underlay-opacity"; opacity: number }
   | { type: "undo" }
@@ -305,6 +312,8 @@ export function reducer(state: EditorState, action: Action): EditorState {
         ok: true,
         doc: { ...doc, ceilingHeightM: action.metres },
       });
+    case "paint-surface":
+      return commit(state, paintSurface(doc, action.place, action.material));
     case "set-underlay":
       return commit(state, {
         ok: true,

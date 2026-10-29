@@ -1,6 +1,7 @@
 "use client";
 
 import { FilePlus, Layers, Upload, X } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { FloorplanDraft, Layout } from "@/lib/schema";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
@@ -13,7 +14,8 @@ import {
   CardTitle,
 } from "@/lib/ui/card";
 import { TooltipProvider } from "@/lib/ui/tooltip";
-import { computeFaces } from "../faces";
+import { computeFaces, type SurfaceGeo } from "../faces";
+import { LIGHTINGS, type Lighting } from "../lighting";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
 import { parseEditorFile, type EditorFile } from "../schema";
@@ -22,11 +24,24 @@ import { docToLayout, initialState, reducer } from "../state";
 import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
 import { EditorCanvas, type CanvasHandle } from "./EditorCanvas";
 import { LengthBox } from "./LengthBox";
+import { MaterialCard } from "./MaterialCard";
 import { MeasureCard } from "./MeasureCard";
+import { PanelCard } from "./PanelCard";
 import { SelectionCard } from "./SelectionCard";
 import { SidePanel } from "./SidePanel";
-import { Toolbar } from "./Toolbar";
+import { Toolbar, type View } from "./Toolbar";
 import { ToolPalette } from "./ToolPalette";
+
+// three.js only loads once someone opens the 3D view.
+const View3D = dynamic(() => import("./View3D"), {
+  ssr: false,
+  loading: () => (
+    <p className="p-4 text-sm text-muted-foreground">Loading 3D view…</p>
+  ),
+});
+
+const HINT_3D =
+  "Drag to turn the view, right-drag to pan, scroll to zoom. Click a face of a wall you drew to choose its finish.";
 
 const INITIAL_SETTINGS: Settings = {
   showDimensions: false,
@@ -88,6 +103,10 @@ export function Editor2D() {
   const [reading, setReading] = useState(false);
   // Which side of a measured mark a new wall goes; reset with each measurement.
   const [flipped, setFlipped] = useState(false);
+  const [view, setView] = useState<View>("2d");
+  const [picked, setPicked] = useState<SurfaceGeo | null>(null);
+  const [lowPlan, setLowPlan] = useState(false);
+  const [lighting, setLighting] = useState<Lighting>("day");
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
   const jsonInput = useRef<HTMLInputElement>(null);
@@ -96,6 +115,14 @@ export function Editor2D() {
 
   const { doc, phase } = state;
   const message = state.error ?? notice;
+  const no3d =
+    phase !== "edit"
+      ? "Confirm the plan first"
+      : !doc.scale || doc.ceilingHeightM === null
+        ? "Set the scale and ceiling height first"
+        : null;
+  // Undo can take the scale or height away again; then 2D is all there is.
+  const in3d = view === "3d" && !no3d;
 
   const updateRuler = (next: Ruler | null) => {
     setRuler(next);
@@ -152,6 +179,8 @@ export function Editor2D() {
     setRuler(null);
     setDrawFrom(null);
     setNotice(null);
+    setView("2d");
+    setPicked(null);
     setSettings((s) => ({ ...s, showUnderlay: true }));
   };
 
@@ -162,6 +191,8 @@ export function Editor2D() {
 
   const newBlank = () => {
     dispatch({ type: "new-blank" });
+    setView("2d");
+    setPicked(null);
     setSelection(null);
     setTool("select");
     setRuler(null);
@@ -288,6 +319,8 @@ export function Editor2D() {
         dispatch({ type: "redo" });
       } else if (e.ctrlKey || e.metaKey || e.altKey) {
         return;
+      } else if (in3d) {
+        if (key === "escape") setPicked(null);
       } else if (key === "escape") {
         setNotice(null);
         dispatch({ type: "dismiss-error" });
@@ -330,26 +363,71 @@ export function Editor2D() {
           onAddUnderlay={() => imageInput.current?.click()}
           onNewBlank={newBlank}
           onExport={exportLayout}
+          view={in3d ? "3d" : "2d"}
+          no3d={no3d}
+          onView={(next) => {
+            setView(next);
+            setPicked(null);
+            setSelection(null);
+            setRuler(null);
+            setDrawFrom(null);
+          }}
         />
 
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
           <main className="relative min-h-64 min-w-0 flex-1">
-            <EditorCanvas
-              key={state.loadId}
-              ref={canvas}
-              state={state}
-              dispatch={dispatch}
-              tool={tool}
-              settings={settings}
-              selection={selection}
-              onSelect={setSelection}
-              ruler={ruler}
-              onRuler={updateRuler}
-              drawFrom={drawFrom}
-              onDrawFrom={setDrawFrom}
-              partition={placement}
-              onNotice={setNotice}
-            />
+            {in3d ? (
+              <>
+                <View3D
+                  doc={doc}
+                  picked={picked}
+                  onPick={setPicked}
+                  lowPlan={lowPlan}
+                  lighting={lighting}
+                />
+                <div className="absolute top-3 right-3 flex flex-wrap justify-end gap-2">
+                  <div className="flex items-center rounded-lg border bg-background p-0.5 shadow-sm">
+                    {Object.entries(LIGHTINGS).map(([id, preset]) => (
+                      <Button
+                        key={id}
+                        variant={lighting === id ? "secondary" : "ghost"}
+                        size="sm"
+                        aria-pressed={lighting === id}
+                        onClick={() => setLighting(id as Lighting)}
+                      >
+                        {preset.label}
+                      </Button>
+                    ))}
+                  </div>
+                  <Button
+                    variant={lowPlan ? "secondary" : "outline"}
+                    size="sm"
+                    aria-pressed={lowPlan}
+                    className="shadow-sm"
+                    onClick={() => setLowPlan((on) => !on)}
+                  >
+                    {lowPlan ? "Full-height plan walls" : "Lower plan walls"}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <EditorCanvas
+                key={state.loadId}
+                ref={canvas}
+                state={state}
+                dispatch={dispatch}
+                tool={tool}
+                settings={settings}
+                selection={selection}
+                onSelect={setSelection}
+                ruler={ruler}
+                onRuler={updateRuler}
+                drawFrom={drawFrom}
+                onDrawFrom={setDrawFrom}
+                partition={placement}
+                onNotice={setNotice}
+              />
+            )}
 
             {phase === "empty" && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
@@ -403,7 +481,7 @@ export function Editor2D() {
               </div>
             )}
 
-            {phase !== "empty" && (
+            {phase !== "empty" && !in3d && (
               <ToolPalette
                 tool={tool}
                 scaleKnown={!!doc.scale}
@@ -411,7 +489,7 @@ export function Editor2D() {
               />
             )}
 
-            {phase !== "empty" && (
+            {phase !== "empty" && !in3d && (
               <div className="absolute top-3 right-3 w-72 max-w-[calc(100%-5.5rem)] empty:hidden">
                 <SelectionCard
                   doc={doc}
@@ -423,7 +501,7 @@ export function Editor2D() {
               </div>
             )}
 
-            {tool === "measure" && ruler?.b && (
+            {!in3d && tool === "measure" && ruler?.b && (
               <div className="absolute right-3 bottom-3">
                 <MeasureCard
                   doc={doc}
@@ -436,7 +514,7 @@ export function Editor2D() {
               </div>
             )}
 
-            {tool === "wall" && drawFrom && doc.scale && (
+            {!in3d && tool === "wall" && drawFrom && doc.scale && (
               <div className="absolute right-3 bottom-3">
                 <LengthBox
                   inputRef={lengthInput}
@@ -454,24 +532,33 @@ export function Editor2D() {
               <p
                 className={`pointer-events-none absolute bottom-3 left-3 rounded-md bg-background/85 px-2.5 py-1.5 text-xs text-muted-foreground ring-1 ring-foreground/10 ${bottomCard ? "max-w-[calc(100%-20rem)]" : "max-w-[70%]"}`}
               >
-                {hintFor(tool, !!drawFrom, !!doc.scale)}
+                {in3d ? HINT_3D : hintFor(tool, !!drawFrom, !!doc.scale)}
               </p>
             )}
           </main>
 
           <aside className="flex max-h-[45vh] w-full shrink-0 flex-col gap-3 overflow-y-auto border-t bg-sidebar p-3 [&>*]:shrink-0 md:max-h-none md:w-80 md:border-t-0 md:border-l">
-            <SidePanel
-              state={state}
-              dispatch={dispatch}
-              tool={tool}
-              settings={settings}
-              selection={selection}
-              ruler={ruler}
-              onTool={selectTool}
-              onSettings={(change) => setSettings((s) => ({ ...s, ...change }))}
-              onSelect={setSelection}
-              onRuler={updateRuler}
-            />
+            {in3d ? (
+              <>
+                <MaterialCard doc={doc} picked={picked} dispatch={dispatch} />
+                <PanelCard doc={doc} />
+              </>
+            ) : (
+              <SidePanel
+                state={state}
+                dispatch={dispatch}
+                tool={tool}
+                settings={settings}
+                selection={selection}
+                ruler={ruler}
+                onTool={selectTool}
+                onSettings={(change) =>
+                  setSettings((s) => ({ ...s, ...change }))
+                }
+                onSelect={setSelection}
+                onRuler={updateRuler}
+              />
+            )}
           </aside>
         </div>
 
