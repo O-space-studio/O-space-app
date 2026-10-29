@@ -1,12 +1,15 @@
 """Vectorise a floor plan image into a FloorplanDraft (src/lib/schema/draft.ts) for the 2D editor.
 
-    pip install opencv-python-headless numpy rapidocr onnxruntime
-    python src/features/plan-vectorizer/vectorize.py --image PLAN.png --out DRAFT.json
+    uv venv .venv && uv pip install --python .venv/bin/python opencv-python-headless numpy rapidocr onnxruntime
+    .venv/bin/python src/features/plan-vectorizer/vectorize.py --image PLAN.png --out DRAFT.json
 
 vectorises one image (the editor's upload, via POST /api/plans/vectorize) and writes the draft, with the
 image as its underlay. Coordinates are source-image pixels.
 
-    python src/features/plan-vectorizer/vectorize.py [--debug DIR]
+The API route runs whichever Python PLAN_VECTORIZER_PYTHON names (set it to .venv/bin/python in
+.env.local); a Python without rapidocr silently returns every plan unscaled.
+
+    .venv/bin/python src/features/plan-vectorizer/vectorize.py [--debug DIR]
 
 checks every plan in src/lib/plans against EXPECT (style, doors, draft validity). --debug also writes one
 overlay PNG per plan: solid walls red, windows blue, doors green (thick = doorway, thin = leaf as drawn),
