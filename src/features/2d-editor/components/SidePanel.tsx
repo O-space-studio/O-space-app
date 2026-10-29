@@ -4,6 +4,7 @@ import type { Dispatch } from "react";
 import { Card, CardContent } from "@/lib/ui/card";
 import type { Action, EditorState } from "../state";
 import type { Ruler, Selection, Settings, Tool } from "../types";
+import { PanelCard } from "./PanelCard";
 import { ReviewCard } from "./ReviewCard";
 import { ScaleCard } from "./ScaleCard";
 import { SettingsCard } from "./SettingsCard";
@@ -65,6 +66,7 @@ export function SidePanel({
         onTool={onTool}
         onRuler={onRuler}
       />
+      <PanelCard doc={doc} />
       <SettingsCard
         doc={doc}
         settings={settings}

@@ -28,11 +28,11 @@ import {
 } from "../geometry";
 import {
   SIDES,
+  buildingOffset,
   clearances,
   computeFaces,
   computeSurfaces,
   direction,
-  exitOffset,
   faceAt,
   facingVector,
   lineThrough,
@@ -198,11 +198,28 @@ export function EditorCanvas({
     };
   };
 
+  /** Drawn walls are built from 50 mm panels, so free ends land on that grid. */
+  const panelGrid = (from: Anchor, toward: Vec) => {
+    if (!doc.scale) return undefined;
+    const dx = toward.x - from.x;
+    const dy = toward.y - from.y;
+    const d =
+      Math.abs(dx) >= Math.abs(dy)
+        ? { x: Math.sign(dx), y: 0 }
+        : { x: 0, y: Math.sign(dy) };
+    return {
+      step: fromMetres(doc.scale, 0.05),
+      offset: buildingOffset(doc, from, d),
+    };
+  };
+
   const snapAt = (world: Vec): Snap => {
     if (tool === "wall" && !drawFrom) return startSnap(world);
     return snapPoint(doc, world, snapRadius, {
       from: tool === "wall" ? drawFrom : null,
       ortho: tool === "wall",
+      grid:
+        tool === "wall" && drawFrom ? panelGrid(drawFrom, world) : undefined,
       // Measuring can be taken along either face of a wall.
       faces: tool === "measure" || tool === "calibrate" ? faces : undefined,
     });
@@ -227,8 +244,9 @@ export function EditorCanvas({
     const centre = dist(from, to.point);
     if (centre < EPS) return null;
     const d = direction(from, to.point);
-    const startOff = exitOffset(doc, from, d);
-    const endOff = to.kind === "none" ? 0 : exitOffset(doc, to.point, neg(d));
+    const startOff = buildingOffset(doc, from, d);
+    const endOff =
+      to.kind === "none" ? 0 : buildingOffset(doc, to.point, neg(d));
     return {
       start: along(from, d, startOff),
       end: along(to.point, d, -endOff),
@@ -250,8 +268,9 @@ export function EditorCanvas({
         return "Point the cursor the way the wall should go.";
       }
       const d = direction(drawFrom, aim.point);
+      const panels = Math.round(lengthM / 0.05) * 0.05;
       const centre =
-        fromMetres(doc.scale, lengthM) + exitOffset(doc, drawFrom, d);
+        fromMetres(doc.scale, panels) + buildingOffset(doc, drawFrom, d);
       const end = along(drawFrom, d, centre);
       const input = { from: drawFrom, to: end, thickness: settings.thickness };
       const op = addWall(doc, phase, input);

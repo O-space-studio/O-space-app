@@ -270,6 +270,18 @@ export function exitOffset(doc: Doc, p: Vec, d: Vec) {
   return offset;
 }
 
+/**
+ * `exitOffset` counting only walls from the floor plan. Walls the user draws
+ * are built from panels measured along their centrelines, so only an existing
+ * building wall shortens them, by however far they would reach inside it.
+ */
+export const buildingOffset = (doc: Doc, p: Vec, d: Vec) =>
+  exitOffset(
+    { ...doc, walls: doc.walls.filter((w) => w.origin === "imported") },
+    p,
+    d,
+  );
+
 // ---------------------------------------------------------------- surfaces
 
 /**
