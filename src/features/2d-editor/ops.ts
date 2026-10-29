@@ -1,7 +1,9 @@
 import {
   AXIS_EPS,
   EPS,
+  OPENING_PANEL_MM,
   dist,
+  fromMetres,
   isAxisAligned,
   minWallLength,
   nodeMap,
@@ -12,6 +14,7 @@ import {
   wallsOverlap,
   type Vec,
 } from "./geometry";
+import { buildingOffset, direction } from "./faces";
 import type {
   Anchor,
   Doc,
@@ -580,6 +583,23 @@ export function moveNode(doc: Doc, phase: Phase, id: string, p: Vec): Op {
 
 // ---------------------------------------------------------------- openings
 
+/**
+ * Openings on walls the user draws are built from 900 mm panels: a door is
+ * exactly one, glass is a whole number of them. Plan walls keep any width.
+ */
+function panelWidth(
+  doc: Doc,
+  wall: EditorWall,
+  type: OpeningType,
+  width: number,
+) {
+  if (wall.origin !== "user" || !doc.scale) return width;
+  const panel = fromMetres(doc.scale, OPENING_PANEL_MM / 1000);
+  return type === "door"
+    ? panel
+    : Math.max(1, Math.round(width / panel)) * panel;
+}
+
 /** Validate placing an opening of `width` centred `centre` units along a wall. */
 export function placeOpening(
   doc: Doc,
@@ -591,10 +611,24 @@ export function placeOpening(
   const wall = doc.walls.find((w) => w.id === wallId);
   if (!wall) return { ok: false, error: "That wall no longer exists." };
   const length = wallLength(doc, wall);
-  if (width > length) {
+  // A user wall's panels start outside any building wall and run in 50 mm
+  // steps, so its openings sit on that grid and the panels either side fit.
+  let start = 0;
+  let end = length;
+  let step = 0;
+  const ends = wallEnds(doc, wall);
+  if (wall.origin === "user" && doc.scale && ends) {
+    const [a, b] = ends;
+    start = buildingOffset(doc, a, direction(a, b));
+    end = length - buildingOffset(doc, b, direction(b, a));
+    step = fromMetres(doc.scale, 0.05);
+  }
+  if (width > end - start + EPS) {
     return { ok: false, error: "That wall is too short for it." };
   }
-  const offset = Math.max(0, Math.min(length - width, centre - width / 2));
+  let offset = centre - width / 2;
+  if (step) offset = start + Math.round((offset - start) / step) * step;
+  offset = Math.max(start, Math.min(end - width, offset));
   const clash = doc.openings.some(
     (o) =>
       o.wallId === wallId &&
@@ -619,7 +653,8 @@ export function addOpening(
       "Walls from the floor plan are frozen, so they can't take new openings.",
     );
   }
-  const placed = placeOpening(doc, input.wallId, input.centre, input.width);
+  const width = panelWidth(doc, wall, input.type, input.width);
+  const placed = placeOpening(doc, input.wallId, input.centre, width);
   if (!placed.ok) return fail(placed.error);
   const opening: EditorOpening = {
     id: nextId(
@@ -629,7 +664,7 @@ export function addOpening(
     wallId: input.wallId,
     type: input.type,
     offset: placed.offset,
-    width: input.width,
+    width,
     origin: originFor(phase),
     ...(phase === "review" ? { confidence: 1 } : {}),
   };
@@ -647,7 +682,11 @@ function editOpening(
   if (isLocked(phase, opening.origin)) {
     return fail("Doors and windows from the floor plan are frozen.");
   }
-  const { centre, width } = change(opening);
+  const wall = doc.walls.find((w) => w.id === opening.wallId);
+  if (!wall) return fail("That wall no longer exists.");
+  const wanted = change(opening);
+  const { centre } = wanted;
+  const width = panelWidth(doc, wall, opening.type, wanted.width);
   const placed = placeOpening(doc, opening.wallId, centre, width, id);
   if (!placed.ok) return fail(placed.error);
   return ok({
