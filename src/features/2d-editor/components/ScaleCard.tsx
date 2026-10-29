@@ -42,11 +42,12 @@ export function ScaleCard({
   onTool: (tool: Tool) => void;
   onRuler: (ruler: Ruler | null) => void;
 }) {
-  const [metres, setMetres] = useState("");
+  // Typed in mm, like the plan's dimensions.
+  const [mm, setMm] = useState("");
   const { scale } = doc;
   const calibrating = tool === "calibrate";
   const measured = ruler?.b ? dist(ruler.a, ruler.b) : null;
-  const value = Number(metres);
+  const value = Number(mm) / 1000;
   const valid =
     measured !== null && measured > 0 && Number.isFinite(value) && value > 0;
 
@@ -66,7 +67,7 @@ export function ScaleCard({
         },
       },
     });
-    setMetres("");
+    setMm("");
     onRuler(null);
     onTool("select");
   };
@@ -137,7 +138,7 @@ export function ScaleCard({
             {measured !== null && (
               <Field>
                 <FieldLabel htmlFor="real-length">
-                  Real length between the points (m)
+                  Real length between the points (mm)
                 </FieldLabel>
                 <div className="flex gap-2">
                   <Input
@@ -145,10 +146,10 @@ export function ScaleCard({
                     type="number"
                     inputMode="decimal"
                     min="0"
-                    step="0.01"
+                    step="1"
                     autoFocus
-                    value={metres}
-                    onChange={(e) => setMetres(e.target.value)}
+                    value={mm}
+                    onChange={(e) => setMm(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && apply()}
                   />
                   <Button onClick={apply} disabled={!valid}>
