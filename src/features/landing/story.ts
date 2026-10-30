@@ -71,61 +71,76 @@ export interface Stage {
   desk: boolean;
 }
 
+/**
+ * Walls are drawn cut away at this height, like an architectural model, so
+ * every room can be seen into. The real ceiling is still H (for scale).
+ */
+export const CUT = Math.round(H * 0.72);
+
 /** A cot, for the nursery. */
-const crib = (up: boolean) => ({ x: 20, y: 30, w: 60, d: 44, h: 30, up });
+const crib = (up: boolean) => ({ x: 20, y: 330, w: 60, d: 44, h: 30, up });
 /** A single bed, once the nursery grows into a kid's room. */
-const kidsBed = (up: boolean) => ({ x: 20, y: 20, w: 76, d: 124, h: 22, up });
+const kidsBed = (up: boolean) => ({ x: 20, y: 262, w: 76, d: 124, h: 22, up });
 
 /**
- * One arrangement per chapter. n1 and n2 are the walls that move: n1 runs
- * south from the north wall, n2 east from the west wall, and the gap between
- * n2's end and n1 is the new room's doorway. Furniture footprints are checked
- * in collisions.ts.
+ * One arrangement per chapter. The changing room is at the front-left, the
+ * corner the camera sees best. n2 runs east from the west wall; n1 runs south
+ * from n2's line to the front of the flat; the gap between n2's end and n1 is
+ * the room's doorway. Footprints are checked in collisions.ts.
  */
 export const STAGES: Stage[] = [
   // Today: one open living space; the table sits where the nursery will go.
   {
-    n1: { x: 170, y: 0, len: 184, vertical: true, up: false },
-    n2: { x: 0, y: 170, len: 130, vertical: false, up: false },
-    sofa: { x: 60, y: 318 },
-    rug: { x: 70, y: 220 },
-    dining: { x: 60, y: 60 },
+    n1: { x: 130, y: 270, len: 130, vertical: true, up: false },
+    n2: { x: 0, y: 270, len: 90, vertical: false, up: false },
+    sofa: { x: 380, y: 330 },
+    rug: { x: 370, y: 236 },
+    dining: { x: 40, y: 300 },
     kid: crib(false),
     desk: false,
   },
-  // A new arrival: a nursery in the north-west corner, under the window.
+  // A new arrival: a nursery by the west window.
   {
-    n1: { x: 170, y: 0, len: 184, vertical: true, up: true },
-    n2: { x: 0, y: 170, len: 130, vertical: false, up: true },
-    sofa: { x: 60, y: 318 },
-    rug: { x: 70, y: 220 },
-    dining: { x: 230, y: 50 },
+    n1: { x: 130, y: 270, len: 130, vertical: true, up: true },
+    n2: { x: 0, y: 270, len: 90, vertical: false, up: true },
+    sofa: { x: 380, y: 330 },
+    rug: { x: 370, y: 236 },
+    dining: { x: 240, y: 250 },
     kid: crib(true),
     desk: false,
   },
   // Growing up: the same walls move out to make a kid's room.
   {
-    n1: { x: 230, y: 0, len: 214, vertical: true, up: true },
-    n2: { x: 0, y: 200, len: 190, vertical: false, up: true },
-    sofa: { x: 40, y: 330 },
-    rug: { x: 60, y: 232 },
-    dining: { x: 270, y: 240 },
+    n1: { x: 190, y: 230, len: 170, vertical: true, up: true },
+    n2: { x: 0, y: 230, len: 150, vertical: false, up: true },
+    sofa: { x: 380, y: 330 },
+    rug: { x: 370, y: 236 },
+    dining: { x: 240, y: 250 },
     kid: kidsBed(true),
     desk: false,
   },
   // Working from home: a smaller, quiet study with a door.
   {
-    n1: { x: 150, y: 0, len: 144, vertical: true, up: true },
-    n2: { x: 0, y: 130, len: 110, vertical: false, up: true },
-    sofa: { x: 60, y: 318 },
-    rug: { x: 70, y: 214 },
-    dining: { x: 220, y: 40 },
+    n1: { x: 120, y: 290, len: 110, vertical: true, up: true },
+    n2: { x: 0, y: 290, len: 80, vertical: false, up: true },
+    sofa: { x: 380, y: 330 },
+    rug: { x: 370, y: 236 },
+    dining: { x: 240, y: 250 },
     kid: kidsBed(false),
     desk: true,
   },
 ];
 
-/** Doors are 2.1 m tall; above them a lintel joins the walls either side. */
+/** The study's desk: against the front of the flat, its chair to the north. */
+export const DESK = { x: 8, y: 352 };
+
+/** The two beds, heads to the north wall, each under a window. */
+export const BEDS = [
+  { x: 170, y: 20 },
+  { x: 350, y: 20 },
+];
+
+/** Doors are 2.1 m tall (cut off by the section where walls are drawn lower). */
 export const DOOR_H = 100;
 
 /**
@@ -141,27 +156,26 @@ export interface Doorway {
   hinge: "start" | "end";
   swing: 1 | -1;
   up: boolean;
-  /** Catalogue id of the lintel's finish, matching the wall it sits in. */
-  finish: string;
 }
 
 /**
- * Walls that never move. A spine runs the full depth at x 373 with a door
- * into each bedroom, and a divider separates the two bedrooms.
+ * Walls that never move. A spine runs across the flat at y 180, with a door
+ * into each bedroom behind it; a divider separates the two bedrooms.
  */
 export const FIXED_WALLS: PlanWall[] = [
-  { x: 373, y: 0, len: 120, vertical: true, up: true },
-  { x: 373, y: 170, len: 130, vertical: true, up: true },
-  { x: 373, y: 350, len: 50, vertical: true, up: true },
-  { x: 387, y: 193, len: 213, vertical: false, up: true },
+  { x: 0, y: 180, len: 40, vertical: false, up: true },
+  { x: 90, y: 180, len: 210, vertical: false, up: true },
+  { x: 300, y: 180, len: 220, vertical: false, up: true },
+  { x: 570, y: 180, len: 30, vertical: false, up: true },
+  { x: 300, y: 0, len: 180, vertical: true, up: true },
 ];
-/** The wall "See inside a wall" opens up: the middle of the spine. */
-export const OPENED_WALL = FIXED_WALLS[1];
+/** The wall "See inside a wall" opens up: the spine behind the living room. */
+export const OPENED_WALL = FIXED_WALLS[2];
 
 /** Catalogue ids (src/lib/materials.json) of the finish on each wall. */
 export const WALL_FINISHES = {
   /** FIXED_WALLS, in order: the spine in soft off-white, the divider in stone. */
-  fixed: ["HUE-1-1", "HUE-1-1", "HUE-1-1", "STONE-SARDIN-YELLOW"],
+  fixed: ["HUE-1-1", "HUE-1-1", "HUE-1-1", "HUE-1-1", "STONE-SARDIN-YELLOW"],
   /** The two walls that move: light oak slats and a warm acoustic felt. */
   n1: "SLAT-03",
   n2: "ACOUSTIC-FELT-05",
@@ -170,25 +184,15 @@ export const WALL_FINISHES = {
 /** The bedroom doors in the spine, both opening into the bedrooms. */
 export const FIXED_DOORS: Doorway[] = [
   {
-    x: 373,
-    y: 120,
+    x: 40,
+    y: 180,
     w: 50,
-    vertical: true,
+    vertical: false,
     hinge: "start",
-    swing: 1,
+    swing: -1,
     up: true,
-    finish: "HUE-1-1",
   },
-  {
-    x: 373,
-    y: 300,
-    w: 50,
-    vertical: true,
-    hinge: "end",
-    swing: 1,
-    up: true,
-    finish: "HUE-1-1",
-  },
+  { x: 520, y: 180, w: 50, vertical: false, hinge: "end", swing: -1, up: true },
 ];
 
 /** The new room's door: the gap between n2's end and n1, opening into the room. */
@@ -200,9 +204,8 @@ export function doorOf(stage: Stage): Doorway {
     w: stage.n1.x - start,
     vertical: false,
     hinge: "end",
-    swing: -1,
+    swing: 1,
     up: stage.n1.up && stage.n2.up,
-    finish: WALL_FINISHES.n1,
   };
 }
 
@@ -234,18 +237,18 @@ export const WINDOWS = {
     { from: 40, to: 150 },
     { from: 440, to: 560 },
   ],
-  west: [{ from: 225, to: 320 }],
+  west: [{ from: 320, to: 385 }],
 };
 export const SILL = 28;
 export const HEAD = 108;
 
 /** Where the plants and the floor lamp stand: corners no wall ever moves into. */
 export const DECOR = {
-  fig: { x: 26, y: 374 },
-  olive: { x: 584, y: 380 },
+  fig: { x: 585, y: 385 },
+  olive: { x: 585, y: 215 },
   /** On the sill of the first north window. */
   sillPlant: { x: 98, y: -7 },
-  lamp: { x: 24, y: 296 },
+  lamp: { x: 550, y: 300 },
 };
 
 /** Scene colours, from the mockup. */

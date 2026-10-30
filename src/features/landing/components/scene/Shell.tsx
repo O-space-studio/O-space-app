@@ -4,9 +4,17 @@ import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import oakMap from "@/lib/textures/OAK-01_albedo.jpg";
 import oakNormal from "@/lib/textures/OAK-01_normal.jpg";
-import { COLORS, FLOOR, H, HEAD, SILL, T, WINDOWS } from "../../story";
+import { COLORS, CUT, FLOOR, HEAD, SILL, T, WINDOWS } from "../../story";
 import { Box } from "./Box";
-import { S, easeStep, sceneX, sceneZ, type Shared } from "./common";
+import {
+  S,
+  SETTLED,
+  easeStep,
+  sceneX,
+  sceneZ,
+  useRedrawOnChange,
+  type Shared,
+} from "./common";
 
 /** Repeat of the oak texture, from its 0.6 m tile in the catalogue. */
 const OAK_TILE = 0.46;
@@ -14,6 +22,8 @@ const FLOOR_COLOR = "#dcc8ab";
 /** Window frame bars: width and depth, in plan units. */
 const BAR = 2.5;
 const FRAME_DEPTH = 5;
+/** Windows reach up to their head, or to the cut if the walls stop lower. */
+const TOP = Math.min(HEAD, CUT);
 
 /**
  * Pale limed oak: the catalogue's OAK-01 grain and plank relief, without its
@@ -36,10 +46,19 @@ export function Floor({ dim, instant }: Shared) {
     }),
     [],
   );
-  useFrame((_, dt) => {
+  useRedrawOnChange();
+  useFrame((state, dt) => {
     if (!material.current) return;
     tones.target.copy(tones.day).lerp(tones.night, dim);
-    material.current.color.lerp(tones.target, easeStep(dt, instant));
+    const c = material.current.color;
+    const gap =
+      Math.abs(c.r - tones.target.r) +
+      Math.abs(c.g - tones.target.g) +
+      Math.abs(c.b - tones.target.b);
+    if (gap > SETTLED * 3) {
+      c.lerp(tones.target, easeStep(dt, instant));
+      state.invalidate();
+    }
   });
   return (
     <mesh rotation-x={-Math.PI / 2} position={[0, 0.001, 0]} receiveShadow>
@@ -94,7 +113,7 @@ function WallRun({
         key={`w${o.from}`}
         {...common}
         {...plaster}
-        {...place(cursor, o.from, 0, H)}
+        {...place(cursor, o.from, 0, CUT)}
       />,
       <Box
         key={`s${o.from}`}
@@ -102,18 +121,20 @@ function WallRun({
         {...plaster}
         {...place(o.from, o.to, 0, SILL)}
       />,
-      <Box
-        key={`h${o.from}`}
-        {...common}
-        {...plaster}
-        {...place(o.from, o.to, HEAD, H - HEAD)}
-      />,
+      HEAD < CUT && (
+        <Box
+          key={`h${o.from}`}
+          {...common}
+          {...plaster}
+          {...place(o.from, o.to, HEAD, CUT - HEAD)}
+        />
+      ),
       <WindowFrame key={`f${o.from}`} common={common} span={o} place={place} />,
     );
     cursor = o.to;
   }
   parts.push(
-    <Box key="end" {...common} {...plaster} {...place(cursor, to, 0, H)} />,
+    <Box key="end" {...common} {...plaster} {...place(cursor, to, 0, CUT)} />,
   );
   return <>{parts}</>;
 }
@@ -134,9 +155,14 @@ function WindowFrame({
     depth?: number,
   ) => { x: number; y: number; w: number; d: number; z: number; h: number };
 }) {
-  const bronze = { color: COLORS.frame, roughness: 0.45, metalness: 0.35 };
+  const bronze = {
+    color: COLORS.frame,
+    roughness: 0.45,
+    metalness: 0.35,
+    shadow: false,
+  };
   const mid = (span.from + span.to) / 2;
-  const tall = HEAD - SILL;
+  const tall = TOP - SILL;
   const glass = place(span.from, span.to, SILL, tall, 0.6);
   return (
     <>
@@ -160,11 +186,13 @@ function WindowFrame({
         {...bronze}
         {...place(span.from, span.to, SILL, BAR, FRAME_DEPTH)}
       />
-      <Box
-        {...common}
-        {...bronze}
-        {...place(span.from, span.to, HEAD - BAR, BAR, FRAME_DEPTH)}
-      />
+      {HEAD < CUT && (
+        <Box
+          {...common}
+          {...bronze}
+          {...place(span.from, span.to, HEAD - BAR, BAR, FRAME_DEPTH)}
+        />
+      )}
       <mesh
         position={[
           sceneX(glass.x + glass.w / 2),

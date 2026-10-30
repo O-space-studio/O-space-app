@@ -1,37 +1,47 @@
 import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
-import { COLORS, DECOR } from "../../story";
+import { COLORS, DECOR, DESK } from "../../story";
 import { Box } from "./Box";
 import {
+  SETTLED,
   easeStep,
   sceneX,
   sceneZ,
   useDimMaterial,
+  useRedrawOnChange,
   type Shared,
 } from "./common";
 
-/* Furniture, built from a few soft blocks that move together. Plan units. */
+/*
+ * Furniture, built from a few soft blocks that move together. Plan units.
+ * Only the big pieces cast shadows; legs, slats and other small parts don't,
+ * which keeps the shadow pass light.
+ */
 
 /** A floor lamp by the sofa: round base, slim stem and a softly glowing linen shade. */
 export function FloorLamp({ common }: { common: Shared }) {
-  const metal = useDimMaterial(COLORS.frame, common, 0.4, 0.4);
+  const metal = useDimMaterial(COLORS.frame, 0.4, 0.4);
   const shade = useRef<THREE.MeshStandardMaterial>(null);
-  useFrame((_, dt) => {
+  useRedrawOnChange();
+  useFrame((state, dt) => {
     if (!shade.current) return;
     // The shade glows a little more as the room dims around it.
     const glow = 0.25 + common.dim * 0.6;
-    shade.current.emissiveIntensity +=
-      (glow - shade.current.emissiveIntensity) * easeStep(dt, common.instant);
+    const gap = glow - shade.current.emissiveIntensity;
+    if (Math.abs(gap) > SETTLED) {
+      shade.current.emissiveIntensity += gap * easeStep(dt, common.instant);
+      state.invalidate();
+    }
   });
   const x = sceneX(DECOR.lamp.x);
   const z = sceneZ(DECOR.lamp.y);
   return (
     <group position={[x, 0, z]}>
-      <mesh position={[0, 0.006, 0]} material={metal} castShadow receiveShadow>
+      <mesh position={[0, 0.006, 0]} material={metal} receiveShadow>
         <cylinderGeometry args={[0.05, 0.055, 0.012, 32]} />
       </mesh>
-      <mesh position={[0, 0.29, 0]} material={metal} castShadow>
+      <mesh position={[0, 0.29, 0]} material={metal}>
         <cylinderGeometry args={[0.005, 0.005, 0.56, 12]} />
       </mesh>
       <mesh position={[0, 0.6, 0]} castShadow>
@@ -65,7 +75,7 @@ export function Sofa({ common, x, y }: Piece & { x: number; y: number }) {
   const d = 54;
   const arm = 12;
   const fabric = { color: COLORS.sofa, roughness: 0.97 };
-  const cushion = { color: COLORS.cushion, roughness: 0.98 };
+  const cushion = { color: COLORS.cushion, roughness: 0.98, shadow: false };
   const seatW = (w - 2 * arm - 4) / 3;
   return (
     <>
@@ -78,6 +88,7 @@ export function Sofa({ common, x, y }: Piece & { x: number; y: number }) {
         <Box
           key={`leg${i}`}
           {...common}
+          shadow={false}
           x={lx}
           y={ly}
           w={3}
@@ -148,7 +159,7 @@ function Chair({
   facing,
 }: Piece & { x: number; y: number; facing: 1 | -1 }) {
   const size = 16;
-  const wood = { color: COLORS.wood, roughness: 0.6 };
+  const wood = { color: COLORS.wood, roughness: 0.6, shadow: false };
   const backY = facing > 0 ? y : y + size - 2.5;
   return (
     <>
@@ -162,6 +173,7 @@ function Chair({
       ))}
       <Box
         {...common}
+        shadow={false}
         x={x}
         y={y}
         w={size}
@@ -212,6 +224,7 @@ export function Table({ common, x, y }: Piece & { x: number; y: number }) {
         <Box
           key={i}
           {...common}
+          shadow={false}
           x={lx}
           y={ly}
           w={3}
@@ -258,7 +271,7 @@ export function Bed({
   const pillows = w > 70 ? 2 : 1;
   const pillowW = (w - 12 - (pillows - 1) * 4) / pillows;
   const rising = { up, delay };
-  const linen = { roughness: 0.98 };
+  const linen = { roughness: 0.98, shadow: false };
   return (
     <>
       <Box
@@ -349,6 +362,7 @@ export function Bed({
           />
           <Box
             {...common}
+            shadow={false}
             x={x - 19}
             y={y + 9}
             w={8}
@@ -361,6 +375,7 @@ export function Bed({
           />
           <Box
             {...common}
+            shadow={false}
             x={x - 20}
             y={y + 8}
             w={10}
@@ -392,7 +407,7 @@ export function KidBed({
 }: Piece & { x: number; y: number; w: number; d: number; h: number }) {
   const isCot = w < 70;
   const delay = up ? 400 : 0;
-  const rail = { color: COLORS.door, roughness: 0.6, delay };
+  const rail = { color: COLORS.door, roughness: 0.6, delay, shadow: false };
   const posts = [
     [x, y],
     [x + w - 3, y],
@@ -472,13 +487,21 @@ export function KidBed({
   );
 }
 
-/** The study: a desk with side panels, a task lamp, and a chair pulled up. */
+/**
+ * The study: a desk against the front of the flat, with side panels and a
+ * task lamp, and a chair pulled up on its north side.
+ */
 export function Desk({ common, up = true }: Piece) {
-  const x = 18;
-  const y = 16;
+  const { x, y } = DESK;
   const rising = { up, delay: 400 };
   const top = { color: COLORS.desk, roughness: 0.55 };
-  const metal = { color: COLORS.frame, roughness: 0.4, metalness: 0.35 };
+  const metal = {
+    color: COLORS.frame,
+    roughness: 0.4,
+    metalness: 0.35,
+    shadow: false,
+  };
+  const chair = { x: x + 37, y: y - 30 };
   return (
     <>
       <Box
@@ -503,13 +526,13 @@ export function Desk({ common, up = true }: Piece) {
         d={42}
         h={33}
       />
-      {/* Task lamp: base, arm and head */}
+      {/* Task lamp: base, arm and head, towards the back of the desk */}
       <Box
         {...common}
         {...rising}
         {...metal}
         x={x + 80}
-        y={y + 6}
+        y={y + 28}
         w={8}
         d={8}
         h={1.5}
@@ -520,7 +543,7 @@ export function Desk({ common, up = true }: Piece) {
         {...rising}
         {...metal}
         x={x + 83}
-        y={y + 9}
+        y={y + 31}
         w={2}
         d={2}
         h={18}
@@ -531,19 +554,19 @@ export function Desk({ common, up = true }: Piece) {
         {...rising}
         {...metal}
         x={x + 72}
-        y={y + 8}
+        y={y + 29}
         w={14}
         d={5}
         h={3}
         z={53}
       />
-      {/* Chair: base, column, seat and back */}
+      {/* Chair: base, column, seat, and its back to the north */}
       <Box
         {...common}
         {...rising}
         {...metal}
-        x={60}
-        y={60}
+        x={chair.x}
+        y={chair.y}
         w={22}
         d={22}
         h={2}
@@ -552,8 +575,8 @@ export function Desk({ common, up = true }: Piece) {
         {...common}
         {...rising}
         {...metal}
-        x={69}
-        y={69}
+        x={chair.x + 9}
+        y={chair.y + 9}
         w={4}
         d={4}
         h={18}
@@ -562,10 +585,11 @@ export function Desk({ common, up = true }: Piece) {
       <Box
         {...common}
         {...rising}
+        shadow={false}
         color={COLORS.sofa}
         roughness={0.95}
-        x={61}
-        y={61}
+        x={chair.x + 1}
+        y={chair.y + 1}
         w={20}
         d={20}
         h={4}
@@ -574,10 +598,11 @@ export function Desk({ common, up = true }: Piece) {
       <Box
         {...common}
         {...rising}
+        shadow={false}
         color={COLORS.sofa}
         roughness={0.95}
-        x={61}
-        y={78}
+        x={chair.x + 1}
+        y={chair.y}
         w={20}
         d={4}
         h={20}

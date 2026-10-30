@@ -2,15 +2,16 @@ import { RoundedBox } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useRef, useState } from "react";
 import * as THREE from "three";
-import { finish as lookUpFinish } from "../../finishes";
-import { COLORS, DOOR_H, H, T, type Doorway } from "../../story";
+import { COLORS, CUT, DOOR_H, T, type Doorway } from "../../story";
 import { Box } from "./Box";
 import {
   S,
+  SETTLED,
   easeStep,
   sceneX,
   sceneZ,
   useDimMaterial,
+  useRedrawOnChange,
   type Shared,
 } from "./common";
 
@@ -19,6 +20,8 @@ const AJAR = THREE.MathUtils.degToRad(35);
 /** Leaf thickness and jamb width, in plan units. */
 const LEAF = 3;
 const JAMB = 2.5;
+/** Door height as drawn: the real 2.1 m, or the model's cut if that's lower. */
+const DRAWN_H = Math.min(DOOR_H, CUT);
 
 /** Where a door's hinge is (scene units) and which way its leaf points (radians). */
 function pose(door: Doorway) {
@@ -49,8 +52,9 @@ function pose(door: Doorway) {
 /** The door leaf: light oak with a slim metal handle, easing with its wall. */
 function Leaf({ door, common }: { door: Doorway; common: Shared }) {
   const group = useRef<THREE.Group>(null);
-  const oak = useDimMaterial(COLORS.door, common, 0.6);
-  const metal = useDimMaterial(COLORS.cap, common, 0.3, 0.6);
+  const oak = useDimMaterial(COLORS.door, 0.6);
+  const metal = useDimMaterial(COLORS.cap, 0.3, 0.6);
+  useRedrawOnChange();
   const [start] = useState(() => {
     const p = pose(door);
     return {
@@ -61,21 +65,29 @@ function Leaf({ door, common }: { door: Doorway; common: Shared }) {
     };
   });
 
-  useFrame((_, dt) => {
+  useFrame((state, dt) => {
     const g = group.current;
     if (!g) return;
     const k = easeStep(dt, common.instant);
     const p = pose(door);
-    g.position.x += (p.x - g.position.x) * k;
-    g.position.z += (p.z - g.position.z) * k;
-    g.rotation.y += (p.angle - g.rotation.y) * k;
-    g.scale.x += (p.width / start.width - g.scale.x) * k;
-    g.scale.y += ((door.up ? 1 : 0.001) - g.scale.y) * k;
+    let moving = false;
+    const ease = (current: number, goal: number) => {
+      const gap = goal - current;
+      if (Math.abs(gap) <= SETTLED) return goal;
+      moving = true;
+      return current + gap * k;
+    };
+    g.position.x = ease(g.position.x, p.x);
+    g.position.z = ease(g.position.z, p.z);
+    g.rotation.y = ease(g.rotation.y, p.angle);
+    g.scale.x = ease(g.scale.x, p.width / start.width);
+    g.scale.y = ease(g.scale.y, door.up ? 1 : 0.001);
     g.visible = g.scale.y > 0.004;
+    if (moving) state.invalidate();
   });
 
   const w = start.width * S;
-  const tall = (DOOR_H - 2) * S;
+  const tall = (DRAWN_H - 6) * S;
   const thick = LEAF * S;
   return (
     <group
@@ -98,7 +110,6 @@ function Leaf({ door, common }: { door: Doorway; common: Shared }) {
           key={face}
           position={[w * 0.84, 0.45, face * (thick / 2 + 0.004)]}
           material={metal}
-          castShadow
         >
           <boxGeometry args={[0.035, 0.006, 0.006]} />
         </mesh>
@@ -108,13 +119,10 @@ function Leaf({ door, common }: { door: Doorway; common: Shared }) {
 }
 
 /**
- * A doorway: a lintel over the gap in the wall's own finish (so the walls
- * either side read as one), slim oak jambs, and a leaf standing ajar.
+ * A doorway: slim oak jambs either side of the gap and a leaf standing ajar.
+ * The walls are cut away below door height, so there's no lintel to draw.
  */
 export function Door({ door, common }: { door: Doorway; common: Shared }) {
-  const span = door.vertical
-    ? { x: door.x, y: door.y, w: T, d: door.w }
-    : { x: door.x, y: door.y, w: door.w, d: T };
   const jamb = (atEnd: boolean) =>
     door.vertical
       ? { x: door.x, y: atEnd ? door.y + door.w - JAMB : door.y, w: T, d: JAMB }
@@ -124,21 +132,16 @@ export function Door({ door, common }: { door: Doorway; common: Shared }) {
           w: JAMB,
           d: T,
         };
-  const oak = { color: COLORS.door, roughness: 0.6, up: door.up };
+  const oak = {
+    color: COLORS.door,
+    roughness: 0.6,
+    up: door.up,
+    shadow: false,
+  };
   return (
     <>
-      <Box
-        {...common}
-        {...span}
-        z={DOOR_H}
-        h={H - DOOR_H}
-        up={door.up}
-        color={COLORS.finish}
-        finish={lookUpFinish(door.finish)}
-        cap
-      />
-      <Box {...common} {...oak} {...jamb(false)} h={DOOR_H} />
-      <Box {...common} {...oak} {...jamb(true)} h={DOOR_H} />
+      <Box {...common} {...oak} {...jamb(false)} h={DRAWN_H} />
+      <Box {...common} {...oak} {...jamb(true)} h={DRAWN_H} />
       <Leaf door={door} common={common} />
     </>
   );

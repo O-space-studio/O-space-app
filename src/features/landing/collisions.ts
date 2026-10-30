@@ -1,5 +1,7 @@
 import {
+  BEDS,
   DECOR,
+  DESK,
   FIXED_DOORS,
   FIXED_WALLS,
   FLOOR,
@@ -61,16 +63,16 @@ export function footprints(stage: Stage): Footprint[] {
   object("sofa", stage.sofa.x, stage.sofa.y, 150, 54);
   // The table with a chair pulled up on each long side.
   object("dining set", stage.dining.x, stage.dining.y - 18, 84, 96);
-  object("bed 1", 466, 34, 104, 126);
-  object("bedside 1", 440, 36, 22, 22);
-  object("bed 2", 466, 236, 104, 126);
-  object("bedside 2", 440, 238, 22, 22);
+  BEDS.forEach((bed, i) => {
+    object(`bed ${i + 1}`, bed.x, bed.y, 104, 126);
+    object(`bedside ${i + 1}`, bed.x - 26, bed.y + 2, 22, 22);
+  });
   if (stage.kid.up) {
     object("kid's bed", stage.kid.x, stage.kid.y, stage.kid.w, stage.kid.d);
   }
   if (stage.desk) {
-    object("desk", 18, 16, 104, 42);
-    object("desk chair", 60, 60, 22, 22);
+    object("desk", DESK.x, DESK.y, 104, 42);
+    object("desk chair", DESK.x + 37, DESK.y - 30, 22, 22);
   }
   out.push(around("lamp", DECOR.lamp, 12));
   out.push(around("fig", DECOR.fig, 14));

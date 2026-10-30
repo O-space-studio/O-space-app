@@ -15,6 +15,10 @@ const RoomScene = dynamic(() => import("./RoomScene"), { ssr: false });
 const CHAPTER_MS = 6000;
 const LAYER_MS = 2600;
 
+/** How the story card's text rises in when it changes (none for reduced motion). */
+const ENTER =
+  "animate-in fade-in slide-in-from-bottom-1 duration-700 ease-out [animation-fill-mode:backwards] motion-reduce:animate-none";
+
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 function subscribeToMotion(onChange: () => void) {
   const query = window.matchMedia(REDUCED_MOTION);
@@ -122,7 +126,6 @@ export function LandingPage() {
           step={step}
           view={inside ? "inside" : "overview"}
           layer={layer}
-          drift={playing && !reducedMotion}
           instant={reducedMotion}
           onReady={() => setSceneReady(true)}
         />
@@ -145,7 +148,8 @@ export function LandingPage() {
         </Link>
         <h1 className="mt-[clamp(0.75rem,4vh,2.5rem)] max-w-[14ch] font-heading text-[clamp(2.5rem,min(9vw,8.4vh),5rem)] leading-[1.05] tracking-[-0.019em] text-balance md:max-w-none">
           {inside ? "Inside " : "Spaces that "}
-          <em className="tracking-[-0.0125em]">
+          {/* The one word in brand brown (sand in the dark) */}
+          <em className="tracking-[-0.0125em] text-primary transition-colors duration-[1400ms]">
             {inside ? "every" : "evolve"}
           </em>
           {inside ? " wall" : " with you"}
@@ -171,20 +175,41 @@ export function LandingPage() {
       <aside
         inert={!sceneReady}
         className={cn(
-          "absolute inset-x-4 bottom-[clamp(1rem,3vh,1.5rem)] z-20 rounded-2xl border border-white/75 bg-card/60 p-[clamp(1rem,2.6vh,1.5rem)] shadow-[0_24px_48px_-28px_rgba(72,44,37,0.35)] backdrop-blur-[18px] backdrop-saturate-[1.15] transition-[opacity,translate,background-color,border-color] duration-1000 ease-out md:right-auto md:bottom-[clamp(2rem,7vh,4.5rem)] md:left-[max(48px,calc(50%-560px))] md:w-[300px] dark:border-primary/20 dark:bg-card/55",
+          // Warm frosted glass: a hairline highlight along the top edge, a long soft shadow.
+          "absolute inset-x-4 bottom-[clamp(1rem,3vh,1.5rem)] z-20 rounded-2xl border border-white/80 bg-card/65 p-[clamp(1rem,2.6vh,1.5rem)] shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_32px_64px_-32px_rgba(72,44,37,0.42)] backdrop-blur-[20px] backdrop-saturate-[1.2] transition-[opacity,translate,background-color,border-color] duration-1000 ease-out md:right-auto md:bottom-[clamp(2rem,7vh,4.5rem)] md:left-[max(48px,calc(50%-560px))] md:w-[300px] dark:border-primary/20 dark:bg-card/55 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_32px_64px_-32px_rgba(0,0,0,0.6)]",
           sceneReady ? "opacity-100" : "translate-y-4 opacity-0",
         )}
       >
-        <div aria-live="polite">
-          <p className="text-caption tracking-[0.08em] text-muted-foreground tabular-nums">
-            {inside
-              ? `Layer ${layer + 1} / ${LAYERS.length}`
-              : `0${step + 1} / 0${CHAPTERS.length}`}
+        {/* Re-keyed on every change, so the text rises in fresh each time */}
+        <div aria-live="polite" key={`${inside}-${current}`}>
+          <p
+            className={cn(
+              "text-caption tracking-[0.08em] text-muted-foreground tabular-nums",
+              ENTER,
+            )}
+          >
+            {inside && "Layer "}
+            <span className="text-primary">
+              {inside ? layer + 1 : `0${step + 1}`}
+            </span>
+            {inside ? ` / ${LAYERS.length}` : ` / 0${CHAPTERS.length}`}
           </p>
-          <p className="mt-2 font-heading text-[1.75rem]/[2.125rem] tracking-[-0.25px]">
+          <p
+            className={cn(
+              "mt-2 font-heading text-[2rem]/[2.375rem] tracking-[-0.3px]",
+              ENTER,
+              "[animation-delay:90ms]",
+            )}
+          >
             {caption.title}
           </p>
-          <p className="mt-2 text-[0.9375rem]/[1.375rem] text-muted-foreground">
+          <p
+            className={cn(
+              "mt-2 text-[0.9375rem]/[1.4rem] text-muted-foreground",
+              ENTER,
+              "[animation-delay:180ms]",
+            )}
+          >
             {caption.desc}
           </p>
         </div>
@@ -202,19 +227,32 @@ export function LandingPage() {
               onClick={() => (inside ? setLayer(i) : setStep(i))}
               className="flex h-8 w-10 items-center justify-center rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
             >
+              {/* A progress line: done stages full, the current one filling
+                  over its time on screen, the rest pale. */}
               <span
                 aria-hidden="true"
-                className={cn(
-                  "h-0.5 w-7 rounded-full transition-colors duration-500",
-                  i === current ? "bg-primary" : "bg-border dark:bg-primary/25",
+                className="relative h-0.5 w-7 overflow-hidden rounded-full bg-border dark:bg-primary/25"
+              >
+                {i <= current && (
+                  <span
+                    key={`${inside}-${current}-${playing}`}
+                    className="absolute inset-0 origin-left rounded-full bg-primary"
+                    style={
+                      i === current && playing
+                        ? {
+                            animation: `story-fill ${inside ? LAYER_MS : CHAPTER_MS}ms linear forwards`,
+                          }
+                        : undefined
+                    }
+                  />
                 )}
-              />
+              </span>
             </button>
           ))}
         </div>
         <div
           aria-hidden="true"
-          className="mt-3 mb-2 h-px bg-border dark:bg-primary/35"
+          className="mt-3 mb-2 h-px bg-border/60 dark:bg-primary/20"
         />
         <button
           type="button"
@@ -222,11 +260,11 @@ export function LandingPage() {
             setInside(!inside);
             setLayer(0);
           }}
-          className="flex min-h-11 items-center gap-2.5 rounded-sm transition-opacity duration-300 hover:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+          className="group flex min-h-11 items-center gap-2.5 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
         >
           <span
             aria-hidden="true"
-            className="flex size-[30px] items-center justify-center rounded-full border border-border dark:border-primary/35"
+            className="flex size-[30px] items-center justify-center rounded-full border border-border transition-colors duration-300 group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground dark:border-primary/35"
           >
             {inside ? (
               <ChevronLeft className="size-3.5" strokeWidth={2.2} />

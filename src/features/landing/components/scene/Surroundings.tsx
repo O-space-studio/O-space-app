@@ -1,4 +1,4 @@
-import { useFrame } from "@react-three/fiber";
+import { useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { COLORS, FLOOR, T } from "../../story";
@@ -6,7 +6,7 @@ import {
   METRES_PER_UNIT,
   S,
   SUN,
-  easeStep,
+  useFade,
   seeded,
   type Shared,
 } from "./common";
@@ -19,14 +19,8 @@ const PAPER_Y = -0.148;
  * fall on it, so the page itself is the paper: no disc, no horizon.
  */
 export function Ground({ dim, instant }: Shared) {
-  const material = useRef<THREE.ShadowMaterial>(null);
-  useFrame((_, dt) => {
-    if (!material.current) return;
-    // Shadows fade out with the daylight while a wall is opened.
-    const target = 0.2 * (1 - dim);
-    material.current.opacity +=
-      (target - material.current.opacity) * easeStep(dt, instant);
-  });
+  // Shadows fade out with the daylight while a wall is opened.
+  const material = useFade<THREE.ShadowMaterial>(0.2 * (1 - dim), instant);
   return (
     <mesh rotation-x={-Math.PI / 2} position={[0, PAPER_Y, 0]} receiveShadow>
       <planeGeometry args={[20, 20]} />
@@ -52,7 +46,11 @@ export function DraftingMarks({
   show: boolean;
   instant: boolean;
 }) {
-  const material = useRef<THREE.LineBasicMaterial>(null);
+  const material = useFade<THREE.LineBasicMaterial>(
+    show ? 0.38 : 0,
+    instant,
+    1.2,
+  );
   const halfW = (FLOOR.w / 2) * S;
   const halfD = (FLOOR.d / 2) * S;
   const edge = T * S;
@@ -93,12 +91,6 @@ export function DraftingMarks({
     return new THREE.BufferGeometry().setFromPoints(points);
   }, [halfW, halfD, edge]);
   useEffect(() => () => geometry.dispose(), [geometry]);
-  useFrame((_, dt) => {
-    if (!material.current) return;
-    material.current.opacity +=
-      ((show ? 0.38 : 0) - material.current.opacity) *
-      easeStep(dt, instant, 1.2);
-  });
 
   const metres = (units: number) => `${(units * METRES_PER_UNIT).toFixed(1)} m`;
   const ox = halfW + edge + 0.22;
@@ -187,7 +179,12 @@ function PaperLabel({
   instant: boolean;
 }) {
   const mesh = useRef<THREE.Mesh>(null);
-  const material = useRef<THREE.MeshBasicMaterial>(null);
+  const invalidate = useThree((state) => state.invalidate);
+  const material = useFade<THREE.MeshBasicMaterial>(
+    show ? 0.75 : 0,
+    instant,
+    1.2,
+  );
   const label = useMemo(() => {
     const canvas = document.createElement("canvas");
     const texture = new THREE.CanvasTexture(canvas);
@@ -200,19 +197,13 @@ function PaperLabel({
     const draw = () => {
       const aspect = drawLabel(label.canvas, label.texture, text);
       mesh.current?.scale.set(LABEL_HEIGHT * aspect, LABEL_HEIGHT, 1);
+      invalidate();
     };
     draw();
     // Redraw once the web font has loaded, in case the first pass used a fallback.
     document.fonts.ready.then(draw);
-  }, [label, text]);
+  }, [label, text, invalidate]);
   useEffect(() => () => label.texture.dispose(), [label]);
-
-  useFrame((_, dt) => {
-    if (!material.current) return;
-    material.current.opacity +=
-      ((show ? 0.75 : 0) - material.current.opacity) *
-      easeStep(dt, instant, 1.2);
-  });
 
   return (
     <mesh
@@ -245,8 +236,7 @@ const DAPPLE_AT = [
  * Sprigs of leaves between the sun and the flat. They are never drawn, only
  * their shadows are, so it looks like afternoon light through a tree outside.
  */
-export function LeafShadows({ sway }: { sway: boolean }) {
-  const groups = useRef<(THREE.Group | null)[]>([]);
+export function LeafShadows() {
   const geometry = useMemo(() => new THREE.SphereGeometry(1, 10, 8), []);
   const material = useMemo(
     () => new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
@@ -282,26 +272,10 @@ export function LeafShadows({ sway }: { sway: boolean }) {
     });
   }, []);
 
-  useFrame(({ clock }) => {
-    if (!sway) return;
-    const t = clock.elapsedTime;
-    groups.current.forEach((g, i) => {
-      if (!g) return;
-      g.rotation.z = Math.sin(t * 0.5 + i * 1.7) * 0.06;
-      g.rotation.x = Math.sin(t * 0.37 + i) * 0.04;
-    });
-  });
-
   return (
     <>
       {sprigs.map((sprig, i) => (
-        <group
-          key={i}
-          ref={(g) => {
-            groups.current[i] = g;
-          }}
-          position={sprig.centre}
-        >
+        <group key={i} position={sprig.centre}>
           {sprig.leaves.map((leaf, j) => (
             <mesh
               key={j}

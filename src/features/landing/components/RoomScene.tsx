@@ -13,12 +13,13 @@ import * as THREE from "three";
 import { checkStages, choreograph } from "../collisions";
 import { finish as lookUpFinish } from "../finishes";
 import {
+  BEDS,
   BRACKET_COLOR,
   COLORS,
+  CUT,
   FIXED_DOORS,
   FIXED_WALLS,
   FLOOR,
-  H,
   OPENED_WALL,
   STAGES,
   T,
@@ -29,23 +30,53 @@ import {
   type Stage,
 } from "../story";
 import { Box } from "./scene/Box";
-import { S, SUN, easeStep } from "./scene/common";
+import {
+  DimDriver,
+  S,
+  SETTLED,
+  SUN,
+  easeStep,
+  useRedrawOnChange,
+} from "./scene/common";
 import { Door } from "./scene/Door";
 import { Bed, Desk, FloorLamp, KidBed, Sofa, Table } from "./scene/Furniture";
 import { FiddleFig, OliveTree, SillPlant } from "./scene/Plants";
 import { Floor, Shell } from "./scene/Shell";
 import { DraftingMarks, Ground, LeafShadows } from "./scene/Surroundings";
 
-const OPENED_CENTRE = new THREE.Vector3(
-  (OPENED_WALL.x + T / 2 - FLOOR.w / 2) * S,
-  1.15,
-  (OPENED_WALL.y + OPENED_WALL.len / 2 - FLOOR.d / 2) * S,
-);
-
 const wallBox = (w: PlanWall) =>
   w.vertical
     ? { x: w.x, y: w.y, w: T, d: w.len }
     : { x: w.x, y: w.y, w: w.len, d: T };
+
+/** The middle of the opened wall, at the height its lifted layers float. */
+const OPENED_CENTRE = (() => {
+  const box = wallBox(OPENED_WALL);
+  return new THREE.Vector3(
+    (box.x + box.w / 2 - FLOOR.w / 2) * S,
+    0.95,
+    (box.y + box.d / 2 - FLOOR.d / 2) * S,
+  );
+})();
+
+/**
+ * A slice through the opened wall's thickness: `offset` and `depth` across
+ * it, the full length along it. Works for walls in either direction.
+ */
+const slice = (offset: number, depth: number) =>
+  OPENED_WALL.vertical
+    ? {
+        x: OPENED_WALL.x + offset,
+        y: OPENED_WALL.y,
+        w: depth,
+        d: OPENED_WALL.len,
+      }
+    : {
+        x: OPENED_WALL.x,
+        y: OPENED_WALL.y + offset,
+        w: OPENED_WALL.len,
+        d: depth,
+      };
 
 /** In the same order as the walls in Flat: the fixed ones, then n1 and n2. */
 const wallFinishes = [
@@ -119,8 +150,18 @@ function Flat({ stage: s, inside, layer, instant }: FlatProps) {
       />
       <Sofa common={common} x={s.sofa.x} y={s.sofa.y} />
       <Table common={common} x={s.dining.x} y={s.dining.y} />
-      <Bed common={common} x={466} y={34} w={104} d={126} h={24} bedside />
-      <Bed common={common} x={466} y={236} w={104} d={126} h={24} bedside />
+      {BEDS.map((bed) => (
+        <Bed
+          key={bed.x}
+          common={common}
+          x={bed.x}
+          y={bed.y}
+          w={104}
+          d={126}
+          h={24}
+          bedside
+        />
+      ))}
       <KidBed
         common={common}
         x={s.kid.x}
@@ -132,18 +173,18 @@ function Flat({ stage: s, inside, layer, instant }: FlatProps) {
       />
       <Desk common={common} up={s.desk} />
       <FloorLamp common={common} />
-      <FiddleFig common={common} />
-      <OliveTree common={common} />
-      <SillPlant common={common} />
+      <FiddleFig />
+      <OliveTree />
+      <SillPlant />
 
-      {/* The O.space walls, with their tracks at ceiling and floor. The opened
-          one steps aside while its layers are shown. */}
+      {/* The O.space walls, cut away like a model, with their tracks. The
+          opened one steps aside while its layers are shown. */}
       {walls.map((w, i) => (
         <Box
           key={i}
           {...common}
           {...wallBox(w)}
-          h={H}
+          h={CUT}
           up={w.up && !(inside && w === OPENED_WALL)}
           delay={i === walls.length - 1 ? 300 : 0}
           color={COLORS.finish}
@@ -162,12 +203,9 @@ function Flat({ stage: s, inside, layer, instant }: FlatProps) {
         <Box
           key={`bracket${side}`}
           instant={instant}
-          x={OPENED_WALL.x - 3 - 2 * spread}
-          y={OPENED_WALL.y}
-          w={T + 6 + 4 * spread}
-          d={OPENED_WALL.len}
+          {...slice(-3 - 2 * spread, T + 6 + 4 * spread)}
           h={3}
-          z={side < 0 ? lift - gap : lift + H - 3 + gap}
+          z={side < 0 ? lift - gap : lift + CUT - 3 + gap}
           up={inside}
           dim={inside && layer !== 0 ? 0.55 : 0}
           glow={inside && layer === 0}
@@ -180,11 +218,8 @@ function Flat({ stage: s, inside, layer, instant }: FlatProps) {
         <Box
           key={`layer${i}`}
           instant={instant}
-          x={OPENED_WALL.x + part.offset + (i - 2) * spread}
-          y={OPENED_WALL.y}
-          w={part.depth}
-          d={OPENED_WALL.len}
-          h={H - 6}
+          {...slice(part.offset + (i - 2) * spread, part.depth)}
+          h={CUT - 6}
           z={3 + lift}
           up={inside}
           dim={inside && layer !== part.layer ? 0.55 : 0}
@@ -197,7 +232,7 @@ function Flat({ stage: s, inside, layer, instant }: FlatProps) {
   );
 }
 
-/** Full quality on capable devices; today's lighter settings on phones and slow machines. */
+/** Full quality on capable devices; lighter settings on phones and slow machines. */
 type Quality = "high" | "low";
 
 /**
@@ -218,27 +253,33 @@ function Lights({
   const fill = useRef<THREE.DirectionalLight>(null);
   const sun = useRef<THREE.DirectionalLight>(null);
   const spot = useRef<THREE.SpotLight>(null);
+  useRedrawOnChange();
 
-  useFrame((_, dt) => {
+  useFrame((state, dt) => {
     const k = easeStep(dt, instant);
+    let moving = false;
     const to = (light: THREE.Light | null, day: number, night: number) => {
-      if (light)
-        light.intensity += ((inside ? night : day) - light.intensity) * k;
+      if (!light) return;
+      const gap = (inside ? night : day) - light.intensity;
+      if (Math.abs(gap) <= SETTLED) return;
+      light.intensity += gap * k;
+      moving = true;
     };
     to(sky.current, 1.05, 0.18);
     to(fill.current, 1.3, 0.12);
     to(sun.current, 2.3, 0.35);
     to(spot.current, 0, 9);
+    if (moving) state.invalidate();
   });
 
-  const shadowSize = quality === "high" ? 4096 : 2048;
+  const shadowSize = quality === "high" ? 2048 : 1024;
   return (
     <>
       <hemisphereLight ref={sky} args={["#fffaf4", "#e6dccd", 1.05]} />
       <directionalLight
         ref={fill}
         position={[6, 6, 8]}
-        intensity={0.9}
+        intensity={1.3}
         color="#fff6ec"
       />
       {/* Re-made when the quality changes, so the shadow map is resized */}
@@ -252,7 +293,7 @@ function Lights({
         shadow-mapSize={[shadowSize, shadowSize]}
         shadow-bias={-0.0004}
         shadow-normalBias={0.015}
-        shadow-radius={quality === "high" ? 6 : 9}
+        shadow-radius={quality === "high" ? 7 : 9}
         shadow-intensity={0.75}
         shadow-camera-left={-7}
         shadow-camera-right={7}
@@ -280,7 +321,7 @@ function Lights({
 /**
  * Ambient occlusion: the soft darkening where surfaces meet (corners, under
  * the sofa, along the base of each wall) that makes a model read as real.
- * Full resolution on capable devices, half on slower ones.
+ * Half resolution keeps it cheap; it's soft by nature.
  */
 function Effects({ quality }: { quality: Quality }) {
   const high = quality === "high";
@@ -291,7 +332,7 @@ function Effects({ quality }: { quality: Quality }) {
         distanceFalloff={0.6}
         intensity={high ? 2.4 : 1.8}
         color="#3c2a20"
-        halfRes={!high}
+        halfRes
         quality={high ? "medium" : "performance"}
       />
     </EffectComposer>
@@ -304,21 +345,21 @@ export type View = "overview" | "inside";
 
 /** Overview and close-up camera distances, before fitting to the screen. */
 const OVERVIEW_R = 21.5;
-const INSIDE_R = 17;
+const INSIDE_R = 15;
 
 /** Where the camera looks from, for a view and screen shape. */
 function cameraGoal(
   goal: THREE.Vector3,
   inside: boolean,
   aspect: number,
-  sway: number,
   pullBack = 1,
 ) {
   // Pull back on narrow screens so the whole flat fits.
   const fit = Math.max(1, 1.5 / aspect);
   const target = inside ? OPENED_CENTRE : ROOM_CENTRE;
-  const azimuth = THREE.MathUtils.degToRad(inside ? 28 : 38) + sway;
-  const polar = THREE.MathUtils.degToRad(inside ? 60 : 54);
+  // Inside a wall, look along it from the side, so its layers fan out in view.
+  const azimuth = THREE.MathUtils.degToRad(inside ? 62 : 38);
+  const polar = THREE.MathUtils.degToRad(inside ? 58 : 54);
   const r = (inside ? INSIDE_R : OVERVIEW_R) * fit * pullBack;
   return goal.set(
     target.x + r * Math.sin(polar) * Math.sin(azimuth),
@@ -328,38 +369,33 @@ function cameraGoal(
 }
 
 /**
- * Eases between the overview of the flat and a close look at the opened wall,
- * with a slow drift. On load it settles in from a little further out.
+ * Eases between the overview of the flat and a close look at the opened wall.
+ * On load it settles in from a little further out.
  */
-function CameraRig({
-  view,
-  drift,
-  instant,
-}: {
-  view: View;
-  drift: boolean;
-  instant: boolean;
-}) {
+function CameraRig({ view, instant }: { view: View; instant: boolean }) {
   const look = useRef(ROOM_CENTRE.clone());
   const goal = useMemo(() => new THREE.Vector3(), []);
-  const sway = useRef(0);
   const shift = useRef(0);
+  useRedrawOnChange();
 
   useFrame((state, dt) => {
-    const { camera, size, clock } = state;
+    const { camera, size } = state;
     if (!(camera instanceof THREE.PerspectiveCamera)) return;
     const aspect = size.width / size.height;
     const k = easeStep(dt, instant, 1.1);
-    sway.current +=
-      ((drift ? Math.sin(clock.elapsedTime * 0.09) * 0.07 : 0) - sway.current) *
-      k;
     const inside = view === "inside";
-    cameraGoal(goal, inside, aspect, sway.current);
+    cameraGoal(goal, inside, aspect);
+    const target = inside ? OPENED_CENTRE : ROOM_CENTRE;
+    const shiftGoal = aspect > 1 ? 0.11 : 0.06;
+    const moving =
+      camera.position.distanceTo(goal) > 0.002 ||
+      look.current.distanceTo(target) > 0.002 ||
+      Math.abs(shiftGoal - shift.current) > SETTLED;
     camera.position.lerp(goal, k);
-    look.current.lerp(inside ? OPENED_CENTRE : ROOM_CENTRE, k);
+    look.current.lerp(target, k);
     camera.lookAt(look.current);
     // Nudge the picture down, below the headline.
-    shift.current += ((aspect > 1 ? 0.11 : 0.06) - shift.current) * k;
+    shift.current += (shiftGoal - shift.current) * k;
     camera.setViewOffset(
       size.width,
       size.height,
@@ -368,6 +404,7 @@ function CameraRig({
       size.width,
       size.height,
     );
+    if (moving) state.invalidate();
   });
   return null;
 }
@@ -376,8 +413,6 @@ export interface RoomSceneProps {
   step: number;
   view: View;
   layer: number;
-  /** Gentle camera drift and swaying leaf shadows; off when paused or for reduced motion. */
-  drift: boolean;
   /** Snap instead of easing, for reduced motion. */
   instant: boolean;
   onReady?: () => void;
@@ -389,9 +424,12 @@ function startingQuality(): Quality {
   return window.innerWidth < 768 || cores <= 4 ? "low" : "high";
 }
 
-/** The landing page's 3D flat. Loaded on the client only, after the headline. */
+/**
+ * The landing page's 3D flat. Loaded on the client only, after the headline.
+ * It renders only while something moves, so it costs nothing when still.
+ */
 export default function RoomScene(props: RoomSceneProps) {
-  const { view, step, layer, drift, instant, onReady } = props;
+  const { view, step, layer, instant, onReady } = props;
   const inside = view === "inside";
   const stage = useChoreography(step, instant);
   // Start a quarter further out and settle in, unless motion is reduced.
@@ -400,7 +438,6 @@ export default function RoomScene(props: RoomSceneProps) {
       new THREE.Vector3(),
       false,
       window.innerWidth / window.innerHeight,
-      0,
       instant ? 1 : 1.25,
     ).toArray(),
   );
@@ -413,8 +450,9 @@ export default function RoomScene(props: RoomSceneProps) {
 
   return (
     <Canvas
+      frameloop="demand"
       shadows="percentage"
-      dpr={quality === "high" ? [1, 2] : 1}
+      dpr={quality === "high" ? [1, 1.5] : 1}
       camera={{ fov: 22, near: 0.1, far: 80, position: start }}
       gl={{
         antialias: false,
@@ -428,6 +466,7 @@ export default function RoomScene(props: RoomSceneProps) {
       }}
     >
       <PerformanceMonitor onDecline={() => setQuality("low")} />
+      <DimDriver {...shared} />
       <Lights inside={inside} instant={instant} quality={quality} />
       <Environment resolution={128} frames={1} environmentIntensity={0.45}>
         <Lightformer
@@ -446,7 +485,7 @@ export default function RoomScene(props: RoomSceneProps) {
       </Environment>
       <Ground {...shared} />
       <DraftingMarks show={!inside} instant={instant} />
-      <LeafShadows sway={drift} />
+      <LeafShadows />
       <Suspense fallback={null}>
         <Floor {...shared} />
         <Flat stage={stage} inside={inside} layer={layer} instant={instant} />
@@ -460,7 +499,7 @@ export default function RoomScene(props: RoomSceneProps) {
         color="#3c261c"
         frames={1}
       />
-      <CameraRig view={view} drift={drift} instant={instant} />
+      <CameraRig view={view} instant={instant} />
       <Effects quality={quality} />
     </Canvas>
   );

@@ -1,14 +1,7 @@
 import { useMemo } from "react";
 import * as THREE from "three";
 import { COLORS, DECOR, SILL } from "../../story";
-import {
-  S,
-  sceneX,
-  sceneZ,
-  seeded,
-  useDimMaterial,
-  type Shared,
-} from "./common";
+import { S, sceneX, sceneZ, seeded, useDimMaterial } from "./common";
 
 /* Plants in the same quiet model style as the rest: soft forms, no textures. */
 
@@ -80,12 +73,12 @@ function Pot({
 }
 
 /** A fiddle-leaf fig in a terracotta pot: broad leaves spiralling up a slim trunk. */
-export function FiddleFig({ common }: { common: Shared }) {
-  const pot = useDimMaterial(COLORS.pot, common, 0.85);
-  const soil = useDimMaterial("#5b4a3c", common, 1);
-  const bark = useDimMaterial(COLORS.bark, common, 0.9);
-  const dark = useDimMaterial(COLORS.leaf, common, 0.65);
-  const light = useDimMaterial(COLORS.leafLight, common, 0.65);
+export function FiddleFig() {
+  const pot = useDimMaterial(COLORS.pot, 0.85);
+  const soil = useDimMaterial("#5b4a3c", 1);
+  const bark = useDimMaterial(COLORS.bark, 0.9);
+  const dark = useDimMaterial(COLORS.leaf, 0.65);
+  const light = useDimMaterial(COLORS.leafLight, 0.65);
   const leaves = useMemo<Leaf[]>(() => {
     const r = seeded(7);
     return Array.from({ length: 14 }, (_, i) => {
@@ -113,12 +106,12 @@ export function FiddleFig({ common }: { common: Shared }) {
 }
 
 /** A small olive tree in a stone pot: a soft cloud of narrow silvery leaves. */
-export function OliveTree({ common }: { common: Shared }) {
-  const pot = useDimMaterial(COLORS.stonePot, common, 0.95);
-  const soil = useDimMaterial("#5b4a3c", common, 1);
-  const bark = useDimMaterial(COLORS.bark, common, 0.9);
-  const dark = useDimMaterial(COLORS.olive, common, 0.7);
-  const light = useDimMaterial(COLORS.leafLight, common, 0.7);
+export function OliveTree() {
+  const pot = useDimMaterial(COLORS.stonePot, 0.95);
+  const soil = useDimMaterial("#5b4a3c", 1);
+  const bark = useDimMaterial(COLORS.bark, 0.9);
+  const dark = useDimMaterial(COLORS.olive, 0.7);
+  const light = useDimMaterial(COLORS.leafLight, 0.7);
   const leaves = useMemo<Leaf[]>(() => {
     const r = seeded(21);
     return Array.from({ length: 70 }, () => {
@@ -164,11 +157,11 @@ export function OliveTree({ common }: { common: Shared }) {
 }
 
 /** A little potted plant on the living-room window sill. */
-export function SillPlant({ common }: { common: Shared }) {
-  const pot = useDimMaterial(COLORS.stonePot, common, 0.95);
-  const soil = useDimMaterial("#5b4a3c", common, 1);
-  const dark = useDimMaterial(COLORS.leaf, common, 0.65);
-  const light = useDimMaterial(COLORS.leafLight, common, 0.65);
+export function SillPlant() {
+  const pot = useDimMaterial(COLORS.stonePot, 0.95);
+  const soil = useDimMaterial("#5b4a3c", 1);
+  const dark = useDimMaterial(COLORS.leaf, 0.65);
+  const light = useDimMaterial(COLORS.leafLight, 0.65);
   const leaves = useMemo<Leaf[]>(() => {
     const r = seeded(3);
     return Array.from({ length: 9 }, (_, i) => {
