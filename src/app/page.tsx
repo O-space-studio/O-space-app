@@ -1,19 +1,12 @@
-import { Button } from "@/lib/ui/button";
-import { Slider } from "@/lib/ui/slider";
+import type { Metadata } from "next";
+import { LandingPage } from "@/features/landing/components/LandingPage";
+
+export const metadata: Metadata = {
+  title: "O.space · Spaces that evolve with you",
+  description:
+    "Solidity of a real room without the commitment of a drywall. Plan walls that move as your life changes.",
+};
 
 export default function Home() {
-  return (
-    <main className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-      <h1>Spatial Studio</h1>
-      <p className="max-w-md text-lg text-muted-foreground">
-        Describe your space in plain language and get an editable floor plan.
-        Coming soon.
-      </p>
-
-      <Button>Import works</Button>
-      <Button variant="outline">Outline variant</Button>
-
-      <Slider defaultValue={[50]} max={100} step={1} className="w-64" />
-    </main>
-  );
+  return <LandingPage />;
 }
