@@ -11,6 +11,8 @@ import { Logo } from "./Logo";
 // three.js is large, so the scene loads after the headline is on screen.
 const RoomScene = dynamic(() => import("./RoomScene"), { ssr: false });
 
+/** How long the eye-level opening shot holds before the camera rises. */
+const INTRO_MS = 5500;
 /** How long each life stage, and each wall layer, stays on screen. */
 const CHAPTER_MS = 6000;
 const LAYER_MS = 2600;
@@ -54,11 +56,22 @@ export function LandingPage() {
   // Plays by default, unless the visitor prefers reduced motion.
   const [playChoice, setPlayChoice] = useState<boolean | null>(null);
   const playing = playChoice ?? !reducedMotion;
+  // The page opens at eye level, then rises to the overview. Reduced motion
+  // starts at the overview.
+  const [risen, setRisen] = useState(false);
+  const overview = risen || reducedMotion;
+
+  useEffect(() => {
+    // Count from when the scene is on screen, not from page load.
+    if (overview || !playing || !sceneReady) return;
+    const timer = setTimeout(() => setRisen(true), INTRO_MS);
+    return () => clearTimeout(timer);
+  }, [overview, playing, sceneReady]);
 
   // Move on to the next stage (or layer). Restarts whenever either changes,
   // so a picked stage gets its full time on screen.
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || !overview) return;
     if (inside && layer >= LAYERS.length - 1) return;
     const timer = setTimeout(
       () => {
@@ -68,19 +81,21 @@ export function LandingPage() {
       inside ? LAYER_MS : CHAPTER_MS,
     );
     return () => clearTimeout(timer);
-  }, [playing, inside, step, layer]);
+  }, [playing, overview, inside, step, layer]);
 
   const items = inside ? LAYERS : CHAPTERS;
   const current = inside ? layer : step;
   const caption = items[current];
   const sceneLabel = inside
     ? `One Owall wall lifted out of the flat, showing its layers: ${caption.title}.`
-    : `A 3D flat with Owall walls, arranged for: ${caption.title}.`;
+    : overview
+      ? `A 3D flat with Owall walls, arranged for: ${caption.title}.`
+      : "Looking into a living room finished with O.space wall panels: light oak slats and warm acoustic felt.";
 
   return (
     <main
       className={cn(
-        "relative isolate flex min-h-svh flex-1 flex-col overflow-hidden bg-background text-foreground transition-colors duration-[1400ms] md:min-h-[880px]",
+        "relative isolate h-svh overflow-hidden bg-background text-foreground transition-colors duration-[1400ms]",
         inside && "dark",
       )}
     >
@@ -100,13 +115,13 @@ export function LandingPage() {
         role="img"
         aria-label={sceneLabel}
         className={cn(
-          "absolute inset-x-0 top-[40%] bottom-[236px] transition-opacity duration-[1800ms] ease-out md:top-[33%] md:bottom-0",
+          "absolute inset-0 transition-opacity duration-[1800ms] ease-out",
           sceneReady ? "opacity-100" : "opacity-0",
         )}
       >
         <RoomScene
           step={step}
-          inside={inside}
+          view={inside ? "inside" : overview ? "overview" : "intro"}
           layer={layer}
           drift={playing && !reducedMotion}
           instant={reducedMotion}
@@ -114,27 +129,36 @@ export function LandingPage() {
         />
       </div>
 
-      <header className="relative z-10 flex flex-col items-center px-6 pt-9 text-center">
+      {/* A soft veil of the page colour behind the text, as on a photo hero */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 z-[1] h-[58%] bg-linear-to-b from-background/90 via-background/55 to-transparent transition-colors duration-[1400ms]"
+      />
+
+      {/* Sizes follow the screen height too, so the page always fits without scrolling. */}
+      <header className="relative z-10 flex flex-col items-center px-6 pt-[clamp(1rem,3.6vh,2.25rem)] text-center">
         <Link
           href="/"
           aria-label="O.space home"
           className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
         >
-          <Logo className="h-[34px] w-6" />
+          <Logo className="h-[clamp(26px,3.4vh,34px)] w-auto" />
         </Link>
-        <h1 className="mt-10 max-w-[14ch] font-heading text-[3rem]/[3.375rem] tracking-[-1px] text-balance md:max-w-none md:text-[5rem]/[5.25rem] md:tracking-[-1.5px]">
+        <h1 className="mt-[clamp(0.75rem,4vh,2.5rem)] max-w-[14ch] font-heading text-[clamp(2.5rem,min(9vw,8.4vh),5rem)] leading-[1.05] tracking-[-0.019em] text-balance md:max-w-none">
           {inside ? "Inside " : "Spaces that "}
-          <em className="tracking-[-1px]">{inside ? "every" : "evolve"}</em>
+          <em className="tracking-[-0.0125em]">
+            {inside ? "every" : "evolve"}
+          </em>
           {inside ? " wall" : " with you"}
         </h1>
-        <p className="mt-4 max-w-[34ch] font-heading text-[1.375rem]/[1.875rem] text-balance text-muted-foreground transition-colors duration-[1400ms] md:max-w-none">
+        <p className="mt-[clamp(0.5rem,1.6vh,1rem)] max-w-[34ch] font-heading text-[clamp(1.0625rem,2.2vh,1.375rem)] leading-[1.36] text-balance text-muted-foreground transition-colors duration-[1400ms] md:max-w-none">
           {inside
             ? "Four layers, engineered to come apart and move with you."
             : "Solidity of a real room without the commitment of a drywall"}
         </p>
         <Link
           href="/editor"
-          className="group mt-8 inline-flex items-center gap-2.5 rounded-full bg-primary px-[30px] py-[13px] text-[1.0625rem]/[1.625rem] font-medium text-primary-foreground shadow-[0_10px_24px_-12px_rgba(72,44,37,0.5)] transition-[background-color,color,filter] duration-300 hover:brightness-[0.88] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+          className="group mt-[clamp(1rem,3.2vh,2rem)] inline-flex items-center gap-2.5 rounded-full bg-primary px-[30px] py-[13px] text-[1.0625rem]/[1.625rem] font-medium text-primary-foreground shadow-[0_10px_24px_-12px_rgba(72,44,37,0.5)] transition-[background-color,color,filter] duration-300 hover:brightness-[0.88] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
         >
           Start planning your home
           <ArrowRight
@@ -144,7 +168,14 @@ export function LandingPage() {
         </Link>
       </header>
 
-      <aside className="absolute inset-x-4 bottom-6 z-20 rounded-2xl border border-white/75 bg-card/60 p-6 shadow-[0_24px_48px_-28px_rgba(72,44,37,0.35)] backdrop-blur-[18px] backdrop-saturate-[1.15] transition-colors duration-[1400ms] md:right-auto md:bottom-[214px] md:left-[max(48px,calc(50%-560px))] md:w-[300px] dark:border-primary/20 dark:bg-card/55">
+      {/* The story card appears once the camera has risen to the overview. */}
+      <aside
+        inert={!overview}
+        className={cn(
+          "absolute inset-x-4 bottom-[clamp(1rem,3vh,1.5rem)] z-20 rounded-2xl border border-white/75 bg-card/60 p-[clamp(1rem,2.6vh,1.5rem)] shadow-[0_24px_48px_-28px_rgba(72,44,37,0.35)] backdrop-blur-[18px] backdrop-saturate-[1.15] transition-[opacity,translate,background-color,border-color] duration-1000 ease-out md:right-auto md:bottom-[clamp(2rem,7vh,4.5rem)] md:left-[max(48px,calc(50%-560px))] md:w-[300px] dark:border-primary/20 dark:bg-card/55",
+          overview ? "opacity-100" : "translate-y-4 opacity-0",
+        )}
+      >
         <div aria-live="polite">
           <p className="text-caption tracking-[0.08em] text-muted-foreground tabular-nums">
             {inside

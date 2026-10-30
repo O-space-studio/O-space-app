@@ -136,6 +136,15 @@ export const FIXED_WALLS: PlanWall[] = [
 ];
 export const OPENED_WALL = FIXED_WALLS[1];
 
+/** Catalogue ids (src/lib/materials.json) of the finish on each wall. */
+export const WALL_FINISHES = {
+  /** FIXED_WALLS, in order. */
+  fixed: ["TOUCH-03", "HUE-1-1", "STONE-SARDIN-YELLOW"],
+  /** The two walls that move: light oak slats and a warm acoustic felt. */
+  n1: "SLAT-03",
+  n2: "ACOUSTIC-FELT-05",
+};
+
 /**
  * The wall's build-up across its thickness: offset and depth (in the same
  * units as T), colour, and which entry in LAYERS it belongs to.
@@ -146,11 +155,11 @@ export const WALL_BUILD_UP: {
   color: string;
   layer: number;
 }[] = [
-  { offset: 0, depth: 2, color: "#c4a284", layer: 1 },
+  { offset: 0, depth: 2, color: "#efe9e1", layer: 1 },
   { offset: 2, depth: 3, color: "#b9bc98", layer: 2 },
   { offset: 5, depth: 4, color: "#6e4f42", layer: 3 },
   { offset: 9, depth: 3, color: "#b9bc98", layer: 2 },
-  { offset: 12, depth: 2, color: "#c4a284", layer: 1 },
+  { offset: 12, depth: 2, color: "#efe9e1", layer: 1 },
 ];
 export const BRACKET_COLOR = "#b8b0a4";
 
@@ -161,9 +170,13 @@ export const COLORS = {
   base: "#e4dbcd",
   rug: "#ebe2d4",
   sofa: "#ddd0bd",
+  cushion: "#e7ddcf",
   dining: "#cdb89f",
-  bed: "#f4efe6",
-  kid: "#efe7da",
+  wood: "#9c8670",
+  bedFrame: "#e2d5c3",
+  bed: "#f6f2ea",
+  pillow: "#fbf8f3",
+  throw: "#d8c3a6",
   desk: "#d6c4ac",
   /** What the rest of the flat fades towards while a wall is opened. */
   night: "#2b2a28",

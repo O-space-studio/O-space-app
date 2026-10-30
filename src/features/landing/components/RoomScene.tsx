@@ -12,6 +12,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import oakMap from "@/lib/textures/OAK-01_albedo.jpg";
 import oakNormal from "@/lib/textures/OAK-01_normal.jpg";
+import { finish as lookUpFinish, type Finish } from "../finishes";
 import {
   BRACKET_COLOR,
   COLORS,
@@ -22,6 +23,7 @@ import {
   STAGES,
   T,
   WALL_BUILD_UP,
+  WALL_FINISHES,
   type PlanWall,
 } from "../story";
 
@@ -31,6 +33,8 @@ const S = 0.01;
 const EASE = 2.6;
 /** Repeat of the oak texture, from its 0.6 m tile in the catalogue. */
 const OAK_TILE = 0.46;
+/** Walls are H tall and stand for a 2.6 m ceiling, which sets the real-world scale. */
+const METRES_PER_UNIT = 2.6 / (H * S);
 const FLOOR_COLOR = "#dcc8ab";
 
 const OPENED_CENTRE = new THREE.Vector3(
@@ -39,15 +43,11 @@ const OPENED_CENTRE = new THREE.Vector3(
   (OPENED_WALL.y + OPENED_WALL.len / 2 - FLOOR.d / 2) * S,
 );
 
-export interface RoomSceneProps {
+interface FlatProps {
   step: number;
   inside: boolean;
   layer: number;
-  /** Gentle camera drift; off when paused or for reduced motion. */
-  drift: boolean;
-  /** Snap instead of easing, for reduced motion. */
   instant: boolean;
-  onReady?: () => void;
 }
 
 interface BoxProps {
@@ -68,16 +68,78 @@ interface BoxProps {
   glow?: boolean;
   roughness?: number;
   shadow?: boolean;
+  /** An O.space finish; overrides color and roughness. */
+  finish?: Finish;
   instant: boolean;
 }
 
+/** Current long side and height of a wall, in scene units, for texture tiling. */
+interface FaceSize {
+  long: number;
+  h: number;
+}
+
 /**
- * A soft-edged block that eases to wherever its props say. Its geometry is
- * made at its first size; later sizes are reached by scaling, which keeps
- * the corners round while walls change length.
+ * A textured finish, tiled at its real size. Each wall gets its own copy of
+ * the textures so its tiling can follow its length as it changes.
+ */
+function FinishMaterial({
+  finish,
+  size,
+  materialRef,
+}: {
+  finish: Finish & { normalMap: string };
+  size: React.RefObject<FaceSize>;
+  materialRef: React.RefObject<THREE.MeshStandardMaterial | null>;
+}) {
+  const loaded = useTexture(
+    finish.map ? [finish.normalMap, finish.map] : [finish.normalMap],
+  );
+  const own = useMemo(() => {
+    const copies = loaded.map((t) => t.clone());
+    for (const t of copies) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    if (copies[1]) copies[1].colorSpace = THREE.SRGBColorSpace;
+    return copies;
+  }, [loaded]);
+  const tile = (finish.repeatMeters ?? 0.6) / METRES_PER_UNIT;
+  // Relief reads stronger on these small walls than on a real one, so soften it.
+  const relief = finish.normalScale * 0.7;
+
+  useFrame(() => {
+    for (const t of own)
+      t.repeat.set(size.current.long / tile, size.current.h / tile);
+  });
+
+  return (
+    <meshStandardMaterial
+      ref={materialRef}
+      map={own[1] ?? null}
+      normalMap={own[0]}
+      normalScale={[relief, relief]}
+      color={finish.map ? "#ffffff" : finish.color}
+      roughness={finish.roughness}
+      metalness={finish.metalness}
+      emissive="#d2bca4"
+      emissiveIntensity={0}
+    />
+  );
+}
+
+/**
+ * A block that eases to wherever its props say. Its geometry is made at its
+ * first size; later sizes are reached by scaling. Plain blocks have softly
+ * rounded edges; finished walls are crisp panels so their textures map
+ * cleanly.
  */
 function Box(props: BoxProps) {
-  const { color, roughness = 0.85, shadow = true } = props;
+  const { shadow = true, finish } = props;
+  const textured = finish?.normalMap
+    ? (finish as Finish & { normalMap: string })
+    : null;
+  // A colour photo carries its own colour; everything else uses the catalogue's.
+  const color = finish?.map ? "#ffffff" : (finish?.color ?? props.color);
+  const roughness = finish?.roughness ?? props.roughness ?? 0.85;
+  const size = useRef<FaceSize>({ long: 1, h: 1 });
   const [start] = useState(() => {
     const up = props.up ?? true;
     return {
@@ -132,6 +194,8 @@ function Box(props: BoxProps) {
       g.scale.y += (rise - g.scale.y) * k;
     }
     g.visible = g.scale.y > 0.004;
+    size.current.long = Math.max(g.scale.x * start.w, g.scale.z * start.d) * S;
+    size.current.h = g.scale.y * start.h * S;
 
     tones.target.copy(tones.day).lerp(tones.night, p.dim ?? 0);
     m.color.lerp(tones.target, k);
@@ -142,25 +206,43 @@ function Box(props: BoxProps) {
     0.014,
     (Math.min(start.w, start.h, start.d) * S) / 2.2,
   );
+  const plain = (
+    <meshStandardMaterial
+      ref={material}
+      color={color}
+      roughness={roughness}
+      metalness={finish?.metalness ?? 0}
+      emissive="#d2bca4"
+      emissiveIntensity={0}
+    />
+  );
   return (
     <group ref={group} position={start.position} scale={start.scale}>
-      <RoundedBox
-        args={[start.w * S, start.h * S, start.d * S]}
-        radius={radius}
-        smoothness={3}
-        position={[0, (start.h * S) / 2, 0]}
-        castShadow={shadow}
-        receiveShadow
-      >
-        <meshStandardMaterial
-          ref={material}
-          color={color}
-          roughness={roughness}
-          metalness={0}
-          emissive="#d2bca4"
-          emissiveIntensity={0}
-        />
-      </RoundedBox>
+      {textured ? (
+        <mesh
+          position={[0, (start.h * S) / 2, 0]}
+          castShadow={shadow}
+          receiveShadow
+        >
+          <boxGeometry args={[start.w * S, start.h * S, start.d * S]} />
+          <FinishMaterial
+            finish={textured}
+            size={size}
+            materialRef={material}
+          />
+        </mesh>
+      ) : (
+        <RoundedBox
+          args={[start.w * S, start.h * S, start.d * S]}
+          radius={radius}
+          smoothness={3}
+          position={[0, (start.h * S) / 2, 0]}
+          castShadow={shadow}
+          receiveShadow
+        >
+          {plain}
+        </RoundedBox>
+      )}
     </group>
   );
 }
@@ -212,7 +294,199 @@ const wallBox = (w: PlanWall) =>
     ? { x: w.x, y: w.y, w: T, d: w.len }
     : { x: w.x, y: w.y, w: w.len, d: T };
 
-function Flat({ step, inside, layer, instant }: RoomSceneProps) {
+/** In the same order as the walls in Flat: the fixed ones, then n1 and n2. */
+const wallFinishes = [
+  ...WALL_FINISHES.fixed,
+  WALL_FINISHES.n1,
+  WALL_FINISHES.n2,
+].map(lookUpFinish);
+
+/* Furniture, built from a few soft blocks that move together. Plan units. */
+
+interface Shared {
+  instant: boolean;
+  dim: number;
+}
+
+/** A 150 × 54 sofa facing north, its back against the south. */
+function Sofa({ common, x, y }: { common: Shared; x: number; y: number }) {
+  const w = 150;
+  const d = 54;
+  const fabric = { color: COLORS.sofa, roughness: 0.97 };
+  return (
+    <>
+      <Box {...common} {...fabric} x={x} y={y} w={w} d={d} h={14} />
+      <Box
+        {...common}
+        x={x + 11}
+        y={y + 3}
+        w={w - 22}
+        d={d - 16}
+        h={6}
+        z={14}
+        color={COLORS.cushion}
+        roughness={0.98}
+      />
+      <Box {...common} {...fabric} x={x} y={y + d - 13} w={w} d={13} h={31} />
+      <Box {...common} {...fabric} x={x} y={y} w={10} d={d} h={22} />
+      <Box {...common} {...fabric} x={x + w - 10} y={y} w={10} d={d} h={22} />
+    </>
+  );
+}
+
+/** An 84 × 60 oak dining table on four legs. */
+function Table({ common, x, y }: { common: Shared; x: number; y: number }) {
+  const w = 84;
+  const d = 60;
+  const legs = [
+    [x + 5, y + 5],
+    [x + w - 9, y + 5],
+    [x + 5, y + d - 9],
+    [x + w - 9, y + d - 9],
+  ];
+  return (
+    <>
+      <Box
+        {...common}
+        x={x}
+        y={y}
+        w={w}
+        d={d}
+        h={3}
+        z={31}
+        color={COLORS.dining}
+        roughness={0.55}
+      />
+      {legs.map(([lx, ly], i) => (
+        <Box
+          key={i}
+          {...common}
+          x={lx}
+          y={ly}
+          w={4}
+          d={4}
+          h={31}
+          color={COLORS.wood}
+          roughness={0.6}
+        />
+      ))}
+    </>
+  );
+}
+
+/** A bed with its head to the north: frame, mattress, pillows and a throw. */
+function Bed({
+  common,
+  x,
+  y,
+  w,
+  d,
+  h,
+  up = true,
+}: {
+  common: Shared;
+  x: number;
+  y: number;
+  w: number;
+  d: number;
+  h: number;
+  up?: boolean;
+}) {
+  const frame = h * 0.5;
+  const pillows = w > 70 ? 2 : 1;
+  const pillowW = (w - 10 - (pillows - 1) * 4) / pillows;
+  const rising = { up, delay: up ? 400 : 0 };
+  return (
+    <>
+      <Box
+        {...common}
+        {...rising}
+        x={x}
+        y={y}
+        w={w}
+        d={d}
+        h={frame}
+        color={COLORS.bedFrame}
+        roughness={0.9}
+      />
+      <Box
+        {...common}
+        {...rising}
+        x={x + 3}
+        y={y + 3}
+        w={w - 6}
+        d={d - 6}
+        h={h - frame}
+        z={frame}
+        color={COLORS.bed}
+        roughness={0.98}
+      />
+      {Array.from({ length: pillows }, (_, i) => (
+        <Box
+          key={i}
+          {...common}
+          {...rising}
+          x={x + 5 + i * (pillowW + 4)}
+          y={y + 6}
+          w={pillowW}
+          d={Math.min(16, d * 0.2)}
+          h={5}
+          z={h}
+          color={COLORS.pillow}
+          roughness={0.98}
+        />
+      ))}
+      <Box
+        {...common}
+        {...rising}
+        x={x + 2}
+        y={y + d * 0.58}
+        w={w - 4}
+        d={d * 0.4}
+        h={1.5}
+        z={h}
+        color={COLORS.throw}
+        roughness={1}
+      />
+    </>
+  );
+}
+
+/** A 104 × 42 desk in the north-west corner, for the study. */
+function Desk({ common, up }: { common: Shared; up: boolean }) {
+  const x = 18;
+  const y = 16;
+  const rising = { up, delay: 400 };
+  const top = { color: COLORS.desk, roughness: 0.55 };
+  return (
+    <>
+      <Box
+        {...common}
+        {...rising}
+        {...top}
+        x={x}
+        y={y}
+        w={104}
+        d={42}
+        h={3}
+        z={33}
+      />
+      <Box {...common} {...rising} {...top} x={x} y={y} w={4} d={42} h={33} />
+      <Box
+        {...common}
+        {...rising}
+        {...top}
+        x={x + 100}
+        y={y}
+        w={4}
+        d={42}
+        h={33}
+      />
+    </>
+  );
+}
+
+function Flat({ step, inside, layer, instant }: FlatProps) {
   const s = STAGES[step];
   const dim = inside ? 0.82 : 0;
   const common = { instant, dim };
@@ -289,70 +563,20 @@ function Flat({ step, inside, layer, instant }: RoomSceneProps) {
         roughness={1}
         shadow={false}
       />
-      <Box
-        {...common}
-        x={s.sofa.x}
-        y={s.sofa.y}
-        w={150}
-        d={54}
-        h={30}
-        color={COLORS.sofa}
-        roughness={0.95}
-      />
-      <Box
-        {...common}
-        x={s.dining.x}
-        y={s.dining.y}
-        w={84}
-        d={60}
-        h={34}
-        color={COLORS.dining}
-        roughness={0.7}
-      />
-      <Box
-        {...common}
-        x={466}
-        y={34}
-        w={104}
-        d={126}
-        h={24}
-        color={COLORS.bed}
-        roughness={0.95}
-      />
-      <Box
-        {...common}
-        x={466}
-        y={236}
-        w={104}
-        d={126}
-        h={24}
-        color={COLORS.bed}
-        roughness={0.95}
-      />
-      <Box
-        {...common}
+      <Sofa common={common} x={s.sofa.x} y={s.sofa.y} />
+      <Table common={common} x={s.dining.x} y={s.dining.y} />
+      <Bed common={common} x={466} y={34} w={104} d={126} h={24} />
+      <Bed common={common} x={466} y={236} w={104} d={126} h={24} />
+      <Bed
+        common={common}
         x={s.kid.x}
         y={s.kid.y}
         w={s.kid.w}
         d={s.kid.d}
         h={s.kid.h}
         up={s.kid.up}
-        delay={400}
-        color={COLORS.kid}
-        roughness={0.95}
       />
-      <Box
-        {...common}
-        x={18}
-        y={16}
-        w={104}
-        d={42}
-        h={36}
-        up={s.desk}
-        delay={400}
-        color={COLORS.desk}
-        roughness={0.7}
-      />
+      <Desk common={common} up={s.desk} />
 
       {/* The walls. The opened one steps aside while its layers are shown. */}
       {walls.map((w, i) => (
@@ -364,7 +588,7 @@ function Flat({ step, inside, layer, instant }: RoomSceneProps) {
           up={w.up && !(inside && w === OPENED_WALL)}
           delay={i === walls.length - 1 ? 300 : 0}
           color={COLORS.finish}
-          roughness={0.72}
+          finish={wallFinishes[i]}
         />
       ))}
 
@@ -465,54 +689,133 @@ function Lights({ inside, instant }: { inside: boolean; instant: boolean }) {
 
 const ROOM_CENTRE = new THREE.Vector3(0, 0.15, 0.1);
 
-/** Eases between the overview and a close look at the opened wall, with a slow drift. */
+/**
+ * The opening shot: at eye level (about 1.6 m), just outside the open front of
+ * the flat, looking in across the living room as if at a stage set.
+ */
+const EYE = new THREE.Vector3(0.3, 0.8, 3.7);
+const EYE_LOOK = new THREE.Vector3(-0.85, 0.46, -0.5);
+/** How far the opening shot creeps forward, in scene units per second. */
+const DOLLY = 0.018;
+/** A longer lens than eye level usually gets, for a calmer, photographic look. */
+const INTRO_FOV = 30;
+
+export type View = "intro" | "overview" | "inside";
+
+interface Pose {
+  fov: number;
+  /** Fraction of the screen height to push the picture down, below the headline. */
+  shift: number;
+}
+
+/**
+ * Moves between the eye-level opening shot, the overview of the flat and a
+ * close look at the opened wall. The rise from eye level is the slowest move.
+ */
 function CameraRig({
-  inside,
+  view,
   drift,
   instant,
 }: {
-  inside: boolean;
+  view: View;
   drift: boolean;
   instant: boolean;
 }) {
-  const look = useRef(ROOM_CENTRE.clone());
+  const look = useRef((view === "intro" ? EYE_LOOK : ROOM_CENTRE).clone());
+  const pose = useRef<Pose>({
+    fov: view === "intro" ? INTRO_FOV : 22,
+    shift: 0,
+  });
   const goal = useMemo(() => new THREE.Vector3(), []);
+  const forward = useMemo(() => new THREE.Vector3(), []);
   const sway = useRef(0);
+  const introStart = useRef<number | null>(null);
 
   useFrame((state, dt) => {
     const { camera, size, clock } = state;
-    const k = instant ? 1 : 1 - Math.exp(-dt * 1.4);
-    // Pull back on narrow screens so the whole flat fits.
-    const fit = Math.max(1, 1.6 / (size.width / size.height));
-    sway.current +=
-      ((drift ? Math.sin(clock.elapsedTime * 0.09) * 0.07 : 0) - sway.current) *
-      k;
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
+    const aspect = size.width / size.height;
+    const rate = view === "overview" && pose.current.fov > 24 ? 0.9 : 1.4;
+    const k = instant ? 1 : 1 - Math.exp(-dt * rate);
 
-    const target = inside ? OPENED_CENTRE : ROOM_CENTRE;
-    const azimuth = THREE.MathUtils.degToRad(inside ? 28 : 38) + sway.current;
-    const polar = THREE.MathUtils.degToRad(inside ? 60 : 56);
-    const r = (inside ? 12.5 : 16) * fit;
-    goal.set(
-      target.x + r * Math.sin(polar) * Math.sin(azimuth),
-      target.y + r * Math.cos(polar),
-      target.z + r * Math.sin(polar) * Math.cos(azimuth),
-    );
+    let target: THREE.Vector3;
+    let fov: number;
+    let shift: number;
+    if (view === "intro") {
+      introStart.current ??= clock.elapsedTime;
+      const t = clock.elapsedTime - introStart.current;
+      forward.subVectors(EYE_LOOK, EYE).setY(0).normalize();
+      // On tall screens, step into the room so the low front edge does not fill the frame.
+      const stepIn = aspect < 1 ? 1.5 : 0;
+      goal.copy(EYE).addScaledVector(forward, stepIn + Math.min(t, 10) * DOLLY);
+      target = EYE_LOOK;
+      // Widen the lens on tall screens so the corner still fits.
+      fov = THREE.MathUtils.clamp(INTRO_FOV * (1.35 / aspect), INTRO_FOV, 55);
+      shift = 0;
+    } else {
+      // Pull back on narrow screens so the whole flat fits.
+      const fit = Math.max(1, 1.5 / aspect);
+      sway.current +=
+        ((drift ? Math.sin(clock.elapsedTime * 0.09) * 0.07 : 0) -
+          sway.current) *
+        k;
+      const inside = view === "inside";
+      target = inside ? OPENED_CENTRE : ROOM_CENTRE;
+      const azimuth = THREE.MathUtils.degToRad(inside ? 28 : 38) + sway.current;
+      const polar = THREE.MathUtils.degToRad(inside ? 60 : 56);
+      const r = (inside ? 17 : 21.5) * fit;
+      goal.set(
+        target.x + r * Math.sin(polar) * Math.sin(azimuth),
+        target.y + r * Math.cos(polar),
+        target.z + r * Math.sin(polar) * Math.cos(azimuth),
+      );
+      fov = 22;
+      shift = aspect > 1 ? 0.11 : 0.06;
+    }
+
     camera.position.lerp(goal, k);
     look.current.lerp(target, k);
     camera.lookAt(look.current);
+    pose.current.fov += (fov - pose.current.fov) * k;
+    pose.current.shift += (shift - pose.current.shift) * k;
+    camera.fov = pose.current.fov;
+    camera.setViewOffset(
+      size.width,
+      size.height,
+      0,
+      -pose.current.shift * size.height,
+      size.width,
+      size.height,
+    );
   });
   return null;
 }
 
+export interface RoomSceneProps {
+  step: number;
+  view: View;
+  layer: number;
+  /** Gentle camera drift; off when paused or for reduced motion. */
+  drift: boolean;
+  /** Snap instead of easing, for reduced motion. */
+  instant: boolean;
+  onReady?: () => void;
+}
+
 /** The landing page's 3D flat. Loaded on the client only, after the headline. */
 export default function RoomScene(props: RoomSceneProps) {
-  const { inside, drift, instant, onReady } = props;
+  const { view, step, layer, drift, instant, onReady } = props;
+  const inside = view === "inside";
+  const [start] = useState(() =>
+    view === "intro"
+      ? { fov: INTRO_FOV, position: EYE.toArray() }
+      : { fov: 22, position: [12.5, 13, 17] as [number, number, number] },
+  );
   return (
     <Canvas
       shadows="percentage"
       dpr={[1, 2]}
-      // Start a little further out, so the flat settles into view.
-      camera={{ fov: 22, near: 0.1, far: 80, position: [12.5, 13, 17] }}
+      camera={{ fov: start.fov, near: 0.05, far: 80, position: start.position }}
       gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
       onCreated={(state) => {
         state.gl.toneMapping = THREE.NeutralToneMapping;
@@ -538,8 +841,8 @@ export default function RoomScene(props: RoomSceneProps) {
       </Environment>
       <Suspense fallback={null}>
         <Floor dim={inside ? 0.7 : 0} instant={instant} />
+        <Flat step={step} inside={inside} layer={layer} instant={instant} />
       </Suspense>
-      <Flat {...props} />
       <ContactShadows
         position={[0, -0.145, 0]}
         scale={[10, 8]}
@@ -549,7 +852,7 @@ export default function RoomScene(props: RoomSceneProps) {
         color="#3c261c"
         frames={1}
       />
-      <CameraRig inside={inside} drift={drift} instant={instant} />
+      <CameraRig view={view} drift={drift} instant={instant} />
     </Canvas>
   );
 }
