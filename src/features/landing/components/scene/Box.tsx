@@ -29,6 +29,8 @@ export interface BoxProps {
   finish?: Finish;
   /** A slim brushed-metal track along the top, as on an O.space wall. */
   cap?: boolean;
+  /** The matching track along the floor, where the wall is pressed in place. */
+  base?: boolean;
   instant: boolean;
 }
 
@@ -77,7 +79,7 @@ function FinishMaterial({
  * change length smoothly.
  */
 export function Box(props: BoxProps) {
-  const { shadow = true, finish, cap } = props;
+  const { shadow = true, finish, cap, base } = props;
   const color = finish?.color ?? props.color;
   const roughness = props.roughness ?? 0.9;
   const [start] = useState(() => {
@@ -97,7 +99,17 @@ export function Box(props: BoxProps) {
   });
   const group = useRef<THREE.Group>(null);
   const material = useRef<THREE.MeshStandardMaterial>(null);
-  const capMaterial = useRef<THREE.MeshStandardMaterial>(null);
+  // Brushed metal, shared by the ceiling and floor tracks.
+  const track = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: COLORS.cap,
+        roughness: 0.32,
+        metalness: 0.55,
+      }),
+    [],
+  );
+  useEffect(() => () => track.dispose(), [track]);
   const latest = useRef(props);
   useEffect(() => {
     latest.current = props;
@@ -140,9 +152,9 @@ export function Box(props: BoxProps) {
     tones.target.copy(tones.day).lerp(tones.night, p.dim ?? 0);
     m.color.lerp(tones.target, k);
     m.emissiveIntensity += ((p.glow ? 0.28 : 0) - m.emissiveIntensity) * k;
-    if (capMaterial.current) {
+    if (p.cap || p.base) {
       tones.target.copy(tones.cap).lerp(tones.night, p.dim ?? 0);
-      capMaterial.current.color.lerp(tones.target, k);
+      track.color.lerp(tones.target, k);
     }
   });
 
@@ -186,16 +198,20 @@ export function Box(props: BoxProps) {
           radius={0.006}
           smoothness={2}
           position={[0, start.h * S + 0.01, 0]}
+          material={track}
           castShadow={shadow}
           receiveShadow
-        >
-          <meshStandardMaterial
-            ref={capMaterial}
-            color={COLORS.cap}
-            roughness={0.32}
-            metalness={0.55}
-          />
-        </RoundedBox>
+        />
+      )}
+      {base && (
+        <RoundedBox
+          args={[start.w * S + 0.008, 0.016, start.d * S + 0.008]}
+          radius={0.005}
+          smoothness={2}
+          position={[0, 0.008, 0]}
+          material={track}
+          receiveShadow
+        />
       )}
     </group>
   );

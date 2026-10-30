@@ -13,7 +13,7 @@ import {
 /* Plants in the same quiet model style as the rest: soft forms, no textures. */
 
 /** One shared unit sphere, squashed into leaves of every size. */
-const LEAF = new THREE.SphereGeometry(1, 14, 10);
+const LEAF = new THREE.SphereGeometry(1, 20, 14);
 
 interface Leaf {
   position: [number, number, number];

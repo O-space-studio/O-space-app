@@ -11,8 +11,6 @@ import { Logo } from "./Logo";
 // three.js is large, so the scene loads after the headline is on screen.
 const RoomScene = dynamic(() => import("./RoomScene"), { ssr: false });
 
-/** How long the eye-level opening shot holds before the camera rises. */
-const INTRO_MS = 5500;
 /** How long each life stage, and each wall layer, stays on screen. */
 const CHAPTER_MS = 6000;
 const LAYER_MS = 2600;
@@ -44,7 +42,7 @@ const NIGHT_LIGHT = [
 ].join(", ");
 
 export function LandingPage() {
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(0);
   const [inside, setInside] = useState(false);
   const [layer, setLayer] = useState(0);
   const [sceneReady, setSceneReady] = useState(false);
@@ -56,22 +54,11 @@ export function LandingPage() {
   // Plays by default, unless the visitor prefers reduced motion.
   const [playChoice, setPlayChoice] = useState<boolean | null>(null);
   const playing = playChoice ?? !reducedMotion;
-  // The page opens at eye level, then rises to the overview. Reduced motion
-  // starts at the overview.
-  const [risen, setRisen] = useState(false);
-  const overview = risen || reducedMotion;
 
+  // Move on to the next stage (or layer), once the scene is on screen.
+  // Restarts whenever either changes, so a picked stage gets its full time.
   useEffect(() => {
-    // Count from when the scene is on screen, not from page load.
-    if (overview || !playing || !sceneReady) return;
-    const timer = setTimeout(() => setRisen(true), INTRO_MS);
-    return () => clearTimeout(timer);
-  }, [overview, playing, sceneReady]);
-
-  // Move on to the next stage (or layer). Restarts whenever either changes,
-  // so a picked stage gets its full time on screen.
-  useEffect(() => {
-    if (!playing || !overview) return;
+    if (!playing || !sceneReady) return;
     if (inside && layer >= LAYERS.length - 1) return;
     const timer = setTimeout(
       () => {
@@ -81,16 +68,14 @@ export function LandingPage() {
       inside ? LAYER_MS : CHAPTER_MS,
     );
     return () => clearTimeout(timer);
-  }, [playing, overview, inside, step, layer]);
+  }, [playing, sceneReady, inside, step, layer]);
 
   const items = inside ? LAYERS : CHAPTERS;
   const current = inside ? layer : step;
   const caption = items[current];
   const sceneLabel = inside
     ? `One Owall wall lifted out of the flat, showing its layers: ${caption.title}.`
-    : overview
-      ? `A 3D flat with Owall walls, arranged for: ${caption.title}.`
-      : "Looking into a living room finished with O.space wall panels: light oak slats and warm acoustic felt.";
+    : `A 3D flat with Owall walls, arranged for: ${caption.title}.`;
 
   return (
     <main
@@ -135,7 +120,7 @@ export function LandingPage() {
       >
         <RoomScene
           step={step}
-          view={inside ? "inside" : overview ? "overview" : "intro"}
+          view={inside ? "inside" : "overview"}
           layer={layer}
           drift={playing && !reducedMotion}
           instant={reducedMotion}
@@ -182,12 +167,12 @@ export function LandingPage() {
         </Link>
       </header>
 
-      {/* The story card appears once the camera has risen to the overview. */}
+      {/* The story card fades in with the scene. */}
       <aside
-        inert={!overview}
+        inert={!sceneReady}
         className={cn(
           "absolute inset-x-4 bottom-[clamp(1rem,3vh,1.5rem)] z-20 rounded-2xl border border-white/75 bg-card/60 p-[clamp(1rem,2.6vh,1.5rem)] shadow-[0_24px_48px_-28px_rgba(72,44,37,0.35)] backdrop-blur-[18px] backdrop-saturate-[1.15] transition-[opacity,translate,background-color,border-color] duration-1000 ease-out md:right-auto md:bottom-[clamp(2rem,7vh,4.5rem)] md:left-[max(48px,calc(50%-560px))] md:w-[300px] dark:border-primary/20 dark:bg-card/55",
-          overview ? "opacity-100" : "translate-y-4 opacity-0",
+          sceneReady ? "opacity-100" : "translate-y-4 opacity-0",
         )}
       >
         <div aria-live="polite">

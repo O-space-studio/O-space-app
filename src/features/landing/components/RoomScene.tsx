@@ -15,6 +15,7 @@ import { finish as lookUpFinish } from "../finishes";
 import {
   BRACKET_COLOR,
   COLORS,
+  FIXED_DOORS,
   FIXED_WALLS,
   FLOOR,
   H,
@@ -23,12 +24,14 @@ import {
   T,
   WALL_BUILD_UP,
   WALL_FINISHES,
+  doorOf,
   type PlanWall,
   type Stage,
 } from "../story";
 import { Box } from "./scene/Box";
 import { S, SUN, easeStep } from "./scene/common";
-import { Bed, Desk, FloorLamp, Sofa, Table } from "./scene/Furniture";
+import { Door } from "./scene/Door";
+import { Bed, Desk, FloorLamp, KidBed, Sofa, Table } from "./scene/Furniture";
 import { FiddleFig, OliveTree, SillPlant } from "./scene/Plants";
 import { Floor, Shell } from "./scene/Shell";
 import { DraftingMarks, Ground, LeafShadows } from "./scene/Surroundings";
@@ -116,9 +119,9 @@ function Flat({ stage: s, inside, layer, instant }: FlatProps) {
       />
       <Sofa common={common} x={s.sofa.x} y={s.sofa.y} />
       <Table common={common} x={s.dining.x} y={s.dining.y} />
-      <Bed common={common} x={466} y={34} w={104} d={126} h={24} />
-      <Bed common={common} x={466} y={236} w={104} d={126} h={24} />
-      <Bed
+      <Bed common={common} x={466} y={34} w={104} d={126} h={24} bedside />
+      <Bed common={common} x={466} y={236} w={104} d={126} h={24} bedside />
+      <KidBed
         common={common}
         x={s.kid.x}
         y={s.kid.y}
@@ -133,8 +136,8 @@ function Flat({ stage: s, inside, layer, instant }: FlatProps) {
       <OliveTree common={common} />
       <SillPlant common={common} />
 
-      {/* The O.space walls, capped with their track. The opened one steps
-          aside while its layers are shown. */}
+      {/* The O.space walls, with their tracks at ceiling and floor. The opened
+          one steps aside while its layers are shown. */}
       {walls.map((w, i) => (
         <Box
           key={i}
@@ -146,7 +149,12 @@ function Flat({ stage: s, inside, layer, instant }: FlatProps) {
           color={COLORS.finish}
           finish={wallFinishes[i]}
           cap
+          base
         />
+      ))}
+      {/* Every gap in a wall is a doorway, so no wall ends in mid-air */}
+      {[...FIXED_DOORS, doorOf(s)].map((door, i) => (
+        <Door key={i} door={door} common={common} />
       ))}
 
       {/* Inside the opened wall: brackets top and bottom, then its layers */}
@@ -189,12 +197,23 @@ function Flat({ stage: s, inside, layer, instant }: FlatProps) {
   );
 }
 
+/** Full quality on capable devices; today's lighter settings on phones and slow machines. */
+type Quality = "high" | "low";
+
 /**
  * Soft, photographic light. A warm low sun comes through the north windows and
  * casts the only shadows (soft-edged, with the dappled leaves); a gentle fill
  * from the viewer's side and the sky keep the near faces from going dark.
  */
-function Lights({ inside, instant }: { inside: boolean; instant: boolean }) {
+function Lights({
+  inside,
+  instant,
+  quality,
+}: {
+  inside: boolean;
+  instant: boolean;
+  quality: Quality;
+}) {
   const sky = useRef<THREE.HemisphereLight>(null);
   const fill = useRef<THREE.DirectionalLight>(null);
   const sun = useRef<THREE.DirectionalLight>(null);
@@ -212,6 +231,7 @@ function Lights({ inside, instant }: { inside: boolean; instant: boolean }) {
     to(spot.current, 0, 9);
   });
 
+  const shadowSize = quality === "high" ? 4096 : 2048;
   return (
     <>
       <hemisphereLight ref={sky} args={["#fffaf4", "#e6dccd", 1.05]} />
@@ -221,16 +241,18 @@ function Lights({ inside, instant }: { inside: boolean; instant: boolean }) {
         intensity={0.9}
         color="#fff6ec"
       />
+      {/* Re-made when the quality changes, so the shadow map is resized */}
       <directionalLight
+        key={quality}
         ref={sun}
         position={SUN.toArray()}
-        intensity={2.6}
+        intensity={2.3}
         color="#fff0de"
         castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-bias={-0.0005}
-        shadow-normalBias={0.02}
-        shadow-radius={9}
+        shadow-mapSize={[shadowSize, shadowSize]}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.015}
+        shadow-radius={quality === "high" ? 6 : 9}
         shadow-intensity={0.75}
         shadow-camera-left={-7}
         shadow-camera-right={7}
@@ -258,18 +280,19 @@ function Lights({ inside, instant }: { inside: boolean; instant: boolean }) {
 /**
  * Ambient occlusion: the soft darkening where surfaces meet (corners, under
  * the sofa, along the base of each wall) that makes a model read as real.
- * Lighter on slower devices.
+ * Full resolution on capable devices, half on slower ones.
  */
-function Effects({ quality }: { quality: "high" | "low" }) {
+function Effects({ quality }: { quality: Quality }) {
+  const high = quality === "high";
   return (
-    <EffectComposer multisampling={quality === "high" ? 4 : 0}>
+    <EffectComposer multisampling={high ? 4 : 0}>
       <N8AO
         aoRadius={0.32}
         distanceFalloff={0.6}
-        intensity={quality === "high" ? 2.4 : 1.8}
+        intensity={high ? 2.4 : 1.8}
         color="#3c2a20"
-        halfRes
-        quality={quality === "high" ? "medium" : "performance"}
+        halfRes={!high}
+        quality={high ? "medium" : "performance"}
       />
     </EffectComposer>
   );
@@ -277,28 +300,36 @@ function Effects({ quality }: { quality: "high" | "low" }) {
 
 const ROOM_CENTRE = new THREE.Vector3(0, 0.15, 0.1);
 
-/**
- * The opening shot: at eye level (about 1.6 m), just outside the open front of
- * the flat, looking in across the living room as if at a stage set.
- */
-const EYE = new THREE.Vector3(0.3, 0.8, 3.7);
-const EYE_LOOK = new THREE.Vector3(-0.85, 0.46, -0.5);
-/** How far the opening shot creeps forward, in scene units per second. */
-const DOLLY = 0.018;
-/** A longer lens than eye level usually gets, for a calmer, photographic look. */
-const INTRO_FOV = 30;
+export type View = "overview" | "inside";
 
-export type View = "intro" | "overview" | "inside";
+/** Overview and close-up camera distances, before fitting to the screen. */
+const OVERVIEW_R = 21.5;
+const INSIDE_R = 17;
 
-interface Pose {
-  fov: number;
-  /** Fraction of the screen height to push the picture down, below the headline. */
-  shift: number;
+/** Where the camera looks from, for a view and screen shape. */
+function cameraGoal(
+  goal: THREE.Vector3,
+  inside: boolean,
+  aspect: number,
+  sway: number,
+  pullBack = 1,
+) {
+  // Pull back on narrow screens so the whole flat fits.
+  const fit = Math.max(1, 1.5 / aspect);
+  const target = inside ? OPENED_CENTRE : ROOM_CENTRE;
+  const azimuth = THREE.MathUtils.degToRad(inside ? 28 : 38) + sway;
+  const polar = THREE.MathUtils.degToRad(inside ? 60 : 54);
+  const r = (inside ? INSIDE_R : OVERVIEW_R) * fit * pullBack;
+  return goal.set(
+    target.x + r * Math.sin(polar) * Math.sin(azimuth),
+    target.y + r * Math.cos(polar),
+    target.z + r * Math.sin(polar) * Math.cos(azimuth),
+  );
 }
 
 /**
- * Moves between the eye-level opening shot, the overview of the flat and a
- * close look at the opened wall. The rise from eye level is the slowest move.
+ * Eases between the overview of the flat and a close look at the opened wall,
+ * with a slow drift. On load it settles in from a little further out.
  */
 function CameraRig({
   view,
@@ -309,69 +340,31 @@ function CameraRig({
   drift: boolean;
   instant: boolean;
 }) {
-  const look = useRef((view === "intro" ? EYE_LOOK : ROOM_CENTRE).clone());
-  const pose = useRef<Pose>({
-    fov: view === "intro" ? INTRO_FOV : 22,
-    shift: 0,
-  });
+  const look = useRef(ROOM_CENTRE.clone());
   const goal = useMemo(() => new THREE.Vector3(), []);
-  const forward = useMemo(() => new THREE.Vector3(), []);
   const sway = useRef(0);
-  const introStart = useRef<number | null>(null);
+  const shift = useRef(0);
 
   useFrame((state, dt) => {
     const { camera, size, clock } = state;
     if (!(camera instanceof THREE.PerspectiveCamera)) return;
     const aspect = size.width / size.height;
-    const rate = view === "overview" && pose.current.fov > 24 ? 0.9 : 1.4;
-    const k = instant ? 1 : 1 - Math.exp(-dt * rate);
-
-    let target: THREE.Vector3;
-    let fov: number;
-    let shift: number;
-    if (view === "intro") {
-      introStart.current ??= clock.elapsedTime;
-      const t = clock.elapsedTime - introStart.current;
-      forward.subVectors(EYE_LOOK, EYE).setY(0).normalize();
-      // On tall screens, step into the room so the low front edge does not fill the frame.
-      const stepIn = aspect < 1 ? 1.5 : 0;
-      goal.copy(EYE).addScaledVector(forward, stepIn + Math.min(t, 10) * DOLLY);
-      target = EYE_LOOK;
-      // Widen the lens on tall screens so the corner still fits.
-      fov = THREE.MathUtils.clamp(INTRO_FOV * (1.35 / aspect), INTRO_FOV, 55);
-      shift = 0;
-    } else {
-      // Pull back on narrow screens so the whole flat fits.
-      const fit = Math.max(1, 1.5 / aspect);
-      sway.current +=
-        ((drift ? Math.sin(clock.elapsedTime * 0.09) * 0.07 : 0) -
-          sway.current) *
-        k;
-      const inside = view === "inside";
-      target = inside ? OPENED_CENTRE : ROOM_CENTRE;
-      const azimuth = THREE.MathUtils.degToRad(inside ? 28 : 38) + sway.current;
-      const polar = THREE.MathUtils.degToRad(inside ? 60 : 56);
-      const r = (inside ? 17 : 21.5) * fit;
-      goal.set(
-        target.x + r * Math.sin(polar) * Math.sin(azimuth),
-        target.y + r * Math.cos(polar),
-        target.z + r * Math.sin(polar) * Math.cos(azimuth),
-      );
-      fov = 22;
-      shift = aspect > 1 ? 0.11 : 0.06;
-    }
-
+    const k = easeStep(dt, instant, 1.1);
+    sway.current +=
+      ((drift ? Math.sin(clock.elapsedTime * 0.09) * 0.07 : 0) - sway.current) *
+      k;
+    const inside = view === "inside";
+    cameraGoal(goal, inside, aspect, sway.current);
     camera.position.lerp(goal, k);
-    look.current.lerp(target, k);
+    look.current.lerp(inside ? OPENED_CENTRE : ROOM_CENTRE, k);
     camera.lookAt(look.current);
-    pose.current.fov += (fov - pose.current.fov) * k;
-    pose.current.shift += (shift - pose.current.shift) * k;
-    camera.fov = pose.current.fov;
+    // Nudge the picture down, below the headline.
+    shift.current += ((aspect > 1 ? 0.11 : 0.06) - shift.current) * k;
     camera.setViewOffset(
       size.width,
       size.height,
       0,
-      -pose.current.shift * size.height,
+      -shift.current * size.height,
       size.width,
       size.height,
     );
@@ -390,18 +383,29 @@ export interface RoomSceneProps {
   onReady?: () => void;
 }
 
+/** Phones, narrow windows and machines with few cores start at the lighter setting. */
+function startingQuality(): Quality {
+  const cores = navigator.hardwareConcurrency ?? 8;
+  return window.innerWidth < 768 || cores <= 4 ? "low" : "high";
+}
+
 /** The landing page's 3D flat. Loaded on the client only, after the headline. */
 export default function RoomScene(props: RoomSceneProps) {
   const { view, step, layer, drift, instant, onReady } = props;
   const inside = view === "inside";
   const stage = useChoreography(step, instant);
+  // Start a quarter further out and settle in, unless motion is reduced.
   const [start] = useState(() =>
-    view === "intro"
-      ? { fov: INTRO_FOV, position: EYE.toArray() }
-      : { fov: 22, position: [12.5, 13, 17] as [number, number, number] },
+    cameraGoal(
+      new THREE.Vector3(),
+      false,
+      window.innerWidth / window.innerHeight,
+      0,
+      instant ? 1 : 1.25,
+    ).toArray(),
   );
-  // Start at full quality; step down if the device can't keep up.
-  const [quality, setQuality] = useState<"high" | "low">("high");
+  // Step down if the device can't keep up.
+  const [quality, setQuality] = useState<Quality>(startingQuality);
   const shared = useMemo(
     () => ({ instant, dim: inside ? 0.82 : 0 }),
     [instant, inside],
@@ -410,8 +414,8 @@ export default function RoomScene(props: RoomSceneProps) {
   return (
     <Canvas
       shadows="percentage"
-      dpr={quality === "high" ? [1, 1.5] : 1}
-      camera={{ fov: start.fov, near: 0.05, far: 80, position: start.position }}
+      dpr={quality === "high" ? [1, 2] : 1}
+      camera={{ fov: 22, near: 0.1, far: 80, position: start }}
       gl={{
         antialias: false,
         alpha: true,
@@ -424,7 +428,7 @@ export default function RoomScene(props: RoomSceneProps) {
       }}
     >
       <PerformanceMonitor onDecline={() => setQuality("low")} />
-      <Lights inside={inside} instant={instant} />
+      <Lights inside={inside} instant={instant} quality={quality} />
       <Environment resolution={128} frames={1} environmentIntensity={0.45}>
         <Lightformer
           intensity={1.4}
@@ -441,7 +445,7 @@ export default function RoomScene(props: RoomSceneProps) {
         />
       </Environment>
       <Ground {...shared} />
-      <DraftingMarks show={view === "overview"} instant={instant} />
+      <DraftingMarks show={!inside} instant={instant} />
       <LeafShadows sway={drift} />
       <Suspense fallback={null}>
         <Floor {...shared} />

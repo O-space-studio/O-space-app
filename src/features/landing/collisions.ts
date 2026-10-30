@@ -1,9 +1,12 @@
 import {
   DECOR,
+  FIXED_DOORS,
   FIXED_WALLS,
   FLOOR,
   STAGES,
   T,
+  doorOf,
+  type Doorway,
   type PlanWall,
   type Stage,
 } from "./story";
@@ -56,17 +59,48 @@ export function footprints(stage: Stage): Footprint[] {
     out.push({ name, kind: "object", x, y, w, d });
   object("rug", stage.rug.x, stage.rug.y, 150, 92);
   object("sofa", stage.sofa.x, stage.sofa.y, 150, 54);
-  object("table", stage.dining.x, stage.dining.y, 84, 60);
+  // The table with a chair pulled up on each long side.
+  object("dining set", stage.dining.x, stage.dining.y - 18, 84, 96);
   object("bed 1", 466, 34, 104, 126);
+  object("bedside 1", 440, 36, 22, 22);
   object("bed 2", 466, 236, 104, 126);
+  object("bedside 2", 440, 238, 22, 22);
   if (stage.kid.up) {
     object("kid's bed", stage.kid.x, stage.kid.y, stage.kid.w, stage.kid.d);
   }
-  if (stage.desk) object("desk", 18, 16, 104, 42);
+  if (stage.desk) {
+    object("desk", 18, 16, 104, 42);
+    object("desk chair", 60, 60, 22, 22);
+  }
   out.push(around("lamp", DECOR.lamp, 12));
   out.push(around("fig", DECOR.fig, 14));
   out.push(around("olive", DECOR.olive, 16));
+  // Keep each door's swing clear.
+  const doors = [...FIXED_DOORS, doorOf(stage)].filter((d) => d.up);
+  doors.forEach((door, i) => out.push(swing(`door ${i + 1}`, door)));
   return out;
+}
+
+/** The square a door leaf sweeps as it opens, on its swing side. */
+function swing(name: string, door: Doorway): Footprint {
+  const behind = door.swing < 0;
+  return door.vertical
+    ? {
+        name,
+        kind: "object",
+        x: behind ? door.x - door.w : door.x + T,
+        y: door.y,
+        w: door.w,
+        d: door.w,
+      }
+    : {
+        name,
+        kind: "object",
+        x: door.x,
+        y: behind ? door.y - door.w : door.y + T,
+        w: door.w,
+        d: door.w,
+      };
 }
 
 function overlap(a: Footprint, b: Footprint) {
