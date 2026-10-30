@@ -61,7 +61,7 @@ interface Placed {
   y: number;
 }
 
-interface Stage {
+export interface Stage {
   n1: PlanWall;
   n2: PlanWall;
   sofa: Placed;
@@ -110,7 +110,8 @@ export const STAGES: Stage[] = [
   },
   {
     n1: { x: 233, y: 0, len: 210, vertical: true, up: true },
-    n2: { x: 274, y: 210, len: 113, vertical: false, up: true },
+    // Stops at the face of the second fixed wall (x 373), not inside it.
+    n2: { x: 274, y: 210, len: 99, vertical: false, up: true },
     sofa: { x: 50, y: 318 },
     rug: { x: 50, y: 206 },
     dining: { x: 80, y: 80 },

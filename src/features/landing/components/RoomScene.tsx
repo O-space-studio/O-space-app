@@ -8,8 +8,9 @@ import {
 } from "@react-three/drei";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { EffectComposer, N8AO } from "@react-three/postprocessing";
-import { Suspense, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { checkStages, choreograph } from "../collisions";
 import { finish as lookUpFinish } from "../finishes";
 import {
   BRACKET_COLOR,
@@ -23,6 +24,7 @@ import {
   WALL_BUILD_UP,
   WALL_FINISHES,
   type PlanWall,
+  type Stage,
 } from "../story";
 import { Box } from "./scene/Box";
 import { S, SUN, easeStep } from "./scene/common";
@@ -49,15 +51,46 @@ const wallFinishes = [
   WALL_FINISHES.n2,
 ].map(lookUpFinish);
 
+// Flag any stage where things clip, while developing. Never runs in production.
+if (process.env.NODE_ENV !== "production") {
+  const clashes = checkStages();
+  if (clashes.length > 0) {
+    console.warn(`Landing flat: things overlap.\n${clashes.join("\n")}`);
+  }
+}
+
+/**
+ * The arrangement on screen. When the stage changes, it steps through the
+ * moves from `choreograph`, so walls are lifted out of the way instead of
+ * passing through furniture. Reduced motion jumps straight to the new stage.
+ */
+function useChoreography(step: number, instant: boolean): Stage {
+  const [shown, setShown] = useState<Stage>(() => STAGES[step]);
+  const current = useRef<Stage>(STAGES[step]);
+  useEffect(() => {
+    const target = STAGES[step];
+    const frames = instant
+      ? [{ stage: target, delay: 0 }]
+      : choreograph(current.current, target);
+    const timers = frames.map((frame) =>
+      setTimeout(() => {
+        current.current = frame.stage;
+        setShown(frame.stage);
+      }, frame.delay),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [step, instant]);
+  return shown;
+}
+
 interface FlatProps {
-  step: number;
+  stage: Stage;
   inside: boolean;
   layer: number;
   instant: boolean;
 }
 
-function Flat({ step, inside, layer, instant }: FlatProps) {
-  const s = STAGES[step];
+function Flat({ stage: s, inside, layer, instant }: FlatProps) {
   const common = { instant, dim: inside ? 0.82 : 0 };
 
   const walls = [...FIXED_WALLS, s.n1, s.n2];
@@ -361,6 +394,7 @@ export interface RoomSceneProps {
 export default function RoomScene(props: RoomSceneProps) {
   const { view, step, layer, drift, instant, onReady } = props;
   const inside = view === "inside";
+  const stage = useChoreography(step, instant);
   const [start] = useState(() =>
     view === "intro"
       ? { fov: INTRO_FOV, position: EYE.toArray() }
@@ -411,7 +445,7 @@ export default function RoomScene(props: RoomSceneProps) {
       <LeafShadows sway={drift} />
       <Suspense fallback={null}>
         <Floor {...shared} />
-        <Flat step={step} inside={inside} layer={layer} instant={instant} />
+        <Flat stage={stage} inside={inside} layer={layer} instant={instant} />
       </Suspense>
       <ContactShadows
         position={[0, -0.145, 0]}
