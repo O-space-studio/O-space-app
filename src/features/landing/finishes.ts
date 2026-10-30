@@ -1,6 +1,5 @@
 import catalogue from "@/lib/materials.json";
 import feltNormal from "@/lib/textures/ACOUSTIC-FELT-05_normal.jpg";
-import slatMap from "@/lib/textures/SLAT-03_albedo.jpg";
 import slatNormal from "@/lib/textures/SLAT-03_normal.jpg";
 import stoneNormal from "@/lib/textures/STONE-SARDIN-YELLOW_normal.jpg";
 
@@ -12,21 +11,21 @@ export interface Finish {
   roughness: number;
   metalness: number;
   normalScale: number;
-  /** Texture URLs and the real-world size of one tile, for textured finishes. */
-  map?: string;
+  /** Surface relief and the real-world size of one tile, for textured finishes. */
   normalMap?: string;
   repeatMeters?: number;
 }
 
 /**
  * Textures have to be imported to be served, so only the finishes the landing
- * page uses are listed here. Felt and stone use just their surface relief over
- * the catalogue colour: their photographs read blotchy at this size.
+ * page uses are listed here. The scene is drawn as a model: each finish shows
+ * its catalogue colour with its texture only as faint relief, because the
+ * catalogue's photos are too small to look real up close.
  */
-const TEXTURES: Record<string, { map?: string; normalMap: string }> = {
-  "SLAT-03": { map: slatMap.src, normalMap: slatNormal.src },
-  "ACOUSTIC-FELT-05": { normalMap: feltNormal.src },
-  "STONE-SARDIN-YELLOW": { normalMap: stoneNormal.src },
+const RELIEF: Record<string, string> = {
+  "SLAT-03": slatNormal.src,
+  "ACOUSTIC-FELT-05": feltNormal.src,
+  "STONE-SARDIN-YELLOW": stoneNormal.src,
 };
 
 interface SeriesLook {
@@ -42,7 +41,7 @@ export function finish(id: string): Finish {
   const series = (catalogue.series as Record<string, SeriesLook>)[
     material.series
   ];
-  const textures = TEXTURES[id];
+  const normalMap = RELIEF[id];
   return {
     id,
     name: material.name,
@@ -50,8 +49,8 @@ export function finish(id: string): Finish {
     roughness: series?.roughness ?? 0.8,
     metalness: series?.metalness ?? 0,
     normalScale: series?.normalScale ?? 0.5,
-    ...(textures && {
-      ...textures,
+    ...(normalMap && {
+      normalMap,
       repeatMeters:
         "repeatMeters" in material ? material.repeatMeters : undefined,
     }),

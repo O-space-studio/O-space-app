@@ -110,6 +110,20 @@ export function LandingPage() {
         className="pointer-events-none absolute inset-0 -z-10 opacity-0 transition-opacity duration-[1400ms] dark:opacity-100"
         style={{ backgroundImage: NIGHT_LIGHT }}
       />
+      {/* Faint drafting columns, as on a sheet of plan paper, fading out
+          around the model so they only frame it. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10 [--column:rgba(72,44,37,0.07)] dark:[--column:rgba(210,188,164,0.06)]"
+        style={{
+          backgroundImage:
+            "linear-gradient(to right, var(--column) 1px, transparent 1px)",
+          backgroundSize: "calc(100% / 12) 100%",
+          backgroundPosition: "calc(100% / 24) 0",
+          maskImage:
+            "radial-gradient(ellipse 42% 46% at 50% 62%, transparent 55%, black 100%)",
+        }}
+      />
 
       <div
         role="img"

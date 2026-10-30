@@ -163,10 +163,46 @@ export const WALL_BUILD_UP: {
 ];
 export const BRACKET_COLOR = "#b8b0a4";
 
+/**
+ * Window openings in the outer walls, as spans along each wall, with the sill
+ * and head heights shared by all of them. The north wall runs along x at the
+ * top of the plan, the west wall along y on the left.
+ */
+export const WINDOWS = {
+  north: [
+    { from: 60, to: 175 },
+    { from: 440, to: 560 },
+  ],
+  west: [{ from: 225, to: 320 }],
+};
+export const SILL = 28;
+export const HEAD = 108;
+
+/** Where the plants and the floor lamp stand: corners no wall ever moves into. */
+export const DECOR = {
+  fig: { x: 26, y: 374 },
+  olive: { x: 584, y: 380 },
+  /** On the sill of the first north window. */
+  sillPlant: { x: 118, y: -7 },
+  lamp: { x: 24, y: 296 },
+};
+
 /** Scene colours, from the mockup. */
 export const COLORS = {
   finish: "#c4a284",
-  shell: "#f2ede5",
+  shell: "#efe9e0",
+  /** Slim brushed-metal track along the top of each O.space wall. */
+  cap: "#bdb6ac",
+  /** Window frames: a dark bronze. */
+  frame: "#6b5a4c",
+  /** The paper the model stands on. */
+  paper: "#ece4d6",
+  pot: "#b98a6a",
+  stonePot: "#d8d1c6",
+  leaf: "#6f7a4a",
+  leafLight: "#8f9a6a",
+  olive: "#9aa27a",
+  bark: "#7d6a58",
   base: "#e4dbcd",
   rug: "#ebe2d4",
   sofa: "#ddd0bd",
@@ -177,6 +213,8 @@ export const COLORS = {
   bed: "#f6f2ea",
   pillow: "#fbf8f3",
   throw: "#d8c3a6",
+  /** Colour of shadows on the page around the model. */
+  shadow: "#4a3226",
   desk: "#d6c4ac",
   /** What the rest of the flat fades towards while a wall is opened. */
   night: "#2b2a28",
