@@ -37,10 +37,11 @@ export function ToolPalette({
   onTool: (tool: Tool) => void;
 }) {
   return (
-    <ToggleGroup<Tool>
+    <ToggleGroup
       orientation="vertical"
       value={[tool]}
-      onValueChange={(v) => v[0] && onTool(v[0])}
+      // Every item's value comes from TOOLS, so it's always a Tool.
+      onValueChange={(v) => v[0] && onTool(v[0] as Tool)}
       aria-label="Tools"
       className="absolute top-3 left-3 gap-1.5 rounded-xl bg-background/90 p-1.5 shadow-sm ring-1 ring-foreground/10 backdrop-blur"
     >
