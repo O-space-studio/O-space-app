@@ -186,3 +186,13 @@
   line-height: var(--text-h4--line-height);
   font-weight: 400;
 }
+
+/* The landing page's story progress: a line that fills over a stage's time. */
+@keyframes story-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
