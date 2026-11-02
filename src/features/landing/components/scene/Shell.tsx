@@ -2,8 +2,7 @@ import { useTexture } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
-import oakMap from "@/lib/textures/OAK-01_albedo.jpg";
-import oakNormal from "@/lib/textures/OAK-01_normal.jpg";
+import { textureUrl } from "../../finishes";
 import { COLORS, CUT, FLOOR, HEAD, SILL, T, WINDOWS } from "../../story";
 import { Box } from "./Box";
 import {
@@ -18,6 +17,7 @@ import {
 
 /** Repeat of the oak texture, from its 0.6 m tile in the catalogue. */
 const OAK_TILE = 0.46;
+const OAK = [textureUrl("OAK-01", "map"), textureUrl("OAK-01", "normalMap")];
 const FLOOR_COLOR = "#dcc8ab";
 /** Window frame bars: width and depth, in plan units. */
 const BAR = 2.5;
@@ -30,7 +30,7 @@ const TOP = Math.min(HEAD, CUT);
  * full colour, which reads too busy at this size.
  */
 export function Floor({ dim, instant }: Shared) {
-  const textures = useTexture([oakMap.src, oakNormal.src], (loaded) => {
+  const textures = useTexture(OAK, (loaded) => {
     for (const t of Array.isArray(loaded) ? loaded : [loaded]) {
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.repeat.set((FLOOR.w * S) / OAK_TILE, (FLOOR.d * S) / OAK_TILE);

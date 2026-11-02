@@ -1,7 +1,4 @@
 import catalogue from "@/lib/materials.json";
-import feltNormal from "@/lib/textures/ACOUSTIC-FELT-05_normal.jpg";
-import slatNormal from "@/lib/textures/SLAT-03_normal.jpg";
-import stoneNormal from "@/lib/textures/STONE-SARDIN-YELLOW_normal.jpg";
 
 /** A wall finish from the O.space catalogue, as the 3D scene needs it. */
 export interface Finish {
@@ -17,16 +14,11 @@ export interface Finish {
 }
 
 /**
- * Textures have to be imported to be served, so only the finishes the landing
- * page uses are listed here. The scene is drawn as a model: each finish shows
- * its catalogue colour with its texture only as faint relief, because the
- * catalogue's photos are too small to look real up close.
+ * The finishes that show their texture. The scene is drawn as a model: each
+ * finish shows its catalogue colour with its texture only as faint relief,
+ * because the catalogue's photos are too small to look real up close.
  */
-const RELIEF: Record<string, string> = {
-  "SLAT-03": slatNormal.src,
-  "ACOUSTIC-FELT-05": feltNormal.src,
-  "STONE-SARDIN-YELLOW": stoneNormal.src,
-};
+const RELIEF = new Set(["SLAT-03", "ACOUSTIC-FELT-05", "STONE-SARDIN-YELLOW"]);
 
 interface SeriesLook {
   roughness?: number;
@@ -34,14 +26,26 @@ interface SeriesLook {
   normalScale?: number;
 }
 
-/** Look up a finish by its catalogue id. Throws for an unknown id. */
-export function finish(id: string): Finish {
+function lookup(id: string) {
   const material = catalogue.materials.find((m) => m.id === id);
   if (!material) throw new Error(`Unknown finish "${id}"`);
+  return material;
+}
+
+/** URL of a catalogue texture, served from public/. Throws if the finish has none. */
+export function textureUrl(id: string, kind: "map" | "normalMap"): string {
+  const material = lookup(id);
+  if (!(kind in material)) throw new Error(`Finish "${id}" has no ${kind}`);
+  return `/${(material as Record<typeof kind, string>)[kind]}`;
+}
+
+/** Look up a finish by its catalogue id. Throws for an unknown id. */
+export function finish(id: string): Finish {
+  const material = lookup(id);
   const series = (catalogue.series as Record<string, SeriesLook>)[
     material.series
   ];
-  const normalMap = RELIEF[id];
+  const normalMap = RELIEF.has(id) ? textureUrl(id, "normalMap") : undefined;
   return {
     id,
     name: material.name,

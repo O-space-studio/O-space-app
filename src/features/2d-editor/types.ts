@@ -21,7 +21,7 @@ export interface Doc {
   nodes: Node[];
   walls: EditorWall[];
   openings: EditorOpening[];
-  /** Finishes, kept as loaded. The 2D editor never shows or edits them. */
+  /** Finishes. Only the 3D view shows and edits them. */
   surfaces: Surface[];
   underlay?: Underlay;
 }
