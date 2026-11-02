@@ -164,15 +164,17 @@ export function SelectionCard({
 
   if (opening) {
     const frozen = isLocked(phase, opening.origin);
-    const shown = scale ? toMetres(scale, opening.width) : opening.width;
+    // In mm once the scale is known, like the plan's own dimensions.
+    const shown = scale
+      ? String(Math.round(toMetres(scale, opening.width) * 1000))
+      : opening.width.toFixed(2);
     const commit = (text: string) => {
       const n = Number(text);
-      if (!Number.isFinite(n) || n <= 0 || n === Number(shown.toFixed(2)))
-        return;
+      if (!Number.isFinite(n) || n <= 0 || n === Number(shown)) return;
       dispatch({
         type: "set-opening-width",
         id: opening.id,
-        width: scale ? fromMetres(scale, n) : n,
+        width: scale ? fromMetres(scale, n / 1000) : n,
       });
     };
     return (
@@ -194,7 +196,7 @@ export function SelectionCard({
         <CardContent className="flex flex-col gap-2">
           <Field>
             <FieldLabel htmlFor="opening-width">
-              Width ({scale ? "m" : "units"})
+              Width ({scale ? "mm" : "units"})
             </FieldLabel>
             <Input
               // remounts when the width changes elsewhere (undo, another edit)
@@ -203,10 +205,15 @@ export function SelectionCard({
               type="number"
               inputMode="decimal"
               min="0"
-              step={scale ? "0.05" : "1"}
-              defaultValue={shown.toFixed(2)}
+              step={scale ? "50" : "1"}
+              defaultValue={shown}
               disabled={frozen}
-              onBlur={(e) => commit(e.target.value)}
+              onBlur={(e) => {
+                commit(e.target.value);
+                // A new width remounts the field; a refused or rounded-back
+                // one wouldn't, so show the stored width again.
+                e.target.value = shown;
+              }}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
           </Field>

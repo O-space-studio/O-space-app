@@ -145,9 +145,14 @@ export function snapPoint(
     corners?: boolean;
     /** Also snap to wall centrelines (default on). */
     centrelines?: boolean;
+    /**
+     * With `ortho`: a free end lands a whole number of `step`s from `from`,
+     * counted after its first `offset` units.
+     */
+    grid?: { step: number; offset: number };
   } = {},
 ): Snap {
-  const { from, ortho, faces, corners = true, centrelines = true } = opts;
+  const { from, ortho, faces, grid, corners = true, centrelines = true } = opts;
   let base = cursor;
   let axis: "h" | "v" | null = null;
   if (from && ortho) {
@@ -237,7 +242,14 @@ export function snapPoint(
     best = { point, kind: "wall", wallId: w.id };
     bestDist = d;
   }
-  return best ?? { point: base, kind: "none" };
+  if (best) return best;
+  if (grid && axis) {
+    const k = axis === "h" ? "x" : "y";
+    const along = Math.abs(base[k] - from![k]) - grid.offset;
+    const snapped = grid.offset + Math.round(along / grid.step) * grid.step;
+    base = { ...base, [k]: from![k] + Math.sign(base[k] - from![k]) * snapped };
+  }
+  return { point: base, kind: "none" };
 }
 
 // ---------------------------------------------------------------- hit tests
@@ -341,11 +353,14 @@ export function wallsOverlap(a1: Vec, a2: Vec, b1: Vec, b2: Vec) {
   return hi - lo > 0.5;
 }
 
+/** Width of one door or glass panel, in mm. Openings on user walls come in whole panels. */
+export const OPENING_PANEL_MM = 900;
+
 /** Standard sizes, converted to drawing units when the scale is known. */
 export function defaultOpeningWidth(
   type: "door" | "window",
   scale: Scale | null,
 ) {
-  const metres = type === "door" ? 0.9 : 1.2;
+  const metres = OPENING_PANEL_MM / 1000;
   return scale ? fromMetres(scale, metres) : type === "door" ? 50 : 80;
 }

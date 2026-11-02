@@ -18,12 +18,13 @@ export function LengthBox({
   const [error, setError] = useState<string | null>(null);
 
   const place = () => {
-    const metres = Number(text);
-    if (!text.trim() || !Number.isFinite(metres) || metres <= 0) {
-      setError("Enter a length in metres, like 2.4");
+    // Typed in mm, like the plan's dimensions; placed in metres.
+    const mm = Number(text);
+    if (!text.trim() || !Number.isFinite(mm) || mm <= 0) {
+      setError("Enter a length in mm, like 2400");
       return;
     }
-    const problem = onPlace(metres);
+    const problem = onPlace(mm / 1000);
     setError(problem);
     if (!problem) setText("");
   };
@@ -32,14 +33,14 @@ export function LengthBox({
     <Card className="w-64 gap-2 py-3 shadow-sm">
       <CardContent>
         <Field>
-          <FieldLabel htmlFor="wall-length">Wall length (m)</FieldLabel>
+          <FieldLabel htmlFor="wall-length">Wall length (mm)</FieldLabel>
           <Input
             ref={inputRef}
             id="wall-length"
             type="number"
             inputMode="decimal"
             min="0"
-            step="0.01"
+            step="50"
             value={text}
             aria-invalid={!!error}
             onChange={(e) => {
@@ -53,7 +54,7 @@ export function LengthBox({
           />
           <FieldDescription className={error ? "text-destructive" : undefined}>
             {error ??
-              "Measured from the wall surface it starts on, in the direction you are pointing. Press Enter to place."}
+              "Measured from where the wall starts (or the face of a building wall it starts on), in the direction you are pointing. Press Enter to place."}
           </FieldDescription>
         </Field>
       </CardContent>

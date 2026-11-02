@@ -1,12 +1,15 @@
 """Vectorise a floor plan image into a FloorplanDraft (src/lib/schema/draft.ts) for the 2D editor.
 
-    pip install opencv-python-headless numpy rapidocr onnxruntime
-    python src/features/plan-vectorizer/vectorize.py --image PLAN.png --out DRAFT.json
+    uv venv .venv && uv pip install --python .venv/bin/python opencv-python-headless numpy rapidocr onnxruntime
+    .venv/bin/python src/features/plan-vectorizer/vectorize.py --image PLAN.png --out DRAFT.json
 
 vectorises one image (the editor's upload, via POST /api/plans/vectorize) and writes the draft, with the
 image as its underlay. Coordinates are source-image pixels.
 
-    python src/features/plan-vectorizer/vectorize.py [--debug DIR]
+The API route runs whichever Python PLAN_VECTORIZER_PYTHON names (set it to .venv/bin/python in
+.env.local); a Python without rapidocr silently returns every plan unscaled.
+
+    .venv/bin/python src/features/plan-vectorizer/vectorize.py [--debug DIR]
 
 checks every plan in src/lib/plans against EXPECT (style, doors, draft validity). --debug also writes one
 overlay PNG per plan: solid walls red, windows blue, doors green (thick = doorway, thin = leaf as drawn),
@@ -252,6 +255,27 @@ def polygons(mask):
     return [dict(outer=simp[i], holes=[simp[j] for j in range(len(cs)) if hier[0][j][3] == i]) for i in range(len(cs)) if hier[0][i][3] < 0]
 
 
+def kind_changes(kinds, x, a0, a1, t):
+    """Where a run's wall kind changes for good, as coordinates between a0 and a1. kinds[j] is the kind in column
+    x + j (0 = none). Stretches shorter than 2t are where a crossing wall's pixels sit, not a change of kind."""
+    runs = []  # [kind, first column, last column] of each stretch of one kind, gaps (0) absorbed
+    for j, k in enumerate(kinds):
+        if not k:
+            continue
+        if runs and runs[-1][0] == k:
+            runs[-1][2] = j
+        else:
+            runs.append([int(k), j, j])
+    runs = [r for r in runs if r[2] - r[1] + 1 >= 2 * t] or runs
+    merged = [runs[0]]
+    for r in runs[1:]:
+        if r[0] == merged[-1][0]:
+            merged[-1][2] = r[2]
+        else:
+            merged.append(r)
+    return [float(x + r[1]) for r in merged[1:] if a0 < x + r[1] < a1]
+
+
 def to_draft(labels, t, plan, note):
     """Centreline walls between shared nodes, with the doors and windows as openings on them. labels: wall kind per pixel."""
     m = (labels > 0).astype(np.uint8)  # bridge each opening so its wall runs straight through it
@@ -268,8 +292,9 @@ def to_draft(labels, t, plan, note):
         far = [labels[min(max(cy + uy * s, 0), H - 1), min(max(cx + ux * s, 0), W - 1)] > 0 for s in range(int(1.5 * t))]
         if plan["style"] == "simplified" or np.mean(far) >= 0.6:
             cv2.line(m, d["hinge"], d["closed"], 1, max(int(t), 1))
-    # [axis, c, a0, a1, thickness, label]: axis 0 runs east-west along y = c from x = a0 to a1; axis 1 is north-south,
-    # stored transposed. Every coordinate is a multiple of 0.5, so the arithmetic below stays exact.
+    # [axis, c, a0, a1, thickness, x, kinds]: axis 0 runs east-west along y = c from x = a0 to a1; axis 1 is north-south,
+    # stored transposed. kinds[j] is the wall kind drawn in pixel column x + j (0 where a bridge crosses an opening).
+    # Every coordinate is a multiple of 0.5, so the arithmetic below stays exact.
     segs = []
     for axis, mm, ll in ((0, m, labels), (1, m.T.copy(), labels.T.copy())):
         runs = cv2.morphologyEx(mm, cv2.MORPH_OPEN, np.ones((1, max(int(2 * t), 3)), np.uint8))
@@ -284,8 +309,10 @@ def to_draft(labels, t, plan, note):
             if w < 1.5 * th:  # a column or blob, not a wall
                 continue
             mid = (comp * np.arange(y, y + h)[:, None]).sum(0)[cnt > 0] / cnt[cnt > 0]
-            label = int(np.bincount(ll[y : y + h, x : x + w][comp]).argmax())
-            segs.append([axis, round(2 * float(np.median(mid)) + 1) / 2, float(x), float(x + w), round(th, 1), label])
+            # one straight run can be several kinds of wall end to end, e.g. a solid wall carrying on as a double line
+            kinds = np.where(comp, ll[y : y + h, x : x + w], 0)
+            kinds = np.array([np.bincount(k[k > 0]).argmax() if k.any() else 0 for k in kinds.T])
+            segs.append([axis, round(2 * float(np.median(mid)) + 1) / 2, float(x), float(x + w), round(th, 1), x, kinds])
     # walls meet on centrelines: pull each end that stops at (or runs into) a crossing wall onto its centreline
     for a in segs:
         for e in (2, 3):
@@ -297,11 +324,16 @@ def to_draft(labels, t, plan, note):
     def node(x, y):
         return nodes.setdefault((x, y), dict(id=f"n{len(nodes) + 1}", x=x, y=y))["id"]
 
-    for axis, c, a0, a1, th, label in segs:
-        cuts = sorted({a0, a1, *(b[1] for b in segs if b[0] != axis and a0 < b[1] < a1 and b[2] <= c <= b[3])})
+    for axis, c, a0, a1, th, x, kinds in segs:
+        crossings = [b[1] for b in segs if b[0] != axis and a0 < b[1] < a1 and b[2] <= c <= b[3]]
+        # a kind usually changes where another wall meets this one: cut there, not a few pixels off it
+        changes = [k for k in kind_changes(kinds, x, a0, a1, t) if all(abs(k - q) > t for q in (a0, a1, *crossings))]
+        cuts = sorted({a0, a1, *changes, *crossings})
         pt = (lambda a: (a, c)) if axis == 0 else (lambda a: (c, a))
         for p, q in zip(cuts, cuts[1:]):
             if q - p >= 1:
+                k = kinds[max(int(p) - x, 0) : max(int(np.ceil(q)) - x, 1)]
+                label = int(np.bincount(k[k > 0]).argmax()) if k.any() else int(np.bincount(kinds[kinds > 0]).argmax())
                 walls.append({"id": f"w{len(walls) + 1}", "from": node(*pt(p)), "to": node(*pt(q)), "thickness": th, "kind": KINDS[label], "axis": axis, "c": c, "a0": p, "a1": q})
     openings, missed = [], []
 
@@ -438,6 +470,15 @@ if __name__ == "__main__":
             assert scale and abs(scale / want["scale"] - 1) < 0.01, f"{name}: scale {scale}, expected {want['scale']}"
             assert len(plan["windows"]) == want["windows"], f"{name}: expected {want['windows']} windows"
             assert all(kinds[k] == n for k, n in want["kinds"].items()), f"{name}: expected walls {want['kinds']}"
+            # every wall is structural exactly when its centreline runs through solid black (counts alone can't
+            # see one wall read wrong each way)
+            solid, _ = wall_mask(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY))
+            nodes = {n["id"]: n for n in draft["nodes"]}
+            for w in draft["walls"]:
+                a, b = nodes[w["from"]], nodes[w["to"]]
+                ts = np.linspace(0, 1, 50)
+                share = solid[(a["y"] + ts * (b["y"] - a["y"])).round().astype(int), (a["x"] + ts * (b["x"] - a["x"])).round().astype(int)].mean()
+                assert (w["kind"] == "structural") == (share >= 0.5), f"{name}: {w['id']} is {w['kind']} but {share:.0%} solid"
         else:
             assert plan["walls"] and plan["windows"], name
             assert len(plan["doors"]) == DOORS[name], f"{name}: expected {DOORS[name]} doors"
