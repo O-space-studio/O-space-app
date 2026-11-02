@@ -112,6 +112,8 @@ export function WallShape({
   const { a, b, u, length } = geo;
   // Walls must run north–south or east–west; a reader's crooked one shows red.
   const tone = isAxisAligned(a, b) ? toneOf(phase, wall) : "low";
+  // As on HDB plans: structural walls solid, the others in outline.
+  const hollow = wall.kind === "non-structural" || wall.kind === "gable-end";
   const half = wall.thickness / 2;
   const left = leftNormal(u);
   const across = (d: number, sign: 1 | -1) => ({
@@ -120,7 +122,8 @@ export function WallShape({
   });
 
   // Each solid stretch keeps the mitred corners at the wall's own ends.
-  const pieces = solidSpans(doc, wall, length).map(([s0, s1]) => {
+  const spans = solidSpans(doc, wall, length);
+  const pieces = spans.map(([s0, s1]) => {
     const atStart = s0 < EPS;
     const atEnd = s1 > length - EPS;
     return [
@@ -139,11 +142,24 @@ export function WallShape({
         <polygon
           key={i}
           points={piece.map(pt).join(" ")}
-          strokeWidth={0.75 / k}
+          strokeWidth={(hollow ? 1.5 : 0.75) / k}
           strokeLinejoin="round"
-          className={`${FILL[tone]} ${STROKE[tone]}`}
+          className={`${hollow ? "fill-background" : FILL[tone]} ${STROKE[tone]}`}
         />
       ))}
+      {/* The gable end's inner pair of lines, drawn as one line down the middle. */}
+      {wall.kind === "gable-end" &&
+        spans.map(([s0, s1], i) => (
+          <line
+            key={i}
+            x1={a.x + u.x * s0}
+            y1={a.y + u.y * s0}
+            x2={a.x + u.x * s1}
+            y2={a.y + u.y * s1}
+            strokeWidth={1.5 / k}
+            className={STROKE[tone]}
+          />
+        ))}
       {highlight && (
         // Just the wall's own body, between its face corners, so it stops
         // flat at the surface of any wall it meets.

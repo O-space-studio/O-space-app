@@ -8,16 +8,23 @@ image as its underlay. Coordinates are source-image pixels.
 
     python src/features/plan-vectorizer/vectorize.py [--debug DIR]
 
-checks every PNG in src/lib/plans (door counts, draft validity). --debug also writes one overlay PNG per
-plan: wall outlines red, windows blue, doors green (thick = doorway, thin = leaf as drawn), measured
-dimension lines magenta, draft centreline walls and nodes yellow. Takes about a minute for the 13 plans.
-rapidocr is optional: without it every plan comes back unscaled and the user sets the scale by hand.
+checks every plan in src/lib/plans against EXPECT (style, doors, draft validity). --debug also writes one
+overlay PNG per plan: solid walls red, windows blue, doors green (thick = doorway, thin = leaf as drawn),
+measured dimension lines magenta, draft centrelines yellow (structural), cyan (non-structural) or magenta
+(gable end). Takes about a minute. rapidocr is optional: without it every plan comes back unscaled and
+the user sets the scale by hand.
 
-How the three classes are told apart in these plans:
+Two styles of plan are read. Simplified plans (the PNGs here) draw every wall solid black:
   wall    solid black, at least 3px thick
   window  two or more thin parallel lines that run from one wall end to another
   door    thin quarter-circle arc with a leaf, whose centre (the hinge) sits on a wall end and whose
           other radius crosses a gap in the wall
+Realistic HDB plans draw walls by type, and are recognised by their windows:
+  structural wall      solid black
+  non-structural wall  two parallel lines
+  gable end wall       two parallel lines with a narrower pair inside
+  window               three parallel lines (a box with a line along it) split into panes by dividers
+Doors are found the same way in both, which misses the dashed arcs and folding doors of realistic plans.
 
 Scale comes from dimension strings, when the plan has them: OCR finds numbers like "3000", "3000mm"
 or "3.0m", and each is paired with the thin line it labels, cut at the ticks either side of the text
@@ -64,6 +71,54 @@ def windows(thin, wall, t):
         if max(ys) - min(ys) >= 3:  # a lone line is furniture; lines a full wall apart are a doorway threshold
             out.append([x0, min(ys), x1, max(ys)])
     return out
+
+
+STRUCTURAL, NON_STRUCTURAL, GABLE = 1, 2, 3  # wall labels; 1 is also every wall of a simplified plan
+KINDS = {STRUCTURAL: "structural", NON_STRUCTURAL: "non-structural", GABLE: "gable-end"}
+
+
+def bands(ink, t):
+    """Realistic-plan walls and windows drawn in parallel lines. Horizontal only; caller transposes.
+    Returns ([(label, x0, y0, x1, y1)], windows as [x0, y0, x1, y1]), boxes end-exclusive, windows inclusive."""
+    long = cv2.morphologyEx(ink, cv2.MORPH_OPEN, np.ones((1, int(2 * t)), np.uint8))  # long lines only, so no text
+    n, lab, st, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(long, cv2.MORPH_CLOSE, np.ones((int(0.6 * t) | 1, 1), np.uint8)))
+    walls, wins = [], []
+    for i in range(1, n):
+        x, y, w, h, _ = st[i]
+        if w < 2 * t:
+            continue
+        sub = long[y : y + h, x : x + w] * (lab[y : y + h, x : x + w] == i)
+        count = (np.diff(sub, axis=0, prepend=0) == 1).sum(0)  # lines crossing each column
+        divider = ink[y : y + h, x : x + w].mean(0) > 0.8  # columns inked across the whole band
+        # stretches of equal line count, left to right: [count, x0, y0, x1, y1, dividers]
+        runs, s = [], 0
+        for j in range(1, w + 1):
+            if j == w or count[j] != count[s]:
+                rows = np.flatnonzero(sub[:, s:j].any(1))
+                if count[s] >= 2 and j - s >= t / 2:
+                    d = divider[s:j].astype(int)
+                    runs.append([int(count[s]), x + s, y + rows[0], x + j, y + rows[-1] + 1, int((np.diff(d, prepend=0) == 1).sum())])
+                s = j
+        tall = lambda r: r[4] - r[2]
+        glazing = [r[0] >= 3 for r in runs]
+        for k in range(1, len(runs) - 1):  # a pane that lost a line between two glazed ones is thinner than them
+            if glazing[k - 1] and glazing[k + 1] and tall(runs[k]) <= 0.75 * min(tall(runs[k - 1]), tall(runs[k + 1])):
+                glazing[k] = True
+        k = 0
+        while k < len(runs):
+            e = k + 1
+            while e < len(runs) and glazing[k] and glazing[e] and runs[e][1] - runs[e - 1][3] <= 2:
+                e += 1
+            grp = runs[k:e]
+            if glazing[k] and sum(r[5] for r in grp) >= 2:
+                wins.append([int(v) for v in (grp[0][1], min(r[2] for r in grp), grp[-1][3] - 1, max(r[4] for r in grp) - 1)])
+            else:
+                for r in grp:
+                    gable = any(q[0] == 4 and abs(tall(q) - tall(r)) <= 2 for q in runs if abs(q[1] - r[3]) <= 2 or abs(r[1] - q[3]) <= 2 or q is r)
+                    if r[0] <= 4 and tall(r) <= 1.3 * t:  # thicker bundles are fittings, e.g. a drying rack
+                        walls.append((GABLE if gable and r[0] >= 3 else NON_STRUCTURAL, *r[1:5]))
+            k = e
+    return walls, wins
 
 
 def doors(thin, wall, t):
@@ -134,23 +189,32 @@ def dim_metres(text):
     return None if not m else int(m[1]) / 1000 if m[1] else float(m[2].replace(",", "."))
 
 
-def measure(thin, x0, y0, x1, y1):
+def measure(thin, dark, x0, y0, x1, y1):
     """The dimension line labelled by horizontal text in box x0..x1, y0..y1, as (xa, xb, y), or None."""
-    H = thin.shape[0]
+    H, W = thin.shape
     h, cx, cy = y1 - y0, (x0 + x1) / 2, (y0 + y1) / 2
     ls = [l for l in lines(thin, max(int(x1 - x0), 20)) if l[0] <= cx <= l[1] and y0 - 1.5 * h <= l[2] <= y1 + 1.5 * h]
     if not ls:
         return None
     xa, xb, y = min(ls, key=lambda l: abs(l[2] - cy))
-    # a tick (or extension line) is ink both above and below the line; take the nearest one each side of the text
-    tick = thin[max(y - 6, 0) : max(y - 2, 0)].any(0) & thin[min(y + 3, H) : min(y + 7, H)].any(0)
-    left = [x for x in range(xa, int(x0)) if tick[x]]
-    right = [x for x in range(int(x1) + 1, xb + 1) if tick[x]]
-    return (left[-1] if left else xa), (right[0] if right else xb), y
+    # a tick (extension line, slash or filled dot) is dark both above and below the line; take the nearest one
+    # each side of the text. A dot can sit just past the end of the line, and the cut is at its centre.
+    tick = dark[max(y - 6, 0) : max(y - 2, 0)].any(0) & dark[min(y + 3, H) : min(y + 7, H)].any(0)
+    left = [x for x in range(max(xa - 10, 0), int(x0)) if tick[x]]
+    right = [x for x in range(int(x1) + 1, min(xb + 11, W)) if tick[x]]
+
+    def centre(x, step):
+        end = x
+        while 0 <= end + step < W and tick[end + step]:
+            end += step
+        return (x + end) / 2
+
+    return (centre(left[-1], -1) if left else xa), (centre(right[0], 1) if right else xb), y
 
 
 def detect_scale(im, thin):
     """Metres per pixel from the plan's own dimension strings: (scale, None) or (None, why not)."""
+    dark = (cv2.cvtColor(im, cv2.COLOR_BGR2GRAY) < 128).astype(np.uint8)
     try:
         from rapidocr import RapidOCR
     except ImportError:
@@ -163,10 +227,10 @@ def detect_scale(im, thin):
             continue
         (x0, y0), (x1, y1) = box.min(0), box.max(0)
         if y1 - y0 > 1.5 * (x1 - x0):  # vertical text labels a vertical line: measure it transposed
-            seg = measure(thin.T.copy(), y0, x0, y1, x1)
+            seg = measure(thin.T.copy(), dark.T.copy(), y0, x0, y1, x1)
             a, b = (None, None) if seg is None else ([seg[2], seg[0]], [seg[2], seg[1]])
         else:
-            seg = measure(thin, x0, y0, x1, y1)
+            seg = measure(thin, dark, x0, y0, x1, y1)
             a, b = (None, None) if seg is None else ([seg[0], seg[2]], [seg[1], seg[2]])
         if seg and seg[1] - seg[0] >= 20:
             samples.append(dict(text=text, metres=metres, a=a, b=b, mpp=metres / (seg[1] - seg[0])))
@@ -188,24 +252,31 @@ def polygons(mask):
     return [dict(outer=simp[i], holes=[simp[j] for j in range(len(cs)) if hier[0][j][3] == i]) for i in range(len(cs)) if hier[0][i][3] < 0]
 
 
-def to_draft(wall, t, plan, note):
-    """Centreline walls between shared nodes, with the doors and windows as openings on them."""
-    m = wall.copy()  # bridge each opening so its wall runs straight through it
+def to_draft(labels, t, plan, note):
+    """Centreline walls between shared nodes, with the doors and windows as openings on them. labels: wall kind per pixel."""
+    m = (labels > 0).astype(np.uint8)  # bridge each opening so its wall runs straight through it
     for x0, y0, x1, y1 in plan["windows"]:
         cx, cy, r = int((x0 + x1) / 2), int((y0 + y1) / 2), int(t / 2)
         box = (x0 - r, cy - r, x1 + r, cy + r) if x1 - x0 >= y1 - y0 else (cx - r, y0 - r, cx + r, y1 + r)  # glazing stops short of the wall
         cv2.rectangle(m, box[:2], box[2:], 1, -1)
+    H, W = labels.shape
     for d in plan["doors"]:
-        cv2.line(m, d["hinge"], d["closed"], 1, max(int(t), 1))
-    # [axis, c, a0, a1, thickness]: axis 0 runs east-west along y = c from x = a0 to a1; axis 1 is north-south,
+        (hx, hy), (cx, cy) = d["hinge"], d["closed"]
+        ux, uy = np.sign(cx - hx), np.sign(cy - hy)
+        # On realistic plans a misread dashed door can span open floor between two walls and would become a wall,
+        # so the wall must carry on past the far jamb. Simplified plans' doorways often end at a corner instead.
+        far = [labels[min(max(cy + uy * s, 0), H - 1), min(max(cx + ux * s, 0), W - 1)] > 0 for s in range(int(1.5 * t))]
+        if plan["style"] == "simplified" or np.mean(far) >= 0.6:
+            cv2.line(m, d["hinge"], d["closed"], 1, max(int(t), 1))
+    # [axis, c, a0, a1, thickness, label]: axis 0 runs east-west along y = c from x = a0 to a1; axis 1 is north-south,
     # stored transposed. Every coordinate is a multiple of 0.5, so the arithmetic below stays exact.
     segs = []
-    for axis, mm, ww in ((0, m, wall), (1, m.T.copy(), wall.T.copy())):
+    for axis, mm, ll in ((0, m, labels), (1, m.T.copy(), labels.T.copy())):
         runs = cv2.morphologyEx(mm, cv2.MORPH_OPEN, np.ones((1, max(int(2 * t), 3)), np.uint8))
         n, lab, st, _ = cv2.connectedComponentsWithStats(runs)
         for i in range(1, n):
             x, y, w, h, _ = st[i]
-            comp = (lab[y : y + h, x : x + w] == i) & (ww[y : y + h, x : x + w] > 0)  # bridges don't count
+            comp = (lab[y : y + h, x : x + w] == i) & (ll[y : y + h, x : x + w] > 0)  # bridges don't count
             cnt = comp.sum(0)
             if not cnt.any():
                 continue
@@ -213,7 +284,8 @@ def to_draft(wall, t, plan, note):
             if w < 1.5 * th:  # a column or blob, not a wall
                 continue
             mid = (comp * np.arange(y, y + h)[:, None]).sum(0)[cnt > 0] / cnt[cnt > 0]
-            segs.append([axis, round(2 * float(np.median(mid)) + 1) / 2, float(x), float(x + w), round(th, 1)])
+            label = int(np.bincount(ll[y : y + h, x : x + w][comp]).argmax())
+            segs.append([axis, round(2 * float(np.median(mid)) + 1) / 2, float(x), float(x + w), round(th, 1), label])
     # walls meet on centrelines: pull each end that stops at (or runs into) a crossing wall onto its centreline
     for a in segs:
         for e in (2, 3):
@@ -225,12 +297,12 @@ def to_draft(wall, t, plan, note):
     def node(x, y):
         return nodes.setdefault((x, y), dict(id=f"n{len(nodes) + 1}", x=x, y=y))["id"]
 
-    for axis, c, a0, a1, th in segs:
+    for axis, c, a0, a1, th, label in segs:
         cuts = sorted({a0, a1, *(b[1] for b in segs if b[0] != axis and a0 < b[1] < a1 and b[2] <= c <= b[3])})
         pt = (lambda a: (a, c)) if axis == 0 else (lambda a: (c, a))
         for p, q in zip(cuts, cuts[1:]):
             if q - p >= 1:
-                walls.append({"id": f"w{len(walls) + 1}", "from": node(*pt(p)), "to": node(*pt(q)), "thickness": th, "axis": axis, "c": c, "a0": p, "a1": q})
+                walls.append({"id": f"w{len(walls) + 1}", "from": node(*pt(p)), "to": node(*pt(q)), "thickness": th, "kind": KINDS[label], "axis": axis, "c": c, "a0": p, "a1": q})
     openings, missed = [], []
 
     def opening(kind, axis, c, a0, a1):
@@ -262,7 +334,8 @@ def to_draft(wall, t, plan, note):
         scale=sc and dict(metresPerUnit=sc["metresPerPx"], source="printed-dimension", confidence=0.9 if sc["confidence"] == "high" else 0.6),
         nodes=list(nodes.values()),
         # shortcut: constant confidence, score per item once detection exposes one
-        walls=[{k: w[k] for k in ("id", "from", "to", "thickness")} | dict(confidence=0.9) for w in walls],
+        # simplified plans draw every wall solid, so their kind isn't known
+        walls=[{k: w[k] for k in ("id", "from", "to", "thickness", *(("kind",) if plan["style"] == "realistic" else ()))} | dict(confidence=0.9) for w in walls],
         openings=openings,
         warnings=warnings,
     )
@@ -278,6 +351,7 @@ def check(draft):
         length[w["id"]] = abs(a["x"] - b["x"]) + abs(a["y"] - b["y"])
     for o in draft["openings"]:
         assert 0 < o["width"] and o["offset"] + o["width"] <= length[o["wallId"]], f"{o['id']} doesn't fit on its wall"
+    json.dumps(draft)  # fails on numpy numbers, which the upload can't write
 
 
 def vectorize(path):
@@ -287,14 +361,28 @@ def vectorize(path):
     # thin dark ink on any floor colour: local contrast, not absolute darkness
     ink = cv2.morphologyEx(g, cv2.MORPH_BLACKHAT, np.ones((5, 5), np.uint8)) > 30
     thin = (ink & ~cv2.dilate(wall, np.ones((3, 3), np.uint8)).astype(bool)).astype(np.uint8)
-    ds = doors(thin, wall, t)
-    wins = windows(thin, wall, t) + [[y0, x0, y1, x1] for x0, y0, x1, y1 in windows(thin.T.copy(), wall.T.copy(), t)]
+    # a realistic window's lines are 2px apart, which the blackhat above fills in: plain darkness keeps them apart
+    dark = ((g < 128) & ~cv2.dilate(wall, np.ones((3, 3), np.uint8)).astype(bool)).astype(np.uint8)
+    (hw, hwin), (vw, vwin) = bands(dark, t), bands(dark.T.copy(), t)
+    style = "realistic" if len(hwin) + len(vwin) >= 2 else "simplified"
+    labels = wall.copy()
+    if style == "realistic":
+        for label, x0, y0, x1, y1 in hw:
+            box = labels[y0:y1, x0:x1]
+            box[box == 0] = label
+        for label, y0, x0, y1, x1 in vw:  # found transposed
+            box = labels[y0:y1, x0:x1]
+            box[box == 0] = label
+        wins = hwin + [[y0, x0, y1, x1] for x0, y0, x1, y1 in vwin]
+    else:
+        wins = windows(thin, wall, t) + [[y0, x0, y1, x1] for x0, y0, x1, y1 in windows(thin.T.copy(), wall.T.copy(), t)]
+    ds = doors(thin, (labels > 0).astype(np.uint8), t)
     # a doorway's threshold strip looks just like a window: drop any "window" with a door in it
     mids = [((d["hinge"][0] + d["closed"][0]) / 2, (d["hinge"][1] + d["closed"][1]) / 2) for d in ds]
     wins = [w for w in wins if not any(w[0] - 3 <= x <= w[2] + 3 and w[1] - 3 <= y <= w[3] + 3 for x, y in mids)]
     scale, note = detect_scale(im, thin)
-    plan = dict(walls=polygons(wall), windows=wins, doors=ds, scale=scale)
-    return im, plan, to_draft(wall, t, plan, note)
+    plan = dict(style=style, walls=polygons(wall), windows=wins, doors=ds, scale=scale)
+    return im, plan, to_draft(labels, t, plan, note)
 
 
 def overlay(im, plan, draft):
@@ -308,17 +396,20 @@ def overlay(im, plan, draft):
         cv2.line(o, d["hinge"], d["open"], (0, 180, 0), 1)
         cv2.circle(o, d["hinge"], 4, (0, 180, 0), -1)
     for s in (plan["scale"] or {}).get("samples", []):
-        cv2.line(o, s["a"], s["b"], (255, 0, 255), 2)
+        cv2.line(o, [round(v) for v in s["a"]], [round(v) for v in s["b"]], (255, 0, 255), 2)
     nodes = {n["id"]: (round(n["x"]), round(n["y"])) for n in draft["nodes"]}
+    colour = {"non-structural": (255, 200, 0), "gable-end": (255, 0, 255)}
     for w in draft["walls"]:
-        cv2.line(o, nodes[w["from"]], nodes[w["to"]], (0, 200, 255), 1)
+        cv2.line(o, nodes[w["from"]], nodes[w["to"]], colour.get(w.get("kind"), (0, 200, 255)), 2 if "kind" in w else 1)
     for p in nodes.values():
         cv2.circle(o, p, 2, (0, 200, 255), -1)
     return o
 
 
-# Door counts checked by eye against the --debug overlays; the run fails if detection drifts.
+# Checked by eye against the --debug overlays; the run fails if detection drifts. Simplified plans: door count.
 DOORS = dict(p6_116=8, p6_123=7, p6_131=4, p6_145=4, p6_174=8, p6_191=5, p6_97=4, p6_99=4, p7_140=8, p7_247=7, p7_264=8, p7_285=8, p7_322=8)
+# Realistic plans: metres per pixel (to 1%), windows, and walls of each kind
+REALISTIC = dict(more_real_floorplan_1=dict(scale=0.01852, windows=5, kinds={"structural": 15, "non-structural": 21, "gable-end": 1}))
 
 if __name__ == "__main__":
     if "--image" in sys.argv:
@@ -332,13 +423,22 @@ if __name__ == "__main__":
             json.dump(draft, f, separators=(",", ":"))
         sys.exit()
     debug = sys.argv[sys.argv.index("--debug") + 1] if "--debug" in sys.argv else None
-    for path in sorted(glob.glob(os.path.join(PLANS, "*.png"))):
+    for path in sorted(glob.glob(os.path.join(PLANS, "*.png")) + glob.glob(os.path.join(PLANS, "*.jpg"))):
         name = os.path.splitext(os.path.basename(path))[0]
         im, plan, draft = vectorize(path)
-        print(name, *(f"{k}={len(draft[k])}" for k in ("walls", "openings")), f"doors={len(plan['doors'])}", *draft["warnings"])
+        kinds = {k: sum(w.get("kind") == k for w in draft["walls"]) for k in KINDS.values()}
+        scale = plan["scale"] and round(plan["scale"]["metresPerPx"], 5)
+        print(name, plan["style"], *(f"{k}={len(draft[k])}" for k in ("walls", "openings")), f"windows={len(plan['windows'])}", f"doors={len(plan['doors'])}", f"scale={scale}", kinds if plan["style"] == "realistic" else "", *draft["warnings"])
         if debug:
             os.makedirs(debug, exist_ok=True)
             cv2.imwrite(os.path.join(debug, name + ".png"), overlay(im, plan, draft))
-        assert plan["walls"] and plan["windows"], name
-        assert len(plan["doors"]) == DOORS.get(name, len(plan["doors"])), f"{name}: expected {DOORS[name]} doors"
+        assert plan["style"] == ("realistic" if name in REALISTIC else "simplified"), f"{name}: read as {plan['style']}"
+        if name in REALISTIC:
+            want = REALISTIC[name]
+            assert scale and abs(scale / want["scale"] - 1) < 0.01, f"{name}: scale {scale}, expected {want['scale']}"
+            assert len(plan["windows"]) == want["windows"], f"{name}: expected {want['windows']} windows"
+            assert all(kinds[k] == n for k, n in want["kinds"].items()), f"{name}: expected walls {want['kinds']}"
+        else:
+            assert plan["walls"] and plan["windows"], name
+            assert len(plan["doors"]) == DOORS[name], f"{name}: expected {DOORS[name]} doors"
         check(draft)

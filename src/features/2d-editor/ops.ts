@@ -276,6 +276,11 @@ export function deleteNode(doc: Doc, phase: Phase, id: string): Op {
       "The walls either side are different thicknesses, so they can't join into one.",
     );
   }
+  if (a.kind !== b.kind) {
+    return fail(
+      "The walls either side are different types, so they can't join into one.",
+    );
+  }
   if (a.origin !== b.origin) {
     return fail(
       "One side is from the floor plan and the other is yours, so they can't join into one.",
