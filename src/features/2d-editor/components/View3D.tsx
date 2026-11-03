@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
+import type { AirField } from "../airflow";
 import type { SurfaceGeo } from "../faces";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { CATALOGUE, materialById } from "../schema";
@@ -172,9 +173,92 @@ function quadMesh(q: Quad, material: THREE.Material) {
   return mesh;
 }
 
+/** Arrows point along +x before they're turned. */
+const ARROW = new THREE.ConeGeometry(0.05, 0.22, 8).rotateZ(-Math.PI / 2);
+const ARROW_MATERIAL = new THREE.MeshBasicMaterial({ color: "#1e293b" });
+/** Arrows every this many metres across the floor. */
+const ARROW_EVERY_M = 0.5;
+
+/** Speed on the floor, blue (still) to red (fast), with arrows along the flow. */
+function addAirflow(group: THREE.Group, f: AirField) {
+  let top = 0;
+  for (let k = 0; k < f.speed.length; k++) top = Math.max(top, f.speed[k]);
+  // Square root, so slow air near the edges still shows some colour.
+  const level = (k: number) => (top ? Math.sqrt(f.speed[k] / top) : 0);
+
+  const pixels = new Uint8Array(f.nx * f.nz * 4);
+  const colour = new THREE.Color();
+  for (let j = 0; j < f.nz; j++) {
+    for (let i = 0; i < f.nx; i++) {
+      const k = j * f.nx + i;
+      if (!f.inside[k]) continue;
+      colour.setHSL(0.66 * (1 - level(k)), 0.85, 0.5, THREE.SRGBColorSpace);
+      // Texture rows run south to north once the plane is laid flat.
+      const px = ((f.nz - 1 - j) * f.nx + i) * 4;
+      pixels.set([colour.r * 255, colour.g * 255, colour.b * 255, 170], px);
+    }
+  }
+  const map = new THREE.DataTexture(pixels, f.nx, f.nz);
+  map.magFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  const plane = new THREE.Mesh(
+    new THREE.PlaneGeometry(f.nx * f.cell, f.nz * f.cell),
+    new THREE.MeshBasicMaterial({
+      map,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false, // keep the scale colours exact
+    }),
+  );
+  plane.rotateX(-Math.PI / 2);
+  plane.position.set(
+    f.x0 + (f.nx * f.cell) / 2,
+    0.02,
+    f.z0 + (f.nz * f.cell) / 2,
+  );
+  plane.userData.owned = true;
+  group.add(plane);
+
+  const step = Math.max(1, Math.round(ARROW_EVERY_M / f.cell));
+  const at: number[] = [];
+  for (let j = step >> 1; j < f.nz; j += step) {
+    for (let i = step >> 1; i < f.nx; i += step) {
+      const k = j * f.nx + i;
+      if (f.inside[k] && level(k) > 0.1) at.push(k);
+    }
+  }
+  const arrows = new THREE.InstancedMesh(ARROW, ARROW_MATERIAL, at.length);
+  const m = new THREE.Matrix4();
+  const turn = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  at.forEach((k, n) => {
+    const i = k % f.nx;
+    const j = (k - i) / f.nx;
+    turn.setFromAxisAngle(up, Math.atan2(-f.vz[k], f.vx[k]));
+    m.compose(
+      new THREE.Vector3(
+        f.x0 + (i + 0.5) * f.cell,
+        0.1,
+        f.z0 + (j + 0.5) * f.cell,
+      ),
+      turn,
+      new THREE.Vector3().setScalar(0.5 + level(k)),
+    );
+    arrows.setMatrixAt(n, m);
+  });
+  group.add(arrows);
+}
+
 function clear(group: THREE.Group) {
   for (const child of group.children) {
-    if (child instanceof THREE.Mesh) child.geometry.dispose();
+    if (child instanceof THREE.InstancedMesh) child.dispose();
+    else if (child instanceof THREE.Mesh) child.geometry.dispose();
+    if (child.userData.owned) {
+      const material = (child as THREE.Mesh)
+        .material as THREE.MeshBasicMaterial;
+      material.map?.dispose();
+      material.dispose();
+    }
     if (child instanceof THREE.Light) child.dispose();
   }
   group.clear();
@@ -190,8 +274,11 @@ export default function View3D({
   onPick,
   lowPlan,
   lighting,
+  airflow,
 }: {
   doc: Doc;
+  /** Drawn on the floor when given. */
+  airflow: AirField | null;
   picked: SurfaceGeo | null;
   lowPlan: boolean;
   lighting: Lighting;
@@ -204,6 +291,7 @@ export default function View3D({
     scene: THREE.Scene;
     walls: THREE.Group;
     lights: THREE.Group;
+    air: THREE.Group;
     framed: boolean;
   } | null>(null);
   // The click handler is set up once, so it reads these through refs.
@@ -243,7 +331,8 @@ export default function View3D({
     scene.add(floor);
     const walls = new THREE.Group();
     const lights = new THREE.Group();
-    scene.add(walls, lights);
+    const air = new THREE.Group();
+    scene.add(walls, lights, air);
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 1000);
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -255,6 +344,7 @@ export default function View3D({
       scene,
       walls,
       lights,
+      air,
       framed: false,
     };
 
@@ -307,6 +397,7 @@ export default function View3D({
       controls.dispose();
       clear(walls);
       clear(lights);
+      clear(air);
       scene.environment?.dispose();
       floor.geometry.dispose();
       floorMaterial.dispose();
@@ -321,6 +412,8 @@ export default function View3D({
     if (!w) return;
     clear(w.walls);
     clear(w.lights);
+    clear(w.air);
+    if (airflow) addAirflow(w.air, airflow);
     const built = buildScene(doc, lowPlan);
     if (!built) return;
     const preset = LIGHTINGS[lighting];
@@ -347,7 +440,7 @@ export default function View3D({
       w.controls.target.set(0, 0, 0);
       w.framed = true;
     }
-  }, [doc, picked, lowPlan, lighting]);
+  }, [doc, picked, lowPlan, lighting, airflow]);
 
   return <div ref={host} className="absolute inset-0" />;
 }
