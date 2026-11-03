@@ -173,13 +173,18 @@ function quadMesh(q: Quad, material: THREE.Material) {
   return mesh;
 }
 
-/** Arrows point along +x before they're turned. */
-const ARROW = new THREE.ConeGeometry(0.05, 0.22, 8).rotateZ(-Math.PI / 2);
-const ARROW_MATERIAL = new THREE.MeshBasicMaterial({ color: "#1e293b" });
-/** Arrows every this many metres across the floor. */
-const ARROW_EVERY_M = 0.5;
+const STREAKS = 1500;
+/** How fast streaks move in the fastest air, in metres per second. */
+const STREAK_SPEED = 1.5;
+const STREAK_Y = 0.06;
+const REDUCED_MOTION =
+  typeof window !== "undefined" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Speed on the floor, blue (still) to red (fast), with arrows along the flow. */
+/**
+ * Speed on the floor, blue (still) to red (fast), with white streaks drifting
+ * along the flow. Returns the per-frame update that moves the streaks.
+ */
 function addAirflow(group: THREE.Group, f: AirField) {
   let top = 0;
   for (let k = 0; k < f.speed.length; k++) top = Math.max(top, f.speed[k]);
@@ -219,40 +224,94 @@ function addAirflow(group: THREE.Group, f: AirField) {
   plane.userData.owned = true;
   group.add(plane);
 
-  const step = Math.max(1, Math.round(ARROW_EVERY_M / f.cell));
-  const at: number[] = [];
-  for (let j = step >> 1; j < f.nz; j += step) {
-    for (let i = step >> 1; i < f.nx; i += step) {
-      const k = j * f.nx + i;
-      if (f.inside[k] && level(k) > 0.1) at.push(k);
-    }
-  }
-  const arrows = new THREE.InstancedMesh(ARROW, ARROW_MATERIAL, at.length);
-  const m = new THREE.Matrix4();
-  const turn = new THREE.Quaternion();
-  const up = new THREE.Vector3(0, 1, 0);
-  at.forEach((k, n) => {
+  const indoor: number[] = [];
+  for (let k = 0; k < f.inside.length; k++) if (f.inside[k]) indoor.push(k);
+  const count = Math.min(STREAKS, indoor.length);
+  const cellAt = (x: number, z: number) => {
+    const i = Math.floor((x - f.x0) / f.cell);
+    const j = Math.floor((z - f.z0) / f.cell);
+    const k = j * f.nx + i;
+    return i >= 0 && i < f.nx && j >= 0 && j < f.nz && f.inside[k] ? k : -1;
+  };
+  // Each streak: floor position (x, z), age and lifetime in seconds.
+  const at = new Float32Array(count * 2);
+  const age = new Float32Array(count);
+  const life = new Float32Array(count);
+  const spawn = (n: number) => {
+    const k = indoor[Math.floor(Math.random() * indoor.length)];
     const i = k % f.nx;
-    const j = (k - i) / f.nx;
-    turn.setFromAxisAngle(up, Math.atan2(-f.vz[k], f.vx[k]));
-    m.compose(
-      new THREE.Vector3(
-        f.x0 + (i + 0.5) * f.cell,
-        0.1,
-        f.z0 + (j + 0.5) * f.cell,
-      ),
-      turn,
-      new THREE.Vector3().setScalar(0.5 + level(k)),
-    );
-    arrows.setMatrixAt(n, m);
-  });
-  group.add(arrows);
+    at[n * 2] = f.x0 + (i + Math.random()) * f.cell;
+    at[n * 2 + 1] = f.z0 + ((k - i) / f.nx + Math.random()) * f.cell;
+    age[n] = 0;
+    life[n] = 1.5 + Math.random() * 2.5;
+  };
+  for (let n = 0; n < count; n++) {
+    spawn(n);
+    age[n] = Math.random() * life[n]; // so they don't all fade in together
+  }
+
+  const vertices = new Float32Array(count * 6);
+  const colours = new Float32Array(count * 8); // white, head opaque, tail clear
+  for (let n = 0; n < count; n++) colours.set([1, 1, 1, 0, 1, 1, 1, 0], n * 8);
+  const geometry = new THREE.BufferGeometry();
+  const position = new THREE.BufferAttribute(vertices, 3);
+  const colour4 = new THREE.BufferAttribute(colours, 4);
+  geometry.setAttribute("position", position);
+  geometry.setAttribute("color", colour4);
+  const streaks = new THREE.LineSegments(
+    geometry,
+    new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  streaks.frustumCulled = false; // its bounds change every frame
+  streaks.userData.owned = true;
+  group.add(streaks);
+
+  const draw = () => {
+    for (let n = 0; n < count; n++) {
+      const [x, z] = [at[n * 2], at[n * 2 + 1]];
+      const k = cellAt(x, z);
+      const l = k < 0 ? 0 : level(k);
+      const s = (k >= 0 && f.speed[k]) || 1;
+      const len = 0.08 + 0.35 * l;
+      const tail =
+        k < 0 ? [x, z] : [x - (f.vx[k] / s) * len, z - (f.vz[k] / s) * len];
+      vertices.set([x, STREAK_Y, z, tail[0], STREAK_Y, tail[1]], n * 6);
+      const fade = Math.min(1, age[n] / 0.4, (life[n] - age[n]) / 0.4);
+      colours[n * 8 + 3] = Math.max(0, fade) * (0.2 + 0.8 * l);
+    }
+    position.needsUpdate = true;
+    colour4.needsUpdate = true;
+  };
+  draw();
+
+  return (dt: number) => {
+    if (REDUCED_MOTION) return;
+    for (let n = 0; n < count; n++) {
+      const k = cellAt(at[n * 2], at[n * 2 + 1]);
+      age[n] += dt;
+      if (k < 0 || age[n] > life[n]) {
+        spawn(n);
+        continue;
+      }
+      // Along the flow, at a pace that follows the heatmap's colour.
+      const step = (level(k) * STREAK_SPEED * dt) / (f.speed[k] || 1);
+      at[n * 2] += f.vx[k] * step;
+      at[n * 2 + 1] += f.vz[k] * step;
+    }
+    draw();
+  };
 }
 
 function clear(group: THREE.Group) {
   for (const child of group.children) {
-    if (child instanceof THREE.InstancedMesh) child.dispose();
-    else if (child instanceof THREE.Mesh) child.geometry.dispose();
+    if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) {
+      child.geometry.dispose();
+    }
     if (child.userData.owned) {
       const material = (child as THREE.Mesh)
         .material as THREE.MeshBasicMaterial;
@@ -292,6 +351,8 @@ export default function View3D({
     walls: THREE.Group;
     lights: THREE.Group;
     air: THREE.Group;
+    /** Moves the airflow streaks on by `dt` seconds. */
+    tick: ((dt: number) => void) | null;
     framed: boolean;
   } | null>(null);
   // The click handler is set up once, so it reads these through refs.
@@ -345,6 +406,7 @@ export default function View3D({
       walls,
       lights,
       air,
+      tick: null,
       framed: false,
     };
 
@@ -357,7 +419,11 @@ export default function View3D({
     const observer = new ResizeObserver(resize);
     observer.observe(el);
     resize();
-    renderer.setAnimationLoop(() => {
+    let last = performance.now();
+    renderer.setAnimationLoop((now) => {
+      // Capped, so a backgrounded tab doesn't fling the streaks on return.
+      world.current?.tick?.(Math.min((now - last) / 1000, 0.05));
+      last = now;
       controls.update();
       renderer.render(scene, camera);
     });
@@ -413,7 +479,7 @@ export default function View3D({
     clear(w.walls);
     clear(w.lights);
     clear(w.air);
-    if (airflow) addAirflow(w.air, airflow);
+    w.tick = airflow && addAirflow(w.air, airflow);
     const built = buildScene(doc, lowPlan);
     if (!built) return;
     const preset = LIGHTINGS[lighting];
