@@ -903,3 +903,51 @@ export function paintSurface(
     ],
   });
 }
+
+/** The finishes of a starting look, by the part of the room they go on. */
+interface LookFinishes {
+  main: string;
+  highlight: string;
+  accent: string;
+}
+
+/** The shortest face that can take the accent, in metres. */
+const ACCENT_MIN_M = 1;
+
+/**
+ * Put a starting look on every wall face the user drew: the main finish
+ * everywhere, the highlight on the longest face, and the accent on the
+ * shortest face of at least a metre. Replaces any finishes already there.
+ */
+export function applyLook(doc: Doc, look: LookFinishes): Op {
+  if (!doc.scale || doc.ceilingHeightM === null) {
+    return fail("Set the scale and ceiling height first.");
+  }
+  const metresPerUnit = doc.scale.metresPerUnit;
+  const faces = computeSurfaces(doc, computeFaces(doc))
+    .filter((s) => s.parts.every((p) => p.wall.origin === "user"))
+    .sort((a, b) => b.to - b.from - (a.to - a.from));
+  if (faces.length === 0) {
+    return fail(
+      "Draw your O.space walls first; the look goes on the walls you add.",
+    );
+  }
+  const highlight = faces[0];
+  const accent = faces
+    .slice(1)
+    .findLast((s) => (s.to - s.from) * metresPerUnit >= ACCENT_MIN_M);
+
+  let next = doc;
+  for (const face of faces) {
+    const material =
+      face === highlight
+        ? look.highlight
+        : face === accent
+          ? look.accent
+          : look.main;
+    const op = paintSurface(next, face, material);
+    if (!op.ok) return op;
+    next = op.doc;
+  }
+  return ok(next);
+}

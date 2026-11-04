@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
 import { CHAPTERS, LAYERS } from "../story";
-import { Logo } from "./Logo";
+import { Logo } from "@/lib/ui/logo";
 
 // three.js is large, so the scene loads after the headline is on screen.
 const RoomScene = dynamic(() => import("./RoomScene"), { ssr: false });
