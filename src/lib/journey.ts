@@ -1,0 +1,76 @@
+import { useSyncExternalStore } from "react";
+import { z } from "zod";
+import { FLOORS, LOOKS, SOFAS, type FloorId, type SofaId } from "./looks";
+
+/**
+ * How far the user has got through a project, kept in this browser tab so
+ * every step can see it: whether the plan is ready, the quiz answers, and
+ * the look they picked. It decides which steps of the nav bar are open.
+ */
+const KEY = "ospace:journey";
+
+const Journey = z.object({
+  planReady: z.boolean().catch(false),
+  quiz: z
+    .object({
+      /** The quiz screen the user is on, and the furthest one reached. */
+      screen: z.number().int().min(0).max(2).catch(0),
+      reached: z.number().int().min(0).max(2).catch(0),
+      floor: z
+        .enum(Object.keys(FLOORS) as [FloorId, ...FloorId[]])
+        .nullable()
+        .catch(null),
+      sofa: z
+        .enum(Object.keys(SOFAS) as [SofaId, ...SofaId[]])
+        .nullable()
+        .catch(null),
+      liked: z.array(z.string()).catch([]),
+    })
+    .catch({ screen: 0, reached: 0, floor: null, sofa: null, liked: [] }),
+  /** The starting look picked at the end of the quiz. */
+  look: z
+    .string()
+    .refine((id) => LOOKS.some((l) => l.id === id))
+    .nullable()
+    .catch(null),
+});
+export type Journey = z.infer<typeof Journey>;
+
+const EMPTY: Journey = Journey.parse({});
+
+let cache: Journey | null = null;
+const listeners = new Set<() => void>();
+
+function read(): Journey {
+  if (cache) return cache;
+  try {
+    const text = sessionStorage.getItem(KEY);
+    cache = text ? Journey.parse(JSON.parse(text)) : EMPTY;
+  } catch {
+    cache = EMPTY;
+  }
+  return cache;
+}
+
+/** Change part of the journey. Every page showing it updates. */
+export function updateJourney(change: (current: Journey) => Journey) {
+  const next = change(read());
+  if (next === cache) return;
+  cache = next;
+  try {
+    sessionStorage.setItem(KEY, JSON.stringify(next));
+  } catch {
+    // Storage blocked: the journey still works until the tab is closed.
+  }
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** The journey so far. Empty on the server and on the first render. */
+export function useJourney(): Journey {
+  return useSyncExternalStore(subscribe, read, () => EMPTY);
+}

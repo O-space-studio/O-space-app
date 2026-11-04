@@ -1,0 +1,211 @@
+"use client";
+
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { useJourney, type Journey } from "@/lib/journey";
+import { cn } from "@/lib/utils";
+import { Logo } from "./logo";
+
+export type JourneyStep = "editor" | "quiz" | "3d" | "buy";
+
+/**
+ * The steps of a project, in order. Each opens once the one before is done;
+ * `locked` says what's still needed, or null when the step is open.
+ */
+const STEPS: {
+  id: JourneyStep;
+  label: string;
+  href?: string;
+  locked: (j: Journey) => string | null;
+}[] = [
+  { id: "editor", label: "Editor", href: "/editor", locked: () => null },
+  {
+    id: "quiz",
+    label: "Quiz",
+    href: "/quiz",
+    locked: (j) =>
+      j.planReady
+        ? null
+        : "Finish your plan first: confirm it, then set the scale and ceiling height.",
+  },
+  {
+    id: "3d",
+    label: "3D visualiser",
+    href: "/editor?view=3d",
+    locked: (j) =>
+      !j.planReady
+        ? "Finish your plan first."
+        : !j.look
+          ? "Pick a starting look in the quiz first."
+          : null,
+  },
+  { id: "buy", label: "Buy / price", locked: () => "Coming soon" },
+];
+
+/**
+ * The parts of the current step and which one the user is on. `at` equal to
+ * the number of parts means they're all done. With `onSelect`, the parts
+ * `canSelect` allows can be clicked to go to them.
+ */
+export interface StepParts {
+  labels: string[];
+  at: number;
+  canSelect?: (part: number) => boolean;
+  onSelect?: (part: number) => void;
+}
+
+const BAR = "block h-[3px] rounded-full transition-colors";
+const RING = "ring-4 ring-[#d2bca4]/70 dark:ring-primary/30";
+const FOCUS =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+
+/** The current step's bar, split into one segment per part. */
+function PartBars({ parts }: { parts: StepParts }) {
+  return (
+    <span className="flex gap-1">
+      {parts.labels.map((label, i) => {
+        const bar = (
+          <span
+            aria-hidden="true"
+            className={cn(
+              BAR,
+              i <= parts.at ? "bg-primary" : "bg-border",
+              i === parts.at && RING,
+            )}
+          />
+        );
+        const open = parts.onSelect && i !== parts.at && !!parts.canSelect?.(i);
+        return open ? (
+          <button
+            key={label}
+            type="button"
+            title={label}
+            aria-label={`Go to ${label}`}
+            onClick={() => parts.onSelect?.(i)}
+            // A taller hit area than the thin bar it shows.
+            className={cn(
+              "-my-2 flex-1 rounded-sm py-2 hover:opacity-70",
+              FOCUS,
+            )}
+          >
+            {bar}
+          </button>
+        ) : (
+          <span key={label} className="flex-1" title={label}>
+            {bar}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/**
+ * The bar along the top of the journey pages: the logo, then one segment per
+ * step, centred on the page. Done steps are brown, the current one is ringed
+ * (or split into its parts), the rest are pale. Open steps can be clicked;
+ * `actions` handles steps that live on the current page instead of a link.
+ */
+export function JourneyNav({
+  current,
+  parts,
+  actions,
+}: {
+  current: JourneyStep;
+  parts?: StepParts;
+  actions?: Partial<Record<JourneyStep, () => void>>;
+}) {
+  const journey = useJourney();
+  const at = STEPS.findIndex((s) => s.id === current);
+  const part = parts && (parts.labels[parts.at] ?? "Done");
+  return (
+    <header className="grid grid-cols-[auto_1fr] items-start gap-x-4 border-b border-border/70 bg-background px-4 pt-3 pb-2.5 sm:grid-cols-[1fr_minmax(0,56rem)_1fr] sm:gap-x-8 sm:px-6">
+      <Link
+        href="/"
+        aria-label="O.space home"
+        className="mt-0.5 justify-self-start rounded-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+      >
+        <Logo className="h-7 w-auto" />
+      </Link>
+      <nav aria-label="Your project" className="min-w-0">
+        <ol className="grid grid-cols-4 gap-2 sm:gap-3">
+          {STEPS.map((step, i) => {
+            const now = i === at;
+            const locked = now ? null : step.locked(journey);
+            const label = (
+              <span
+                className={cn(
+                  "mt-2.5 block truncate text-sm max-sm:overflow-visible",
+                  now ? "font-medium text-foreground" : "text-muted-foreground",
+                  // On a phone, only the current step keeps its label.
+                  !now && "max-sm:sr-only",
+                )}
+              >
+                {step.label}
+              </span>
+            );
+            const bar = (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  BAR,
+                  i <= at ? "bg-primary" : "bg-border",
+                  now && RING,
+                )}
+              />
+            );
+
+            let item: ReactNode;
+            if (now) {
+              // The current step isn't a link, so its parts can be buttons.
+              item = (
+                <div aria-current="step" className="py-1">
+                  {parts ? <PartBars parts={parts} /> : bar}
+                  {label}
+                  <span className="block text-caption whitespace-nowrap text-muted-foreground">
+                    Step {i + 1} of {STEPS.length}
+                    {part && ` · ${part}`}
+                  </span>
+                </div>
+              );
+            } else if (locked) {
+              item = (
+                <span
+                  aria-disabled="true"
+                  title={locked}
+                  className="block cursor-not-allowed py-1 opacity-60"
+                >
+                  {bar}
+                  {label}
+                  <span className="sr-only">: {locked}</span>
+                </span>
+              );
+            } else {
+              const className = cn(
+                "block w-full rounded-sm py-1 text-left transition-opacity hover:opacity-80",
+                FOCUS,
+              );
+              const action = actions?.[step.id];
+              item = action ? (
+                <button type="button" onClick={action} className={className}>
+                  {bar}
+                  {label}
+                </button>
+              ) : (
+                <Link href={step.href!} className={className}>
+                  {bar}
+                  {label}
+                </Link>
+              );
+            }
+            return (
+              <li key={step.id} className="min-w-0">
+                {item}
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+    </header>
+  );
+}
