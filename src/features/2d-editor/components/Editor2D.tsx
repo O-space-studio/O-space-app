@@ -1,8 +1,15 @@
 "use client";
 
-import { FilePlus, Layers, Upload, X } from "lucide-react";
+import { FilePlus, Layers, Upload, Wind as WindIcon, X } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { FloorplanDraft, Layout } from "@/lib/schema";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { Button } from "@/lib/ui/button";
@@ -14,6 +21,7 @@ import {
   CardTitle,
 } from "@/lib/ui/card";
 import { TooltipProvider } from "@/lib/ui/tooltip";
+import { simulateAirflow, type Wind } from "../airflow";
 import { computeFaces, type SurfaceGeo } from "../faces";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
@@ -21,8 +29,16 @@ import { placeFromMeasurement } from "../partition";
 import { parseEditorFile, type EditorFile } from "../schema";
 import { SAMPLES } from "../samples";
 import { docToLayout, initialState, reducer } from "../state";
-import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
+import {
+  emptyDoc,
+  type Anchor,
+  type Ruler,
+  type Selection,
+  type Settings,
+  type Tool,
+} from "../types";
 import { EditorCanvas, type CanvasHandle } from "./EditorCanvas";
+import { AirflowCard } from "./AirflowCard";
 import { LengthBox } from "./LengthBox";
 import { MaterialCard } from "./MaterialCard";
 import { MeasureCard } from "./MeasureCard";
@@ -107,6 +123,8 @@ export function Editor2D() {
   const [picked, setPicked] = useState<SurfaceGeo | null>(null);
   const [lowPlan, setLowPlan] = useState(false);
   const [lighting, setLighting] = useState<Lighting>("day");
+  const [showAir, setShowAir] = useState(false);
+  const [wind, setWind] = useState<Wind>("N");
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
   const jsonInput = useRef<HTMLInputElement>(null);
@@ -123,6 +141,18 @@ export function Editor2D() {
         : null;
   // Undo can take the scale or height away again; then 2D is all there is.
   const in3d = view === "3d" && !no3d;
+  const { walls, openings, nodes, scale, ceilingHeightM } = doc;
+  // Only the geometry matters, so painting finishes doesn't re-run it.
+  const airflow = useMemo(
+    () =>
+      in3d && showAir
+        ? simulateAirflow(
+            { ...emptyDoc, walls, openings, nodes, scale, ceilingHeightM },
+            wind,
+          )
+        : null,
+    [in3d, showAir, wind, walls, openings, nodes, scale, ceilingHeightM],
+  );
 
   const updateRuler = (next: Ruler | null) => {
     setRuler(next);
@@ -384,6 +414,7 @@ export function Editor2D() {
                   onPick={setPicked}
                   lowPlan={lowPlan}
                   lighting={lighting}
+                  airflow={airflow?.current ?? null}
                 />
                 <div className="absolute top-3 right-3 flex flex-wrap justify-end gap-2">
                   <div className="flex items-center rounded-lg border bg-background p-0.5 shadow-sm">
@@ -407,6 +438,16 @@ export function Editor2D() {
                     onClick={() => setLowPlan((on) => !on)}
                   >
                     {lowPlan ? "Full-height plan walls" : "Lower plan walls"}
+                  </Button>
+                  <Button
+                    variant={showAir ? "secondary" : "outline"}
+                    size="sm"
+                    aria-pressed={showAir}
+                    className="shadow-sm"
+                    onClick={() => setShowAir((on) => !on)}
+                  >
+                    <WindIcon className="size-4" />
+                    Airflow
                   </Button>
                 </div>
               </>
@@ -540,6 +581,9 @@ export function Editor2D() {
           <aside className="flex max-h-[45vh] w-full shrink-0 flex-col gap-3 overflow-y-auto border-t bg-sidebar p-3 [&>*]:shrink-0 md:max-h-none md:w-80 md:border-t-0 md:border-l">
             {in3d ? (
               <>
+                {showAir && (
+                  <AirflowCard airflow={airflow} wind={wind} onWind={setWind} />
+                )}
                 <MaterialCard doc={doc} picked={picked} dispatch={dispatch} />
                 <PanelCard doc={doc} />
               </>
