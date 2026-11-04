@@ -6,10 +6,12 @@ import {
   type Surface,
   type Underlay,
 } from "@/lib/schema";
+import { LOOKS } from "@/lib/looks";
 import { computeFaces, computeSurfaces, surfaceNeedsRedo } from "./faces";
 import { isAxisAligned, nodeMap } from "./geometry";
 import {
   addOpening,
+  applyLook,
   addNode,
   addWall,
   deleteNode,
@@ -89,6 +91,7 @@ export type Action =
       place: Pick<Surface, "runs" | "facing" | "at" | "from" | "to">;
       material: string | null;
     }
+  | { type: "apply-look"; lookId: string }
   | { type: "set-underlay"; underlay: Underlay | undefined }
   | { type: "set-underlay-opacity"; opacity: number }
   | { type: "undo" }
@@ -314,6 +317,12 @@ export function reducer(state: EditorState, action: Action): EditorState {
       });
     case "paint-surface":
       return commit(state, paintSurface(doc, action.place, action.material));
+    case "apply-look": {
+      const look = LOOKS.find((l) => l.id === action.lookId);
+      if (!look)
+        return { ...state, error: "That look isn't in the catalogue." };
+      return commit(state, applyLook(doc, look));
+    }
     case "set-underlay":
       return commit(state, {
         ok: true,

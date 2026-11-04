@@ -20,12 +20,16 @@ import {
   CardHeader,
   CardTitle,
 } from "@/lib/ui/card";
+import { updateJourney } from "@/lib/journey";
+import { JourneyNav } from "@/lib/ui/journey-nav";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { simulateAirflow, type Wind } from "../airflow";
+import { cn } from "@/lib/utils";
 import { computeFaces, type SurfaceGeo } from "../faces";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
+import { loadPlan, savePlan, takeArrival } from "../persist";
 import { parseEditorFile, type EditorFile } from "../schema";
 import { SAMPLES } from "../samples";
 import { docToLayout, initialState, reducer } from "../state";
@@ -125,6 +129,8 @@ export function Editor2D() {
   const [lighting, setLighting] = useState<Lighting>("day");
   const [showAir, setShowAir] = useState(false);
   const [wind, setWind] = useState<Wind>("N");
+  // Showing the start options again (from the nav bar) over the current plan.
+  const [choosing, setChoosing] = useState(false);
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
   const jsonInput = useRef<HTMLInputElement>(null);
@@ -153,6 +159,16 @@ export function Editor2D() {
         : null,
     [in3d, showAir, wind, walls, openings, nodes, scale, ceilingHeightM],
   );
+  // Where the plan is, as the parts of the Editor step in the nav bar.
+  const planAt = phase === "empty" ? 0 : phase === "review" ? 1 : no3d ? 2 : 3;
+  const editorParts = {
+    labels: ["Plan", "Check", "Scale & height"],
+    at: choosing ? 0 : planAt,
+    // Plan reopens the start options; from there, the plan's own part goes back to it.
+    canSelect: (i: number) =>
+      choosing ? i === Math.min(planAt, 2) : i === 0 && phase !== "empty",
+    onSelect: (i: number) => setChoosing(i === 0),
+  };
 
   const updateRuler = (next: Ruler | null) => {
     setRuler(next);
@@ -199,6 +215,7 @@ export function Editor2D() {
   );
 
   const open = (file: EditorFile) => {
+    setChoosing(false);
     dispatch(
       file.kind === "draft"
         ? { type: "load-draft", draft: file.draft }
@@ -214,12 +231,59 @@ export function Editor2D() {
     setSettings((s) => ({ ...s, showUnderlay: true }));
   };
 
+  // Pick up the plan saved before visiting another step (the style quiz),
+  // and open what that step asked for: 3D, with its look on the walls.
+  // The tab's storage and URL can only be read after hydration, so this
+  // effect sets state once on mount; that's what the rule below warns about.
+  /* eslint-disable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    const arrival = takeArrival();
+    const saved = loadPlan();
+    if (!saved) {
+      if (arrival.view === "3d") {
+        setNotice("Draw and confirm your plan first, then come back for 3D.");
+      }
+      return;
+    }
+    dispatch({ type: "load-layout", layout: saved });
+    if (arrival.view !== "3d") return;
+    if (!saved.scale || saved.ceilingHeightM === null) {
+      setNotice("Set the scale and ceiling height first, then open 3D.");
+      return;
+    }
+    if (arrival.look) dispatch({ type: "apply-look", lookId: arrival.look });
+    setView("3d");
+  }, []);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  // Keep the confirmed plan in this tab, so it survives the other steps.
+  useEffect(() => {
+    if (phase === "edit") savePlan(doc);
+  }, [doc, phase]);
+
+  // Open the quiz in the nav bar once the plan is ready for it. Skipped until
+  // the saved plan has had its chance to load, so it doesn't flicker shut.
+  const planReady = !no3d;
+  useEffect(() => {
+    if (state.loadId === 0) return;
+    updateJourney((j) => (j.planReady === planReady ? j : { ...j, planReady }));
+  }, [planReady, state.loadId]);
+
+  const switchView = (next: View) => {
+    setView(next);
+    setPicked(null);
+    setSelection(null);
+    setRuler(null);
+    setDrawFrom(null);
+  };
+
   const loadSample = (id: string) => {
     const sample = SAMPLES.find((s) => s.id === id);
     if (sample) open(sample.load());
   };
 
   const newBlank = () => {
+    setChoosing(false);
     dispatch({ type: "new-blank" });
     setView("2d");
     setPicked(null);
@@ -379,6 +443,18 @@ export function Editor2D() {
   return (
     <TooltipProvider>
       <div className="flex h-dvh flex-col bg-background">
+        {in3d ? (
+          <JourneyNav
+            current="3d"
+            actions={{ editor: () => switchView("2d") }}
+          />
+        ) : (
+          <JourneyNav
+            current="editor"
+            parts={editorParts}
+            actions={{ "3d": () => switchView("3d") }}
+          />
+        )}
         <Toolbar
           phase={phase}
           canUndo={state.past.length > 0}
@@ -395,13 +471,7 @@ export function Editor2D() {
           onExport={exportLayout}
           view={in3d ? "3d" : "2d"}
           no3d={no3d}
-          onView={(next) => {
-            setView(next);
-            setPicked(null);
-            setSelection(null);
-            setRuler(null);
-            setDrawFrom(null);
-          }}
+          onView={switchView}
         />
 
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
@@ -470,14 +540,22 @@ export function Editor2D() {
               />
             )}
 
-            {phase === "empty" && (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+            {(phase === "empty" || choosing) && (
+              <div
+                className={cn(
+                  "pointer-events-none absolute inset-0 flex items-center justify-center p-6",
+                  // Over a plan, veil it so the canvas can't be used underneath.
+                  choosing &&
+                    "pointer-events-auto z-10 bg-background/70 backdrop-blur-sm",
+                )}
+              >
                 <Card className="pointer-events-auto w-full max-w-sm">
                   <CardHeader>
                     <CardTitle>Open a floor plan</CardTitle>
                     <CardDescription>
                       Upload a floor plan to trace, try the sample, or start
                       from scratch.
+                      {choosing && " Picking one replaces your current plan."}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="flex flex-col gap-2">
@@ -495,6 +573,14 @@ export function Editor2D() {
                     <Button variant="outline" onClick={newBlank}>
                       <FilePlus /> Start blank
                     </Button>
+                    {choosing && (
+                      <Button
+                        variant="ghost"
+                        onClick={() => setChoosing(false)}
+                      >
+                        Keep my current plan
+                      </Button>
+                    )}
                   </CardContent>
                 </Card>
               </div>
