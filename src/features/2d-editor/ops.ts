@@ -1,9 +1,12 @@
 import {
   AXIS_EPS,
   DOOR_HEIGHT_M,
+  DOOR_RETURN_MM,
   EPS,
   OPENING_PANEL_MM,
+  PANEL_STEP_MM,
   dist,
+  formatMmNumber,
   fromMetres,
   isAxisAligned,
   minWallLength,
@@ -40,9 +43,34 @@ export type Op = { ok: true; doc: Doc } | { ok: false; error: string };
 const ok = (doc: Doc): Op => ({ ok: true, doc });
 const fail = (error: string): Op => ({ ok: false, error });
 
-/** Imported items are frozen once the draft is confirmed, never before. */
-export const isLocked = (phase: Phase, origin: Origin) =>
-  phase === "edit" && origin === "imported";
+/**
+ * Walls from the floor plan are fixed once it's confirmed, never before.
+ * The exception is a wall the plan marks non-structural: it can still be
+ * moved, resized or removed. A wall whose kind isn't known counts as
+ * structural, so nothing load-bearing moves by mistake.
+ */
+export const isWallLocked = (
+  phase: Phase,
+  wall: Pick<EditorWall, "origin" | "kind">,
+) =>
+  phase === "edit" &&
+  wall.origin === "imported" &&
+  wall.kind !== "non-structural";
+
+/** A door or window from the floor plan is fixed when the wall it's on is. */
+export function isOpeningLocked(
+  doc: Doc,
+  phase: Phase,
+  opening: Pick<EditorOpening, "origin" | "wallId">,
+) {
+  if (phase !== "edit" || opening.origin !== "imported") return false;
+  const wall = doc.walls.find((w) => w.id === opening.wallId);
+  return !wall || isWallLocked(phase, wall);
+}
+
+const LOCKED_WALL = "Structural walls from the floor plan can't be changed.";
+const LOCKED_OPENING =
+  "This is on a structural wall from the floor plan, so it can't be changed.";
 
 /** Items added while reviewing belong to the imported plan; later ones are the user's. */
 export const originFor = (phase: Phase): Origin =>
@@ -298,7 +326,7 @@ export function deleteNode(doc: Doc, phase: Phase, id: string): Op {
       "One side is from the floor plan and the other is yours, so they can't join into one.",
     );
   }
-  // Joining two frozen halves gives back the same wall, so it is allowed.
+  // Joining two locked halves gives back the same wall, so it is allowed.
 
   const nodes = nodeMap(doc);
   const start = nodes.get(a.from === id ? a.to : a.from)!;
@@ -353,8 +381,8 @@ export function deleteNode(doc: Doc, phase: Phase, id: string): Op {
 export function deleteWall(doc: Doc, phase: Phase, id: string): Op {
   const wall = doc.walls.find((w) => w.id === id);
   if (!wall) return fail("That wall no longer exists.");
-  if (isLocked(phase, wall.origin)) {
-    return fail("Walls from the floor plan are frozen and can't be deleted.");
+  if (isWallLocked(phase, wall)) {
+    return fail("Structural walls from the floor plan can't be deleted.");
   }
   let next = prune({
     ...doc,
@@ -441,9 +469,10 @@ export function straightRun(doc: Doc, wall: EditorWall): EditorWall[] {
  * to it slides its end along and gets longer or shorter; doors and windows on
  * those stay where they are.
  *
- * Walls from the floor plan never change shape: the run can't include one,
- * and an attached point may slide along one only partway along a straight
- * frozen run (frozen halves either side), which just moves where it's split.
+ * Locked walls from the floor plan never change shape: the run can't include
+ * one, and an attached point may slide along one only partway along a
+ * straight locked run (locked halves either side), which just moves where
+ * it's split.
  */
 export function slideWall(
   doc: Doc,
@@ -456,12 +485,12 @@ export function slideWall(
   const axis = slideAxis(doc, wall);
   if (!axis) return fail("That wall no longer exists.");
   const run = straightRun(doc, wall);
-  if (isLocked(phase, wall.origin)) {
-    return fail("Walls from the floor plan are frozen and can't be moved.");
+  if (isWallLocked(phase, wall)) {
+    return fail("Structural walls from the floor plan can't be moved.");
   }
-  if (run.some((w) => isLocked(phase, w.origin))) {
+  if (run.some((w) => isWallLocked(phase, w))) {
     return fail(
-      "This wall lines up with a wall from the floor plan, which is frozen, so it can't slide.",
+      "This wall lines up with a structural wall from the floor plan, so it can't slide.",
     );
   }
   if (Math.abs(shift) < EPS) return ok(doc);
@@ -484,7 +513,7 @@ export function slideWall(
         (w) =>
           !inRun.has(w.id) &&
           (w.from === nodeId || w.to === nodeId) &&
-          isLocked(phase, w.origin),
+          isWallLocked(phase, w),
       )
       .map((w) => {
         const other = nodes.get(w.from === nodeId ? w.to : w.from)!;
@@ -493,7 +522,7 @@ export function slideWall(
     const midRun = sides.length === 2 && sides[0] !== sides[1];
     if (sides.length > 0 && !midRun) {
       return fail(
-        "That would change the length of a wall from the floor plan, which is frozen.",
+        "That would change the length of a structural wall from the floor plan.",
       );
     }
   }
@@ -550,8 +579,8 @@ export function slideWall(
 
 export function moveNode(doc: Doc, phase: Phase, id: string, p: Vec): Op {
   const touching = doc.walls.filter((w) => w.from === id || w.to === id);
-  if (touching.some((w) => isLocked(phase, w.origin))) {
-    return fail("Walls from the floor plan are frozen and can't be moved.");
+  if (touching.some((w) => isWallLocked(phase, w))) {
+    return fail(LOCKED_WALL);
   }
   const target = constrainNodeMove(doc, id, p);
   const moved: Doc = {
@@ -590,6 +619,87 @@ export function moveNode(doc: Doc, phase: Phase, id: string, p: Vec): Op {
   return ok({ ...moved, openings });
 }
 
+/**
+ * The part of a wall that gets built, in drawing units along it from its
+ * `from` end. A wall the user draws is built from panels only outside the
+ * building walls it starts or ends on; any other wall is all of it.
+ */
+export function builtSpan(doc: Doc, wall: EditorWall) {
+  const ends = wallEnds(doc, wall);
+  if (!ends) return { start: 0, end: 0 };
+  const [a, b] = ends;
+  const length = dist(a, b);
+  if (wall.origin !== "user") return { start: 0, end: length };
+  return {
+    start: buildingOffset(doc, a, direction(a, b)),
+    end: length - buildingOffset(doc, b, direction(b, a)),
+  };
+}
+
+/**
+ * Make a wall `length` drawing units long, along its centreline, by moving
+ * its free end: the end no other wall joins (the `to` end when both are
+ * free). Its doors and windows stay where they are.
+ */
+export function setWallLength(
+  doc: Doc,
+  phase: Phase,
+  id: string,
+  length: number,
+): Op {
+  const wall = doc.walls.find((w) => w.id === id);
+  const ends = wall && wallEnds(doc, wall);
+  if (!wall || !ends) return fail("That wall no longer exists.");
+  if (isWallLocked(phase, wall)) return fail(LOCKED_WALL);
+  if (length < minWallLength(doc)) return fail("That wall would be too short.");
+  const [a, b] = ends;
+  const free =
+    nodeRole(doc, b.id) === "end"
+      ? b
+      : nodeRole(doc, a.id) === "end"
+        ? a
+        : null;
+  if (!free) {
+    return fail(
+      "Both ends of this wall join other walls. Drag the walls it joins to change its length.",
+    );
+  }
+  const fixed = free === b ? a : b;
+  const d = direction(fixed, free);
+  const target = { x: fixed.x + d.x * length, y: fixed.y + d.y * length };
+  const grow = length - dist(a, b);
+  const next: Doc = {
+    ...doc,
+    nodes: doc.nodes.map((n) => (n.id === free.id ? { ...n, ...target } : n)),
+    // Offsets run from the `from` end, so when that end moves they shift by
+    // as much as the wall grows, keeping doors and windows put.
+    openings:
+      free === a
+        ? doc.openings.map((o) =>
+            o.wallId === id ? { ...o, offset: o.offset + grow } : o,
+          )
+        : doc.openings,
+  };
+  const off = next.openings.some(
+    (o) =>
+      o.wallId === id && (o.offset < -EPS || o.offset + o.width > length + EPS),
+  );
+  if (off)
+    return fail("A door or window would end up off the wall. Move it first.");
+  const nodes = nodeMap(next);
+  const p = nodes.get(wall.from)!;
+  const q = nodes.get(wall.to)!;
+  for (const other of next.walls) {
+    if (other.id === id) continue;
+    const c = nodes.get(other.from);
+    const e = nodes.get(other.to);
+    if (c && e && wallsOverlap(p, q, c, e)) {
+      return fail("That would run into another wall.");
+    }
+  }
+  return ok(next);
+}
+
 // ---------------------------------------------------------------- openings
 
 /**
@@ -609,35 +719,50 @@ function panelWidth(
     : Math.max(1, Math.round(width / panel)) * panel;
 }
 
-/** Validate placing an opening of `width` centred `centre` units along a wall. */
+/**
+ * Validate placing an opening of `width` centred `centre` units along a wall.
+ * On a wall the user drew, the panels start outside any building wall and
+ * run in 150 mm steps, so the opening lands on that grid and the panels
+ * either side fit; a door also keeps a 150 mm return of wall either side.
+ */
 export function placeOpening(
   doc: Doc,
   wallId: string,
+  type: OpeningType,
   centre: number,
   width: number,
   ignoreId?: string,
 ): { ok: true; offset: number } | { ok: false; error: string } {
   const wall = doc.walls.find((w) => w.id === wallId);
   if (!wall) return { ok: false, error: "That wall no longer exists." };
-  const length = wallLength(doc, wall);
-  // A user wall's panels start outside any building wall and run in 50 mm
-  // steps, so its openings sit on that grid and the panels either side fit.
   let start = 0;
-  let end = length;
+  let end = wallLength(doc, wall);
   let step = 0;
-  const ends = wallEnds(doc, wall);
-  if (wall.origin === "user" && doc.scale && ends) {
-    const [a, b] = ends;
-    start = buildingOffset(doc, a, direction(a, b));
-    end = length - buildingOffset(doc, b, direction(b, a));
-    step = fromMetres(doc.scale, 0.05);
+  if (wall.origin === "user" && doc.scale) {
+    ({ start, end } = builtSpan(doc, wall));
+    step = fromMetres(doc.scale, PANEL_STEP_MM / 1000);
+    if (type === "door") {
+      const ret = fromMetres(doc.scale, DOOR_RETURN_MM / 1000);
+      start += ret;
+      end -= ret;
+    }
   }
   if (width > end - start + EPS) {
-    return { ok: false, error: "That wall is too short for it." };
+    return {
+      ok: false,
+      error:
+        type === "door" && step
+          ? `That wall is too short for a door. It needs at least ${formatMmNumber(OPENING_PANEL_MM + 2 * DOOR_RETURN_MM)} mm.`
+          : "That wall is too short for it.",
+    };
   }
   let offset = centre - width / 2;
+  // On the grid, the last place it fits is the last whole step that fits.
+  const last = step
+    ? start + Math.floor((end - width - start) / step + EPS) * step
+    : end - width;
   if (step) offset = start + Math.round((offset - start) / step) * step;
-  offset = Math.max(start, Math.min(end - width, offset));
+  offset = Math.max(start, Math.min(last, offset));
   const clash = doc.openings.some(
     (o) =>
       o.wallId === wallId &&
@@ -650,6 +775,32 @@ export function placeOpening(
     : { ok: true, offset };
 }
 
+/**
+ * Where a door panel fits on a wall the user drew, as offsets along it:
+ * whole panels side by side, centred on the wall's free stretch, leaving out
+ * any that would overlap a door or window already there.
+ */
+export function doorSlots(doc: Doc, wall: EditorWall): number[] {
+  if (wall.origin !== "user" || !doc.scale) return [];
+  const units = (mm: number) => fromMetres(doc.scale!, mm / 1000);
+  const step = units(PANEL_STEP_MM);
+  const door = units(OPENING_PANEL_MM);
+  const span = builtSpan(doc, wall);
+  const start = span.start + units(DOOR_RETURN_MM);
+  const room = span.end - units(DOOR_RETURN_MM) - start;
+  const count = Math.floor((room + EPS) / door);
+  if (count < 1) return [];
+  const first =
+    start + Math.floor((room - count * door) / 2 / step + EPS) * step;
+  const taken = openingsOn(doc, wall.id);
+  return Array.from({ length: count }, (_, i) => first + i * door).filter(
+    (o) =>
+      !taken.some(
+        (t) => o < t.offset + t.width - EPS && t.offset < o + door - EPS,
+      ),
+  );
+}
+
 export function addOpening(
   doc: Doc,
   phase: Phase,
@@ -657,13 +808,19 @@ export function addOpening(
 ): Op {
   const wall = doc.walls.find((w) => w.id === input.wallId);
   if (!wall) return fail("That wall no longer exists.");
-  if (isLocked(phase, wall.origin)) {
+  if (isWallLocked(phase, wall)) {
     return fail(
-      "Walls from the floor plan are frozen, so they can't take new openings.",
+      "Structural walls from the floor plan can't take new doors or windows.",
     );
   }
   const width = panelWidth(doc, wall, input.type, input.width);
-  const placed = placeOpening(doc, input.wallId, input.centre, width);
+  const placed = placeOpening(
+    doc,
+    input.wallId,
+    input.type,
+    input.centre,
+    width,
+  );
   if (!placed.ok) return fail(placed.error);
   const opening: EditorOpening = {
     id: nextId(
@@ -688,15 +845,20 @@ function editOpening(
 ): Op {
   const opening = doc.openings.find((o) => o.id === id);
   if (!opening) return fail("That opening no longer exists.");
-  if (isLocked(phase, opening.origin)) {
-    return fail("Doors and windows from the floor plan are frozen.");
-  }
+  if (isOpeningLocked(doc, phase, opening)) return fail(LOCKED_OPENING);
   const wall = doc.walls.find((w) => w.id === opening.wallId);
   if (!wall) return fail("That wall no longer exists.");
   const wanted = change(opening);
   const { centre } = wanted;
   const width = panelWidth(doc, wall, opening.type, wanted.width);
-  const placed = placeOpening(doc, opening.wallId, centre, width, id);
+  const placed = placeOpening(
+    doc,
+    opening.wallId,
+    opening.type,
+    centre,
+    width,
+    id,
+  );
   if (!placed.ok) return fail(placed.error);
   return ok({
     ...doc,
@@ -727,9 +889,7 @@ export const setOpeningWidth = (
 export function deleteOpening(doc: Doc, phase: Phase, id: string): Op {
   const opening = doc.openings.find((o) => o.id === id);
   if (!opening) return fail("That opening no longer exists.");
-  if (isLocked(phase, opening.origin)) {
-    return fail("Doors and windows from the floor plan are frozen.");
-  }
+  if (isOpeningLocked(doc, phase, opening)) return fail(LOCKED_OPENING);
   return ok({ ...doc, openings: doc.openings.filter((o) => o.id !== id) });
 }
 

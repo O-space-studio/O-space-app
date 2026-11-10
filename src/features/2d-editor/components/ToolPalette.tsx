@@ -4,69 +4,132 @@ import {
   AppWindow,
   CircleDot,
   DoorOpen,
+  Move,
   MousePointer2,
   PenLine,
+  Redo2,
   Ruler,
-  Scaling,
+  Undo2,
 } from "lucide-react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { cn } from "cn";
 import { Kbd } from "@/lib/ui/kbd";
-import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/lib/ui/tooltip";
 import type { Tool } from "../types";
+import { useUndoKeys } from "./useIsMac";
 
 const TOOLS: { tool: Tool; label: string; key: string; icon: ReactElement }[] =
   [
     { tool: "select", label: "Select", key: "V", icon: <MousePointer2 /> },
-    { tool: "wall", label: "Draw wall", key: "W", icon: <PenLine /> },
-    { tool: "node", label: "Add point", key: "P", icon: <CircleDot /> },
-    { tool: "door", label: "Add door", key: "D", icon: <DoorOpen /> },
-    { tool: "window", label: "Add window", key: "N", icon: <AppWindow /> },
+    { tool: "move", label: "Move", key: "H", icon: <Move /> },
+    { tool: "wall", label: "Wall", key: "W", icon: <PenLine /> },
+    { tool: "node", label: "Point", key: "P", icon: <CircleDot /> },
+    { tool: "door", label: "Door", key: "D", icon: <DoorOpen /> },
+    { tool: "window", label: "Window", key: "N", icon: <AppWindow /> },
     { tool: "measure", label: "Measure", key: "M", icon: <Ruler /> },
-    { tool: "calibrate", label: "Set scale", key: "C", icon: <Scaling /> },
   ];
 
-/** The editing tools as a vertical HUD over the left edge of the canvas. */
+const DESCRIBE: Partial<Record<Tool, string>> = {
+  move: "Move around the plan",
+  wall: "Draw a partition wall",
+  node: "Add a point to a wall",
+};
+
+const BUTTON =
+  "flex h-14 w-14 shrink-0 flex-col items-center justify-center gap-1 rounded-lg text-xs text-foreground transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-accent disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-5";
+
+function WithTip({
+  tip,
+  children,
+}: {
+  tip: ReactNode;
+  children: ReactElement;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={children} />
+      <TooltipContent side="top">{tip}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** The editing tools and undo/redo, as a bar along the bottom of the canvas. */
 export function ToolPalette({
   tool,
   scaleKnown,
   onTool,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
 }: {
   tool: Tool;
   scaleKnown: boolean;
   onTool: (tool: Tool) => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
 }) {
+  const { undo: undoKeys, redo: redoKeys } = useUndoKeys();
   return (
-    <ToggleGroup
-      orientation="vertical"
-      value={[tool]}
-      // Every item's value comes from TOOLS, so it's always a Tool.
-      onValueChange={(v) => v[0] && onTool(v[0] as Tool)}
-      aria-label="Tools"
-      className="absolute top-3 left-3 gap-1.5 rounded-xl bg-background/90 p-1.5 shadow-sm ring-1 ring-foreground/10 backdrop-blur"
+    <div
+      role="toolbar"
+      aria-label="Editing tools"
+      className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border bg-card p-1.5 shadow-md"
     >
       {TOOLS.map(({ tool: t, label, key, icon }) => {
         const needsScale = t === "measure" && !scaleKnown;
         return (
-          <Tooltip key={t}>
-            <TooltipTrigger
-              render={
-                <ToggleGroupItem
-                  value={t}
-                  aria-label={label}
-                  className={`h-12! min-w-12! rounded-lg [&_svg]:size-6! ${needsScale ? "opacity-50" : ""}`}
-                />
-              }
+          <WithTip
+            key={t}
+            tip={
+              <>
+                {DESCRIBE[t] ?? label} <Kbd>{key}</Kbd>
+                {needsScale && <span>· set the scale first</span>}
+              </>
+            }
+          >
+            <button
+              type="button"
+              aria-pressed={tool === t}
+              aria-keyshortcuts={key}
+              onClick={() => onTool(t)}
+              className={cn(BUTTON, needsScale && "opacity-50")}
             >
               {icon}
-            </TooltipTrigger>
-            <TooltipContent side="right">
-              {label} <Kbd className="ml-1">{key}</Kbd>
-              {needsScale && <div>Set the scale first</div>}
-            </TooltipContent>
-          </Tooltip>
+              {label}
+            </button>
+          </WithTip>
         );
       })}
-    </ToggleGroup>
+      <span aria-hidden="true" className="mx-1.5 h-8 w-px shrink-0 bg-border" />
+      <WithTip tip={`Undo (${undoKeys})`}>
+        <button
+          type="button"
+          aria-keyshortcuts="Control+Z Meta+Z"
+          disabled={!canUndo}
+          onClick={onUndo}
+          className={cn(BUTTON, "gap-0 [&_svg]:mb-0.5 [&_svg]:size-4")}
+        >
+          <Undo2 />
+          Undo
+          <span className="text-xs text-muted-foreground">{undoKeys}</span>
+        </button>
+      </WithTip>
+      <WithTip tip={`Redo (${redoKeys})`}>
+        <button
+          type="button"
+          aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z"
+          disabled={!canRedo}
+          onClick={onRedo}
+          className={cn(BUTTON, "gap-0 [&_svg]:mb-0.5 [&_svg]:size-4")}
+        >
+          <Redo2 />
+          Redo
+          <span className="text-xs text-muted-foreground">{redoKeys}</span>
+        </button>
+      </WithTip>
+    </div>
   );
 }

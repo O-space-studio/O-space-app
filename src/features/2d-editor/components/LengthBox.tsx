@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, type Ref } from "react";
-import { Card, CardContent } from "@/lib/ui/card";
 import { Field, FieldDescription, FieldLabel } from "@/lib/ui/field";
 import { Input } from "@/lib/ui/input";
+import { PANEL_STEP_MM } from "../geometry";
+import { Section } from "./Section";
 
 /** Type an exact length for the wall being drawn. */
 export function LengthBox({
@@ -30,34 +31,35 @@ export function LengthBox({
   };
 
   return (
-    <Card className="w-64 gap-2 py-3 shadow-sm">
-      <CardContent>
-        <Field>
-          <FieldLabel htmlFor="wall-length">Wall length (mm)</FieldLabel>
-          <Input
-            ref={inputRef}
-            id="wall-length"
-            type="number"
-            inputMode="decimal"
-            min="0"
-            step="50"
-            value={text}
-            aria-invalid={!!error}
-            onChange={(e) => {
-              setText(e.target.value);
-              setError(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") place();
-              if (e.key === "Escape") e.currentTarget.blur();
-            }}
-          />
-          <FieldDescription className={error ? "text-destructive" : undefined}>
-            {error ??
-              "Measured from where the wall starts (or the face of a building wall it starts on), in the direction you are pointing. Press Enter to place."}
-          </FieldDescription>
-        </Field>
-      </CardContent>
-    </Card>
+    <Section
+      title="Drawing a wall"
+      description="Click where it ends, or type its length. Ending on a wall finishes; Esc stops."
+    >
+      <Field>
+        <FieldLabel htmlFor="wall-length">Wall length (mm)</FieldLabel>
+        <Input
+          ref={inputRef}
+          id="wall-length"
+          type="number"
+          inputMode="decimal"
+          min="0"
+          step={PANEL_STEP_MM}
+          value={text}
+          aria-invalid={!!error}
+          onChange={(e) => {
+            setText(e.target.value);
+            setError(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") place();
+            if (e.key === "Escape") e.currentTarget.blur();
+          }}
+        />
+        <FieldDescription className={error ? "text-destructive" : undefined}>
+          {error ??
+            `Measured from where the wall starts (or the face of a building wall it starts on), in the direction you are pointing. Rounds to ${PANEL_STEP_MM} mm panels. Press Enter to place.`}
+        </FieldDescription>
+      </Field>
+    </Section>
   );
 }

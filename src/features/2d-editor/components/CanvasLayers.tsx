@@ -8,13 +8,15 @@ import {
 } from "../faces";
 import {
   EPS,
-  formatMetres,
+  formatMm,
   isAxisAligned,
   pointOnWall,
   solidSpans,
   toMetres,
   type Vec,
 } from "../geometry";
+import { nodeRole } from "../ops";
+import { wallPieces } from "../panels";
 import {
   CONFIDENCE_LOW,
   CONFIDENCE_MEDIUM,
@@ -26,29 +28,29 @@ import {
 } from "../types";
 
 /**
- * Selection, hover and placement are drawn in blue: the theme's own colours
- * are greys, which vanish against walls drawn in the same greys.
+ * Selection is brown with a sand fill, so it stands out from the dark plan
+ * walls and the olive partitions. Placement and snapping are olive.
  */
 const ACCENT = {
-  fill: "fill-blue-500",
-  stroke: "stroke-blue-500",
-  selected: "fill-blue-500/60 stroke-blue-500",
-  hover: "fill-blue-500/30 stroke-blue-500/70",
+  fill: "fill-primary",
+  stroke: "stroke-ring",
+  selected: "fill-secondary/60 stroke-primary",
+  hover: "fill-secondary/35 stroke-primary/60",
 } as const;
 
-/** How an item is drawn: frozen imports are dark, the user's own are grey, doubtful reads are red. */
+/** How an item is drawn: plan walls are dark, the user's partitions olive, doubtful reads red. */
 type Tone = "imported" | "user" | "low" | "medium";
 
 const STROKE: Record<Tone, string> = {
   imported: "stroke-foreground",
-  user: "stroke-muted-foreground",
+  user: "stroke-ring",
   low: "stroke-destructive",
   medium: "stroke-destructive/50",
 };
 
 const FILL: Record<Tone, string> = {
   imported: "fill-foreground",
-  user: "fill-muted-foreground",
+  user: "fill-accent",
   low: "fill-destructive",
   medium: "fill-destructive/50",
 };
@@ -114,6 +116,11 @@ export function WallShape({
   const tone = isAxisAligned(a, b) ? toneOf(phase, wall) : "low";
   // As on HDB plans: structural walls solid, the others in outline.
   const hollow = wall.kind === "non-structural" || wall.kind === "gable-end";
+  // Partitions are outlined too, with a line where each panel meets the next.
+  const outlined = hollow || tone === "user";
+  const joints = (wallPieces(doc, wall) ?? [])
+    .filter((p, i, all) => p.kind === "panel" && all[i + 1]?.kind === "panel")
+    .map((p) => p.to);
   const half = wall.thickness / 2;
   const left = leftNormal(u);
   const across = (d: number, sign: 1 | -1) => ({
@@ -142,9 +149,20 @@ export function WallShape({
         <polygon
           key={i}
           points={piece.map(pt).join(" ")}
-          strokeWidth={(hollow ? 1.5 : 0.75) / k}
+          strokeWidth={(outlined ? 1.5 : 0.75) / k}
           strokeLinejoin="round"
           className={`${hollow ? "fill-background" : FILL[tone]} ${STROKE[tone]}`}
+        />
+      ))}
+      {joints.map((d) => (
+        <line
+          key={d}
+          x1={across(d, 1).x}
+          y1={across(d, 1).y}
+          x2={across(d, -1).x}
+          y2={across(d, -1).y}
+          strokeWidth={1 / k}
+          className={STROKE[tone]}
         />
       ))}
       {/* The gable end's inner pair of lines, drawn as one line down the middle. */}
@@ -219,7 +237,9 @@ export function OpeningShape({
     ? ghost === "valid"
       ? ACCENT.stroke
       : "stroke-destructive"
-    : STROKE[tone];
+    : highlight === "selected"
+      ? "stroke-primary"
+      : STROKE[tone];
 
   return (
     <g>
@@ -233,11 +253,11 @@ export function OpeningShape({
           className={
             ghost
               ? ghost === "valid"
-                ? "stroke-blue-500/25"
+                ? "stroke-ring/25"
                 : "stroke-destructive/20"
               : highlight === "selected"
-                ? "stroke-blue-500/60"
-                : "stroke-blue-500/30"
+                ? "stroke-secondary"
+                : "stroke-secondary/60"
           }
         />
       )}
@@ -299,7 +319,7 @@ export function SurfaceDimensions({
   return (
     <>
       {surfaces
-        .filter((s) => (s.to - s.from) * k >= 48)
+        .filter((s) => (s.to - s.from) * k >= 64)
         .map((s) => {
           const mid = (s.from + s.to) / 2;
           const at =
@@ -311,7 +331,7 @@ export function SurfaceDimensions({
               k={k}
               at={{ x: at.x + away.x * (10 / k), y: at.y + away.y * (10 / k) }}
             >
-              {formatMetres(toMetres(scale, s.to - s.from))}
+              {formatMm(toMetres(scale, s.to - s.from))}
             </Label>
           );
         })}
@@ -339,7 +359,7 @@ export function NodeDots({
           strokeWidth={1.5 / k}
           className={
             n.id === selectedId
-              ? `${ACCENT.fill} stroke-white`
+              ? `${ACCENT.fill} stroke-card`
               : "fill-muted-foreground stroke-transparent"
           }
         />
@@ -357,7 +377,7 @@ export function SnapMarker({
   kind: "node" | "corner" | "wall" | "face" | "none";
   k: number;
 }) {
-  // Black with a white ring, so it shows on white walls and dark space alike.
+  // Dark with a light ring, so it shows on light walls and dark ones alike.
   const r =
     kind === "node" || kind === "corner" ? 6 : kind === "none" ? 3.5 : 5;
   return (
@@ -368,8 +388,8 @@ export function SnapMarker({
       strokeWidth={2 / k}
       className={
         kind === "none"
-          ? "fill-neutral-950/70 stroke-white/80"
-          : "fill-neutral-950 stroke-white"
+          ? "fill-foreground/70 stroke-card/80"
+          : "fill-foreground stroke-card"
       }
     />
   );
@@ -420,7 +440,7 @@ export function FaceDimensions({
         };
         return (
           <Label key={side} at={mid} k={k}>
-            {formatMetres(toMetres(scale, faceLength(doc, wall, face)))}
+            {formatMm(toMetres(scale, faceLength(doc, wall, face)))}
           </Label>
         );
       })}
@@ -532,7 +552,7 @@ export function WallGhost({
       x2={b.x}
       y2={b.y}
       strokeWidth={Math.max(thickness, 2 / k)}
-      className="stroke-blue-500/45"
+      className="stroke-ring/45"
       pointerEvents="none"
     />
   );
@@ -568,11 +588,148 @@ export function PartitionGhost({
         points={[mark, farEdge, tip(farEdge), tip(mark)].map(pt).join(" ")}
         strokeWidth={1.5 / k}
         strokeDasharray={`${4 / k} ${3 / k}`}
-        className="fill-blue-500/30 stroke-blue-500"
+        className="fill-ring/25 stroke-ring"
       />
       <Label at={label} k={k}>
         New wall
       </Label>
     </g>
+  );
+}
+
+/**
+ * Square handles on the free ends of the selected wall: drag one to make the
+ * wall longer or shorter. Ends joined to other walls don't get one.
+ */
+export function EndHandles({
+  doc,
+  wall,
+  k,
+}: {
+  doc: Doc;
+  wall: EditorWall;
+  k: number;
+}) {
+  const size = 12 / k;
+  return (
+    <>
+      {[wall.from, wall.to]
+        .filter((id) => nodeRole(doc, id) === "end")
+        .map((id) => doc.nodes.find((n) => n.id === id))
+        .filter((n) => !!n)
+        .map((n) => (
+          <rect
+            key={n.id}
+            x={n.x - size / 2}
+            y={n.y - size / 2}
+            width={size}
+            height={size}
+            rx={3 / k}
+            strokeWidth={2 / k}
+            className="fill-card stroke-primary"
+            pointerEvents="none"
+          />
+        ))}
+    </>
+  );
+}
+
+/** The places a door panel fits on a partition, as dashed targets with a plus. */
+export function DoorSlots({
+  doc,
+  slots,
+  k,
+}: {
+  doc: Doc;
+  slots: { wallId: string; offset: number; width: number }[];
+  k: number;
+}) {
+  const across = 18 / k;
+  return (
+    <>
+      {slots.map((slot) => {
+        const wall = doc.walls.find((w) => w.id === slot.wallId);
+        const geo = wall && pointOnWall(doc, wall, slot.offset);
+        if (!geo) return null;
+        const { u, n, point } = geo;
+        const at = (along: number, side: number) => ({
+          x: point.x + u.x * along + n.x * side,
+          y: point.y + u.y * along + n.y * side,
+        });
+        const mid = at(slot.width / 2, 0);
+        const plus = 5 / k;
+        return (
+          <g key={`${slot.wallId}-${slot.offset}`}>
+            <polygon
+              points={[
+                at(0, -across / 2),
+                at(slot.width, -across / 2),
+                at(slot.width, across / 2),
+                at(0, across / 2),
+              ]
+                .map(pt)
+                .join(" ")}
+              strokeWidth={1.5 / k}
+              strokeDasharray={`${4 / k} ${3 / k}`}
+              strokeLinejoin="round"
+              className="fill-ring/15 stroke-ring transition-colors hover:fill-ring/35"
+            />
+            <path
+              d={`M ${mid.x - plus} ${mid.y} H ${mid.x + plus} M ${mid.x} ${mid.y - plus} V ${mid.y + plus}`}
+              strokeWidth={2 / k}
+              strokeLinecap="round"
+              className="stroke-foreground"
+              pointerEvents="none"
+            />
+          </g>
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * How far the selected door or window sits from each end of its wall,
+ * measured from where the wall is built (outside any building wall).
+ */
+export function OpeningDimensions({
+  doc,
+  opening,
+  span,
+  k,
+}: {
+  doc: Doc;
+  opening: EditorOpening;
+  span: { start: number; end: number };
+  k: number;
+}) {
+  const wall = doc.walls.find((w) => w.id === opening.wallId);
+  const geo = wall && pointOnWall(doc, wall, 0);
+  if (!doc.scale || !wall || !geo) return null;
+  const scale = doc.scale;
+  const at = (along: number) => ({
+    x: geo.a.x + geo.u.x * along,
+    y: geo.a.y + geo.u.y * along,
+  });
+  const gap = wall.thickness / 2 + 14 / k;
+  return (
+    <>
+      {[
+        [span.start, opening.offset],
+        [opening.offset + opening.width, span.end],
+      ]
+        .filter(([from, to]) => to - from > EPS)
+        .map(([from, to]) => (
+          <DimensionLine
+            key={from}
+            a={at(from)}
+            b={at(to)}
+            k={k}
+            away={geo.n}
+            gap={gap}
+            label={formatMm(toMetres(scale, to - from))}
+          />
+        ))}
+    </>
   );
 }

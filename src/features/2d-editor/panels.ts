@@ -1,16 +1,15 @@
-import { buildingOffset, direction } from "./faces";
 import {
   OPENING_PANEL_MM,
-  dist,
+  fromMetres,
   solidSpans,
   toMetres,
-  wallEnds,
+  wallLength,
 } from "./geometry";
-import { nodeRole } from "./ops";
-import type { Doc } from "./types";
+import { builtSpan, nodeRole } from "./ops";
+import type { Doc, EditorWall } from "./types";
 
-/** Wall panel widths in mm, largest first. */
-export const PANEL_WIDTHS_MM = [900, 600, 300, 150, 100, 50] as const;
+/** Wall panel widths in mm, largest first. Every one is a whole number of 150 mm steps. */
+export const PANEL_WIDTHS_MM = [900, 600, 300, 150] as const;
 
 /** What it takes to build the user's walls. Imported walls are already there. */
 export interface PanelCount {
@@ -24,7 +23,7 @@ export interface PanelCount {
   tJoints: number;
   /** Where four user walls meet. Too unusual to price, so the user checks it. */
   crosses: number;
-  /** Total leftover, under 50 mm per span, that no panel covers. */
+  /** Total leftover, under 150 mm per span, that no panel covers. */
   gapMm: number;
 }
 
@@ -40,10 +39,58 @@ export function fillSpan(mm: number) {
   return { panels, gapMm: rest };
 }
 
+/**
+ * One piece of a wall as built, along it from its `from` end in drawing
+ * units: a panel, a door or glass opening, or a leftover gap no panel fits.
+ */
+export interface WallPiece {
+  kind: "panel" | "door" | "glass" | "gap";
+  from: number;
+  to: number;
+  mm: number;
+}
+
+/**
+ * A wall the user drew, as it will be built: each solid stretch filled with
+ * panels largest first, then its doors and glass, in order along the wall.
+ * Null without a scale, or for a wall from the floor plan.
+ */
+export function wallPieces(doc: Doc, wall: EditorWall): WallPiece[] | null {
+  const { scale } = doc;
+  if (!scale || wall.origin !== "user") return null;
+  const { start, end } = builtSpan(doc, wall);
+  const pieces: WallPiece[] = [];
+  for (const span of solidSpans(doc, wall, wallLength(doc, wall))) {
+    const from = Math.max(span[0], start);
+    const to = Math.min(span[1], end);
+    if (to <= from) continue;
+    let at = from;
+    let rest = Math.round(toMetres(scale, to - from) * 1000);
+    for (const w of PANEL_WIDTHS_MM) {
+      while (rest >= w) {
+        const next = at + fromMetres(scale, w / 1000);
+        pieces.push({ kind: "panel", from: at, to: next, mm: w });
+        at = next;
+        rest -= w;
+      }
+    }
+    if (rest > 0) pieces.push({ kind: "gap", from: at, to, mm: rest });
+  }
+  for (const o of doc.openings) {
+    if (o.wallId !== wall.id) continue;
+    pieces.push({
+      kind: o.type === "door" ? "door" : "glass",
+      from: o.offset,
+      to: o.offset + o.width,
+      mm: Math.round(toMetres(scale, o.width) * 1000),
+    });
+  }
+  return pieces.sort((p, q) => p.from - q.from);
+}
+
 /** The panels, openings and joints the user's walls need. Null until the scale is known. */
 export function countPanels(doc: Doc): PanelCount | null {
-  const { scale } = doc;
-  if (!scale) return null;
+  if (!doc.scale) return null;
   const walls = doc.walls.filter((w) => w.origin === "user");
   const count: PanelCount = {
     panels: {},
@@ -56,32 +103,16 @@ export function countPanels(doc: Doc): PanelCount | null {
   };
 
   for (const wall of walls) {
-    const ends = wallEnds(doc, wall);
-    if (!ends) continue;
-    const [a, b] = ends;
-    const length = dist(a, b);
-    // Only the part outside building walls is built.
-    const start = buildingOffset(doc, a, direction(a, b));
-    const end = length - buildingOffset(doc, b, direction(b, a));
-    for (const span of solidSpans(doc, wall, length)) {
-      const from = Math.max(span[0], start);
-      const to = Math.min(span[1], end);
-      if (to <= from) continue;
-      const fill = fillSpan(Math.round(toMetres(scale, to - from) * 1000));
-      for (const [w, n] of Object.entries(fill.panels)) {
-        count.panels[+w] = (count.panels[+w] ?? 0) + n;
+    for (const piece of wallPieces(doc, wall) ?? []) {
+      if (piece.kind === "panel") {
+        count.panels[piece.mm] = (count.panels[piece.mm] ?? 0) + 1;
+      } else if (piece.kind === "gap") {
+        count.gapMm += piece.mm;
+      } else if (piece.kind === "door") {
+        count.doors++;
+      } else {
+        count.glass += Math.max(1, Math.round(piece.mm / OPENING_PANEL_MM));
       }
-      count.gapMm += fill.gapMm;
-    }
-  }
-
-  const ids = new Set(walls.map((w) => w.id));
-  for (const o of doc.openings) {
-    if (!ids.has(o.wallId)) continue;
-    if (o.type === "door") count.doors++;
-    else {
-      const mm = toMetres(scale, o.width) * 1000;
-      count.glass += Math.max(1, Math.round(mm / OPENING_PANEL_MM));
     }
   }
 

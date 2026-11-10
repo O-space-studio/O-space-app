@@ -1,0 +1,172 @@
+// Run from the repo root:
+// JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/ops.test.ts
+import assert from "node:assert/strict";
+import type { WallKind } from "@/lib/schema";
+import {
+  addOpening,
+  deleteOpening,
+  deleteWall,
+  doorSlots,
+  isWallLocked,
+  setWallLength,
+  slideWall,
+  type Op,
+} from "./ops";
+import { wallPieces } from "./panels";
+import { emptyDoc, type Doc, type EditorOpening, type Origin } from "./types";
+
+/** A doc at 1 unit = 1 mm. Walls are [from, to, origin?, kind?]. */
+function doc(
+  points: Record<string, readonly [number, number]>,
+  walls: [string, string, Origin?, WallKind?][],
+  openings: Omit<EditorOpening, "id">[] = [],
+): Doc {
+  return {
+    ...emptyDoc,
+    scale: { metresPerUnit: 0.001, source: "user" },
+    nodes: Object.entries(points).map(([id, [x, y]]) => ({ id, x, y })),
+    walls: walls.map(([from, to, origin = "user", kind], i) => ({
+      id: `w${i}`,
+      from,
+      to,
+      thickness: 100,
+      origin,
+      ...(kind ? { kind } : {}),
+    })),
+    openings: openings.map((o, i) => ({ ...o, id: `o${i}` })),
+  };
+}
+
+const docOf = (op: Op) => (assert.ok(op.ok, !op.ok ? op.error : ""), op.doc);
+const refused = (op: Op) => assert.ok(!op.ok, "expected a refusal");
+
+// ---- locking: after Confirm only non-structural plan walls can change.
+const plan = doc({ a: [0, 0], b: [3000, 0], c: [0, 2000], d: [3000, 2000] }, [
+  ["a", "b", "imported", "structural"],
+  ["c", "d", "imported", "non-structural"],
+  ["a", "c", "imported"], // kind unknown: treated as structural
+]);
+assert.equal(isWallLocked("edit", plan.walls[0]), true);
+assert.equal(isWallLocked("edit", plan.walls[1]), false);
+assert.equal(isWallLocked("edit", plan.walls[2]), true);
+// Before Confirm everything can still be fixed.
+assert.equal(isWallLocked("review", plan.walls[0]), false);
+refused(deleteWall(plan, "edit", "w0"));
+refused(deleteWall(plan, "edit", "w2"));
+docOf(deleteWall(plan, "edit", "w1"));
+docOf(deleteWall(plan, "review", "w0"));
+// A free-standing non-structural wall slides; a structural one doesn't.
+const apart = doc({ a: [0, 0], b: [3000, 0], c: [0, 2000], d: [3000, 2000] }, [
+  ["a", "b", "imported", "structural"],
+  ["c", "d", "imported", "non-structural"],
+]);
+docOf(slideWall(apart, "edit", "w1", 300));
+refused(slideWall(apart, "edit", "w0", 300));
+
+// Doors and windows from the plan follow their wall.
+const planDoors = doc(
+  { a: [0, 0], b: [3000, 0], c: [0, 2000], d: [3000, 2000] },
+  [
+    ["a", "b", "imported", "structural"],
+    ["c", "d", "imported", "non-structural"],
+  ],
+  [
+    { wallId: "w0", type: "door", offset: 100, width: 900, origin: "imported" },
+    { wallId: "w1", type: "door", offset: 100, width: 900, origin: "imported" },
+  ],
+);
+refused(deleteOpening(planDoors, "edit", "o0"));
+docOf(deleteOpening(planDoors, "edit", "o1"));
+// Only non-structural plan walls take new openings after Confirm.
+const addDoor = (d: Doc, wallId: string) =>
+  addOpening(d, "edit", { wallId, type: "door", centre: 2000, width: 800 });
+refused(addDoor(apart, "w0"));
+docOf(addDoor(apart, "w1"));
+
+// ---- door slots: 900 mm panels with a 150 mm return either side.
+const partition = doc({ a: [0, 0], b: [3000, 0] }, [["a", "b"]]);
+assert.deepEqual(doorSlots(partition, partition.walls[0]), [150, 1050, 1950]);
+const withDoor = docOf(
+  addOpening(partition, "edit", {
+    wallId: "w0",
+    type: "door",
+    centre: 1500,
+    width: 900,
+  }),
+);
+assert.equal(withDoor.openings[0].offset, 1050);
+assert.deepEqual(doorSlots(withDoor, withDoor.walls[0]), [150, 1950]);
+// 1200 mm is the shortest wall a door fits on.
+const short = doc({ a: [0, 0], b: [1100, 0] }, [["a", "b"]]);
+assert.deepEqual(doorSlots(short, short.walls[0]), []);
+const tooShort = addOpening(short, "edit", {
+  wallId: "w0",
+  type: "door",
+  centre: 550,
+  width: 900,
+});
+assert.ok(!tooShort.ok && tooShort.error.includes("1 200"));
+// Plan walls don't offer slots.
+assert.deepEqual(doorSlots(plan, plan.walls[1]), []);
+
+// ---- the wall as built, piece by piece.
+assert.deepEqual(
+  wallPieces(withDoor, withDoor.walls[0])!.map((p) => [p.kind, p.mm]),
+  [
+    ["panel", 900],
+    ["panel", 150],
+    ["door", 900],
+    ["panel", 900],
+    ["panel", 150],
+  ],
+);
+assert.equal(wallPieces(plan, plan.walls[0]), null);
+
+// ---- setting a wall's length moves its free end.
+const lengthOf = (d: Doc, id: string) => {
+  const w = d.walls.find((x) => x.id === id)!;
+  const [p, q] = [w.from, w.to].map((n) => d.nodes.find((m) => m.id === n)!);
+  return Math.hypot(q.x - p.x, q.y - p.y);
+};
+const longer = docOf(setWallLength(partition, "edit", "w0", 4500));
+assert.equal(lengthOf(longer, "w0"), 4500);
+assert.deepEqual(
+  longer.nodes.find((n) => n.id === "a"),
+  { id: "a", x: 0, y: 0 },
+  "the `from` end stays put when both ends are free",
+);
+// Only the `from` end is free: it moves, and the door stays where it was.
+const corner = docOf(
+  addOpening(
+    doc({ a: [0, 0], b: [3000, 0], c: [3000, 2000] }, [
+      ["a", "b"],
+      ["b", "c"],
+    ]),
+    "edit",
+    { wallId: "w0", type: "door", centre: 1500, width: 900 },
+  ),
+);
+const shorter = docOf(setWallLength(corner, "edit", "w0", 2400));
+assert.deepEqual(
+  shorter.nodes.find((n) => n.id === "a"),
+  { id: "a", x: 600, y: 0 },
+);
+assert.equal(shorter.openings[0].offset, corner.openings[0].offset - 600);
+// Both ends joined, too short for its door, or locked: refused.
+refused(
+  setWallLength(
+    doc({ a: [0, 0], b: [3000, 0], c: [0, 2000], d: [3000, 2000] }, [
+      ["a", "b"],
+      ["a", "c"],
+      ["b", "d"],
+    ]),
+    "edit",
+    "w0",
+    2000,
+  ),
+);
+refused(setWallLength(withDoor, "edit", "w0", 1500));
+refused(setWallLength(apart, "edit", "w0", 2000));
+docOf(setWallLength(apart, "edit", "w1", 2000));
+
+console.log("ops ok");

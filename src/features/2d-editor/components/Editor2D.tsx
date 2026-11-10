@@ -1,6 +1,6 @@
 "use client";
 
-import { FilePlus, Layers, Upload, Wind as WindIcon, X } from "lucide-react";
+import { FilePlus, Layers, Upload, Wind as WindIcon } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
   useCallback,
@@ -11,7 +11,6 @@ import {
   useState,
 } from "react";
 import { FloorplanDraft, Layout } from "@/lib/schema";
-import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { Button } from "@/lib/ui/button";
 import {
   Card,
@@ -23,9 +22,10 @@ import {
 import { updateJourney } from "@/lib/journey";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { TooltipProvider } from "@/lib/ui/tooltip";
+import { cn } from "cn";
 import { simulateAirflow, type Wind } from "../airflow";
-import { cn } from "@/lib/utils";
 import { computeFaces, type SurfaceGeo } from "../faces";
+import { wallEnds } from "../geometry";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
@@ -41,16 +41,20 @@ import {
   type Settings,
   type Tool,
 } from "../types";
-import { EditorCanvas, type CanvasHandle } from "./EditorCanvas";
 import { AirflowCard } from "./AirflowCard";
+import { CanvasChips } from "./CanvasChips";
+import { EditorCanvas, type CanvasHandle } from "./EditorCanvas";
+import { Inspector } from "./Inspector";
 import { LengthBox } from "./LengthBox";
 import { MaterialCard } from "./MaterialCard";
 import { MeasureCard } from "./MeasureCard";
 import { PanelCard } from "./PanelCard";
-import { SelectionCard } from "./SelectionCard";
-import { SidePanel } from "./SidePanel";
+import { ScaleCard } from "./ScaleCard";
+import { NothingSelected, SelectionCard } from "./SelectionCard";
+import { Toast, type ToastMessage } from "./Toast";
 import { Toolbar, type View } from "./Toolbar";
 import { ToolPalette } from "./ToolPalette";
+import { useUndoKeys } from "./useIsMac";
 
 // three.js only loads once someone opens the 3D view.
 const View3D = dynamic(() => import("./View3D"), {
@@ -71,6 +75,7 @@ const INITIAL_SETTINGS: Settings = {
 
 const TOOL_KEYS: Record<string, Tool> = {
   v: "select",
+  h: "move",
   w: "wall",
   d: "door",
   n: "window",
@@ -82,16 +87,19 @@ const TOOL_KEYS: Record<string, Tool> = {
 function hintFor(tool: Tool, drawing: boolean, scaleKnown: boolean) {
   switch (tool) {
     case "select":
-      return "Click to select. Drag a wall to slide it sideways (the gap to the next wall snaps to whole centimetres). Drag a point or a door/window to move it. Drag empty space to pan, scroll to zoom.";
+      return "Click a wall, door or window to edit it. Drag a wall to slide it, its ends to resize it. Drag empty space to pan, scroll to zoom.";
+    case "move":
+      return "Drag to move around the plan. Scroll to zoom.";
     case "wall":
       return drawing
-        ? "Click where the wall ends, or type its length. Lengths are measured from the wall surface it starts on. Ending on a wall finishes; Esc to stop."
-        : "Click the wall surface a new wall should come out of (it lights up), or a point. Walls run north–south or east–west.";
+        ? "Click where the wall ends, or type its length. It snaps to 90° and 150 mm panel steps. Ending on a wall finishes; Esc stops."
+        : "Drag to draw a partition, or click where it starts. Start on a wall surface (it lights up) or a point, or out in the room.";
     case "node":
       return "Click on a wall to drop a point there. The wall is split in two, so you can start a new wall from it.";
     case "door":
+      return "Click a dashed slot to add an ö.Wall door to a partition, or click a non-structural wall.";
     case "window":
-      return "Hover a wall and click to place. Only walls you drew can take new openings.";
+      return "Hover a wall and click to place. Structural walls from your plan can't take new openings.";
     case "measure":
       return scaleKnown
         ? "Click two points to measure. Points snap to wall surfaces and corners; the lit-up surface is the one you are measuring along."
@@ -119,7 +127,7 @@ export function Editor2D() {
   const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS);
   const [ruler, setRuler] = useState<Ruler | null>(null);
   const [drawFrom, setDrawFrom] = useState<Anchor | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
   const [reading, setReading] = useState(false);
   // Which side of a measured mark a new wall goes; reset with each measurement.
   const [flipped, setFlipped] = useState(false);
@@ -136,9 +144,33 @@ export function Editor2D() {
   const jsonInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const planInput = useRef<HTMLInputElement>(null);
+  const undoKeys = useUndoKeys();
 
   const { doc, phase } = state;
-  const message = state.error ?? notice;
+  /**
+   * Show a message, or clear it with null. Clearing leaves a message that
+   * offers to undo, so a click on the canvas doesn't take that away.
+   */
+  const notify = useCallback((text: string | null, undo = false) => {
+    setToast((current) =>
+      text
+        ? { id: (current?.id ?? 0) + 1, text, undo }
+        : current?.undo
+          ? current
+          : null,
+    );
+  }, []);
+  // A refused action says why until it times out or the next one goes through.
+  // Memoised, so the toast's timer only restarts for a new message.
+  const shownToast = useMemo<ToastMessage | null>(
+    () => (state.error ? { id: 0, text: state.error } : toast),
+    [state.error, toast],
+  );
+  const dismiss = useCallback(() => {
+    setToast(null);
+    dispatch({ type: "dismiss-error" });
+  }, []);
+
   const no3d =
     phase !== "edit"
       ? "Confirm the plan first"
@@ -186,33 +218,41 @@ export function Editor2D() {
         )
       : null;
 
-  // A card shows in the bottom-right corner while measuring or typing a length.
-  const bottomCard =
-    (tool === "measure" && !!ruler?.b) ||
-    (tool === "wall" && !!drawFrom && !!doc.scale);
-
   /** Switch to drawing a wall that starts where the measurement put it. */
   const startWallFromMeasurement = () => {
     if (!placement) return;
     setTool("wall");
     updateRuler(null);
     setDrawFrom({ x: placement.anchor.x, y: placement.anchor.y });
-    setNotice(null);
+    notify(null);
   };
 
   const selectTool = useCallback(
     (next: Tool) => {
       if (next === "measure" && !doc.scale) {
-        setNotice("Set the scale first, then measuring will work.");
+        notify("Set the scale first, then measuring will work.");
         return;
       }
       setTool(next);
       setRuler(null);
       setDrawFrom(null);
-      setNotice(null);
+      notify(null);
     },
-    [doc.scale],
+    [doc.scale, notify],
   );
+
+  /** Set the scale from a wall: its two ends are the points, the user types its length. */
+  const scaleFromWall = (wallId: string) => {
+    const wall = doc.walls.find((w) => w.id === wallId);
+    const ends = wall && wallEnds(doc, wall);
+    if (!ends) return;
+    selectTool("calibrate");
+    setSelection(null);
+    updateRuler({
+      a: { x: ends[0].x, y: ends[0].y },
+      b: { x: ends[1].x, y: ends[1].y },
+    });
+  };
 
   const open = (file: EditorFile) => {
     setChoosing(false);
@@ -225,7 +265,7 @@ export function Editor2D() {
     setTool("select");
     setRuler(null);
     setDrawFrom(null);
-    setNotice(null);
+    notify(null);
     setView("2d");
     setPicked(null);
     setSettings((s) => ({ ...s, showUnderlay: true }));
@@ -241,19 +281,19 @@ export function Editor2D() {
     const saved = loadPlan();
     if (!saved) {
       if (arrival.view === "3d") {
-        setNotice("Draw and confirm your plan first, then come back for 3D.");
+        notify("Draw and confirm your plan first, then come back for 3D.");
       }
       return;
     }
     dispatch({ type: "load-layout", layout: saved });
     if (arrival.view !== "3d") return;
     if (!saved.scale || saved.ceilingHeightM === null) {
-      setNotice("Set the scale and ceiling height first, then open 3D.");
+      notify("Set the scale and ceiling height first, then open 3D.");
       return;
     }
     if (arrival.look) dispatch({ type: "apply-look", lookId: arrival.look });
     setView("3d");
-  }, []);
+  }, [notify]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Keep the confirmed plan in this tab, so it survives the other steps.
@@ -291,21 +331,21 @@ export function Editor2D() {
     setTool("select");
     setRuler(null);
     setDrawFrom(null);
-    setNotice(null);
+    notify(null);
   };
 
   const openJson = async (file: File) => {
     try {
       open(parseEditorFile(await file.text()));
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Couldn't open that file.");
+      notify(e instanceof Error ? e.message : "Couldn't open that file.");
     }
   };
 
   /** Send an image to the floor plan reader and open its draft for review. */
   const readPlan = async (file: File) => {
     setReading(true);
-    setNotice(null);
+    notify(null);
     try {
       const body = new FormData();
       body.append("file", file);
@@ -313,7 +353,7 @@ export function Editor2D() {
       const json: unknown = await res.json().catch(() => null);
       if (!res.ok) {
         const error = (json as { error?: unknown } | null)?.error;
-        setNotice(
+        notify(
           typeof error === "string"
             ? error
             : "Reading floor plans isn't available here.",
@@ -322,7 +362,7 @@ export function Editor2D() {
       }
       open({ kind: "draft", draft: FloorplanDraft.parse(json) });
     } catch {
-      setNotice("Couldn't read that floor plan.");
+      notify("Couldn't read that floor plan.");
     } finally {
       setReading(false);
     }
@@ -330,11 +370,11 @@ export function Editor2D() {
 
   const addUnderlay = (file: File) => {
     const reader = new FileReader();
-    reader.onerror = () => setNotice("Couldn't read that image.");
+    reader.onerror = () => notify("Couldn't read that image.");
     reader.onload = () => {
       const src = String(reader.result);
       const img = new Image();
-      img.onerror = () => setNotice("That doesn't look like an image.");
+      img.onerror = () => notify("That doesn't look like an image.");
       img.onload = () => {
         const underlay = {
           src,
@@ -373,7 +413,7 @@ export function Editor2D() {
         JSON.stringify(docToLayout(doc), null, 2),
       );
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Couldn't export the layout.");
+      notify(e instanceof Error ? e.message : "Couldn't export the layout.");
     }
   };
 
@@ -386,11 +426,34 @@ export function Editor2D() {
           ? deleteNode(doc, phase, selection.id)
           : deleteOpening(doc, phase, selection.id);
     if (!op.ok) {
-      setNotice(op.error);
+      notify(op.error);
       return;
     }
+    const what =
+      selection.kind === "wall"
+        ? doc.walls.find((w) => w.id === selection.id)?.origin === "user"
+          ? "Partition wall"
+          : "Wall"
+        : selection.kind === "node"
+          ? "Point"
+          : doc.openings.find((o) => o.id === selection.id)?.type === "door"
+            ? "Door"
+            : "Window";
     dispatch({ type: "delete", kind: selection.kind, id: selection.id });
     setSelection(null);
+    notify(`${what} deleted`, true);
+  };
+
+  const undo = () => {
+    dispatch({ type: "undo" });
+    setToast(null);
+  };
+
+  /** Why "Continue" can't go on yet, and the way to fix it. */
+  const blocked = (reason: string) => {
+    notify(reason);
+    if (phase === "edit" && !doc.scale) selectTool("calibrate");
+    else if (phase === "edit") document.getElementById("ceiling")?.focus();
   };
 
   useEffect(() => {
@@ -407,7 +470,8 @@ export function Editor2D() {
       const key = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && key === "z") {
         e.preventDefault();
-        dispatch({ type: e.shiftKey ? "redo" : "undo" });
+        if (e.shiftKey) dispatch({ type: "redo" });
+        else undo();
       } else if ((e.ctrlKey || e.metaKey) && key === "y") {
         e.preventDefault();
         dispatch({ type: "redo" });
@@ -416,10 +480,10 @@ export function Editor2D() {
       } else if (in3d) {
         if (key === "escape") setPicked(null);
       } else if (key === "escape") {
-        setNotice(null);
-        dispatch({ type: "dismiss-error" });
+        dismiss();
         if (drawFrom) setDrawFrom(null);
         else if (ruler) updateRuler(null);
+        else if (tool === "calibrate") selectTool("select");
         else setSelection(null);
       } else if (key === "enter") {
         setDrawFrom(null);
@@ -440,6 +504,52 @@ export function Editor2D() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // The top of the inspector: the tool being used, or else the selection.
+  const context =
+    tool === "calibrate" ? (
+      <ScaleCard
+        key={ruler?.b ? "measured" : "picking"}
+        doc={doc}
+        ruler={ruler}
+        dispatch={dispatch}
+        onTool={selectTool}
+        onRuler={updateRuler}
+      />
+    ) : tool === "wall" && drawFrom && doc.scale ? (
+      <LengthBox
+        inputRef={lengthInput}
+        onPlace={(m) => {
+          const problem = canvas.current?.placeWall(m) ?? null;
+          // Back to the canvas, ready for the next wall in the chain.
+          if (!problem) lengthInput.current?.blur();
+          return problem;
+        }}
+      />
+    ) : tool === "measure" && ruler?.b ? (
+      <MeasureCard
+        doc={doc}
+        ruler={ruler}
+        placement={placement}
+        onFlip={() => setFlipped((f) => !f)}
+        onStartWall={startWallFromMeasurement}
+        onClear={() => updateRuler(null)}
+      />
+    ) : selection ? (
+      <SelectionCard
+        doc={doc}
+        phase={phase}
+        selection={selection}
+        dispatch={dispatch}
+        onSelect={setSelection}
+        onDelete={deleteSelected}
+        onTool={selectTool}
+        onScaleFromWall={scaleFromWall}
+        onNotice={notify}
+      />
+    ) : (
+      <NothingSelected />
+    );
+
   return (
     <TooltipProvider>
       <div className="flex h-dvh flex-col bg-background">
@@ -457,13 +567,6 @@ export function Editor2D() {
         )}
         <Toolbar
           phase={phase}
-          canUndo={state.past.length > 0}
-          canRedo={state.future.length > 0}
-          onUndo={() => dispatch({ type: "undo" })}
-          onRedo={() => dispatch({ type: "redo" })}
-          onFit={() => canvas.current?.fit()}
-          onZoomIn={() => canvas.current?.zoomIn()}
-          onZoomOut={() => canvas.current?.zoomOut()}
           onLoadSample={loadSample}
           onOpenFile={() => jsonInput.current?.click()}
           onAddUnderlay={() => imageInput.current?.click()}
@@ -474,8 +577,23 @@ export function Editor2D() {
           onView={switchView}
         />
 
-        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          <main className="relative min-h-64 min-w-0 flex-1">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 md:flex-row">
+          <main
+            className={cn(
+              "@container relative min-h-80 min-w-0 flex-1 overflow-hidden rounded-xl border",
+              in3d ? "bg-card" : "bg-muted",
+            )}
+            // A faint dot grid behind the plan.
+            style={
+              in3d
+                ? undefined
+                : {
+                    backgroundImage:
+                      "radial-gradient(circle, var(--border) 1px, transparent 1.5px)",
+                    backgroundSize: "20px 20px",
+                  }
+            }
+          >
             {in3d ? (
               <>
                 <View3D
@@ -536,8 +654,46 @@ export function Editor2D() {
                 drawFrom={drawFrom}
                 onDrawFrom={setDrawFrom}
                 partition={placement}
-                onNotice={setNotice}
+                onNotice={notify}
+                toolbar={
+                  phase !== "empty" && (
+                    <ToolPalette
+                      tool={tool}
+                      scaleKnown={!!doc.scale}
+                      onTool={selectTool}
+                      canUndo={state.past.length > 0}
+                      canRedo={state.future.length > 0}
+                      onUndo={undo}
+                      onRedo={() => dispatch({ type: "redo" })}
+                    />
+                  )
+                }
               />
+            )}
+
+            {/* Along the top: what to do now, then the canvas switches. */}
+            {phase !== "empty" && (
+              <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-col-reverse items-start gap-2 @3xl:flex-row @3xl:justify-between">
+                <p className="max-w-md rounded-2xl border bg-card px-3.5 py-1.5 text-xs text-muted-foreground shadow-xs">
+                  {in3d ? HINT_3D : hintFor(tool, !!drawFrom, !!doc.scale)}
+                </p>
+                {!in3d && (
+                  <div className="pointer-events-auto self-end">
+                    <CanvasChips
+                      showLengths={settings.showDimensions}
+                      canShowLengths={!!doc.scale}
+                      onShowLengths={(showDimensions) =>
+                        setSettings((s) => ({ ...s, showDimensions }))
+                      }
+                      hasUnderlay={!!doc.underlay}
+                      showUnderlay={settings.showUnderlay}
+                      onShowUnderlay={(showUnderlay) =>
+                        setSettings((s) => ({ ...s, showUnderlay }))
+                      }
+                    />
+                  </div>
+                )}
+              </div>
             )}
 
             {(phase === "empty" || choosing) && (
@@ -586,110 +742,41 @@ export function Editor2D() {
               </div>
             )}
 
-            {message && (
-              <div className="absolute inset-x-3 top-3 mx-auto max-w-md">
-                <Alert variant="destructive" className="pr-9 shadow-sm">
-                  <AlertDescription className="text-destructive">
-                    {message}
-                  </AlertDescription>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="Dismiss"
-                    className="absolute top-1.5 right-1.5"
-                    onClick={() => {
-                      setNotice(null);
-                      dispatch({ type: "dismiss-error" });
-                    }}
-                  >
-                    <X />
-                  </Button>
-                </Alert>
-              </div>
-            )}
-
-            {phase !== "empty" && !in3d && (
-              <ToolPalette
-                tool={tool}
-                scaleKnown={!!doc.scale}
-                onTool={selectTool}
-              />
-            )}
-
-            {phase !== "empty" && !in3d && (
-              <div className="absolute top-3 right-3 w-72 max-w-[calc(100%-5.5rem)] empty:hidden">
-                <SelectionCard
-                  doc={doc}
-                  phase={phase}
-                  selection={selection}
-                  dispatch={dispatch}
-                  onSelect={setSelection}
-                />
-              </div>
-            )}
-
-            {!in3d && tool === "measure" && ruler?.b && (
-              <div className="absolute right-3 bottom-3">
-                <MeasureCard
-                  doc={doc}
-                  ruler={ruler}
-                  placement={placement}
-                  onFlip={() => setFlipped((f) => !f)}
-                  onStartWall={startWallFromMeasurement}
-                  onClear={() => updateRuler(null)}
-                />
-              </div>
-            )}
-
-            {!in3d && tool === "wall" && drawFrom && doc.scale && (
-              <div className="absolute right-3 bottom-3">
-                <LengthBox
-                  inputRef={lengthInput}
-                  onPlace={(m) => {
-                    const problem = canvas.current?.placeWall(m) ?? null;
-                    // Back to the canvas, ready for the next wall in the chain.
-                    if (!problem) lengthInput.current?.blur();
-                    return problem;
-                  }}
-                />
-              </div>
-            )}
-
-            {phase !== "empty" && (
-              <p
-                className={`pointer-events-none absolute bottom-3 left-3 rounded-md bg-background/85 px-2.5 py-1.5 text-xs text-muted-foreground ring-1 ring-foreground/10 ${bottomCard ? "max-w-[calc(100%-20rem)]" : "max-w-[70%]"}`}
-              >
-                {in3d ? HINT_3D : hintFor(tool, !!drawFrom, !!doc.scale)}
-              </p>
-            )}
+            <Toast
+              toast={shownToast}
+              undoKeys={undoKeys.undo}
+              onUndo={undo}
+              onDismiss={dismiss}
+            />
           </main>
 
-          <aside className="flex max-h-[45vh] w-full shrink-0 flex-col gap-3 overflow-y-auto border-t bg-sidebar p-3 [&>*]:shrink-0 md:max-h-none md:w-80 md:border-t-0 md:border-l">
-            {in3d ? (
-              <>
-                {showAir && (
-                  <AirflowCard airflow={airflow} wind={wind} onWind={setWind} />
-                )}
-                <MaterialCard doc={doc} picked={picked} dispatch={dispatch} />
-                <PanelCard doc={doc} />
-              </>
-            ) : (
-              <SidePanel
-                state={state}
-                dispatch={dispatch}
-                tool={tool}
-                settings={settings}
-                selection={selection}
-                ruler={ruler}
-                onTool={selectTool}
-                onSettings={(change) =>
-                  setSettings((s) => ({ ...s, ...change }))
-                }
-                onSelect={setSelection}
-                onRuler={updateRuler}
-              />
-            )}
-          </aside>
+          {in3d ? (
+            <aside className="flex max-h-[45vh] w-full shrink-0 flex-col gap-3 overflow-y-auto md:max-h-none md:w-80 lg:w-[22rem] [&>*]:shrink-0">
+              {showAir && (
+                <AirflowCard airflow={airflow} wind={wind} onWind={setWind} />
+              )}
+              <MaterialCard doc={doc} picked={picked} dispatch={dispatch} />
+              {doc.walls.some((w) => w.origin === "user") && (
+                <Card>
+                  <CardContent>
+                    <PanelCard doc={doc} />
+                  </CardContent>
+                </Card>
+              )}
+            </aside>
+          ) : (
+            <Inspector
+              state={state}
+              dispatch={dispatch}
+              settings={settings}
+              selection={selection}
+              context={context}
+              onSettings={(change) => setSettings((s) => ({ ...s, ...change }))}
+              onSelect={setSelection}
+              onSetScale={() => selectTool("calibrate")}
+              onBlocked={blocked}
+            />
+          )}
         </div>
 
         <input

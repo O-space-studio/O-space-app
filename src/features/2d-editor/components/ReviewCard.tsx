@@ -1,15 +1,8 @@
 import { Check, ScanSearch, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/lib/ui/alert";
 import { Button } from "@/lib/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/lib/ui/card";
 import { CONFIDENCE_MEDIUM, type Doc, type Selection } from "../types";
+import { Section } from "./Section";
 
 /** Walls and openings the reader wasn't sure about, least certain first. */
 export function uncertainItems(doc: Doc) {
@@ -54,16 +47,12 @@ export function ReviewCard({
     : null;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Review the detected floor plan</CardTitle>
-        <CardDescription>
-          Compare the walls with the original plan underneath. Fix anything
-          wrong, then confirm. Once confirmed, imported walls and openings are
-          frozen.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2">
+    <Section
+      title="Check the detected plan"
+      description="Compare the walls with your plan underneath. Fix anything that's off, then confirm. After that, structural walls stay where they are."
+      className="rounded-lg bg-muted p-4"
+    >
+      <div className="flex flex-col gap-2">
         <p className="text-sm">
           {doc.walls.length} walls, {doc.openings.length} openings
           {uncertain.length > 0
@@ -90,22 +79,21 @@ export function ReviewCard({
             <AlertDescription>{w}</AlertDescription>
           </Alert>
         ))}
-      </CardContent>
-      <CardFooter className="flex-wrap">
+      </div>
+      <div className="flex flex-wrap gap-2">
         <Button
           variant="outline"
-          size="sm"
           disabled={!next}
           onClick={() => next && onSelect({ kind: next.kind, id: next.id })}
         >
           <ScanSearch />
           Next uncertain item
         </Button>
-        <Button size="sm" onClick={onConfirm}>
+        <Button onClick={onConfirm}>
           <Check />
           Confirm floor plan
         </Button>
-      </CardFooter>
-    </Card>
+      </div>
+    </Section>
   );
 }

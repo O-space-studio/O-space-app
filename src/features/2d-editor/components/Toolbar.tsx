@@ -6,13 +6,7 @@ import {
   FilePlus,
   FolderOpen,
   ImagePlus,
-  Maximize,
-  Redo2,
-  Undo2,
-  ZoomIn,
-  ZoomOut,
 } from "lucide-react";
-import type { ReactNode } from "react";
 import { Button } from "@/lib/ui/button";
 import {
   DropdownMenu,
@@ -23,53 +17,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/lib/ui/dropdown-menu";
-import { Separator } from "@/lib/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/lib/ui/tooltip";
 import { SAMPLES } from "../samples";
 import type { Phase } from "../types";
 
 export type View = "2d" | "3d";
 
-function IconButton({
-  label,
-  onClick,
-  disabled,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={label}
-            onClick={onClick}
-            disabled={disabled}
-          />
-        }
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
 interface Props {
   phase: Phase;
-  canUndo: boolean;
-  canRedo: boolean;
-  onUndo: () => void;
-  onRedo: () => void;
-  onFit: () => void;
-  onZoomIn: () => void;
-  onZoomOut: () => void;
   onLoadSample: (id: string) => void;
   onOpenFile: () => void;
   onAddUnderlay: () => void;
@@ -161,37 +116,6 @@ export function Toolbar(props: Props) {
           </Tooltip>
         </div>
       )}
-
-      <div className="ml-auto flex items-center gap-1">
-        <IconButton
-          label="Undo (Ctrl+Z)"
-          onClick={props.onUndo}
-          disabled={!props.canUndo}
-        >
-          <Undo2 />
-        </IconButton>
-        <IconButton
-          label="Redo (Ctrl+Shift+Z)"
-          onClick={props.onRedo}
-          disabled={!props.canRedo}
-        >
-          <Redo2 />
-        </IconButton>
-        {props.view === "2d" && (
-          <>
-            <Separator orientation="vertical" className="mx-1 h-6" />
-            <IconButton label="Zoom out" onClick={props.onZoomOut}>
-              <ZoomOut />
-            </IconButton>
-            <IconButton label="Zoom in" onClick={props.onZoomIn}>
-              <ZoomIn />
-            </IconButton>
-            <IconButton label="Fit to screen (F)" onClick={props.onFit}>
-              <Maximize />
-            </IconButton>
-          </>
-        )}
-      </div>
     </header>
   );
 }
