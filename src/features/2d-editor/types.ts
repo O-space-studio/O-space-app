@@ -1,5 +1,8 @@
+import type { SurfaceGeo } from "./faces";
 import type { Vec } from "./geometry";
 import type {
+  Appliance,
+  Floor,
   FloorplanDraft,
   Node,
   Opening,
@@ -24,6 +27,11 @@ export interface Doc {
   /** Finishes. Only the 3D view shows and edits them. */
   surfaces: Surface[];
   underlay?: Underlay;
+  /** How the 3D view dresses the room. Defaults when absent. */
+  floor?: Floor;
+  wallPaint?: string;
+  /** Aircons and fans, for the airflow. */
+  appliances?: Appliance[];
 }
 
 /**
@@ -46,6 +54,13 @@ export interface Anchor {
   y: number;
   nodeId?: string;
 }
+
+/** What was clicked in the 3D view: a wall face to finish, a door or window, or an appliance. */
+export type Picked =
+  | { kind: "face"; surface: SurfaceGeo }
+  | { kind: "opening"; id: string }
+  | { kind: "appliance"; id: string }
+  | null;
 
 export type Selection = {
   kind: "wall" | "opening" | "node";

@@ -1,7 +1,9 @@
 import {
   FloorplanDraft,
+  type Appliance,
   Layout,
   confirmDraft,
+  type Floor,
   type Scale,
   type Surface,
   type Underlay,
@@ -19,6 +21,7 @@ import {
   deleteWall,
   moveNode,
   moveOpening,
+  nextId,
   paintSurface,
   removeStubs,
   slideWall,
@@ -92,6 +95,18 @@ export type Action =
       material: string | null;
     }
   | { type: "apply-look"; lookId: string }
+  | { type: "set-floor"; floor: Floor }
+  | { type: "set-wall-paint"; color: string }
+  | { type: "set-door-finish"; id: string; material: string | null }
+  /** `null` goes back to the default: shut in a room with an aircon, else open. */
+  | { type: "set-opening-open"; id: string; open: number | null }
+  | { type: "place-appliance"; appliance: Omit<Appliance, "id"> }
+  | {
+      type: "set-appliance";
+      id: string;
+      change: Partial<Pick<Appliance, "on" | "turnDeg" | "speed">>;
+    }
+  | { type: "delete-appliance"; id: string }
   | { type: "set-underlay"; underlay: Underlay | undefined }
   | { type: "set-underlay-opacity"; opacity: number }
   | { type: "undo" }
@@ -107,6 +122,9 @@ export function docFromLayout(layout: Layout): Doc {
     openings: layout.openings,
     surfaces: layout.surfaces,
     underlay: layout.underlay,
+    floor: layout.floor,
+    wallPaint: layout.wallPaint,
+    appliances: layout.appliances,
   };
 }
 
@@ -164,6 +182,9 @@ export function docToLayout(doc: Doc): Layout {
     })),
     openings: doc.openings,
     underlay: doc.underlay,
+    floor: doc.floor,
+    wallPaint: doc.wallPaint,
+    appliances: doc.appliances,
   });
 }
 
@@ -323,6 +344,69 @@ export function reducer(state: EditorState, action: Action): EditorState {
         return { ...state, error: "That look isn't in the catalogue." };
       return commit(state, applyLook(doc, look));
     }
+    case "set-floor":
+      return commit(state, { ok: true, doc: { ...doc, floor: action.floor } });
+    case "set-wall-paint":
+      return commit(state, {
+        ok: true,
+        doc: { ...doc, wallPaint: action.color },
+      });
+    case "set-door-finish":
+      // Cosmetic only, so plan (frozen) doors can take a finish too.
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          openings: doc.openings.map((o) =>
+            o.id === action.id
+              ? { ...o, finish: action.material ?? undefined }
+              : o,
+          ),
+        },
+      });
+    case "set-opening-open":
+      // Like a door finish, it doesn't change the plan, so plan openings can open too.
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          openings: doc.openings.map((o) =>
+            o.id === action.id ? { ...o, open: action.open ?? undefined } : o,
+          ),
+        },
+      });
+    case "place-appliance": {
+      const appliances = doc.appliances ?? [];
+      const id = nextId(
+        "a",
+        appliances.map((a) => a.id),
+      );
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          appliances: [...appliances, { ...action.appliance, id }],
+        },
+      });
+    }
+    case "set-appliance":
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          appliances: doc.appliances?.map((a) =>
+            a.id === action.id ? { ...a, ...action.change } : a,
+          ),
+        },
+      });
+    case "delete-appliance":
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          appliances: doc.appliances?.filter((a) => a.id !== action.id),
+        },
+      });
     case "set-underlay":
       return commit(state, {
         ok: true,

@@ -135,6 +135,35 @@ export const Opening = z.object({
   offset: z.number().min(0), // drawing units along the wall, from its `from` node
   width: z.number().positive(), // drawing units
   origin: WallOrigin,
+  finish: z.string().min(1).optional(), // catalogue material id; doors only, painted white when absent
+  // How far open, 0 (shut) to 1. When absent: shut in a room with an aircon, else open.
+  open: z.number().min(0).max(1).optional(),
+});
+
+/**
+ * Something that moves or cools the air, at a point in drawing units. An
+ * aircon hangs on a wall and blows the way it faces, out of the wall; a floor
+ * fan blows the way it faces; a ceiling fan ignores `facing`.
+ */
+export const Appliance = z.object({
+  id: z.string().min(1),
+  type: z.enum(["aircon", "ceiling-fan", "floor-fan"]),
+  x: z.number(),
+  y: z.number(),
+  facing: Facing,
+  on: z.boolean().optional(), // on when absent
+  turnDeg: z.number().min(0).max(360).optional(), // floor fan: blows this way, 0 = north, clockwise; overrides `facing`
+  speed: z.number().min(0).max(1).optional(), // floor fan: 1 when absent
+});
+
+const Hex = z
+  .string()
+  .regex(/^#[0-9a-f]{6}$/i, "Expected a colour like #a1b2c3");
+
+/** The floor inside the plan: a colour and the joints drawn on it. */
+export const Floor = z.object({
+  color: Hex,
+  pattern: z.enum(["plank", "tile", "plain"]),
 });
 
 export const ScaleSource = z.enum([
@@ -182,6 +211,9 @@ export const Layout = z
     openings: z.array(Opening),
     surfaces: z.array(Surface).default([]),
     underlay: Underlay.optional(),
+    floor: Floor.optional(), // used by 3D; a default floor when absent
+    wallPaint: Hex.optional(), // used by 3D; white when absent
+    appliances: z.array(Appliance).default([]), // used by 3D airflow
   })
   .superRefine((layout, ctx) => {
     const issue = (message: string, path: (string | number)[]) =>
@@ -250,4 +282,6 @@ export type ScaleReference = z.infer<typeof ScaleReference>;
 export type Opening = z.infer<typeof Opening>;
 export type Scale = z.infer<typeof Scale>;
 export type Underlay = z.infer<typeof Underlay>;
+export type Floor = z.infer<typeof Floor>;
+export type Appliance = z.infer<typeof Appliance>;
 export type Layout = z.infer<typeof Layout>;

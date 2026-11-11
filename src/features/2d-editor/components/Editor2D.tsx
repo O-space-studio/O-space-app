@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { FloorplanDraft, Layout } from "@/lib/schema";
+import { FloorplanDraft, Layout, type Appliance } from "@/lib/schema";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { Button } from "@/lib/ui/button";
 import {
@@ -23,9 +23,9 @@ import {
 import { updateJourney } from "@/lib/journey";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { TooltipProvider } from "@/lib/ui/tooltip";
-import { simulateAirflow, type Wind } from "../airflow";
+import { openness, type Wind } from "../airflow";
 import { cn } from "@/lib/utils";
-import { computeFaces, type SurfaceGeo } from "../faces";
+import { computeFaces } from "../faces";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
@@ -36,6 +36,7 @@ import { docToLayout, initialState, reducer } from "../state";
 import {
   emptyDoc,
   type Anchor,
+  type Picked,
   type Ruler,
   type Selection,
   type Settings,
@@ -43,14 +44,19 @@ import {
 } from "../types";
 import { EditorCanvas, type CanvasHandle } from "./EditorCanvas";
 import { AirflowCard } from "./AirflowCard";
+import { ApplianceCard, type Tuning } from "./ApplianceCard";
 import { LengthBox } from "./LengthBox";
 import { MaterialCard } from "./MaterialCard";
 import { MeasureCard } from "./MeasureCard";
+import { OpeningCard } from "./OpeningCard";
 import { PanelCard } from "./PanelCard";
+import { RoomCard } from "./RoomCard";
 import { SelectionCard } from "./SelectionCard";
 import { SidePanel } from "./SidePanel";
 import { Toolbar, type View } from "./Toolbar";
 import { ToolPalette } from "./ToolPalette";
+import { useAirflow } from "./useAirflow";
+import type { Heat } from "./View3D";
 
 // three.js only loads once someone opens the 3D view.
 const View3D = dynamic(() => import("./View3D"), {
@@ -61,7 +67,7 @@ const View3D = dynamic(() => import("./View3D"), {
 });
 
 const HINT_3D =
-  "Drag to turn the view, right-drag to pan, scroll to zoom. Click a face of a wall you drew to choose its finish.";
+  "Drag to turn the view, right-drag to pan, scroll to zoom. Click a face of a wall you drew to choose its finish, or a door or window to open it.";
 
 const INITIAL_SETTINGS: Settings = {
   showDimensions: false,
@@ -124,11 +130,15 @@ export function Editor2D() {
   // Which side of a measured mark a new wall goes; reset with each measurement.
   const [flipped, setFlipped] = useState(false);
   const [view, setView] = useState<View>("2d");
-  const [picked, setPicked] = useState<SurfaceGeo | null>(null);
+  const [picked, setPicked] = useState<Picked>(null);
   const [lowPlan, setLowPlan] = useState(false);
   const [lighting, setLighting] = useState<Lighting>("day");
   const [showAir, setShowAir] = useState(false);
   const [wind, setWind] = useState<Wind>("N");
+  const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
+  const [heat, setHeat] = useState<Heat>("speed");
+  // A floor fan's slider mid-drag: shown and simulated, not yet kept.
+  const [tuning, setTuning] = useState<Tuning | null>(null);
   // Showing the start options again (from the nav bar) over the current plan.
   const [choosing, setChoosing] = useState(false);
   const canvas = useRef<CanvasHandle>(null);
@@ -147,18 +157,39 @@ export function Editor2D() {
         : null;
   // Undo can take the scale or height away again; then 2D is all there is.
   const in3d = view === "3d" && !no3d;
-  const { walls, openings, nodes, scale, ceilingHeightM } = doc;
-  // Only the geometry matters, so painting finishes doesn't re-run it.
-  const airflow = useMemo(
+  const shown = useMemo(
     () =>
-      in3d && showAir
-        ? simulateAirflow(
-            { ...emptyDoc, walls, openings, nodes, scale, ceilingHeightM },
-            wind,
-          )
-        : null,
-    [in3d, showAir, wind, walls, openings, nodes, scale, ceilingHeightM],
+      tuning
+        ? {
+            ...doc,
+            appliances: doc.appliances?.map((a) =>
+              a.id === tuning.id ? { ...a, ...tuning } : a,
+            ),
+          }
+        : doc,
+    [doc, tuning],
   );
+  const { walls, openings, nodes, scale, ceilingHeightM, appliances } = shown;
+  // Only the geometry matters, so painting finishes doesn't re-run these.
+  const airDoc = useMemo(
+    () => ({
+      ...emptyDoc,
+      walls,
+      openings,
+      nodes,
+      scale,
+      ceilingHeightM,
+      appliances,
+    }),
+    [walls, openings, nodes, scale, ceilingHeightM, appliances],
+  );
+  const opened = useMemo(
+    () => (in3d ? openness(airDoc) : new Map<string, number>()),
+    [in3d, airDoc],
+  );
+  const airflow = useAirflow(airDoc, wind, in3d && showAir);
+  // Temperature only exists with an aircon.
+  const shownHeat = airflow?.current.temp ? heat : "speed";
   // Where the plan is, as the parts of the Editor step in the nav bar.
   const planAt = phase === "empty" ? 0 : phase === "review" ? 1 : no3d ? 2 : 3;
   const editorParts = {
@@ -272,6 +303,7 @@ export function Editor2D() {
   const switchView = (next: View) => {
     setView(next);
     setPicked(null);
+    setPlacing(null);
     setSelection(null);
     setRuler(null);
     setDrawFrom(null);
@@ -414,7 +446,10 @@ export function Editor2D() {
       } else if (e.ctrlKey || e.metaKey || e.altKey) {
         return;
       } else if (in3d) {
-        if (key === "escape") setPicked(null);
+        if (key === "escape") {
+          setPicked(null);
+          setPlacing(null);
+        }
       } else if (key === "escape") {
         setNotice(null);
         dispatch({ type: "dismiss-error" });
@@ -479,12 +514,19 @@ export function Editor2D() {
             {in3d ? (
               <>
                 <View3D
-                  doc={doc}
+                  doc={shown}
+                  open={opened}
                   picked={picked}
                   onPick={setPicked}
+                  placing={placing}
+                  onPlace={(appliance) => {
+                    dispatch({ type: "place-appliance", appliance });
+                    setPlacing(null);
+                  }}
                   lowPlan={lowPlan}
                   lighting={lighting}
                   airflow={airflow?.current ?? null}
+                  heat={shownHeat}
                 />
                 <div className="absolute top-3 right-3 flex flex-wrap justify-end gap-2">
                   <div className="flex items-center rounded-lg border bg-background p-0.5 shadow-sm">
@@ -514,7 +556,10 @@ export function Editor2D() {
                     size="sm"
                     aria-pressed={showAir}
                     className="shadow-sm"
-                    onClick={() => setShowAir((on) => !on)}
+                    onClick={() => {
+                      setShowAir((on) => !on);
+                      setPlacing(null);
+                    }}
                   >
                     <WindIcon className="size-4" />
                     Airflow
@@ -668,8 +713,30 @@ export function Editor2D() {
             {in3d ? (
               <>
                 {showAir && (
-                  <AirflowCard airflow={airflow} wind={wind} onWind={setWind} />
+                  <AirflowCard
+                    airflow={airflow}
+                    wind={wind}
+                    onWind={setWind}
+                    placing={placing}
+                    onPlacing={setPlacing}
+                    heat={shownHeat}
+                    onHeat={setHeat}
+                  />
                 )}
+                <OpeningCard
+                  doc={doc}
+                  open={opened}
+                  picked={picked}
+                  dispatch={dispatch}
+                />
+                <ApplianceCard
+                  doc={shown}
+                  picked={picked}
+                  dispatch={dispatch}
+                  onTune={setTuning}
+                  onRemoved={() => setPicked(null)}
+                />
+                <RoomCard doc={doc} dispatch={dispatch} />
                 <MaterialCard doc={doc} picked={picked} dispatch={dispatch} />
                 <PanelCard doc={doc} />
               </>

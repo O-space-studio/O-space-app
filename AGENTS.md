@@ -1,6 +1,6 @@
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 
@@ -22,3 +22,25 @@ Read `README.md` → Architecture before making changes. In short:
 - **Never put secrets in `NEXT_PUBLIC_` variables**, code, or committed files.
 - **Before finishing**, run `npm run lint && npm run typecheck && npm run format:check`.
 - Commit and PR titles use Conventional Commits, e.g. `feat(room-editor): rename rooms`. See `CONTRIBUTING.md`.
+
+## Tech Stack Constraints
+
+- Next.js 15+ (App Router only, no `pages/` directory).
+- React 19 / Server Components by default. Use `"use client";` only for interactive UI components.
+- Styling: Tailwind CSS v4 + `shadcn/ui`. Do not invent raw inline styles or custom CSS modules.
+- Database: Drizzle ORM + PostgreSQL (`src/lib/db`).
+
+## Development & Verification Commands
+
+- Install: `npm install`
+- Dev server: `npm run dev`
+- Verification suite (run before finalizing code):
+  - Lint: `npm run lint`
+  - Typecheck: `npm run typecheck`
+  - Format: `npm run format:check`
+
+## Agent Behavior & Safety
+
+- **No speculative edits:** If a requested change touches `src/lib/db` or `src/lib/schema` without explicit instruction, stop and ask.
+- **Error recovery:** If `npm run typecheck` fails after an edit, fix the types before suggesting the task is complete. Do not disable strict TypeScript checks or use `any`.
+- **Refactoring rule:** Edit only files related to the specific feature request. Do not refactor unrelated codebase components.
