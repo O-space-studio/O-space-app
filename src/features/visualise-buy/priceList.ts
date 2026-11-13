@@ -15,17 +15,17 @@ function skinPrices(): PriceList["skinPerSqm"] {
 }
 
 /**
- * TODO(pricing): the hardware rates below are the ones used in the design
- * prototype. Check them against the O.space price list before launch. Parts
- * set to null are shown as "quote needed" until a rate is added.
+ * Hardware rates aren't confirmed yet, so every part is quoted for now: it is
+ * listed on the price page but left out of the total. Add a rate here once
+ * the O.space price list is in.
  */
 export const PRICE_LIST: PriceList = {
-  panelMm: { 900: 780, 600: 580, 300: 580, 150: null, 100: null, 50: null },
-  adaptor: 95,
+  panelMm: { 900: null, 600: null, 300: null, 150: null, 100: null, 50: null },
+  adaptor: null,
   tJoint: null,
-  door: 980,
-  powerTrack: 180,
-  threePinSocket: 40,
-  usbSocket: 60,
+  door: null,
+  powerTrack: null,
+  threePinSocket: null,
+  usbSocket: null,
   skinPerSqm: skinPrices(),
 };
