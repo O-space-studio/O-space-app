@@ -156,6 +156,19 @@ export const Appliance = z.object({
   speed: z.number().min(0).max(1).optional(), // floor fan: 1 when absent
 });
 
+/**
+ * A socket the buyer places on a wall face in the 3D view. It sits on the face
+ * at (`x`, `y`) in drawing units, `heightM` above the floor, facing into the room.
+ */
+export const Socket = z.object({
+  id: z.string().min(1),
+  type: z.enum(["3-pin", "usb"]), // 3-pin 13A, or USB A+C 21W
+  x: z.number(),
+  y: z.number(),
+  facing: Facing,
+  heightM: z.number().min(0),
+});
+
 const Hex = z
   .string()
   .regex(/^#[0-9a-f]{6}$/i, "Expected a colour like #a1b2c3");
@@ -214,6 +227,7 @@ export const Layout = z
     floor: Floor.optional(), // used by 3D; a default floor when absent
     wallPaint: Hex.optional(), // used by 3D; white when absent
     appliances: z.array(Appliance).default([]), // used by 3D airflow
+    sockets: z.array(Socket).default([]), // placed in 3D, priced in the buy step
   })
   .superRefine((layout, ctx) => {
     const issue = (message: string, path: (string | number)[]) =>
@@ -284,4 +298,5 @@ export type Scale = z.infer<typeof Scale>;
 export type Underlay = z.infer<typeof Underlay>;
 export type Floor = z.infer<typeof Floor>;
 export type Appliance = z.infer<typeof Appliance>;
+export type Socket = z.infer<typeof Socket>;
 export type Layout = z.infer<typeof Layout>;

@@ -10,7 +10,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { FloorplanDraft, Layout, type Appliance } from "@/lib/schema";
+import {
+  FloorplanDraft,
+  Layout,
+  type Appliance,
+  type Socket,
+} from "@/lib/schema";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { Button } from "@/lib/ui/button";
 import {
@@ -45,6 +50,7 @@ import {
 import { EditorCanvas, type CanvasHandle } from "./EditorCanvas";
 import { AirflowCard } from "./AirflowCard";
 import { ApplianceCard, type Tuning } from "./ApplianceCard";
+import { SocketCard } from "./SocketCard";
 import { LengthBox } from "./LengthBox";
 import { MaterialCard } from "./MaterialCard";
 import { MeasureCard } from "./MeasureCard";
@@ -136,6 +142,9 @@ export function Editor2D() {
   const [showAir, setShowAir] = useState(false);
   const [wind, setWind] = useState<Wind>("N");
   const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
+  const [placingSocket, setPlacingSocket] = useState<Socket["type"] | null>(
+    null,
+  );
   const [heat, setHeat] = useState<Heat>("speed");
   // A floor fan's slider mid-drag: shown and simulated, not yet kept.
   const [tuning, setTuning] = useState<Tuning | null>(null);
@@ -304,6 +313,7 @@ export function Editor2D() {
     setView(next);
     setPicked(null);
     setPlacing(null);
+    setPlacingSocket(null);
     setSelection(null);
     setRuler(null);
     setDrawFrom(null);
@@ -449,6 +459,7 @@ export function Editor2D() {
         if (key === "escape") {
           setPicked(null);
           setPlacing(null);
+          setPlacingSocket(null);
         }
       } else if (key === "escape") {
         setNotice(null);
@@ -523,6 +534,11 @@ export function Editor2D() {
                     dispatch({ type: "place-appliance", appliance });
                     setPlacing(null);
                   }}
+                  placingSocket={placingSocket}
+                  onPlaceSocket={(socket) => {
+                    dispatch({ type: "place-socket", socket });
+                    setPlacingSocket(null);
+                  }}
                   lowPlan={lowPlan}
                   lighting={lighting}
                   airflow={airflow?.current ?? null}
@@ -559,6 +575,7 @@ export function Editor2D() {
                     onClick={() => {
                       setShowAir((on) => !on);
                       setPlacing(null);
+                      setPlacingSocket(null);
                     }}
                   >
                     <WindIcon className="size-4" />
@@ -718,7 +735,10 @@ export function Editor2D() {
                     wind={wind}
                     onWind={setWind}
                     placing={placing}
-                    onPlacing={setPlacing}
+                    onPlacing={(type) => {
+                      setPlacing(type);
+                      if (type) setPlacingSocket(null);
+                    }}
                     heat={shownHeat}
                     onHeat={setHeat}
                   />
@@ -734,6 +754,17 @@ export function Editor2D() {
                   picked={picked}
                   dispatch={dispatch}
                   onTune={setTuning}
+                  onRemoved={() => setPicked(null)}
+                />
+                <SocketCard
+                  doc={doc}
+                  picked={picked}
+                  placing={placingSocket}
+                  onPlacing={(type) => {
+                    setPlacingSocket(type);
+                    if (type) setPlacing(null);
+                  }}
+                  dispatch={dispatch}
                   onRemoved={() => setPicked(null)}
                 />
                 <RoomCard doc={doc} dispatch={dispatch} />

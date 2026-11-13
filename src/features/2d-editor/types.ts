@@ -7,6 +7,7 @@ import type {
   Node,
   Opening,
   Scale,
+  Socket,
   Surface,
   Underlay,
   Wall,
@@ -32,6 +33,8 @@ export interface Doc {
   wallPaint?: string;
   /** Aircons and fans, for the airflow. */
   appliances?: Appliance[];
+  /** Power track sockets. Placed in the 3D view only. */
+  sockets?: Socket[];
 }
 
 /**
@@ -55,11 +58,12 @@ export interface Anchor {
   nodeId?: string;
 }
 
-/** What was clicked in the 3D view: a wall face to finish, a door or window, or an appliance. */
+/** What was clicked in the 3D view: a wall face to finish, a door or window, an appliance or a socket. */
 export type Picked =
   | { kind: "face"; surface: SurfaceGeo }
   | { kind: "opening"; id: string }
   | { kind: "appliance"; id: string }
+  | { kind: "socket"; id: string }
   | null;
 
 export type Selection = {

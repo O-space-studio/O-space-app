@@ -5,6 +5,7 @@ import {
   confirmDraft,
   type Floor,
   type Scale,
+  type Socket,
   type Surface,
   type Underlay,
 } from "@/lib/schema";
@@ -107,6 +108,8 @@ export type Action =
       change: Partial<Pick<Appliance, "on" | "turnDeg" | "speed">>;
     }
   | { type: "delete-appliance"; id: string }
+  | { type: "place-socket"; socket: Omit<Socket, "id"> }
+  | { type: "delete-socket"; id: string }
   | { type: "set-underlay"; underlay: Underlay | undefined }
   | { type: "set-underlay-opacity"; opacity: number }
   | { type: "undo" }
@@ -125,6 +128,7 @@ export function docFromLayout(layout: Layout): Doc {
     floor: layout.floor,
     wallPaint: layout.wallPaint,
     appliances: layout.appliances,
+    sockets: layout.sockets,
   };
 }
 
@@ -185,6 +189,7 @@ export function docToLayout(doc: Doc): Layout {
     floor: doc.floor,
     wallPaint: doc.wallPaint,
     appliances: doc.appliances,
+    sockets: doc.sockets,
   });
 }
 
@@ -405,6 +410,25 @@ export function reducer(state: EditorState, action: Action): EditorState {
         doc: {
           ...doc,
           appliances: doc.appliances?.filter((a) => a.id !== action.id),
+        },
+      });
+    case "place-socket": {
+      const sockets = doc.sockets ?? [];
+      const id = nextId(
+        "s",
+        sockets.map((s) => s.id),
+      );
+      return commit(state, {
+        ok: true,
+        doc: { ...doc, sockets: [...sockets, { ...action.socket, id }] },
+      });
+    }
+    case "delete-socket":
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          sockets: doc.sockets?.filter((s) => s.id !== action.id),
         },
       });
     case "set-underlay":

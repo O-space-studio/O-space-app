@@ -5,8 +5,9 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
-import type { Appliance } from "@/lib/schema";
+import type { Appliance, Socket } from "@/lib/schema";
 import { AIRCON_C, OUTDOOR_C, blowDir, type AirField } from "../airflow";
+import { facingVector } from "../faces";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { CATALOGUE, materialById } from "../schema";
 import type { Doc, Picked } from "../types";
@@ -310,6 +311,30 @@ function windowMesh(w: Window, open: number, highlight: boolean) {
       group,
     );
   }
+  return group;
+}
+
+/** A wall socket, flat on its face and facing into the room. Clickable, with its id. */
+function socketMesh(
+  s: Socket,
+  at: { x: number; y: number },
+  highlight: boolean,
+) {
+  const tag = { pickable: true, socketId: s.id };
+  const group = new THREE.Group();
+  group.position.set(at.x, s.heightM, at.y);
+  const d = facingVector(s.facing);
+  group.rotation.y = Math.atan2(d.x, d.y); // local +z points into the room
+  box([0.09, 0.09, 0.012], [0, 0, 0.006], WALL.plastic, group, tag);
+  if (s.type === "usb") {
+    box([0.03, 0.012, 0.004], [0, 0.015, 0.013], WALL.dark, group, tag);
+    box([0.016, 0.012, 0.004], [0, -0.015, 0.013], WALL.dark, group, tag);
+  } else {
+    box([0.008, 0.02, 0.004], [-0.016, 0.012, 0.013], WALL.dark, group, tag);
+    box([0.008, 0.02, 0.004], [0.016, 0.012, 0.013], WALL.dark, group, tag);
+    box([0.01, 0.014, 0.004], [0, -0.016, 0.013], WALL.dark, group, tag);
+  }
+  if (highlight) box([0.12, 0.12, 0.03], [0, 0, 0.012], WALL.highlight, group);
   return group;
 }
 
@@ -716,6 +741,8 @@ export default function View3D({
   onPick,
   placing,
   onPlace,
+  placingSocket,
+  onPlaceSocket,
   lowPlan,
   lighting,
   airflow,
@@ -730,6 +757,9 @@ export default function View3D({
   picked: Picked;
   placing: Appliance["type"] | null;
   onPlace: (appliance: Omit<Appliance, "id">) => void;
+  /** The kind of socket the next click on a wall face places. */
+  placingSocket: Socket["type"] | null;
+  onPlaceSocket: (socket: Omit<Socket, "id">) => void;
   lowPlan: boolean;
   lighting: Lighting;
   onPick: (picked: Picked) => void;
@@ -749,9 +779,23 @@ export default function View3D({
     framed: boolean;
   } | null>(null);
   // The click handler is set up once, so it reads these through refs.
-  const latest = useRef({ doc, onPick, placing, onPlace });
+  const latest = useRef({
+    doc,
+    onPick,
+    placing,
+    onPlace,
+    placingSocket,
+    onPlaceSocket,
+  });
   useEffect(() => {
-    latest.current = { doc, onPick, placing, onPlace };
+    latest.current = {
+      doc,
+      onPick,
+      placing,
+      onPlace,
+      placingSocket,
+      onPlaceSocket,
+    };
   });
 
   useEffect(() => {
@@ -844,18 +888,37 @@ export default function View3D({
         ),
         camera,
       );
-      const { doc, onPick, placing, onPlace } = latest.current;
+      const { doc, onPick, placing, onPlace, placingSocket, onPlaceSocket } =
+        latest.current;
       const hit = ray
         .intersectObjects(walls.children)
         .find((h) => h.object.userData.pickable || h.object.userData.floor);
-      const { openingId, applianceId, floor } = hit?.object.userData ?? {};
+      const { openingId, applianceId, socketId, floor } =
+        hit?.object.userData ?? {};
       const n =
         hit?.face &&
         hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
       const surface =
-        hit && n && !openingId && !applianceId && !floor
+        hit && n && !openingId && !applianceId && !socketId && !floor
           ? surfaceAtHit(doc, hit.point.toArray(), n.toArray())
           : null;
+      if (placingSocket) {
+        // On the face itself, at the height that was clicked.
+        if (!hit || !surface) return;
+        const at = fromFloor(doc, { x: hit.point.x, y: hit.point.z })!;
+        if (surface.runs === "east-west") at.y = surface.at;
+        else at.x = surface.at;
+        const top = (doc.ceilingHeightM ?? 2.4) - 0.1;
+        const heightM =
+          Math.round(Math.min(top, Math.max(0.1, hit.point.y)) * 100) / 100;
+        onPlaceSocket({
+          type: placingSocket,
+          ...at,
+          facing: surface.facing,
+          heightM,
+        });
+        return;
+      }
       if (placing) {
         if (!hit) return;
         if (placing !== "aircon" && floor) {
@@ -879,6 +942,7 @@ export default function View3D({
       }
       if (openingId) return onPick({ kind: "opening", id: openingId });
       if (applianceId) return onPick({ kind: "appliance", id: applianceId });
+      if (socketId) return onPick({ kind: "socket", id: socketId });
       onPick(surface && { kind: "face", surface });
     };
     renderer.domElement.addEventListener("pointerdown", onDown);
@@ -913,7 +977,7 @@ export default function View3D({
     addLights(w.lights, built, lighting);
     WALL.paint.color.set(doc.wallPaint ?? WHITE_PAINT);
     w.walls.add(floorMesh(built.size, doc.floor ?? DEFAULT_FLOOR));
-    const isPicked = (kind: "opening" | "appliance", id: string) =>
+    const isPicked = (kind: "opening" | "appliance" | "socket", id: string) =>
       picked?.kind === kind && picked.id === id;
     for (const d of built.doors) {
       w.walls.add(doorMesh(d, open.get(d.id) ?? 1, isPicked("opening", d.id)));
@@ -930,6 +994,10 @@ export default function View3D({
       w.walls.add(
         ...applianceMesh(a, at, ceiling, isPicked("appliance", a.id)),
       );
+    }
+    for (const s of doc.sockets ?? []) {
+      const at = toFloor(doc, s);
+      if (at) w.walls.add(socketMesh(s, at, isPicked("socket", s.id)));
     }
     for (const p of built.prisms) {
       const mesh = prismMesh(p);
@@ -972,7 +1040,7 @@ export default function View3D({
   return (
     <div
       ref={host}
-      className={`absolute inset-0 ${placing ? "cursor-crosshair" : ""}`}
+      className={`absolute inset-0 ${placing || placingSocket ? "cursor-crosshair" : ""}`}
     />
   );
 }
