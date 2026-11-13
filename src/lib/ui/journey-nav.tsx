@@ -39,7 +39,17 @@ const STEPS: {
           ? "Pick a starting look in the quiz first."
           : null,
   },
-  { id: "buy", label: "Buy / price", locked: () => "Coming soon" },
+  {
+    id: "buy",
+    label: "Buy / price",
+    href: "/buy",
+    locked: (j) =>
+      !j.planReady
+        ? "Finish your plan first."
+        : !j.look
+          ? "Pick a starting look in the quiz first."
+          : null,
+  },
 ];
 
 /**

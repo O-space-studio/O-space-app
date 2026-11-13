@@ -29,3 +29,8 @@ export const PRICE_LIST: PriceList = {
   usbSocket: null,
   skinPerSqm: skinPrices(),
 };
+
+/** The name shown for a finish on the price page. */
+export function materialName(id: string) {
+  return catalogue.materials.find((m) => m.id === id)?.name ?? id;
+}

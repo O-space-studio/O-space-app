@@ -17,7 +17,8 @@ import {
   type Socket,
 } from "@/lib/schema";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
-import { Button } from "@/lib/ui/button";
+import Link from "next/link";
+import { Button, buttonVariants } from "@/lib/ui/button";
 import {
   Card,
   CardContent,
@@ -581,6 +582,9 @@ export function Editor2D() {
                     <WindIcon className="size-4" />
                     Airflow
                   </Button>
+                  <Link href="/buy" className={buttonVariants({ size: "sm" })}>
+                    See price breakdown
+                  </Link>
                 </div>
               </>
             ) : (
