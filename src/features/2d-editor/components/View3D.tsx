@@ -5,18 +5,24 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
-import type { AirField } from "../airflow";
-import type { SurfaceGeo } from "../faces";
+import type { Appliance } from "@/lib/schema";
+import { AIRCON_C, OUTDOOR_C, blowDir, type AirField } from "../airflow";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { CATALOGUE, materialById } from "../schema";
-import type { Doc } from "../types";
+import type { Doc, Picked } from "../types";
 import {
+  DEFAULT_FLOOR,
+  WHITE_PAINT,
   buildScene,
+  fromFloor,
+  toFloor,
   surfaceAtHit,
   wholeFace,
+  type Door,
   type Prism,
   type Quad,
   type Scene3D,
+  type Window,
 } from "../walls3d";
 
 // Window light is rectangular, which needs these lookup tables loaded once.
@@ -26,14 +32,26 @@ RectAreaLightUniformsLib.init();
 const CLICK_PX = 5;
 
 const WALL = {
-  user: new THREE.MeshStandardMaterial({ color: "#ece8e1", roughness: 0.9 }),
-  imported: new THREE.MeshStandardMaterial({ color: "#b4b1ac", roughness: 1 }),
+  // Its colour follows the plan's wall paint.
+  paint: new THREE.MeshStandardMaterial({
+    color: WHITE_PAINT,
+    roughness: 0.92,
+  }),
+  trim: new THREE.MeshStandardMaterial({ color: "#f7f6f2", roughness: 0.6 }),
+  door: new THREE.MeshStandardMaterial({ color: "#f5f4f0", roughness: 0.45 }),
+  handle: new THREE.MeshStandardMaterial({
+    color: "#b8b8b8",
+    roughness: 0.3,
+    metalness: 1,
+  }),
   glass: new THREE.MeshPhysicalMaterial({
     color: "#bfe3f2",
     roughness: 0.05,
     transparent: true,
     opacity: 0.35,
   }),
+  plastic: new THREE.MeshStandardMaterial({ color: "#fbfbf9", roughness: 0.4 }),
+  dark: new THREE.MeshStandardMaterial({ color: "#3a3a3a", roughness: 0.5 }),
   highlight: new THREE.MeshBasicMaterial({
     color: "#3b82f6",
     transparent: true,
@@ -53,7 +71,7 @@ function finishMaterial(id: string) {
   if (cached) return cached;
   const m = materialById.get(id);
   const series = m && CATALOGUE.series[m.series];
-  if (!m || !series) return WALL.user;
+  if (!m || !series) return WALL.door;
   const tile = (path: string, color: boolean) => {
     // One image spans `repeatMeters` across, and as far up as its shape says:
     // the images aren't square, so a square tile would stretch them.
@@ -101,13 +119,350 @@ function prismMesh(p: Prism) {
   });
   geometry.rotateX(-Math.PI / 2);
   geometry.translate(0, p.bottom, 0);
-  const mesh = new THREE.Mesh(
-    geometry,
-    p.glass ? WALL.glass : p.origin === "user" ? WALL.user : WALL.imported,
-  );
+  const mesh = new THREE.Mesh(geometry, p.glass ? WALL.glass : WALL.paint);
   // Glass lets the sun through.
   mesh.castShadow = !p.glass;
   mesh.receiveShadow = true;
+  return mesh;
+}
+
+const FRAME_M = 0.05;
+const LEAF_M = 0.04;
+const HANDLE_HEIGHT_M = 1.0;
+
+/** A box whose big faces have UVs in metres, as catalogue textures tile. */
+function box(
+  size: [number, number, number],
+  at: [number, number, number],
+  material: THREE.Material,
+  parent: THREE.Object3D,
+  userData: Record<string, unknown> = {},
+) {
+  const geometry = new THREE.BoxGeometry(...size);
+  const uv = geometry.getAttribute("uv");
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) * size[0], uv.getY(i) * size[1]);
+  }
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(...at);
+  mesh.castShadow = material !== WALL.glass && material !== WALL.highlight;
+  mesh.receiveShadow = true;
+  mesh.userData = userData;
+  parent.add(mesh);
+  return mesh;
+}
+
+/** A group at `at` whose local x runs along `along` and whose local z runs across it. */
+function alongWall(
+  at: [number, number, number],
+  along: [number, number, number],
+) {
+  const group = new THREE.Group();
+  group.position.set(...at);
+  group.rotation.y = Math.atan2(-along[2], along[0]);
+  return group;
+}
+
+/** A frame lining an opening `width` × `height` from its foot, proud of the wall. */
+function lining(
+  group: THREE.Group,
+  width: number,
+  height: number,
+  depth: number,
+  sill: boolean,
+  userData: Record<string, unknown>,
+) {
+  const side = (width - FRAME_M) / 2;
+  box(
+    [FRAME_M, height, depth],
+    [-side, height / 2, 0],
+    WALL.trim,
+    group,
+    userData,
+  );
+  box(
+    [FRAME_M, height, depth],
+    [side, height / 2, 0],
+    WALL.trim,
+    group,
+    userData,
+  );
+  box(
+    [width, FRAME_M, depth],
+    [0, height - FRAME_M / 2, 0],
+    WALL.trim,
+    group,
+    userData,
+  );
+  if (sill)
+    box(
+      [width, FRAME_M, depth],
+      [0, FRAME_M / 2, 0],
+      WALL.trim,
+      group,
+      userData,
+    );
+}
+
+/**
+ * A door: a frame lining the opening, and a leaf with its handle swung open
+ * on its hinge by `open` (1 = a quarter turn). Every part is clickable and
+ * carries the door's id.
+ */
+function doorMesh(d: Door, open: number, highlight: boolean) {
+  const leafW = d.width - 2 * FRAME_M;
+  const leafH = d.height - FRAME_M;
+  const leaf = d.finish ? finishMaterial(d.finish) : WALL.door;
+  const tag = { pickable: true, openingId: d.id };
+  const frame = alongWall(d.base, d.along);
+  // proud of the wall, like a real lining
+  lining(frame, d.width, d.height, d.thickness + 0.01, false, tag);
+  const hinge = new THREE.Group();
+  hinge.position.x = -leafW / 2;
+  hinge.rotation.y = (-open * Math.PI) / 2;
+  frame.add(hinge);
+  box([leafW, leafH, LEAF_M], [leafW / 2, leafH / 2, 0], leaf, hinge, tag);
+  box(
+    [0.12, 0.02, LEAF_M + 0.12],
+    [leafW - 0.1, HANDLE_HEIGHT_M, 0],
+    WALL.handle,
+    hinge,
+    tag,
+  );
+  if (highlight) {
+    const glow = 0.01;
+    box(
+      [leafW + glow, leafH + glow, LEAF_M + glow],
+      [leafW / 2, leafH / 2, 0],
+      WALL.highlight,
+      hinge,
+    );
+  }
+  return frame;
+}
+
+const SASH_M = 0.03;
+
+/**
+ * Catches clicks without being drawn: it still takes part in raycasts, but
+ * writes neither colour nor depth.
+ */
+const PICK_ONLY = new THREE.MeshBasicMaterial({
+  colorWrite: false,
+  depthWrite: false,
+});
+
+/**
+ * A plan window: a frame lining it and two half-width glass sashes on two
+ * tracks. The inner one slides over the outer one by `open` of its width, so
+ * both always stay inside the frame. The whole opening is clickable.
+ */
+function windowMesh(w: Window, open: number, highlight: boolean) {
+  const tag = { pickable: true, openingId: w.id };
+  const foot: [number, number, number] = [
+    w.centre[0],
+    w.centre[1] - w.height / 2,
+    w.centre[2],
+  ];
+  const group = alongWall(foot, w.along);
+  const depth = 2 * w.depth;
+  lining(group, w.width, w.height, depth + 0.01, true, tag);
+  const innerW = w.width - 2 * FRAME_M;
+  const innerH = w.height - 2 * FRAME_M;
+  const paneW = innerW / 2;
+  const bar = FRAME_M / 2;
+  const sash = (x: number, z: number) => {
+    const pane = new THREE.Group();
+    pane.position.set(x, w.height / 2, z);
+    group.add(pane);
+    box([paneW, innerH, SASH_M / 2], [0, 0, 0], WALL.glass, pane, tag);
+    for (const side of [-1, 1]) {
+      box(
+        [bar, innerH, SASH_M],
+        [(side * (paneW - bar)) / 2, 0, 0],
+        WALL.trim,
+        pane,
+        tag,
+      );
+      box(
+        [paneW, bar, SASH_M],
+        [0, (side * (innerH - bar)) / 2, 0],
+        WALL.trim,
+        pane,
+        tag,
+      );
+    }
+  };
+  sash(paneW / 2, -SASH_M / 2); // fixed, outer track
+  sash(-paneW / 2 + open * paneW, SASH_M / 2); // slides over it
+  box(
+    [innerW, innerH, depth],
+    [0, w.height / 2, 0],
+    PICK_ONLY,
+    group,
+    tag,
+  ).castShadow = false;
+  if (highlight) {
+    box(
+      [w.width, w.height, depth + 0.03],
+      [0, w.height / 2, 0],
+      WALL.highlight,
+      group,
+    );
+  }
+  return group;
+}
+
+/** An aircon, ceiling fan or floor fan, facing its way. Clickable, with its id. */
+function applianceMesh(
+  a: Appliance,
+  at: { x: number; y: number },
+  ceiling: number,
+  highlight: boolean,
+) {
+  const tag = { pickable: true, applianceId: a.id };
+  const group = new THREE.Group();
+  group.position.set(at.x, 0, at.y);
+  const d = blowDir(a);
+  group.rotation.y = Math.atan2(d.x, d.y); // local +z blows the way it faces
+  const cylinder = (
+    r: number,
+    h: number,
+    pos: [number, number, number],
+    material: THREE.Material,
+    tilt = 0,
+  ) => {
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(r, r, h, 24),
+      material,
+    );
+    mesh.position.set(...pos);
+    mesh.rotation.x = tilt;
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.userData = tag;
+    group.add(mesh);
+  };
+  if (a.type === "aircon") {
+    const y = Math.min(2.2, ceiling - 0.25);
+    box([0.9, 0.3, 0.25], [0, y, 0.125], WALL.plastic, group, tag);
+    box([0.8, 0.03, 0.02], [0, y - 0.11, 0.25], WALL.dark, group, tag);
+  } else if (a.type === "ceiling-fan") {
+    const y = ceiling - 0.4;
+    cylinder(0.015, 0.4, [0, ceiling - 0.2, 0], WALL.dark);
+    cylinder(0.08, 0.08, [0, y, 0], WALL.plastic);
+    for (let i = 0; i < 3; i++) {
+      const blade = box(
+        [0.55, 0.01, 0.12],
+        [0, y, 0],
+        WALL.plastic,
+        group,
+        tag,
+      );
+      const turn = (i * 2 * Math.PI) / 3;
+      blade.rotation.y = turn;
+      blade.position.x = 0.35 * Math.cos(turn);
+      blade.position.z = -0.35 * Math.sin(turn);
+    }
+  } else {
+    cylinder(0.2, 0.04, [0, 0.02, 0], WALL.dark);
+    cylinder(0.02, 1.0, [0, 0.5, 0], WALL.dark);
+    cylinder(0.25, 0.1, [0, 1.1, 0], WALL.plastic, Math.PI / 2);
+    cylinder(0.08, 0.02, [0, 1.1, 0.06], WALL.dark, Math.PI / 2);
+  }
+  if (highlight) {
+    group.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(group);
+    const size = bounds.getSize(new THREE.Vector3()).addScalar(0.04);
+    const centre = bounds.getCenter(new THREE.Vector3());
+    const glow = new THREE.Group();
+    box(size.toArray(), centre.toArray(), WALL.highlight, glow);
+    return [group, glow];
+  }
+  return [group];
+}
+
+/** A tiling texture of the floor's joints, and how many metres one tile covers. */
+function floorTexture(color: string, pattern: "plank" | "tile") {
+  // plank: five 0.18 m boards, 1.2 m long, joints staggered; tile: one 0.6 m tile.
+  const [w, h] = pattern === "plank" ? [1.2, 0.9] : [0.6, 0.6];
+  const px = 400; // per metre
+  const canvas = document.createElement("canvas");
+  canvas.width = w * px;
+  canvas.height = h * px;
+  const g = canvas.getContext("2d")!;
+  const base = new THREE.Color(color);
+  const shade = (k: number) =>
+    `#${base.clone().offsetHSL(0, 0, k).getHexString()}`;
+  if (pattern === "tile") {
+    g.fillStyle = shade(-0.08);
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.fillStyle = color;
+    g.fillRect(2, 2, canvas.width - 4, canvas.height - 4);
+  } else {
+    const row = canvas.height / 5;
+    for (let r = 0; r < 5; r++) {
+      const joint = ((r * 0.4) % 1) * canvas.width;
+      // Two boards per row, each a touch lighter or darker. Fixed, not random,
+      // so the floor looks the same every time it's drawn.
+      for (const [x0, k] of [
+        [joint - canvas.width, 0],
+        [joint, 1],
+      ]) {
+        g.fillStyle = shade(Math.sin((r + 1) * (k + 3) * 12.9898) * 0.03);
+        g.fillRect(x0, r * row, canvas.width, row);
+      }
+      g.fillStyle = shade(-0.12);
+      g.fillRect(0, r * row, canvas.width, 1.5);
+      g.fillRect(joint - 1, r * row, 2, row);
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = anisotropy;
+  return { texture, w, h };
+}
+
+/**
+ * The floor inside the plan. shortcut: covers the plan's bounding box, not the
+ * room outline, so it shows outside L-shaped plans; trace rooms if that matters.
+ */
+let floorCache: { key: string; material: THREE.MeshStandardMaterial } | null =
+  null;
+
+/** The floor's material, kept while the floor and plan size stay the same, so a rebuild doesn't redraw its texture. */
+function floorMaterial(
+  size: [number, number],
+  floor: { color: string; pattern: "plank" | "tile" | "plain" },
+) {
+  const key = `${floor.color}|${floor.pattern}|${size}`;
+  if (floorCache?.key === key) return floorCache.material;
+  floorCache?.material.map?.dispose();
+  floorCache?.material.dispose();
+  const material = new THREE.MeshStandardMaterial({ roughness: 0.75 });
+  if (floor.pattern === "plain") {
+    material.color.set(floor.color);
+  } else {
+    const { texture, w, h } = floorTexture(floor.color, floor.pattern);
+    texture.repeat.set(size[0] / w, size[1] / h);
+    material.map = texture;
+  }
+  floorCache = { key, material };
+  return material;
+}
+
+function floorMesh(
+  size: [number, number],
+  floor: { color: string; pattern: "plank" | "tile" | "plain" },
+) {
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(...size),
+    floorMaterial(size, floor),
+  );
+  mesh.rotateX(-Math.PI / 2);
+  mesh.position.y = 0.0005; // just above the ground, under everything else
+  mesh.receiveShadow = true;
+  mesh.userData = { floor: true };
   return mesh;
 }
 
@@ -174,38 +529,50 @@ function quadMesh(q: Quad, material: THREE.Material) {
 }
 
 const STREAKS = 1500;
-/** How fast streaks move in the fastest air, in metres per second. */
-const STREAK_SPEED = 1.5;
+/** Air this fast or faster shows red. */
+const FAST_MS = 1.5;
 const STREAK_Y = 0.06;
 const REDUCED_MOTION =
   typeof window !== "undefined" &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+export type Heat = "speed" | "temp";
+
 /**
- * Speed on the floor, blue (still) to red (fast), with white streaks drifting
- * along the flow. Returns the per-frame update that moves the streaks.
+ * Speed (blue still, red fast) or temperature (blue at the aircon's set point,
+ * red at the outdoor temperature) on the floor, with white streaks drifting
+ * along the flow at its real speed. Returns `tick`, which moves the streaks
+ * on, and `update`, which takes a new frame of the same grid in place so the
+ * streaks carry on rather than starting over.
  */
-function addAirflow(group: THREE.Group, f: AirField) {
-  let top = 0;
-  for (let k = 0; k < f.speed.length; k++) top = Math.max(top, f.speed[k]);
+function addAirflow(group: THREE.Group, first: AirField, heat: Heat) {
+  let f = first;
   // Square root, so slow air near the edges still shows some colour.
-  const level = (k: number) => (top ? Math.sqrt(f.speed[k] / top) : 0);
+  const level = (k: number) => Math.sqrt(Math.min(1, f.speed[k] / FAST_MS));
 
   const pixels = new Uint8Array(f.nx * f.nz * 4);
   const colour = new THREE.Color();
-  for (let j = 0; j < f.nz; j++) {
-    for (let i = 0; i < f.nx; i++) {
-      const k = j * f.nx + i;
-      if (!f.inside[k]) continue;
-      colour.setHSL(0.66 * (1 - level(k)), 0.85, 0.5, THREE.SRGBColorSpace);
-      // Texture rows run south to north once the plane is laid flat.
-      const px = ((f.nz - 1 - j) * f.nx + i) * 4;
-      pixels.set([colour.r * 255, colour.g * 255, colour.b * 255, 170], px);
-    }
-  }
   const map = new THREE.DataTexture(pixels, f.nx, f.nz);
   map.magFilter = THREE.LinearFilter;
-  map.needsUpdate = true;
+  const paint = () => {
+    pixels.fill(0);
+    for (let j = 0; j < f.nz; j++) {
+      for (let i = 0; i < f.nx; i++) {
+        const k = j * f.nx + i;
+        if (!f.inside[k]) continue;
+        const warm =
+          heat === "temp" && f.temp
+            ? (f.temp[k] - AIRCON_C) / (OUTDOOR_C - AIRCON_C)
+            : level(k);
+        colour.setHSL(0.66 * (1 - warm), 0.85, 0.5, THREE.SRGBColorSpace);
+        // Texture rows run south to north once the plane is laid flat.
+        const px = ((f.nz - 1 - j) * f.nx + i) * 4;
+        pixels.set([colour.r * 255, colour.g * 255, colour.b * 255, 170], px);
+      }
+    }
+    map.needsUpdate = true;
+  };
+  paint();
   const plane = new THREE.Mesh(
     new THREE.PlaneGeometry(f.nx * f.cell, f.nz * f.cell),
     new THREE.MeshBasicMaterial({
@@ -224,8 +591,12 @@ function addAirflow(group: THREE.Group, f: AirField) {
   plane.userData.owned = true;
   group.add(plane);
 
-  const indoor: number[] = [];
-  for (let k = 0; k < f.inside.length; k++) if (f.inside[k]) indoor.push(k);
+  let indoor: number[] = [];
+  const findIndoor = () => {
+    indoor = [];
+    for (let k = 0; k < f.inside.length; k++) if (f.inside[k]) indoor.push(k);
+  };
+  findIndoor();
   const count = Math.min(STREAKS, indoor.length);
   const cellAt = (x: number, z: number) => {
     const i = Math.floor((x - f.x0) / f.cell);
@@ -238,6 +609,7 @@ function addAirflow(group: THREE.Group, f: AirField) {
   const age = new Float32Array(count);
   const life = new Float32Array(count);
   const spawn = (n: number) => {
+    if (!indoor.length) return;
     const k = indoor[Math.floor(Math.random() * indoor.length)];
     const i = k % f.nx;
     at[n * 2] = f.x0 + (i + Math.random()) * f.cell;
@@ -289,7 +661,7 @@ function addAirflow(group: THREE.Group, f: AirField) {
   };
   draw();
 
-  return (dt: number) => {
+  const tick = (dt: number) => {
     if (REDUCED_MOTION) return;
     for (let n = 0; n < count; n++) {
       const k = cellAt(at[n * 2], at[n * 2 + 1]);
@@ -298,17 +670,25 @@ function addAirflow(group: THREE.Group, f: AirField) {
         spawn(n);
         continue;
       }
-      // Along the flow, at a pace that follows the heatmap's colour.
-      const step = (level(k) * STREAK_SPEED * dt) / (f.speed[k] || 1);
-      at[n * 2] += f.vx[k] * step;
-      at[n * 2 + 1] += f.vz[k] * step;
+      // Along the flow, at its real speed.
+      at[n * 2] += f.vx[k] * dt;
+      at[n * 2 + 1] += f.vz[k] * dt;
     }
     draw();
   };
+  const update = (next: AirField) => {
+    f = next;
+    paint();
+    findIndoor();
+    draw();
+  };
+  return { tick, update };
 }
 
 function clear(group: THREE.Group) {
-  for (const child of group.children) {
+  // Doors, windows and appliances are groups, so go all the way down.
+  group.traverse((child) => {
+    if (child === group) return;
     if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) {
       child.geometry.dispose();
     }
@@ -319,29 +699,40 @@ function clear(group: THREE.Group) {
       material.dispose();
     }
     if (child instanceof THREE.Light) child.dispose();
-  }
+  });
   group.clear();
 }
 
 /**
  * The layout in 3D. Starts looking straight down; drag to orbit, right-drag
- * to pan, scroll to zoom. Clicking a wall face picks it.
+ * to pan, scroll to zoom. Clicking a wall face, door, window or appliance
+ * picks it; while `placing`, a click on the floor (fans) or a wall (aircon)
+ * places one instead.
  */
 export default function View3D({
   doc,
+  open,
   picked,
   onPick,
+  placing,
+  onPlace,
   lowPlan,
   lighting,
   airflow,
+  heat,
 }: {
   doc: Doc;
+  /** How far open each door and window is, 0 to 1. */
+  open: Map<string, number>;
   /** Drawn on the floor when given. */
   airflow: AirField | null;
-  picked: SurfaceGeo | null;
+  heat: Heat;
+  picked: Picked;
+  placing: Appliance["type"] | null;
+  onPlace: (appliance: Omit<Appliance, "id">) => void;
   lowPlan: boolean;
   lighting: Lighting;
-  onPick: (surface: SurfaceGeo | null) => void;
+  onPick: (picked: Picked) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<{
@@ -351,23 +742,31 @@ export default function View3D({
     walls: THREE.Group;
     lights: THREE.Group;
     air: THREE.Group;
-    /** Moves the airflow streaks on by `dt` seconds. */
-    tick: ((dt: number) => void) | null;
+    /** The airflow on the floor, while shown. */
+    flow: ReturnType<typeof addAirflow> | null;
+    /** What it was drawn for: grid size and colouring. */
+    airKey: string;
     framed: boolean;
   } | null>(null);
   // The click handler is set up once, so it reads these through refs.
-  const latest = useRef({ doc, onPick });
+  const latest = useRef({ doc, onPick, placing, onPlace });
   useEffect(() => {
-    latest.current = { doc, onPick };
+    latest.current = { doc, onPick, placing, onPlace };
   });
 
   useEffect(() => {
     const el = host.current!;
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    // Log depth keeps the floor (1.5 mm over the ground) and finishes (1 mm off
+    // their walls) from flickering into what's under them when seen from afar.
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      logarithmicDepthBuffer: true,
+    });
     renderer.setPixelRatio(window.devicePixelRatio);
     // Neutral tone mapping keeps the catalogue colours true while taming highlights.
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     anisotropy = renderer.capabilities.getMaxAnisotropy();
     el.appendChild(renderer.domElement);
 
@@ -379,7 +778,7 @@ export default function View3D({
     room.dispose();
     pmrem.dispose();
     const floorMaterial = new THREE.MeshStandardMaterial({
-      color: "#c9c3b9",
+      color: "#dedad3",
       roughness: 1,
     });
     const floor = new THREE.Mesh(
@@ -406,7 +805,8 @@ export default function View3D({
       walls,
       lights,
       air,
-      tick: null,
+      flow: null,
+      airKey: "",
       framed: false,
     };
 
@@ -422,7 +822,7 @@ export default function View3D({
     let last = performance.now();
     renderer.setAnimationLoop((now) => {
       // Capped, so a backgrounded tab doesn't fling the streaks on return.
-      world.current?.tick?.(Math.min((now - last) / 1000, 0.05));
+      world.current?.flow?.tick(Math.min((now - last) / 1000, 0.05));
       last = now;
       controls.update();
       renderer.render(scene, camera);
@@ -444,15 +844,42 @@ export default function View3D({
         ),
         camera,
       );
+      const { doc, onPick, placing, onPlace } = latest.current;
       const hit = ray
         .intersectObjects(walls.children)
-        .find((h) => h.object.userData.pickable);
-      const { doc, onPick } = latest.current;
-      if (!hit?.face) return onPick(null);
-      const n = hit.face.normal
-        .clone()
-        .transformDirection(hit.object.matrixWorld);
-      onPick(surfaceAtHit(doc, hit.point.toArray(), n.toArray()));
+        .find((h) => h.object.userData.pickable || h.object.userData.floor);
+      const { openingId, applianceId, floor } = hit?.object.userData ?? {};
+      const n =
+        hit?.face &&
+        hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+      const surface =
+        hit && n && !openingId && !applianceId && !floor
+          ? surfaceAtHit(doc, hit.point.toArray(), n.toArray())
+          : null;
+      if (placing) {
+        if (!hit) return;
+        if (placing !== "aircon" && floor) {
+          const at = fromFloor(doc, { x: hit.point.x, y: hit.point.z });
+          if (at) {
+            onPlace({
+              type: placing,
+              ...at,
+              facing: "south",
+              ...(placing === "floor-fan" && { turnDeg: 180 }),
+            });
+          }
+        } else if (placing === "aircon" && surface) {
+          // On the face itself, blowing out of it.
+          const at = fromFloor(doc, { x: hit.point.x, y: hit.point.z })!;
+          if (surface.runs === "east-west") at.y = surface.at;
+          else at.x = surface.at;
+          onPlace({ type: "aircon", ...at, facing: surface.facing });
+        }
+        return;
+      }
+      if (openingId) return onPick({ kind: "opening", id: openingId });
+      if (applianceId) return onPick({ kind: "appliance", id: applianceId });
+      onPick(surface && { kind: "face", surface });
     };
     renderer.domElement.addEventListener("pointerdown", onDown);
     renderer.domElement.addEventListener("pointerup", onUp);
@@ -478,14 +905,32 @@ export default function View3D({
     if (!w) return;
     clear(w.walls);
     clear(w.lights);
-    clear(w.air);
-    w.tick = airflow && addAirflow(w.air, airflow);
     const built = buildScene(doc, lowPlan);
     if (!built) return;
     const preset = LIGHTINGS[lighting];
     w.scene.background = new THREE.Color(preset.sky);
     w.scene.environmentIntensity = preset.reflections;
     addLights(w.lights, built, lighting);
+    WALL.paint.color.set(doc.wallPaint ?? WHITE_PAINT);
+    w.walls.add(floorMesh(built.size, doc.floor ?? DEFAULT_FLOOR));
+    const isPicked = (kind: "opening" | "appliance", id: string) =>
+      picked?.kind === kind && picked.id === id;
+    for (const d of built.doors) {
+      w.walls.add(doorMesh(d, open.get(d.id) ?? 1, isPicked("opening", d.id)));
+    }
+    for (const pane of built.windows) {
+      if (!pane.openable) continue;
+      const on = isPicked("opening", pane.id);
+      w.walls.add(windowMesh(pane, open.get(pane.id) ?? 1, on));
+    }
+    for (const a of doc.appliances ?? []) {
+      const at = toFloor(doc, a);
+      if (!at) continue;
+      const ceiling = doc.ceilingHeightM!;
+      w.walls.add(
+        ...applianceMesh(a, at, ceiling, isPicked("appliance", a.id)),
+      );
+    }
     for (const p of built.prisms) {
       const mesh = prismMesh(p);
       mesh.userData.pickable = !p.glass;
@@ -496,7 +941,7 @@ export default function View3D({
       mesh.userData.pickable = true;
       w.walls.add(mesh);
     }
-    const face = picked && wholeFace(doc, picked);
+    const face = picked?.kind === "face" && wholeFace(doc, picked.surface);
     if (face) w.walls.add(quadMesh(face, WALL.highlight));
 
     if (!w.framed) {
@@ -506,7 +951,28 @@ export default function View3D({
       w.controls.target.set(0, 0, 0);
       w.framed = true;
     }
-  }, [doc, picked, lowPlan, lighting, airflow]);
+  }, [doc, open, picked, lowPlan, lighting]);
 
-  return <div ref={host} className="absolute inset-0" />;
+  // Apart from the walls, so a new airflow (each step of a fan's slider)
+  // only redraws the air.
+  useEffect(() => {
+    const w = world.current;
+    if (!w) return;
+    // A new frame of the same grid updates in place, so the streaks carry on.
+    const key = airflow ? `${airflow.nx}x${airflow.nz}|${heat}` : "";
+    if (airflow && w.flow && key === w.airKey) {
+      w.flow.update(airflow);
+      return;
+    }
+    clear(w.air);
+    w.flow = airflow && addAirflow(w.air, airflow, heat);
+    w.airKey = key;
+  }, [airflow, heat]);
+
+  return (
+    <div
+      ref={host}
+      className={`absolute inset-0 ${placing ? "cursor-crosshair" : ""}`}
+    />
+  );
 }

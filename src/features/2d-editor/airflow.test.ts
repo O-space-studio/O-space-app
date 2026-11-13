@@ -1,7 +1,16 @@
 // Run from the repo root:
 // JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/airflow.test.ts
 import assert from "node:assert/strict";
-import { baseDoc, simulateAirflow, solveAirflow } from "./airflow";
+import type { Appliance } from "@/lib/schema";
+import {
+  AIRCON_C,
+  OUTDOOR_C,
+  baseDoc,
+  openness,
+  type AirField,
+  type Wind,
+} from "./airflow";
+import { AirSim, WIND_MS } from "./fluid";
 import { emptyDoc, type Doc, type EditorOpening } from "./types";
 
 /**
@@ -94,29 +103,28 @@ function room(
   };
 }
 
-const open = solveAirflow(room(true), "N")!;
-assert.ok(open.flow > 0, "air comes through two opposite windows");
-assert.ok(open.stillShare < 0.5, `most of the room moves (${open.stillShare})`);
+/** Run the air in `doc` until it settles. */
+const settle = (doc: Doc, wind: Wind = "N") => new AirSim(doc, wind).settle();
+
+const open = settle(room(true));
+assert.ok(open.ach > 1, `air comes through two opposite windows: ${open.ach}`);
+assert.ok(open.breezeMs > 0.2, `a breeze indoors: ${open.breezeMs} m/s`);
+assert.ok(open.stillShare < 0.7, `much of the room moves (${open.stillShare})`);
 
 // Wind along the window walls drives much less through than wind straight at them.
-assert.ok(solveAirflow(room(true), "E")!.flow < open.flow / 2);
+assert.ok(settle(room(true), "E").ach < open.ach / 2);
 
-// No openings: nothing moves.
-const shut = solveAirflow(room(false), "N")!;
-assert.equal(shut.flow, 0);
-assert.equal(shut.stillShare, 1);
+// No openings: no fresh air.
+const shut = settle(room(false));
+assert.ok(shut.ach < 0.05 * open.ach, `shut: ${shut.ach}`);
 
 // A solid user wall across the middle stops it; a door in it lets some through.
-const blocked = simulateAirflow(room(true, { door: false }), "N")!;
+const blocked = settle(room(true, { door: false }));
+assert.ok(blocked.ach < 0.2 * open.ach, `blocked: ${blocked.ach}`);
+const withDoor = settle(room(true, { door: true }));
 assert.ok(
-  Math.abs(blocked.base.flow - open.flow) < 1e-9,
-  "base ignores user walls",
-);
-assert.ok(blocked.flowPct! < -99, `blocked: ${blocked.flowPct}`);
-const withDoor = simulateAirflow(room(true, { door: true }), "N")!;
-assert.ok(
-  withDoor.flowPct! > -99 && withDoor.flowPct! < 0,
-  `door: ${withDoor.flowPct}`,
+  withDoor.ach > blocked.ach && withDoor.ach < open.ach,
+  `door: ${withDoor.ach}`,
 );
 assert.equal(baseDoc(room(true, { door: true })).openings.length, 2);
 
@@ -124,20 +132,152 @@ assert.equal(baseDoc(room(true, { door: true })).openings.length, 2);
 // room still counts as indoors.
 const indoor = (f: { inside: Uint8Array }) =>
   f.inside.reduce((a, b) => a + b, 0);
-const gap = solveAirflow(room(true, undefined, 1000), "N")!;
-assert.ok(gap.flow > open.flow * 0.5, `gap: ${gap.flow} vs ${open.flow}`);
-let before = 0;
+const gap = settle(room(true, undefined, 1000));
+assert.ok(gap.ach > open.ach * 0.5, `gap: ${gap.ach} vs ${open.ach}`);
 for (const width of [1000, 2500, 3600]) {
-  const wide = solveAirflow(room(true, undefined, width), "N")!;
+  const wide = settle(room(true, undefined, width));
   const cells = `${indoor(wide)} vs ${indoor(open)} cells indoors`;
   assert.ok(indoor(wide) > 0.95 * indoor(open), `${width} mm gap: ${cells}`);
-  assert.ok(wide.flow > before, `wider gaps let in more air (${width} mm)`);
-  before = wide.flow;
 }
 
+// Windows open part way let part of the air through.
+const opened = (d: Doc, open: number): Doc => ({
+  ...d,
+  openings: d.openings.map((o) => ({ ...o, open })),
+});
+const achs = [0, 0.5, 1].map((v) => settle(opened(room(true), v)).ach);
+assert.ok(achs[0] < 0.05 * achs[2], `shut windows: ${achs}`);
+assert.ok(achs[0] < achs[1] && achs[1] < achs[2], `partly open: ${achs}`);
+
+const withAppliance = (d: Doc, a: Omit<Appliance, "id">): Doc => ({
+  ...d,
+  appliances: [
+    ...(d.appliances ?? []),
+    { ...a, id: `a${d.appliances?.length ?? 0}` },
+  ],
+});
+// On the north wall's inside face (y = 50), blowing south into the room.
+const aircon = { type: "aircon", x: 700, y: 50, facing: "south" } as const;
+
+// An aircon shuts its room's openings by default; set ones stay as set. The
+// partition splits the room: the aircon's half closes its window and the
+// door, the other half keeps its window open.
+const split = withAppliance(room(true, { door: true }), aircon);
+assert.deepEqual(Object.fromEntries(openness(split)), { o0: 0, o1: 1, o2: 0 });
+const forced = {
+  ...split,
+  openings: split.openings.map((o) => (o.id === "o0" ? { ...o, open: 1 } : o)),
+};
+assert.equal(openness(forced).get("o0"), 1);
+assert.deepEqual(Object.fromEntries(openness(room(true))), { o0: 1, o1: 1 });
+
+/** A field at a 3D floor point; the test room is centred on the origin. */
+const sample = (f: AirField, values: Float32Array, x: number, z: number) =>
+  values[
+    Math.floor((z - f.z0) / f.cell) * f.nx + Math.floor((x - f.x0) / f.cell)
+  ];
+
+// The aircon cools the room toward its set point, warmest far from it.
+const cooled = settle(withAppliance(room(true), aircon));
+const temp = cooled.temp!;
+assert.ok(
+  Math.abs(sample(cooled, temp, -1.3, -1.65) - AIRCON_C) < 0.01,
+  "outlet at set point",
+);
+for (let k = 0; k < temp.length; k++) {
+  if (!cooled.inside[k]) continue;
+  assert.ok(
+    temp[k] >= AIRCON_C - 1e-3 && temp[k] <= OUTDOOR_C + 1e-3,
+    `cell ${k}: ${temp[k]}`,
+  );
+}
+assert.ok(cooled.meanTempC! < 27, `mean ${cooled.meanTempC}`);
+assert.ok(
+  sample(cooled, temp, 1.7, 1.7) > sample(cooled, temp, -1.3, -1.3),
+  "far corner warmer",
+);
+// Opening its windows lets warm air in.
+const draughty = settle(opened(withAppliance(room(true), aircon), 1));
+assert.ok(
+  draughty.meanTempC! > cooled.meanTempC!,
+  `${draughty.meanTempC} vs ${cooled.meanTempC}`,
+);
+assert.equal(open.temp, null, "no aircon, no temperature");
+
+// An aircon that's off does nothing: no temperature, and its room stays open.
+const offAircon = withAppliance(room(true), { ...aircon, on: false });
+assert.equal(settle(offAircon).temp, null);
+assert.deepEqual(Object.fromEntries(openness(offAircon)), { o0: 1, o1: 1 });
+
+// A floor fan blows the way it's turned, as hard as it's set.
+const fan = (turnDeg: number, speed?: number) =>
+  settle(
+    withAppliance(room(false), {
+      type: "floor-fan",
+      x: 2000,
+      y: 2000,
+      facing: "north",
+      turnDeg,
+      speed,
+    }),
+  );
+const east = fan(90);
+assert.ok(
+  sample(east, east.vx, 0.5, 0) > 0.5,
+  `east: ${sample(east, east.vx, 0.5, 0)}`,
+);
+const west = fan(270);
+assert.ok(sample(west, west.vx, -0.5, 0) < -0.5);
+assert.ok(fan(90, 0).breezeMs < 0.01, "speed 0 is still");
+const half = fan(90, 0.5);
+assert.ok(sample(half, half.speed, 0.5, 0) < sample(east, east.speed, 0.5, 0));
+
+// A ceiling fan pushes air out all round.
+const ceiling = settle(
+  withAppliance(room(false), {
+    type: "ceiling-fan",
+    x: 2000,
+    y: 2000,
+    facing: "north",
+  }),
+);
+assert.ok(sample(ceiling, ceiling.vz, 0, 0.5) > 0.2);
+assert.ok(sample(ceiling, ceiling.vx, -0.5, 0) < -0.2);
+
+// Air goes through the door, not the wall. A fan in the north half blows
+// south at the partition's door (x 300–1200 mm). Just past the wall away from
+// the door, nothing crosses it; through the door, air comes south.
+const doorway = settle(
+  withAppliance(room(false, { door: true }), {
+    type: "floor-fan",
+    x: 750,
+    y: 1200,
+    facing: "north",
+    turnDeg: 180,
+  }),
+);
+const inDoor = sample(doorway, doorway.vz, -1.25, 0);
+const pastWall = Math.abs(sample(doorway, doorway.vz, 1.0, 0.12));
+assert.ok(inDoor > 0.3, `through the door: ${inDoor}`);
+assert.ok(pastWall < 0.25 * inDoor, `through the wall: ${pastWall}`);
+
+// Units: well away from the building, the wind blows at WIND_MS.
+const far = Math.hypot(
+  sample(shut, shut.vx, -2.9, -2.9),
+  sample(shut, shut.vz, -2.9, -2.9),
+);
+assert.ok(Math.abs(far - WIND_MS) < 0.6, `outside: ${far} m/s`);
+
+// One step on a big plan stays cheap.
+const big = new AirSim(withAppliance(room(true), aircon), "N");
+const t0 = performance.now();
+for (let s = 0; s < 50; s++) big.step();
+const perStep = (performance.now() - t0) / 50;
+
 console.log("airflow ok", {
-  open: open.flow.toFixed(2),
-  still: open.stillShare.toFixed(2),
-  doorPct: withDoor.flowPct!.toFixed(1),
-  gap: gap.flow.toFixed(2),
+  ach: open.ach.toFixed(1),
+  door: withDoor.ach.toFixed(1),
+  mean: cooled.meanTempC!.toFixed(1),
+  draughty: draughty.meanTempC!.toFixed(1),
+  msPerStep: perStep.toFixed(2),
 });

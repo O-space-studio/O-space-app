@@ -1,4 +1,4 @@
-import type { Facing } from "@/lib/schema";
+import type { Facing, Floor } from "@/lib/schema";
 import {
   computeFaces,
   computeSurfaces,
@@ -22,6 +22,11 @@ import type { Doc, Origin } from "./types";
  * The layout as the 3D view draws it, in metres. The 3D axes are x = east,
  * y = up and z = south, with the layout centred on the origin.
  */
+
+/** Bare walls, when the plan doesn't pick a paint. */
+export const WHITE_PAINT = "#f3f1ec";
+/** Used when the plan doesn't pick a floor. */
+export const DEFAULT_FLOOR: Floor = { color: "#d9d2c6", pattern: "plain" };
 
 /** Plan windows are ordinary windows; the user's glass panels are full height. */
 const WINDOW_SILL_M = 0.9;
@@ -47,24 +52,48 @@ export type FinishQuad = Quad & { material: string };
 
 /** A pane of glass, as a light source: daylight comes in through it. */
 export interface Window {
+  /** The opening it fills. */
+  id: string;
+  /** Plan windows open (a sash slides into the wall); the user's glass panels don't. */
+  openable: boolean;
   /** Middle of the pane, in 3D. */
   centre: [number, number, number];
   /** One way out of the pane, horizontal; light goes both ways. */
   normal: [number, number, number];
+  /** Along the wall, horizontal. */
+  along: [number, number, number];
   width: number;
   height: number;
   /** Half the wall's thickness: how far the pane's faces are from `centre`. */
   depth: number;
 }
 
+/** A closed door filling a door opening. */
+export interface Door {
+  id: string;
+  /** Middle of the opening at floor level, in 3D. */
+  base: [number, number, number];
+  /** Along the wall, horizontal. */
+  along: [number, number, number];
+  width: number;
+  height: number;
+  /** The wall's thickness, which the frame lines. */
+  thickness: number;
+  /** Catalogue material id, or none for white paint. */
+  finish?: string;
+}
+
 export interface Scene3D {
   prisms: Prism[];
   windows: Window[];
+  doors: Door[];
   finishes: FinishQuad[];
   /** Saved finishes whose wall face has changed, so they aren't shown. */
   stale: number;
   /** Half the layout's extent, to frame the camera. */
   radius: number;
+  /** The layout's extent east–west and north–south, centred on the origin. */
+  size: [number, number];
 }
 
 /** The part of a polygon where `t(p)` lies between `lo` and `hi`. */
@@ -102,6 +131,7 @@ export function buildScene(doc: Doc, lowPlan = false): Scene3D | null {
   const faces = computeFaces(doc);
   const prisms: Prism[] = [];
   const windows: Window[] = [];
+  const doors: Door[] = [];
   for (const wall of doc.walls) {
     const ends = wallEnds(doc, wall);
     const shape = faces.get(wall.id)?.outline;
@@ -110,14 +140,24 @@ export function buildScene(doc: Doc, lowPlan = false): Scene3D | null {
     const length = dist(a, b);
     const u = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
     const t = (p: Vec) => (p.x - a.x) * u.x + (p.y - a.y) * u.y;
-    const pane = (from: number, to: number, bottom: number, top: number) => {
+    const pane = (
+      id: string,
+      openable: boolean,
+      from: number,
+      to: number,
+      bottom: number,
+      top: number,
+    ) => {
       const mid = floor({
         x: a.x + (u.x * (from + to)) / 2,
         y: a.y + (u.y * (from + to)) / 2,
       });
       windows.push({
+        id,
+        openable,
         centre: [mid.x, (bottom + top) / 2, mid.y],
         normal: [u.y, 0, -u.x],
+        along: [u.x, 0, u.y],
         width: (to - from) * m,
         height: top - bottom,
         depth: (wall.thickness / 2) * m,
@@ -150,13 +190,26 @@ export function buildScene(doc: Doc, lowPlan = false): Scene3D | null {
       const head = Math.min(DOOR_HEIGHT_M, height);
       if (o.type === "door") {
         add(from, to, head, height);
+        const mid = floor({
+          x: a.x + (u.x * (from + to)) / 2,
+          y: a.y + (u.y * (from + to)) / 2,
+        });
+        doors.push({
+          id: o.id,
+          base: [mid.x, 0, mid.y],
+          along: [u.x, 0, u.y],
+          width: (to - from) * m,
+          height: head,
+          thickness: wall.thickness * m,
+          finish: o.finish,
+        });
       } else if (o.origin === "user") {
         add(from, to, 0, height, true);
-        pane(from, to, 0, height);
+        pane(o.id, false, from, to, 0, height);
       } else {
+        // The 3D view draws its sash, since it slides open.
         add(from, to, 0, Math.min(WINDOW_SILL_M, head));
-        add(from, to, Math.min(WINDOW_SILL_M, head), head, true);
-        pane(from, to, Math.min(WINDOW_SILL_M, head), head);
+        pane(o.id, true, from, to, Math.min(WINDOW_SILL_M, head), head);
         add(from, to, head, height);
       }
     }
@@ -181,7 +234,33 @@ export function buildScene(doc: Doc, lowPlan = false): Scene3D | null {
 
   const radius =
     (Math.max(box.maxX - box.minX, box.maxY - box.minY) * m) / 2 || 1;
-  return { prisms, windows, finishes, stale, radius };
+  const size: [number, number] = [
+    (box.maxX - box.minX) * m,
+    (box.maxY - box.minY) * m,
+  ];
+  return { prisms, windows, doors, finishes, stale, radius, size };
+}
+
+/** A point in drawing units to the 3D floor (x, z) in metres, centred like `buildScene`. */
+export function toFloor(doc: Doc, p: Vec): Vec | null {
+  const box = boundingBox(doc);
+  if (!doc.scale || !box) return null;
+  const m = doc.scale.metresPerUnit;
+  return {
+    x: (p.x - (box.minX + box.maxX) / 2) * m,
+    y: (p.y - (box.minY + box.maxY) / 2) * m,
+  };
+}
+
+/** The 3D floor (x, z) in metres back to drawing units. */
+export function fromFloor(doc: Doc, p: Vec): Vec | null {
+  const box = boundingBox(doc);
+  if (!doc.scale || !box) return null;
+  const m = doc.scale.metresPerUnit;
+  return {
+    x: p.x / m + (box.minX + box.maxX) / 2,
+    y: p.y / m + (box.minY + box.maxY) / 2,
+  };
 }
 
 type Place = Pick<SurfaceGeo, "runs" | "facing" | "at" | "from">;
