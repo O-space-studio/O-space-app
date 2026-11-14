@@ -6,7 +6,7 @@ import type { Doc } from "./types";
 
 /**
  * How people walk through the home: the routes from the front door to every
- * door and every room, and the floor that must stay clear for them. Layout
+ * door (and every room without one), and the floor that must stay clear for them. Layout
  * ideas keep new walls and new rooms off it, so a wall never lands in a
  * hallway or in front of a door.
  */
@@ -44,9 +44,15 @@ export interface Circulation {
  * Walking distance from the front door over open floor and through doors
  * (not windows), on paths at least about 0.6 m wide, preferring the middle
  * of the floor. Dividers don't block it; they aren't walls. With no front
- * door, from the middle of the largest room.
+ * door, from the middle of the largest room; or from the cells `start`.
  */
-export function walkDistance(g: Grid, doc: Doc, r: Rooms) {
+export function walkDistance(
+  g: Grid,
+  doc: Doc,
+  r: Rooms,
+  /** Where to walk from instead of the front door: open floor cells. */
+  start: number[] | null = null,
+) {
   const doors = new Set(
     doc.openings.filter((o) => o.type === "door").map((o) => o.id),
   );
@@ -74,8 +80,8 @@ export function walkDistance(g: Grid, doc: Doc, r: Rooms) {
     seeThrough(g, k) &&
     (g.gate[k] >= 0 ? isDoor(k) : room[k] >= minCells || !!nearDoor[k]);
 
-  let seeds = frontDoorCells(g, doc, r);
-  if (!seeds.length && r.count) {
+  let seeds = start ?? frontDoorCells(g, doc, r);
+  if (!seeds.length && !start && r.count) {
     const largest = r.areaM2.indexOf(Math.max(...r.areaM2));
     const at = anchors(g, r)[largest];
     const k = at ? g.at(at.x, at.z) : -1;
@@ -117,8 +123,8 @@ export function reachableRooms(g: Grid, doc: Doc, r: Rooms): boolean[] {
 }
 
 /**
- * The routes from the front door: to both sides of every door, and to the
- * middle of every room big enough to live in. Each is kept clear 0.9 m
+ * The routes from the front door: to every door, and to the middle of
+ * every room big enough to live in that has no door of its own. Each is kept clear 0.9 m
  * wide, and every door has its approach kept clear.
  */
 export function circulation(g: Grid, doc: Doc, r: Rooms): Circulation {
@@ -150,9 +156,22 @@ export function circulation(g: Grid, doc: Doc, r: Rooms): Circulation {
     routes.push({ to: { door: id }, cells: trace(mid), lengthM: dist[mid] });
     goals.push(mid);
   }
+  // Rooms with a door are reached through it. A room with none (a kitchen
+  // or study open to the living room) gets a route to its middle instead.
+  // The living room's middle is never somewhere people walk to: they walk
+  // through it, to doors.
+  const withDoor = new Set<number>();
+  for (const cells of doorCells.values()) {
+    for (const k of cells) {
+      for (let e = k * 4; e < k * 4 + 4; e++) {
+        const m = g.nb[e];
+        if (m >= 0 && r.id[m] >= 0) withDoor.add(r.id[m]);
+      }
+    }
+  }
   const centres = anchors(g, r);
   for (let room = 0; room < r.count; room++) {
-    if (r.areaM2[room] < MIN_ROOM_M2) continue;
+    if (r.areaM2[room] < MIN_ROOM_M2 || withDoor.has(room)) continue;
     const k = g.at(centres[room].x, centres[room].z);
     if (k < 0 || !Number.isFinite(dist[k])) continue;
     routes.push({ to: { room }, cells: trace(k), lengthM: dist[k] });

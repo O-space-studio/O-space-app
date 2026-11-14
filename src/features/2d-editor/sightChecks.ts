@@ -30,7 +30,7 @@ export interface SightCheck {
 /** Floor at least this far into a room counts: standing in its doorway isn't being seen, m. */
 const INSIDE_M = 1;
 /** Seeing this share of that floor is seeing into the room. */
-const SEEN_SHARE = 0.15;
+const SEEN_SHARE = 0.1;
 /** Spots along a walking route are this far apart, m. */
 const ROUTE_STEP_M = 1;
 /** Rooms everyone walks to: the shared ones. */

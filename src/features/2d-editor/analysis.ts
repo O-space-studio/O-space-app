@@ -171,7 +171,7 @@ export function exposureField(g: Grid, points: Viewpoint[]) {
 }
 
 /** The exposure field as a heatmap. */
-export function fieldFromSeen(g: Grid, seen: Uint8Array): CellField {
+export function fieldFromSeen(g: Grid, seen: ArrayLike<number>): CellField {
   const inside = new Uint8Array(g.n);
   for (let k = 0; k < g.n; k++) inside[k] = seeThrough(g, k) ? 1 : 0;
   return withRange(

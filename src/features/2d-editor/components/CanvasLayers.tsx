@@ -788,6 +788,80 @@ export function DividerLine({
   );
 }
 
+/** A piece of furniture in an idea's space: a box with its name. */
+export function FurniturePiece({
+  label,
+  corners,
+  k,
+}: {
+  label: string;
+  corners: Vec[];
+  k: number;
+}) {
+  const xs = corners.map((c) => c.x);
+  const ys = corners.map((c) => c.y);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  return (
+    <g pointerEvents="none">
+      <polygon
+        points={corners.map((c) => `${c.x},${c.y}`).join(" ")}
+        strokeWidth={1.5 / k}
+        className="fill-violet-400/40 stroke-violet-700"
+      />
+      <text
+        x={cx}
+        y={cy}
+        fontSize={10 / k}
+        textAnchor="middle"
+        dominantBaseline="central"
+        className="fill-violet-950"
+      >
+        {label}
+      </text>
+    </g>
+  );
+}
+
+/** The colour of a rule a spot broke: the way through, a window, a door, or anything else (size, shape). */
+export function rejectedTone(reason: string) {
+  return /way|cut a room|long way/.test(reason)
+    ? "stroke-amber-500"
+    : /window/.test(reason)
+      ? "stroke-purple-500"
+      : /door/.test(reason)
+        ? "stroke-orange-600"
+        : "stroke-slate-400";
+}
+
+/** The walls of a spot a search tried and gave up on, dashed in the colour of the rule it broke. */
+export function RejectedLine({
+  a,
+  b,
+  reason,
+  k,
+}: {
+  a: Vec;
+  b: Vec;
+  reason: string;
+  k: number;
+}) {
+  return (
+    <line
+      x1={a.x}
+      y1={a.y}
+      x2={b.x}
+      y2={b.y}
+      strokeWidth={2 / k}
+      strokeDasharray={`${4 / k} ${4 / k}`}
+      strokeLinecap="round"
+      className={`${rejectedTone(reason)} opacity-80`}
+    >
+      <title>{reason}</title>
+    </line>
+  );
+}
+
 /** What a layout suggestion changes: new panel walls in blue, ones it takes out dashed red. */
 export function SuggestionPreview({
   add,

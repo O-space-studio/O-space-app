@@ -1,4 +1,5 @@
-import { suggest, type SuggestRequest, type SuggestResult } from "./suggest";
+import { suggestPlan } from "./planSearch";
+import type { SuggestRequest, SuggestResult } from "./suggest";
 
 /**
  * Runs layout suggestions off the main thread, a slice at a time so a newer
@@ -18,7 +19,7 @@ let latest = 0;
 self.onmessage = (e: MessageEvent<{ runId: number; req: SuggestRequest }>) => {
   const { runId, req } = e.data;
   latest = runId;
-  const run = suggest(req);
+  const run = suggestPlan(req);
   const slice = () => {
     if (runId !== latest) return;
     const start = performance.now();

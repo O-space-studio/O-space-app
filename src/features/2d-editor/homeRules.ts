@@ -40,10 +40,16 @@ import { fromFloor, toFloor } from "./walls3d";
 export const MAX_SHARE = 0.6;
 /** Never squeeze any room narrower than this, unless it already was. */
 const MIN_PASSAGE_M = 1.2;
-/** A new wall ends at least this far from a door or window, past its own half thickness: room for the frame and to reach the handle, m. */
+/** A new wall keeps at least this far from a door, past its own half thickness: room for the frame and to reach the handle, m. */
 const OPENING_CLEAR_M = 0.3;
+/** And this far from a window's glass: a partition can butt up to a window frame, m. */
+const WINDOW_CLEAR_M = 0.05;
+/** Two windows this close end to end on one wall have a mullion between them, where a partition can meet the wall, m. */
+const MULLION_GAP_M = 0.2;
 /** A change may make the walk from the front door to any door or room at most this much longer, m. */
 const MAX_DETOUR_M = 2;
+/** What's left of a room after a sized space is taken from it is at least this big, m². */
+const MIN_LEFT_M2 = 4;
 /** A new room fills at least this share of the box around it: no odd shapes. */
 const MIN_FILL = 0.75;
 /** A new room's floor may differ from what its walls were meant to enclose by this share. */
@@ -94,8 +100,13 @@ export interface RuleContext {
   circ: Circulation;
   /** The floor to keep clear while changing each room, worked out once per room. */
   clear: Map<number, { routes: Uint8Array; doors: Uint8Array }>;
-  /** The floor right in front of every window, where no new wall may stand. */
-  windows: Uint8Array;
+  /**
+   * The floor right in front of every window, where no new wall may run
+   * alongside the glass: windows on east–west walls (`x`) and on
+   * north–south walls (`y`). A wall meeting the window wall square on may
+   * cross it.
+   */
+  windows: { x: Uint8Array; y: Uint8Array };
   baseWalls: Set<string>;
   baseOpenings: Set<string>;
   m: (metres: number) => number;
@@ -118,11 +129,19 @@ export function ruleContext(
     circ: circulation(g0, base, r0),
     clear: new Map(),
     windows: (() => {
-      const mask = new Uint8Array(g0.n);
-      for (const cells of windowApproaches(g0, base).values()) {
+      const x = new Uint8Array(g0.n);
+      const y = new Uint8Array(g0.n);
+      const nodes = nodeMap(base);
+      for (const [id, cells] of windowApproaches(g0, base)) {
+        const o = base.openings.find((op) => op.id === id);
+        const w = o && base.walls.find((wall) => wall.id === o.wallId);
+        const a = w && nodes.get(w.from);
+        const b = w && nodes.get(w.to);
+        if (!a || !b) continue;
+        const mask = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? x : y;
         for (const k of cells) mask[k] = 1;
       }
-      return mask;
+      return { x, y };
     })(),
     baseWalls: new Set(base.walls.map((w) => w.id)),
     baseOpenings: new Set(base.openings.map((o) => o.id)),
@@ -154,6 +173,7 @@ function crosses(
 ) {
   const len = dist(a, b);
   const step = ctx.m(ctx.g0.cell / 2);
+  const glass = alongside(ctx, a, b);
   for (let t = 0; t <= len; t += step) {
     const p = toFloor(ctx.base, {
       x: a.x + ((b.x - a.x) * t) / len,
@@ -163,9 +183,16 @@ function crosses(
     if (k < 0) continue;
     if (keep.doors[k]) return "would stand in front of a door";
     if (keep.routes[k]) return "would block the way through";
-    if (ctx.windows[k]) return "would stand in front of a window";
+    if (glass[k]) return "would run along a window";
   }
   return null;
+}
+
+/** The window strips a wall from a to b would run alongside (not meet square on). */
+function alongside(ctx: RuleContext, a: Vec, b: Vec) {
+  return Math.abs(b.x - a.x) >= Math.abs(b.y - a.y)
+    ? ctx.windows.x
+    : ctx.windows.y;
 }
 
 /** The cells under a wall's solid parts (not its doors and windows). */
@@ -193,7 +220,9 @@ export function wallCells(g: Grid, doc: Doc, wallId: string) {
 
 /**
  * The door or window a new wall comes too close to: any part of it within
- * 0.3 m (past its own half thickness) of an opening in the current plan.
+ * 0.3 m of a door, or 5 cm of a window's glass (past its own half
+ * thickness), except where it meets the wall at a mullion between two
+ * windows.
  * That catches a wall ending beside a door or window, one running across in
  * front of it, and one ending on a wall's face rather than its middle.
  * Worked out on the current plan, since adding the wall may split the wall
@@ -226,6 +255,24 @@ export function nearOpening(
     });
     return [{ o, p: at(o.offset), q: at(o.offset + o.width) }];
   });
+  // Where two windows meet end to end on one wall: the mullion between them.
+  const mullions = openings.flatMap((x) =>
+    x.o.type !== "window"
+      ? []
+      : openings
+          .filter(
+            (y) =>
+              y !== x &&
+              y.o.type === "window" &&
+              y.o.wallId === x.o.wallId &&
+              Math.abs(y.o.offset - (x.o.offset + x.o.width)) <=
+                m(MULLION_GAP_M),
+          )
+          .map((y) => ({
+            at: { x: (x.q.x + y.p.x) / 2, y: (x.q.y + y.p.y) / 2 },
+            panes: [x.o, y.o],
+          })),
+  );
   for (const wall of doc.walls) {
     if (before.has(wall.id)) continue;
     const p = nodes.get(wall.from);
@@ -238,8 +285,19 @@ export function nearOpening(
         projectOnSegment(q, l.a, l.b).distance < EPS,
     );
     if (piece) continue;
-    const clear = wall.thickness / 2 + m(OPENING_CLEAR_M);
+    // A wall ending on a mullion may touch the two windows either side.
+    const atMullion = new Set(
+      mullions
+        .filter((mu) =>
+          [p, q].some((e) => dist(e, mu.at) <= wall.thickness / 2 + m(0.1)),
+        )
+        .flatMap((mu) => mu.panes),
+    );
     for (const op of openings) {
+      if (atMullion.has(op.o)) continue;
+      const clear =
+        wall.thickness / 2 +
+        m(op.o.type === "window" ? WINDOW_CLEAR_M : OPENING_CLEAR_M);
       if (segmentDistance(p, q, op.p, op.q) < clear) return op.o;
     }
   }
@@ -297,12 +355,16 @@ export function checkLayout(
       const why = crosses(ctx, a, b, keep);
       if (why) return why;
     }
+    const nodes = nodeMap(c.doc);
     for (const w of c.doc.walls) {
       if (w.origin !== "user" || ctx.baseWalls.has(w.id)) continue;
+      const a = nodes.get(w.from);
+      const b = nodes.get(w.to);
+      const glass = a && b ? alongside(ctx, a, b) : null;
       for (const k of wallCells(g, c.doc, w.id)) {
         if (keep.doors[k]) return "would stand in front of a door";
         if (keep.routes[k]) return "would block the way through";
-        if (ctx.windows[k]) return "would stand in front of a window";
+        if (glass?.[k]) return "would run along a window";
       }
     }
     // Every door and room is still reached, without a long way round.
@@ -363,12 +425,27 @@ export function checkLayout(
     }
     const parts = [...share].filter(([, a]) => a >= 0.5).map(([id]) => id);
     if (parts.length !== 2) return "doesn’t make a room";
-    if (parts.some((id) => r.areaM2[id] < goal.minNewRoomArea)) {
+    // What's left of the room only has to be usable for a space the user
+    // sized; for other goals both parts must be big enough for it.
+    const least = goal.space
+      ? Math.min(goal.minNewRoomArea, MIN_LEFT_M2)
+      : goal.minNewRoomArea;
+    if (parts.some((id) => r.areaM2[id] < least)) {
       return "would make a room too small";
     }
     const entrance = new Set(frontDoorCells(g, c.doc, r).map((k) => r.id[k]));
-    const away = parts.filter((id) => !entrance.has(id));
-    pick = (away.length ? away : parts).sort(
+    // The new room: away from the front door; for a sized space, the part
+    // that is that size; otherwise the smaller part.
+    const sized = goal.space
+      ? parts.filter(
+          (id) =>
+            r.areaM2[id] >= 0.9 * goal.minNewRoomArea &&
+            r.areaM2[id] <= 1.15 * (goal.maxNewRoomArea ?? Infinity),
+        )
+      : parts;
+    if (!sized.length) return `would not be a size ${goal.space?.size}`;
+    const away = sized.filter((id) => !entrance.has(id));
+    pick = (away.length ? away : sized).sort(
       (a, b) => r.areaM2[a] - r.areaM2[b],
     )[0];
     if (r.areaM2[pick] > MAX_SHARE * r0.areaM2[c.room]) {
@@ -392,6 +469,14 @@ export function checkLayout(
   }
 
   if (pick >= 0) {
+    // A space the user sized: S, M or L, with a little give either way.
+    const { space, minNewRoomArea: lo, maxNewRoomArea: hi } = goal;
+    if (space && r.areaM2[pick] < 0.9 * lo) {
+      return `would be smaller than a size ${space.size}`;
+    }
+    if (space && hi && r.areaM2[pick] > 1.15 * hi) {
+      return `would be bigger than a size ${space.size}`;
+    }
     const boxes = roomBoxes(g, r);
     if (boxes[pick].shortM < goal.minShortM) {
       return "would make a room too narrow";

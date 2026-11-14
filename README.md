@@ -256,15 +256,16 @@ An **isovist** is everything that can be seen from one spot on the floor. It is 
   - **reach**: visible area ÷ the whole plan's floor area
   - mean breeze, still-air share and mean temperature, once airflow is known
 - **Room types.** Each room is a Living room, Bedroom, Study, Kitchen, Bathroom, Store, Hallway or Other.
-  - **Guessed** from the plan: the room with the front door (a door that opens onto the outdoors), or else the largest, is Living. A room narrower than 1.5 m (or over 3 : 1 long) with two or more doors is a Hallway. Under 4.5 m² with no door or window is a Store (like a household shelter); with a door or window, a Bathroom. 7–16 m² with one door and a window is a Bedroom. If the user tags the front-door room as something else, the largest untagged room becomes Living.
+  - **Printed on the plan.** The plan reader (`vectorize.py`) keeps the room names it reads alongside the dimensions ("MAIN BEDROOM", "BEDROOM 2", "BATH / WC", "HOUSEHOLD SHELTER", words on stacked lines joined). They're saved with the plan (`labels` in the draft and layout schema) and name the rooms they fall in (`labelRoom`): "Master bedroom", "Bedroom 2", Bath, Household shelter, Service yard. A note like "SUGGESTED STUDY" isn't a room. An open living room with a KITCHEN label in it stays the living room, and its card suggests drawing where the kitchen ends. A space with three or more kinds of room printed in it means the reader missed walls or doors: it isn't named, its card says so, and layout ideas skip it until the walls are fixed.
+  - **Guessed** from the plan, when it prints no name: the room with the front door (a door that opens onto the outdoors), or else the largest, is Living. A room narrower than 1.5 m (or over 3 : 1 long) with two or more doors is a Hallway. Under 4.5 m² with no door or window is a Store (like a household shelter); with a door or window, a Bathroom. 7–16 m² with one door and a window is a Bedroom. If the user tags the front-door room as something else, the largest untagged room becomes Living.
   - **Tagged** by the user in the Analyse step. A tag is a point on the plan with a type and, optionally, a visibility, a name ("Nursery") and whether daylight and fresh air matter there. It applies to whichever room the point falls in, so it survives walls moving and rooms being renumbered. Tags are kept in sessionStorage under `ospace:rooms`. A room can be renamed; changing its type drops a name it was given (so a room called "Nursery" made a study is called Study), and **Reset room** forgets the tag (`retag`, `untag`). Undoing an applied idea also takes back the room name and boundaries it added.
 - **Room dividers.** Where the plan finds two rooms as one (a kitchen open to the living room through a doorway with no door drawn), the user can draw a divider across the gap in the Check panel ("Missing a room?"). It splits the room for the analysis only: it isn't a wall, so sight and air still pass, and it never counts as a panel. Dividers are kept with the tags under `ospace:rooms`.
 - **Should people see into it?** Each room is Out of sight, Doesn't matter, or In view of the living room. It defaults from the type: a bedroom or bathroom is out of sight, a study doesn't matter. The user can set it per room, for example keeping a study in view so children can be watched. (Older saved plans have in-between levels, shown as the nearest of the three, `visibilityChoice`.)
 - **Sight checks** (`sightChecks.ts`) turn that into things people can picture, each with exact lines of sight:
   - **Who looks:** a guest half a metre inside the front door, and someone at every metre along the walking routes to the living room, kitchen and bathroom (not routes into the room itself).
   - **At what:** the room's floor at least 1 m in from its doorway, gap or boundary (standing in a doorway isn't being seen; windows don't count as ways in).
-  - **Out of sight** is met when they see under 15 % of it. A room with its own door counts with the door shut. The goal reads "A guest at the front door can see into Bedroom", or "Nobody walking past can see into Bedroom", with how much is seen.
-  - **In view** is met when from the middle of the living room or kitchen you see at least 15 % of it.
+  - **Out of sight** is met when they see under 10 % of it. A room with its own door counts with the door shut. The goal reads "A guest at the front door can see into Bedroom", or "Nobody walking past can see into Bedroom", with how much is seen.
+  - **In view** is met when from the middle of the living room or kitchen you see at least 10 % of it.
   - "Show what they see" in the room's card puts the eye where they stand, so the plan draws their view. The Guest view overlay shows everything a guest sees.
 - **Exposure.** The share of a room's open floor a guest can see (from the same spots as the sight checks), used only to tell apart layouts that meet the same goals.
 - **Room goals** (`roomGoals.ts`) are what people see instead of a score. The Check panel says how many things there are to fix, and each room shows ✓ when its goals are met, or how many it misses, in the panel and on its label on the plan. Each goal not met is a fix.
@@ -310,7 +311,25 @@ An **isovist** is everything that can be seen from one spot on the floor. It is 
 
 In the **Check & improve** step (route `/editor?view=analyse`), **Layout ideas** suggests changes to the user's own panel walls for a goal. It is rule-based and gives the same answer every time; no AI is involved. Imported walls are never moved or removed (a new wall may join one, splitting it in two at the joint).
 
-**Goals** (`goalPresets.ts`). Each has a plain label and a one-line benefit on its button.
+**Add a space** (`spaces.ts`, `components/check/SpaceCard.tsx`). The user describes the space in their own words instead of picking a room type:
+
+- **Kind:** a room (walls and a door), a nook (a screen, open on one side) or an open area (only marked out).
+- **What for:** sleep, guests, work, kids' play, exercise or chill. This picks what makes a spot good and the furniture.
+- **Size:** S, M or L, each with what it fits, e.g. an M room 7–10 m² fits a queen bed and wardrobe, or a cot, wardrobe and nursing chair (open areas are smaller).
+- **Find spots,** or **I'll pick where** (click roughly where it should go; the nearest option comes first).
+
+Each spot found must pass the rules, come out the chosen size, and fit its furniture (`furniture.ts`: real sizes with clear floor in front, placed against walls, never on a walking route or in front of a door or window). Instead of the top three of one score, the search shows up to three different options, each labelled with what it's best at, and only if it really is: **Quietest** (fewest trips past it), **Most in view** (for kids), **Brightest** (has a window), **Fewest panels**, **Where you pointed**. Each shows plain facts (size, what fits, window, trips a day past it, seen from the sofa / table / kitchen, panels) and a "Why here" line, and its furniture is drawn on the plan.
+
+**Several spaces at once** (`planSearch.ts`). "+ Add another space" keeps the one described and starts the next (up to three, e.g. a study S and a play area M). Each space's best five spots are found on their own, then every way to have one of each is tried: their floors mustn't overlap, no space's walls may run through another's floor, every door and room must still be reached from the front door without a walk more than 2 m longer, and each space must be walkable into. The best two combinations are shown as one idea ("Study + Play area", labelled **Fits together**), with each space's furniture and facts; Apply builds and names them all. When none work, it says whether one space doesn't fit at all, or each fits but not together.
+
+**Knocking down walls** (`knockDowns` in `planSearch.ts`). With "Allow knocking down walls" on, the walls the plan marks non-structural (or the user's own panels) are grouped by the two rooms they separate, and each partition is tried taken out: never a wall of a bathroom, the kitchen, the store or a hallway, and never an outside wall. The space search then runs on each opened-up plan, where a room the right size can also be used as it is ("Use Bedroom as the study"), and what's left of a room only has to be 4 m². Ideas that need a knock-down say which wall (dashed red on the plan), which room joins which, and the floor gained, and are ranked best first after any that need nothing knocked down. "Make it feel bigger" with knock-downs on offers each partition coming down. Every idea shown gets one airflow run for how much fresh air the home gains or loses.
+
+**A day at home** (`dayMaps.ts`) gives those facts and the two overlays that replace Guest view and Openness:
+
+- **Footfall:** a typical day of trips (bed to bathroom ×4, bed to kitchen ×2, front door to each bedroom ×2, front door to kitchen ×2 and sofa ×3, kitchen to table ×6, sofa to bathroom ×2) walked along the shortest paths, 0.6 m wide. Quiet floor suits sleeping and working.
+- **Seen from where you sit:** what the sofa (the living room's middle, away from walls), the dining table (the living room's side nearest the kitchen) and the kitchen can see. Good for a kids' corner; a bedroom wants the opposite. Who can see into a new room is measured with it built.
+
+**Goals** (`goalPresets.ts`). "Make it feel bigger" and "Hide the kitchen" stay as buttons under Add a space; "Make a room more private" comes from the fix list. Each has a plain label and a one-line benefit.
 
 | Goal                | Door                            | Each part at least | New room                           |
 | ------------------- | ------------------------------- | ------------------ | ---------------------------------- |
@@ -330,12 +349,12 @@ In the **Check & improve** step (route `/editor?view=analyse`), **Layout ideas**
 
 Rooms can be a straight split, an **L-shaped corner**, or a room the user already bounded. Corners are tried at every 15 cm and in line with existing walls (carrying on a wall that ends inside the room, so a stub is continued rather than doubled), then checked roughly on the plan as it is (big enough, a plain shape, clear of the walking routes and door approaches, with a window if needed) and the likeliest 30 per room are tried in full. Each wall runs only to where the room's own floor ends, never on through a gap. A new room must be buildable: an idea isn't offered only as "Just mark it". When ranking, a goal the new room itself misses counts double, so a nursery comes with a door rather than left in view.
 
-**The home keeps working** (`checkLayout` in `homeRules.ts`, helpers in `analysis.ts`). A rule that fails says why, and when no idea passes, the message gives the most common reason:
+**The home keeps working** (`checkLayout` in `homeRules.ts`, helpers in `analysis.ts`). A rule that fails says why. When no idea passes, the message counts the spots each rule ruled out ("5 spots would block the way through; 2 would run along a window"), and the walls of those spots are drawn dashed on the plan, coloured by the rule: amber the way through, purple a window, orange a door, grey size or shape (hover one for its reason):
 
-- **Walking routes** (`circulation.ts`): the shortest routes from the front door to every door and the middle of every room (on paths at least 0.6 m wide, keeping to the middle of the floor), kept clear 0.9 m wide. No new wall, door or gap stands on them, and no new room takes them in: nobody walks through the nursery to reach the bathroom. They show as grey stripes on the plan while looking at a room or an idea.
+- **Walking routes** (`circulation.ts`): the shortest routes from the front door to every door, and to the middle of every room that has no door (an open kitchen or study), on paths at least 0.6 m wide, keeping to the middle of the floor, kept clear 0.9 m wide. No new wall, door or gap stands on them, and no new room takes them in: nobody walks through the nursery to reach the bathroom. They show as grey stripes on the plan while looking at a room or an idea.
 - **Door approaches:** 1 m of floor each side of every door, 15 cm wider than the door, is kept clear, so a wall never hugs a door or blocks the way up to it.
 - **No long way round:** after the change, every door and room is still reached, and no walk from the front door gets more than 2 m longer.
-- **Doors and windows:** no part of a new wall comes within 30 cm of a door or window (`nearOpening`: ending beside one, running across in front of one, or ending on a wall's face), and none stands in the 60 cm of floor in front of a window (`windowApproaches`).
+- **Doors and windows:** no part of a new wall comes within 30 cm of a door, or 5 cm of a window's glass (`nearOpening`: ending beside one, running across in front of one, or ending on a wall's face). A wall may meet a window wall at a mullion, where two windows meet end to end, as HDB partitions do. No new wall runs along a window within 60 cm of the glass (`windowApproaches`); one meeting the window wall square on may cross that strip.
 - **In its room:** a new wall stays inside the room it divides, never running on through a doorway into the next room.
 - **Plain shapes:** a new room fills at least 75 % of the box around it, and a corner room comes out within 25 % of the size its walls were meant to enclose, so no room wraps around a wall stub.
 - **Daylight:** no room that had a window loses it. A nursery or guest room must have one.
@@ -357,7 +376,7 @@ Rooms can be a straight split, an **L-shaped corner**, or a room the user alread
 
 **What a wall is built as.** Plans mark walls structural, non-structural or gable end (`Wall.kind`, set by the plan reader). While checking the plan or fixing the flat's walls, a wall's type can be corrected in its card (`set-wall-kind`). Non-structural walls can be hacked (`canHack`); a later step will suggest layouts with them taken out.
 
-**The Editor's steps** in the nav bar are only the ones the plan needs: Plan, Check the plan, and Scale & height only when the plan came without a scale or ceiling height (`scaleAsked`). Every step already done can be clicked to go back: Plan shows the start options, Check the plan reopens the flat's walls (below), and Scale & height brings up its card with the calibrate tool.
+**The Editor's steps** in the nav bar are always Plan, Check the plan, and Scale & height (done already when the plan came with a scale and ceiling height). Every step already done can be clicked to go back: Plan shows the start options, Check the plan reopens the flat's walls (below), and Scale & height brings up its card with the calibrate tool.
 
 **Fixing the flat's own walls (step 1b).** After the plan is confirmed, clicking "Check the plan" in the nav bar (or "Plan read wrong?" in the Check panel) unfreezes the flat's walls, doors and windows after a confirmation. Anything drawn while fixing counts as the flat's own; panel walls stay the user's. **Done** freezes them again and keeps everything else (height, finishes, appliances). This is the `reopen` action in `state.ts`.
 
@@ -377,6 +396,13 @@ Rooms can be a straight split, an **L-shaped corner**, or a room the user alread
    - Ideas that make a room are shown even when they cost something, since the user asked for that room. Other goals only show changes that do better than the plan.
 
 A search on a 6 × 5 m room, or on the 2-room Flexi sample, takes about 8–11 s in the tests (Node), about 80 % of it the airflow. In the app it's quicker, since it reuses the airflow already running for the current plan, and it runs in a worker so the page stays responsive.
+
+### Needs more research
+
+The engine works on the sample plans, but these two choices still need research before users rely on them:
+
+- **Which spots to suggest for a space.** Spots come from corners, straight splits, the user's boundaries and whole rooms, and are labelled by what each is best at (quietest, brightest, fewest panels). Check against real HDB renovations and designers: which layouts people actually build, the room sizes they accept, and whether footfall, sight lines and daylight are the right reasons, with the right weights.
+- **Which wall to knock down.** Every partition marked non-structural is tried, and knock-downs are ranked only by how well the space then works. Not yet weighed: the cost and mess of hacking a wall, services inside it, HDB approval for that wall, whether losing a room matters to the household, and knocking down more than one partition. Verify the plan reader's non-structural labels against HDB's own floor plans.
 
 ### Not built yet
 
