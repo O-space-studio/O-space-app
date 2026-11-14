@@ -295,14 +295,14 @@ npm run dev                     # http://localhost:3000
 
 ### Common commands
 
-| Command             | What it does                                                     |
-| ------------------- | ---------------------------------------------------------------- |
-| `npm run dev`       | Start the dev server                                             |
-| `npm run lint`      | Lint                                                             |
-| `npm run typecheck` | Type-check without building                                      |
-| `npm run format`    | Auto-format with Prettier                                        |
-| `npm test`          | Run tests (not set up yet, a test runner will be added later)    |
-| `npm run build`     | Production build (run this before pushing if you changed config) |
+| Command             | What it does                                                                       |
+| ------------------- | ---------------------------------------------------------------------------------- |
+| `npm run dev`       | Start the dev server                                                               |
+| `npm run lint`      | Lint                                                                               |
+| `npm run typecheck` | Type-check without building                                                        |
+| `npm run format`    | Auto-format with Prettier                                                          |
+| `npm test`          | Run every `*.test.ts` under `src/`; `npm test -- airflow` runs only matching files |
+| `npm run build`     | Production build (run this before pushing if you changed config)                   |
 
 ## How we work
 

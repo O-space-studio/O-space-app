@@ -1,5 +1,5 @@
 // Run from the repo root:
-// JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/fengshui.test.ts
+// npm test -- fengshui
 import assert from "node:assert/strict";
 import {
   CLEAR_M,

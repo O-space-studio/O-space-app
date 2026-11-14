@@ -1,5 +1,5 @@
 // Run from the repo root:
-// JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/look.test.ts
+// npm test -- look
 import assert from "node:assert/strict";
 import { LOOKS } from "@/lib/looks";
 import { applyLook } from "./ops";
