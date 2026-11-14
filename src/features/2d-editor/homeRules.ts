@@ -1,19 +1,29 @@
 import type { Grid } from "./airflow";
 import {
-  dividerCells,
   doorZones,
-  reachableRooms,
-  walkway,
+  windowApproaches,
   windowRooms,
   type Rooms,
 } from "./analysis";
-import { EPS, dist, nodeMap, projectOnSegment, solidSpans } from "./geometry";
+import {
+  circulation,
+  keepClear,
+  walkDistance,
+  type Circulation,
+} from "./circulation";
+import {
+  EPS,
+  dist,
+  nodeMap,
+  projectOnSegment,
+  solidSpans,
+  type Vec,
+} from "./geometry";
 import type { GoalPreset, Move } from "./goalPresets";
 import {
   anchors,
   frontDoorCells,
   roomBoxes,
-  type RoomDivider,
   type RoomTag,
   type RoomType,
 } from "./roomTypes";
@@ -28,12 +38,16 @@ import { fromFloor, toFloor } from "./walls3d";
 
 /** A new room takes at most this share of the room it comes from. */
 export const MAX_SHARE = 0.6;
-/** And at most this share of it may be walkway. */
-const MAX_WALKWAY = 0.1;
 /** Never squeeze any room narrower than this, unless it already was. */
 const MIN_PASSAGE_M = 1.2;
-/** A new wall ends at least this far from a door or window, past its own half thickness: room for the frame, m. */
-const OPENING_CLEAR_M = 0.05;
+/** A new wall ends at least this far from a door or window, past its own half thickness: room for the frame and to reach the handle, m. */
+const OPENING_CLEAR_M = 0.3;
+/** A change may make the walk from the front door to any door or room at most this much longer, m. */
+const MAX_DETOUR_M = 2;
+/** A new room fills at least this share of the box around it: no odd shapes. */
+const MIN_FILL = 0.75;
+/** A new room's floor may differ from what its walls were meant to enclose by this share. */
+const AREA_SLACK = 0.25;
 
 /** Rooms that are never divided or opened up: wet rooms, the store or shelter, and hallways. */
 const LOCKED: RoomType[] = ["bathroom", "kitchen", "storage", "corridor"];
@@ -57,6 +71,10 @@ export interface Proposal {
   room: number;
   /** For a room made along a boundary: where the room's tag goes. */
   tag: RoomTag | null;
+  /** The new walls or room boundaries, drawing units. */
+  lines?: [Vec, Vec][];
+  /** The floor the new walls are meant to enclose, m². */
+  expectArea?: number;
   /** Set when checked: the new room's tag, cells, area and whether it has a window. */
   roomCells?: Uint8Array;
   roomArea?: number;
@@ -70,12 +88,14 @@ export interface RuleContext {
   g0: Grid;
   r0: Rooms;
   narrowest: number;
-  unreachable: number;
   /** Which of the current plan's rooms have a window. */
   lit: boolean[];
-  /** Walkways and door swing zones in the current plan. */
-  walk: Uint8Array;
-  zones: Uint8Array;
+  /** How people walk through the current plan. */
+  circ: Circulation;
+  /** The floor to keep clear while changing each room, worked out once per room. */
+  clear: Map<number, { routes: Uint8Array; doors: Uint8Array }>;
+  /** The floor right in front of every window, where no new wall may stand. */
+  windows: Uint8Array;
   baseWalls: Set<string>;
   baseOpenings: Set<string>;
   m: (metres: number) => number;
@@ -85,29 +105,67 @@ export function ruleContext(
   base: Doc,
   g0: Grid,
   r0: Rooms,
-  dividers: RoomDivider[],
   goal: GoalPreset,
   m: (metres: number) => number,
 ): RuleContext {
-  const reach0 = reachableRooms(g0, base, r0);
-  const zones = new Uint8Array(g0.n);
-  for (const cells of doorZones(g0, base).values()) {
-    for (const k of cells) zones[k] = 1;
-  }
   return {
     goal,
     base,
     g0,
     r0,
     narrowest: Math.min(...roomBoxes(g0, r0).map((b) => b.shortM), Infinity),
-    unreachable: r0.areaM2.reduce((sum, a, i) => sum + (reach0[i] ? 0 : a), 0),
     lit: windowRooms(g0, base, r0),
-    walk: walkway(g0, r0, dividerCells(g0, base, dividers)),
-    zones,
+    circ: circulation(g0, base, r0),
+    clear: new Map(),
+    windows: (() => {
+      const mask = new Uint8Array(g0.n);
+      for (const cells of windowApproaches(g0, base).values()) {
+        for (const k of cells) mask[k] = 1;
+      }
+      return mask;
+    })(),
     baseWalls: new Set(base.walls.map((w) => w.id)),
     baseOpenings: new Set(base.openings.map((o) => o.id)),
     m,
   };
+}
+
+/** The floor to keep clear while changing `room`, worked out once per room. */
+export function clearFor(ctx: RuleContext, room: number) {
+  let hit = ctx.clear.get(room);
+  if (!hit) {
+    const routes = keepClear(ctx.g0, ctx.circ, room >= 0 ? room : null);
+    const doors = new Uint8Array(ctx.g0.n);
+    for (const cells of ctx.circ.approaches.values()) {
+      for (const k of cells) doors[k] = 1;
+    }
+    hit = { routes, doors };
+    ctx.clear.set(room, hit);
+  }
+  return hit;
+}
+
+/** Why a new wall, door or gap along a to b can't go there, if it can't. */
+function crosses(
+  ctx: RuleContext,
+  a: Vec,
+  b: Vec,
+  keep: { routes: Uint8Array; doors: Uint8Array },
+) {
+  const len = dist(a, b);
+  const step = ctx.m(ctx.g0.cell / 2);
+  for (let t = 0; t <= len; t += step) {
+    const p = toFloor(ctx.base, {
+      x: a.x + ((b.x - a.x) * t) / len,
+      y: a.y + ((b.y - a.y) * t) / len,
+    });
+    const k = p ? ctx.g0.at(p.x, p.y) : -1;
+    if (k < 0) continue;
+    if (keep.doors[k]) return "would stand in front of a door";
+    if (keep.routes[k]) return "would block the way through";
+    if (ctx.windows[k]) return "would stand in front of a window";
+  }
+  return null;
 }
 
 /** The cells under a wall's solid parts (not its doors and windows). */
@@ -134,12 +192,14 @@ export function wallCells(g: Grid, doc: Doc, wallId: string) {
 }
 
 /**
- * The door or window a new wall would butt into: an end of the wall that
- * meets one of the current plan's walls within a door or window's width
- * (plus a little, so the frame is clear). Worked out on the current plan,
- * since adding the wall may split the wall it meets.
+ * The door or window a new wall comes too close to: any part of it within
+ * 0.3 m (past its own half thickness) of an opening in the current plan.
+ * That catches a wall ending beside a door or window, one running across in
+ * front of it, and one ending on a wall's face rather than its middle.
+ * Worked out on the current plan, since adding the wall may split the wall
+ * it meets; the pieces of a wall it split aren't new.
  */
-export function landsOnOpening(
+export function nearOpening(
   base: Doc,
   doc: Doc,
   m: (metres: number) => number,
@@ -147,44 +207,76 @@ export function landsOnOpening(
   const before = new Set(base.walls.map((w) => w.id));
   const baseNodes = nodeMap(base);
   const nodes = nodeMap(doc);
-  const hosts = base.walls.flatMap((w) => {
+  const baseLines = base.walls.flatMap((w) => {
     const a = baseNodes.get(w.from);
     const b = baseNodes.get(w.to);
-    const ops = base.openings.filter((o) => o.wallId === w.id);
-    return a && b && ops.length ? [{ w, a, b, ops, len: dist(a, b) }] : [];
+    return a && b ? [{ a, b }] : [];
+  });
+  // Each opening as a stretch of its wall's middle line.
+  const openings = base.openings.flatMap((o) => {
+    const w = base.walls.find((x) => x.id === o.wallId);
+    const a = w && baseNodes.get(w.from);
+    const b = w && baseNodes.get(w.to);
+    if (!a || !b) return [];
+    const len = dist(a, b);
+    if (len < EPS) return [];
+    const at = (s: number): Vec => ({
+      x: a.x + ((b.x - a.x) * s) / len,
+      y: a.y + ((b.y - a.y) * s) / len,
+    });
+    return [{ o, p: at(o.offset), q: at(o.offset + o.width) }];
   });
   for (const wall of doc.walls) {
     if (before.has(wall.id)) continue;
+    const p = nodes.get(wall.from);
+    const q = nodes.get(wall.to);
+    if (!p || !q) continue;
+    // A piece of a wall the new one split runs along that wall.
+    const piece = baseLines.some(
+      (l) =>
+        projectOnSegment(p, l.a, l.b).distance < EPS &&
+        projectOnSegment(q, l.a, l.b).distance < EPS,
+    );
+    if (piece) continue;
     const clear = wall.thickness / 2 + m(OPENING_CLEAR_M);
-    for (const id of [wall.from, wall.to]) {
-      const p = nodes.get(id);
-      if (!p) continue;
-      for (const h of hosts) {
-        const { t, distance } = projectOnSegment(p, h.a, h.b);
-        if (distance > h.w.thickness / 2 + EPS) continue;
-        const along = t * h.len;
-        const hit = h.ops.find(
-          (o) => along > o.offset - clear && along < o.offset + o.width + clear,
-        );
-        if (hit) return hit;
-      }
+    for (const op of openings) {
+      if (segmentDistance(p, q, op.p, op.q) < clear) return op.o;
     }
   }
   return null;
 }
 
+/** The shortest distance between segments a–b and c–d: 0 when they cross. */
+function segmentDistance(a: Vec, b: Vec, c: Vec, d: Vec) {
+  const cross = (o: Vec, p: Vec, q: Vec) =>
+    (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+  const d1 = cross(c, d, a);
+  const d2 = cross(c, d, b);
+  const d3 = cross(a, b, c);
+  const d4 = cross(a, b, d);
+  if (d1 * d2 < 0 && d3 * d4 < 0) return 0;
+  return Math.min(
+    projectOnSegment(a, c, d).distance,
+    projectOnSegment(b, c, d).distance,
+    projectOnSegment(c, a, b).distance,
+    projectOnSegment(d, a, b).distance,
+  );
+}
+
 /**
  * Whether a proposal keeps the home working and the goal's rules; null when
  * it does, otherwise why not:
- * - no new wall butts into a door or window
- * - every room that could be walked to from the front door still can be,
- *   along a path wide enough to walk, and no room is squeezed narrow
- * - new walls keep out of walkways and the space doors need to open, and a
- *   new door has room to open
+ * - no new wall comes within 0.3 m of a door or window, or stands in front
+ *   of a window
+ * - no new wall, door or gap stands on a walking route or in front of a
+ *   door; every door and room is still reached, without a walk more than
+ *   2 m longer; no room is squeezed narrow; a new door has room to open
  * - no room that had a window loses it; a nursery or guest room gets one
+ * - new walls stay inside the room they divide
  * - a new room comes out of its room in one piece, big and wide enough,
- *   away from the front door, no more than 60 % of the room, and mostly
- *   not walkway
+ *   a plain shape that fills most of the box around it, the size its walls
+ *   were meant to enclose, away from the front door, no more than 60 % of
+ *   the room, and nobody walks through it to reach somewhere else
  * It sets the new room's tag and floor on the proposal.
  */
 export function checkLayout(
@@ -195,26 +287,36 @@ export function checkLayout(
 ): string | null {
   const { goal, g0, r0 } = ctx;
   if (g.nx !== g0.nx || g.nz !== g0.nz) return "changes the plan’s size";
+  const keep = clearFor(ctx, c.room);
 
   if (c.builds) {
-    const hit = landsOnOpening(ctx.base, c.doc, ctx.m);
-    if (hit) return `would block a ${hit.type}`;
-    const reach = reachableRooms(g, c.doc, r);
-    const unreachable = r.areaM2.reduce(
-      (sum, a, i) => sum + (reach[i] ? 0 : a),
-      0,
-    );
-    if (unreachable > ctx.unreachable + 0.5) return "would cut a room off";
-    const floor = Math.min(MIN_PASSAGE_M, ctx.narrowest);
-    if (roomBoxes(g, r).some((b) => b.shortM < floor - 0.05)) {
-      return "would leave a room too narrow";
+    const hit = nearOpening(ctx.base, c.doc, ctx.m);
+    if (hit) return `would be too close to a ${hit.type}`;
+    // No new wall, door or gap where people walk or step up to a door.
+    for (const [a, b] of c.lines ?? []) {
+      const why = crosses(ctx, a, b, keep);
+      if (why) return why;
     }
     for (const w of c.doc.walls) {
       if (w.origin !== "user" || ctx.baseWalls.has(w.id)) continue;
       for (const k of wallCells(g, c.doc, w.id)) {
-        if (ctx.walk[k]) return "would block a walkway";
-        if (ctx.zones[k]) return "would stop a door opening";
+        if (keep.doors[k]) return "would stand in front of a door";
+        if (keep.routes[k]) return "would block the way through";
+        if (ctx.windows[k]) return "would stand in front of a window";
       }
+    }
+    // Every door and room is still reached, without a long way round.
+    const { dist: after } = walkDistance(g, c.doc, r);
+    const before = ctx.circ.dist;
+    for (const k of ctx.circ.goals) {
+      if (!Number.isFinite(after[k])) return "would cut a room off";
+      if (after[k] > before[k] + MAX_DETOUR_M) {
+        return "would make a long way round";
+      }
+    }
+    const floor = Math.min(MIN_PASSAGE_M, ctx.narrowest);
+    if (roomBoxes(g, r).some((b) => b.shortM < floor - 0.05)) {
+      return "would leave a room too narrow";
     }
     const newDoors = c.doc.openings.filter(
       (o) => o.type === "door" && !ctx.baseOpenings.has(o.id),
@@ -224,6 +326,26 @@ export function checkLayout(
       for (const o of newDoors) {
         for (const k of zones.get(o.id) ?? []) {
           if (g.solid[k]) return "has no room for its door to open";
+        }
+      }
+    }
+  }
+
+  // New walls stay inside the room they divide, never running on through a
+  // doorway into the next room.
+  if (c.kind === "split" && c.lines) {
+    const skip = ctx.m(0.25);
+    const step = ctx.m(g0.cell / 2);
+    for (const [a, b] of c.lines) {
+      const len = dist(a, b);
+      for (let t = skip; t <= len - skip; t += step) {
+        const p = toFloor(ctx.base, {
+          x: a.x + ((b.x - a.x) * t) / len,
+          y: a.y + ((b.y - a.y) * t) / len,
+        });
+        const k = p ? g0.at(p.x, p.y) : -1;
+        if (k >= 0 && r0.id[k] >= 0 && r0.id[k] !== c.room) {
+          return "would run through another room";
         }
       }
     }
@@ -275,16 +397,41 @@ export function checkLayout(
       return "would make a room too narrow";
     }
     let cells = 0;
-    let walkway = 0;
+    let through = 0;
+    let atDoor = 0;
+    let [i0, i1, j0, j1] = [g.nx, -1, g.nz, -1];
     const mine = new Uint8Array(g.n);
     for (let k = 0; k < g.n; k++) {
       if (r.id[k] !== pick) continue;
       mine[k] = 1;
       cells++;
-      if (ctx.walk[k]) walkway++;
+      if (keep.routes[k]) through++;
+      if (keep.doors[k]) atDoor++;
+      const i = k % g.nx;
+      const j = (k - i) / g.nx;
+      [i0, i1, j0, j1] = [
+        Math.min(i0, i),
+        Math.max(i1, i),
+        Math.min(j0, j),
+        Math.max(j1, j),
+      ];
     }
-    if (c.kind === "split" && walkway > MAX_WALKWAY * cells) {
-      return "would wall in a walkway";
+    // People don't walk through the new room to get somewhere else, or
+    // step into it to reach another room's door. A few cells at its edge
+    // are the width of a boundary line.
+    const edge = Math.max(3, 0.02 * cells);
+    if (through > edge) return "would put the way through inside the room";
+    if (atDoor > edge) return "would take in the space in front of a door";
+    if (c.kind === "split") {
+      if (cells < MIN_FILL * (i1 - i0 + 1) * (j1 - j0 + 1)) {
+        return "would make an odd-shaped room";
+      }
+      if (
+        c.expectArea &&
+        Math.abs(r.areaM2[pick] - c.expectArea) > AREA_SLACK * c.expectArea
+      ) {
+        return "would leak into the space around it";
+      }
     }
     c.roomCells = mine;
     c.roomArea = r.areaM2[pick];

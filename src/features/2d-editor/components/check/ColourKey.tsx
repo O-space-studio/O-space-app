@@ -5,7 +5,7 @@ import { OVERLAYS, type Overlay } from "./ViewSwitcher";
 
 /**
  * What the colours mean, in words, and what can be seen from where the user
- * clicked. Sits in the plan's bottom-left corner.
+ * clicked. Sits in the plan's bottom-right corner, next to the Check panel.
  */
 export function ColourKey({
   overlay,

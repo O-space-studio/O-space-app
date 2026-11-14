@@ -31,16 +31,16 @@ import {
   fieldFromAir,
   fieldFromSeen,
   fieldFromVis,
-  publicPoints,
   roomScores,
   rooms,
-  walkway,
   type CellField,
 } from "../analysis";
-import { roomGoals, visibilityStatus } from "../roomGoals";
+import { roomGoals } from "../roomGoals";
 import {
   describeRooms,
   retag,
+  untag,
+  type RoomChange,
   type RoomDivider,
   type RoomTag,
 } from "../roomTypes";
@@ -49,8 +49,10 @@ import { computeFaces } from "../faces";
 import { wallEnds, type Vec } from "../geometry";
 import { GOALS, type GoalId } from "../goalPresets";
 import type { Idea, Style, Variant } from "../suggest";
-import { SHOWN, fixesFor, type Fix } from "../fixes";
-import { isovist } from "../isovist";
+import { fixesFor, type Fix, type FixAction } from "../fixes";
+import { circulation, keepClear } from "../circulation";
+import { guestEyes, sightChecks } from "../sightChecks";
+import { isovist, seeThrough } from "../isovist";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
@@ -67,6 +69,7 @@ import { docToLayout, initialState, reducer } from "../state";
 import {
   emptyDoc,
   type Anchor,
+  type Doc,
   type Picked,
   type Ruler,
   type Selection,
@@ -81,10 +84,8 @@ import {
   type CanvasHandle,
 } from "./EditorCanvas";
 import { ColourKey } from "./check/ColourKey";
-import { FitPill } from "./check/FitPill";
+import { CheckPanel } from "./check/CheckPanel";
 import { IdeaCard } from "./check/IdeaCard";
-import { ImproveTab } from "./check/ImproveTab";
-import { RoomsTab } from "./check/RoomsTab";
 import { ViewSwitcher, type Overlay } from "./check/ViewSwitcher";
 import {
   AlertDialog,
@@ -96,7 +97,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/lib/ui/alert-dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/lib/ui/tabs";
 import { AirflowCard } from "./AirflowCard";
 import { ApplianceCard, type Tuning } from "./ApplianceCard";
 import { LengthBox } from "./LengthBox";
@@ -227,9 +227,22 @@ export function Editor2D() {
   // The idea shown on the plan, and the way to build it the user picked.
   const [ideaIndex, setIdeaIndex] = useState(0);
   const [ideaStyle, setIdeaStyle] = useState<Style | null>(null);
-  const [tab, setTab] = useState<"improve" | "rooms">("improve");
+  // A fix asked for a room boundary first: what to look for once it's drawn.
+  const [drawThen, setDrawThen] = useState<
+    (FixAction & { kind: "boundary" })["then"] | null
+  >(null);
+  // The room tags and boundaries before the last applied idea, so undoing
+  // its walls takes its room name away too.
+  const [lastApply, setLastApply] = useState<{
+    after: Doc;
+    tags: RoomTag[];
+    dividers: RoomDivider[];
+  } | null>(null);
   // Asking before unfreezing the flat's own walls (step 1b).
   const [askFixWalls, setAskFixWalls] = useState(false);
+  // Whether this plan needed its scale or ceiling height set: only then is
+  // that a step of the Editor in the nav bar.
+  const [scaleAsked, setScaleAsked] = useState(false);
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
   const jsonInput = useRef<HTMLInputElement>(null);
@@ -299,17 +312,24 @@ export function Editor2D() {
     () => (grid && roomMap ? describeRooms(grid, airDoc, roomMap, tags) : []),
     [grid, roomMap, airDoc, tags],
   );
-  // Which open floor can be seen from the front door and living rooms,
-  // with the inside doors open, and shut.
+  // How people walk through the home.
+  const circ = useMemo(
+    () => (grid && roomMap ? circulation(grid, airDoc, roomMap) : null),
+    [grid, roomMap, airDoc],
+  );
+  // Which open floor a guest can see, from the front door and walking to
+  // the shared rooms, with the inside doors open, and shut; and whether each
+  // room is out of sight (or in view) as wanted.
   const sight = useMemo(() => {
-    if (!grid || !roomMap) return null;
-    const points = publicPoints(grid, airDoc, roomMap, infos);
+    if (!grid || !roomMap || !circ) return null;
+    const points = guestEyes(grid, airDoc, roomMap, infos, circ);
     const shut = doorsShut(grid, airDoc);
     return {
       seen: exposureField(grid, points),
       shut: shut === grid ? null : exposureField(shut, points),
+      checks: sightChecks(grid, airDoc, roomMap, infos, circ),
     };
-  }, [grid, roomMap, airDoc, infos]);
+  }, [grid, roomMap, airDoc, infos, circ]);
   const seen = sight?.seen ?? null;
   const air = airflow?.current ?? null;
   const scores = useMemo(
@@ -322,22 +342,14 @@ export function Editor2D() {
         : null,
     [grid, roomMap, visibility, air, infos, seen, sight, airDoc],
   );
+  const checks = sight?.checks ?? null;
   const goals = useMemo(
-    () => (scores ? roomGoals(scores, infos) : null),
-    [scores, infos],
+    () => (scores && checks ? roomGoals(scores, infos, checks) : null),
+    [scores, infos, checks],
   );
   const fixes =
     grid && roomMap && scores && goals
-      ? fixesFor(
-          grid,
-          airDoc,
-          roomMap,
-          infos,
-          scores,
-          goals,
-          dividers,
-          Infinity,
-        )
+      ? fixesFor(grid, airDoc, roomMap, infos, scores, goals, dividers)
       : [];
   // Walls moving can renumber the rooms; a stale pick is dropped.
   const selectedRoom =
@@ -410,10 +422,15 @@ export function Editor2D() {
       at: room.labelAt,
     };
   }, [currentIdea]);
-  // Walkways we keep clear, shown while looking at the rooms.
-  const walkwayField = useMemo((): CellField | null => {
-    if (!inAnalyse || tab !== "rooms" || !grid || !roomMap) return null;
-    const mask = walkway(grid, roomMap, dividerCells(grid, airDoc, dividers));
+  // Where people walk and step up to doors, which layout ideas keep clear:
+  // shown while looking at a room, marking one, or looking at an idea.
+  const showClear = selectedRoom !== null || splitting || !!currentIdea;
+  const clearField = useMemo((): CellField | null => {
+    if (!inAnalyse || !showClear || !grid || !circ) return null;
+    const mask = keepClear(grid, circ, null);
+    for (const cells of circ.approaches.values()) {
+      for (const k of cells) if (seeThrough(grid, k)) mask[k] = 1;
+    }
     return {
       nx: grid.nx,
       nz: grid.nz,
@@ -425,10 +442,17 @@ export function Editor2D() {
       min: 0,
       max: 1,
     };
-  }, [inAnalyse, tab, grid, roomMap, airDoc, dividers]);
+  }, [inAnalyse, showClear, grid, circ]);
 
-  /** Work out ideas for a goal, in the room at `target` (or the whole plan). */
-  const startIdeas = (goalId: GoalId, target: Vec | null) => {
+  /**
+   * Work out ideas for a goal, in the room at `target` (or the whole plan),
+   * with the room boundaries given (by default, the current ones).
+   */
+  const startIdeas = (
+    goalId: GoalId,
+    target: Vec | null,
+    withDividers = dividers,
+  ) => {
     setGoalPicking(null);
     setHoverAt(null);
     setIdeaIndex(0);
@@ -439,7 +463,7 @@ export function Editor2D() {
       goalId,
       target,
       tags,
-      dividers,
+      dividers: withDividers,
       thickness: settings.thickness,
       baseAir: airflow && !airflow.settling ? airflow.current : null,
     });
@@ -454,6 +478,9 @@ export function Editor2D() {
   };
   const applyIdea = (_idea: Idea, variant: Variant) => {
     // Just marking a room builds nothing.
+    setLastApply(
+      variant.style === "mark" ? null : { after: variant.doc, tags, dividers },
+    );
     if (variant.style !== "mark") {
       dispatch({
         type: "apply-walls",
@@ -462,13 +489,11 @@ export function Editor2D() {
         openings: variant.doc.openings,
       });
     }
-    const { tag, dividers: added, replacesDivider } = variant;
+    const { tag, dividers: added, replacesDividers } = variant;
     if (tag) setTags((t) => [tag, ...t]);
     setDividers((ds) => {
       // A real wall now stands where the user's boundary was.
-      let next = replacesDivider
-        ? ds.filter((d) => d.id !== replacesDivider)
-        : ds;
+      let next = ds.filter((d) => !replacesDividers.includes(d.id));
       for (const d of added)
         next = [...next, { ...d, id: nextDividerId(next) }];
       return next;
@@ -482,7 +507,7 @@ export function Editor2D() {
     if (!action) return;
     if (action.kind === "ideas") startIdeas(action.goalId, action.target);
     else if (action.kind === "boundary") {
-      setTab("rooms");
+      setDrawThen(action.then ?? null);
       setGoalPicking(null);
       setSplitting(true);
       setDividerFrom(null);
@@ -533,13 +558,17 @@ export function Editor2D() {
       onEye: setEye,
       rooms: infos.flatMap((info) => {
         const at = fromFloor(airDoc, { x: info.anchor.x, y: info.anchor.z });
-        const s = scores?.[info.room];
+        const mine = goals?.filter((g) => g.room === info.room) ?? [];
         return at
           ? [
               {
                 name: info.name,
                 at,
-                status: s ? visibilityStatus(s) : null,
+                status: !mine.length
+                  ? null
+                  : mine.some((g) => g.met === false)
+                    ? ("fix" as const)
+                    : ("ok" as const),
                 selected: selectedRoom === info.room,
               },
             ]
@@ -548,24 +577,9 @@ export function Editor2D() {
       onRoom: setPickedRoom,
       dividers,
       divider: splitting ? { from: dividerFrom } : null,
-      onDividerPoint: (at) => {
-        if (!dividerFrom) {
-          setDividerFrom(at);
-          return;
-        }
-        const end = dividerEnd(dividerFrom, at);
-        if (end.x !== dividerFrom.x || end.y !== dividerFrom.y) {
-          const from = dividerFrom;
-          setDividers((ds) => [
-            ...ds,
-            { id: nextDividerId(ds), a: from, b: end },
-          ]);
-        }
-        setDividerFrom(null);
-        setSplitting(false);
-      },
+      onDividerPoint: () => {},
       pickRoom: null,
-      walkway: walkwayField,
+      clear: clearField,
       ideaRoom,
       onHover: goalPicking ? setHoverAt : null,
       preview,
@@ -582,7 +596,7 @@ export function Editor2D() {
     eyeView,
     infos,
     airDoc,
-    scores,
+    goals,
     selectedRoom,
     dividers,
     splitting,
@@ -590,45 +604,98 @@ export function Editor2D() {
     hoverField,
     goalPicking,
     preview,
-    walkwayField,
+    clearField,
     ideaRoom,
   ]);
-  // Picking a room starts a search with the latest plan and settings, so
-  // it's attached each render rather than kept in the memo.
+  // Picking a room, or finishing a boundary a fix asked for, starts a search
+  // with the latest plan and settings, so they're attached each render
+  // rather than kept in the memo.
   const canvasAnalysis: AnalysisLayer | undefined = analysis && {
     ...analysis,
     pickRoom: goalPicking ? (at) => startIdeas(goalPicking, at) : null,
+    onDividerPoint: (at: Vec) => {
+      if (!dividerFrom) {
+        setDividerFrom(at);
+        return;
+      }
+      const end = dividerEnd(dividerFrom, at);
+      if (end.x !== dividerFrom.x || end.y !== dividerFrom.y) {
+        const next = [
+          ...dividers,
+          { id: nextDividerId(dividers), a: dividerFrom, b: end },
+        ];
+        setDividers(next);
+        // A fix asked for this boundary: now look for its ideas.
+        if (drawThen) startIdeas(drawThen.goalId, drawThen.target, next);
+      }
+      setDrawThen(null);
+      setDividerFrom(null);
+      setSplitting(false);
+    },
   };
 
-  /** Change what a room is for or how visible it should be. */
-  const changeRoom = (
-    room: number,
-    change: Partial<Pick<RoomTag, "type" | "visibility" | "wants">>,
-  ) => {
+  /** Change a room's name, what it's for, how visible it should be, or what it needs. */
+  const changeRoom = (room: number, change: RoomChange) => {
     const info = infos[room];
     const at =
       info && fromFloor(airDoc, { x: info.anchor.x, y: info.anchor.z });
     if (!grid || !roomMap || !at) return;
     setTags((t) => retag(grid, airDoc, roomMap, t, room, at, change, info));
   };
+  /** Forget what the user said about a room. */
+  const resetRoom = (room: number) => {
+    if (!grid || !roomMap) return;
+    setTags((t) => untag(grid, airDoc, roomMap, t, room));
+  };
+  /**
+   * Undo, also taking back the room name and boundaries of an idea when it's
+   * the idea's walls being undone.
+   */
+  const undo = () => {
+    if (lastApply && lastApply.after.walls === doc.walls) {
+      setTags(lastApply.tags);
+      setDividers(lastApply.dividers);
+      setLastApply(null);
+    }
+    dispatch({ type: "undo" });
+  };
   // Temperature only exists with an aircon.
   const shownHeat = airflow?.current.temp ? heat : "speed";
-  // Where the plan is, as the parts of the Editor step in the nav bar.
-  const planAt = phase === "empty" ? 0 : phase === "review" ? 1 : no3d ? 2 : 3;
+  // A confirmed plan missing its scale or height makes that a step, and it
+  // stays one (done) once set.
+  if (phase === "edit" && no3d && !scaleAsked) setScaleAsked(true);
   // Correcting the flat's walls after the plan was confirmed.
   const fixing = phase === "review" && !!state.reopened;
+  // The parts of the Editor step in the nav bar: only the ones this plan
+  // needs. Fixing the flat's walls is going back to checking it.
+  const labels = [
+    "Plan",
+    "Check the plan",
+    ...(scaleAsked ? ["Scale & height"] : []),
+  ];
+  const planAt = phase === "empty" ? 0 : phase === "review" ? 1 : no3d ? 2 : 3;
+  const reached = Math.min(planAt, labels.length);
   const editorParts = {
-    labels: ["Plan", "Check", "Scale & height", "Fix walls"],
-    at: choosing ? 0 : fixing ? 3 : planAt === 3 ? 4 : planAt,
-    // Plan reopens the start options; from there, the plan's own part goes
-    // back to it. Fix walls unfreezes the flat's walls of a confirmed plan.
-    canSelect: (i: number) =>
-      choosing
-        ? i === Math.min(planAt, 2)
-        : (i === 0 && phase !== "empty") || (i === 3 && phase === "edit"),
+    labels,
+    at: choosing ? 0 : reached,
+    // Every part already done can be gone back to: Plan shows the start
+    // options again, Check unfreezes the flat's walls to correct them, and
+    // Scale & height brings up its card.
+    canSelect: (i: number) => (choosing ? i > 0 && i <= reached : i < reached),
     onSelect: (i: number) => {
-      if (i === 3) setAskFixWalls(true);
-      else setChoosing(i === 0);
+      if (i === 0) {
+        setChoosing(true);
+        return;
+      }
+      setChoosing(false);
+      if (choosing) return;
+      if (i === 1 && phase === "edit") setAskFixWalls(true);
+      if (i === 2) {
+        selectTool("calibrate");
+        document
+          .getElementById("scale-card")
+          ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
     },
   };
 
@@ -678,6 +745,7 @@ export function Editor2D() {
 
   const open = (file: EditorFile) => {
     setChoosing(false);
+    setScaleAsked(false);
     setTags([]);
     setDividers([]);
     setSplitting(false);
@@ -767,6 +835,7 @@ export function Editor2D() {
 
   const newBlank = () => {
     setChoosing(false);
+    setScaleAsked(false);
     setTags([]);
     setDividers([]);
     setSplitting(false);
@@ -895,7 +964,8 @@ export function Editor2D() {
       const key = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && key === "z") {
         e.preventDefault();
-        dispatch({ type: e.shiftKey ? "redo" : "undo" });
+        if (e.shiftKey) dispatch({ type: "redo" });
+        else undo();
       } else if ((e.ctrlKey || e.metaKey) && key === "y") {
         e.preventDefault();
         dispatch({ type: "redo" });
@@ -979,7 +1049,7 @@ export function Editor2D() {
           phase={phase}
           canUndo={state.past.length > 0}
           canRedo={state.future.length > 0}
-          onUndo={() => dispatch({ type: "undo" })}
+          onUndo={undo}
           onRedo={() => dispatch({ type: "redo" })}
           onFit={() => canvas.current?.fit()}
           onZoomIn={() => canvas.current?.zoomIn()}
@@ -1147,7 +1217,26 @@ export function Editor2D() {
               />
             )}
 
-            {phase !== "empty" && !in3d && (
+            {inAnalyse && currentIdea && currentVariant && (
+              // The idea floats over the plan it's drawn on, beside the
+              // Check panel, and goes when it's applied or closed.
+              <div className="absolute top-3 right-3 z-20 w-[26rem] max-w-[calc(100%-1.5rem)]">
+                <IdeaCard
+                  ideas={shownIdeas}
+                  index={Math.min(ideaIndex, shownIdeas.length - 1)}
+                  onIndex={(i) => {
+                    setIdeaIndex(i);
+                    setIdeaStyle(null);
+                  }}
+                  style={currentVariant.style}
+                  onStyle={setIdeaStyle}
+                  onApply={applyIdea}
+                  onClose={() => suggestions.clear()}
+                />
+              </div>
+            )}
+
+            {phase !== "empty" && !in3d && !(inAnalyse && currentIdea) && (
               <div className="absolute top-3 right-3 w-72 max-w-[calc(100%-5.5rem)] empty:hidden">
                 <SelectionCard
                   doc={doc}
@@ -1187,57 +1276,31 @@ export function Editor2D() {
             )}
 
             {inAnalyse && (
-              <>
-                <div className="absolute top-3 left-3 z-10">
-                  <FitPill
-                    goals={goals}
-                    infos={infos}
-                    fixes={fixes}
-                    onFix={runFix}
-                  />
-                </div>
-                <div className="absolute top-3 left-1/2 z-10 -translate-x-1/2">
-                  <ViewSwitcher
-                    overlay={overlay}
-                    onOverlay={setOverlay}
-                    hasCool={!!air?.temp}
-                    wind={wind}
-                    onWind={setWind}
-                    arrows={arrows}
-                    onArrows={setArrows}
-                  />
-                </div>
-                <div className="absolute bottom-3 left-3 z-10">
-                  <ColourKey
-                    overlay={overlay}
-                    isovist={eyeView}
-                    homeM2={roomMap?.areaM2.reduce((a, b) => a + b, 0) ?? 0}
-                    hint={
-                      goalPicking
-                        ? `Click the room${GOALS[goalPicking].newRoomLabel ? ` for the ${GOALS[goalPicking].newRoomLabel.toLowerCase()}` : ""}. Esc cancels.`
-                        : splitting
-                          ? "Click where the room starts, then where it ends. Esc cancels."
-                          : HINT_ANALYSE
-                    }
-                  />
-                </div>
-                {currentIdea && currentVariant && (
-                  <div className="absolute right-3 bottom-3 z-10 max-w-[calc(100%-1.5rem)]">
-                    <IdeaCard
-                      ideas={shownIdeas}
-                      index={Math.min(ideaIndex, shownIdeas.length - 1)}
-                      onIndex={(i) => {
-                        setIdeaIndex(i);
-                        setIdeaStyle(null);
-                      }}
-                      style={currentVariant.style}
-                      onStyle={setIdeaStyle}
-                      onApply={applyIdea}
-                      onClose={() => suggestions.clear()}
-                    />
-                  </div>
-                )}
-              </>
+              // What the colours mean and which to show, in the corner next
+              // to the Check panel, so everything is on one side.
+              <div className="absolute right-3 bottom-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2">
+                <ColourKey
+                  overlay={overlay}
+                  isovist={eyeView}
+                  homeM2={roomMap?.areaM2.reduce((a, b) => a + b, 0) ?? 0}
+                  hint={
+                    goalPicking
+                      ? `Click the room${GOALS[goalPicking].newRoomLabel ? ` for the ${GOALS[goalPicking].newRoomLabel.toLowerCase()}` : ""}. Esc cancels.`
+                      : splitting
+                        ? "Click where the room starts, then where it ends. Esc cancels."
+                        : HINT_ANALYSE
+                  }
+                />
+                <ViewSwitcher
+                  overlay={overlay}
+                  onOverlay={setOverlay}
+                  hasCool={!!air?.temp}
+                  wind={wind}
+                  onWind={setWind}
+                  arrows={arrows}
+                  onArrows={setArrows}
+                />
+              </div>
             )}
 
             {fixing && (
@@ -1293,55 +1356,52 @@ export function Editor2D() {
                 <PanelCard doc={doc} />
               </>
             ) : inAnalyse ? (
-              <>
-                <Tabs
-                  value={tab}
-                  onValueChange={(v) => setTab(v as typeof tab)}
-                  className="gap-3"
-                >
-                  <TabsList className="w-full">
-                    <TabsTrigger value="improve">Improve</TabsTrigger>
-                    <TabsTrigger value="rooms">Rooms</TabsTrigger>
-                  </TabsList>
-                  <TabsContent value="improve">
-                    <ImproveTab
-                      fixes={fixes.slice(0, SHOWN)}
-                      onFix={runFix}
-                      panels={<PanelCard doc={doc} />}
-                      picking={goalPicking}
-                      chooseRoom={chooseRoom}
-                      onChooseRoom={(on) => {
-                        setChooseRoom(on);
-                        if (!on) setGoalPicking(null);
-                      }}
-                      onGoal={chooseGoal}
-                      state={ideas}
-                      stale={staleIdeas}
-                    />
-                  </TabsContent>
-                  <TabsContent value="rooms">
-                    <RoomsTab
-                      infos={infos}
-                      scores={scores}
-                      goals={goals}
-                      selected={selectedRoom}
-                      onSelect={setPickedRoom}
-                      onChange={changeRoom}
-                      dividers={dividers.length}
-                      drawing={splitting}
-                      onSplit={() => {
-                        setSplitting((on) => !on);
-                        setDividerFrom(null);
-                        setGoalPicking(null);
-                      }}
-                      onRemoveDivider={(i) =>
-                        setDividers((ds) => ds.filter((_, n) => n !== i))
-                      }
-                      onFixWalls={() => setAskFixWalls(true)}
-                    />
-                  </TabsContent>
-                </Tabs>
-              </>
+              <CheckPanel
+                ideasShown={shownIdeas.length}
+                fixes={fixes}
+                onFix={runFix}
+                infos={infos}
+                scores={scores}
+                goals={goals}
+                selected={selectedRoom}
+                onSelect={setPickedRoom}
+                onChange={changeRoom}
+                onReset={resetRoom}
+                picking={goalPicking}
+                chooseRoom={chooseRoom}
+                onChooseRoom={(on) => {
+                  setChooseRoom(on);
+                  if (!on) setGoalPicking(null);
+                }}
+                onGoal={chooseGoal}
+                state={ideas}
+                stale={staleIdeas}
+                dividers={dividers.length}
+                drawing={splitting}
+                drawHint={
+                  drawThen
+                    ? `Draw a line across the opening between ${drawThen.room} and the living room: click where it starts, then where it ends. Then we’ll suggest a door or screen there.`
+                    : null
+                }
+                onSplit={() => {
+                  setSplitting((on) => !on);
+                  setDrawThen(null);
+                  setDividerFrom(null);
+                  setGoalPicking(null);
+                }}
+                onRemoveDivider={(i) =>
+                  setDividers((ds) => ds.filter((_, n) => n !== i))
+                }
+                onFixWalls={() => setAskFixWalls(true)}
+                onShowSight={(at) => {
+                  const p = fromFloor(airDoc, { x: at.x, y: at.z });
+                  if (p) {
+                    setEye(p);
+                    setOverlay("privacy");
+                  }
+                }}
+                panels={<PanelCard doc={doc} />}
+              />
             ) : (
               <SidePanel
                 state={state}

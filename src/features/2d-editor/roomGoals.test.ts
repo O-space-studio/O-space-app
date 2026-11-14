@@ -9,10 +9,12 @@ import {
   roomScores,
   rooms,
 } from "./analysis";
+import { circulation } from "./circulation";
 import { visibilityField } from "./isovist";
 import { addOpening, addWall } from "./ops";
 import { goalsMet, roomGoals } from "./roomGoals";
 import { describeRooms, type RoomTag, type Visibility } from "./roomTypes";
+import { sightChecks } from "./sightChecks";
 import { emptyDoc, type Doc } from "./types";
 
 /**
@@ -115,7 +117,8 @@ function goalsFor(
   });
   const study = scores.find((s) => s.type === "study")!;
   const living = scores.find((s) => s.type === "living")!;
-  return { goals: roomGoals(scores, infos), study, living };
+  const checks = sightChecks(g, doc, r, infos, circulation(g, doc, r));
+  return { goals: roomGoals(scores, infos, checks), study, living };
 }
 
 // A study wanted fully private, behind a door: private, because the door
@@ -127,17 +130,16 @@ assert.ok(hidden.study.shutHelps, "shutting the door hides it");
 const privacy = hidden.goals.find(
   (g) => g.kind === "privacy" && g.room === hidden.study.room,
 )!;
-assert.equal(privacy.label, "Study is private");
+assert.equal(privacy.label, "Nobody walking past can see into Study");
 assert.equal(privacy.met, true);
-assert.match(privacy.detail, /door is shut/);
 
-// Wanted open to the living room: judged with the door open.
+// Wanted in view of the living room: judged with the door open.
 const open = goalsFor(flat(), "in-full-view");
 assert.ok(!open.study.shutHelps);
 assert.match(
   open.goals.find((g) => g.kind === "privacy" && g.room === open.study.room)!
     .label,
-  /open to the living room/,
+  /see into Study/,
 );
 
 // Daylight and fresh air: with its window open, fine (air is still being

@@ -73,7 +73,7 @@ export function ScaleCard({
   };
 
   return (
-    <Card>
+    <Card id="scale-card" className="scroll-mt-3">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           Scale

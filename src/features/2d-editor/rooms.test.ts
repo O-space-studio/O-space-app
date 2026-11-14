@@ -12,7 +12,13 @@ import {
 } from "./analysis";
 import { visibilityField } from "./isovist";
 import { slideWall } from "./ops";
-import { describeRooms, guessTypes, type RoomTag } from "./roomTypes";
+import {
+  describeRooms,
+  guessTypes,
+  retag,
+  untag,
+  type RoomTag,
+} from "./roomTypes";
 import { emptyDoc, type Doc, type EditorOpening } from "./types";
 
 /**
@@ -198,6 +204,28 @@ assert.equal(
   visibilityField(gridFor(gapped)!).meanAreaM2,
   "sight ignores dividers",
 );
+
+// Naming a room, changing its type, and forgetting what was said about it.
+{
+  const a = analyse(flat({ door: false }));
+  const room = a.r.id[a.g.at(0, 1)];
+  const name = (tags: RoomTag[]) =>
+    describeRooms(a.g, flat({ door: false }), a.r, tags)[room].name;
+  const d = flat({ door: false });
+  const set = (tags: RoomTag[], change: Parameters<typeof retag>[6]) =>
+    retag(a.g, d, a.r, tags, room, SOUTH, change, a.infos[room]);
+  const nursery = set([], { type: "bedroom", name: "Nursery" });
+  assert.equal(name(nursery), "Nursery");
+  const study = set(nursery, { type: "study" });
+  assert.equal(name(study), "Study", "a new type drops the old name");
+  assert.equal(name(set(study, { name: "Den" })), "Den");
+  assert.equal(name(set(set(study, { name: "Den" }), { name: " " })), "Study");
+  assert.deepEqual(
+    untag(a.g, d, a.r, study, room),
+    [],
+    "reset forgets the tag",
+  );
+}
 
 console.log("rooms ok", {
   exposure: [south(blocked).exposure, south(withDoor).exposure].map((e) =>

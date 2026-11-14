@@ -1,13 +1,13 @@
 import { COOL_C } from "./airflow";
 import type { RoomScore } from "./analysis";
 import type { RoomInfo, RoomType } from "./roomTypes";
+import type { SightCheck } from "./sightChecks";
 
 /**
  * What each room should give its people, as plain goals that are met or
- * not: as private (or as open) as wanted, daylight, fresh air, staying cool
- * with the aircon on, and a living room that feels open. "7 of 9 goals met"
- * says more than a number out of 100, and every goal not met is something
- * to fix.
+ * not: out of sight (or in view) as wanted, daylight, fresh air, staying
+ * cool with the aircon on, and a living room that feels open. Every goal
+ * not met is something to fix.
  */
 
 export type GoalKind = "privacy" | "daylight" | "air" | "cool" | "space";
@@ -21,6 +21,10 @@ export interface RoomGoal {
   met: boolean | null;
   /** Why, in a few words. */
   detail: string;
+  /** For a privacy goal from a sight check: out of sight or in view, and where it's looked from and at (floor, m). */
+  want?: SightCheck["want"];
+  eye?: SightCheck["eye"];
+  target?: SightCheck["target"];
 }
 
 /** Rooms that daylight matters in, unless the user says otherwise. */
@@ -33,17 +37,8 @@ const COOL: RoomType[] = ["living", "bedroom"];
 const STUFFY = 0.5;
 /** A living room that takes in this much of the home feels open. */
 const OPEN_REACH = 0.5;
-/** Seen within this much of what's wanted counts as met. */
-const NEAR = 0.2;
 
 const pct = (x: number) => `${Math.round(x * 100)} %`;
-
-/** How a room compares with how private it should be: close enough, too exposed, or could be more open. */
-export function visibilityStatus(s: RoomScore): "ok" | "more" | "less" | null {
-  if (s.exposure === null || s.target === null) return null;
-  const off = s.exposure - s.target;
-  return Math.abs(off) <= NEAR ? "ok" : off > 0 ? "less" : "more";
-}
 
 /** Whether daylight and fresh air count for a room: as the user set, or by its type. */
 export const wanted = (info: RoomInfo) => ({
@@ -51,7 +46,15 @@ export const wanted = (info: RoomInfo) => ({
   air: info.wants.air ?? AIR.includes(info.type),
 });
 
-export function roomGoals(scores: RoomScore[], infos: RoomInfo[]): RoomGoal[] {
+/**
+ * Every room's goals. Privacy is whether people can actually see in, from
+ * the sight checks (`sightChecks`).
+ */
+export function roomGoals(
+  scores: RoomScore[],
+  infos: RoomInfo[],
+  checks: SightCheck[],
+): RoomGoal[] {
   const goals: RoomGoal[] = [];
   for (const s of scores) {
     const info = infos[s.room];
@@ -65,26 +68,18 @@ export function roomGoals(scores: RoomScore[], infos: RoomInfo[]): RoomGoal[] {
       detail: string,
     ) => goals.push({ room: s.room, kind, label, met, detail });
 
-    const status = visibilityStatus(s);
-    if (
-      status &&
-      info.visibility !== "either" &&
-      type !== "storage" &&
-      type !== "corridor"
-    ) {
-      const open = s.target! > 0.5;
-      add(
-        "privacy",
-        open ? `${name} is open to the living room` : `${name} is private`,
-        status === "ok",
-        status === "ok"
-          ? s.shutHelps
-            ? "When its door is shut."
-            : `About ${pct(s.exposure!)} can be seen from the living room.`
-          : status === "less"
-            ? `About ${pct(s.exposure!)} can be seen from the front door or living room.`
-            : `Only ${pct(s.exposure!)} can be seen from the living room.`,
-      );
+    const check = checks.find((c) => c.room === s.room);
+    if (check) {
+      goals.push({
+        room: s.room,
+        kind: "privacy",
+        label: check.label,
+        met: check.met,
+        detail: check.detail,
+        want: check.want,
+        eye: check.eye,
+        target: check.target,
+      });
     }
     if (wants.daylight) {
       add(
@@ -125,7 +120,9 @@ export function roomGoals(scores: RoomScore[], infos: RoomInfo[]): RoomGoal[] {
         "space",
         `${name} feels open`,
         s.reach >= OPEN_REACH,
-        `From most spots you see ${pct(s.reach)} of your home.`,
+        s.reach > 0
+          ? `From a typical spot in it you see about ${Math.round(s.visibleAreaM2)} m² of your ${Math.round(s.visibleAreaM2 / s.reach)} m² home.`
+          : "From most spots you see little of your home.",
       );
     }
   }

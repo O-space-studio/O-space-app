@@ -46,7 +46,7 @@ export function IdeaCard({
     idea.styles.find((v) => v.style === idea.recommended)!;
   const roomStyles = idea.styles.filter((v) => v.style !== "change");
   return (
-    <div className="flex w-[30rem] max-w-full flex-col gap-2.5 rounded-xl bg-background/95 p-3 text-sm shadow-lg ring-1 ring-foreground/10 backdrop-blur">
+    <div className="flex w-full flex-col gap-2.5 rounded-xl bg-background/95 p-3 text-sm shadow-lg ring-1 ring-foreground/10 backdrop-blur">
       <div className="flex items-center gap-1">
         <span className="text-xs text-muted-foreground">
           Idea {index + 1} of {ideas.length}
@@ -118,14 +118,15 @@ export function IdeaCard({
           value={[variant.style]}
           onValueChange={(v) => v[0] && onStyle(v[0] as Style)}
           aria-label="How to build it"
-          className="w-full flex-wrap"
+          orientation="vertical"
+          className="w-full items-stretch"
         >
           {roomStyles.map((v) => (
             <ToggleGroupItem
               key={v.style}
               value={v.style}
               size="sm"
-              className="gap-1.5"
+              className="justify-start gap-1.5"
             >
               {STYLE_LABEL[v.style]}
               {v.style === idea.recommended && (
@@ -136,17 +137,21 @@ export function IdeaCard({
         </ToggleGroup>
       )}
       <p className="text-muted-foreground">{variant.why}</p>
-      <div className="flex items-center justify-end gap-2">
-        <span className="mr-auto text-xs text-muted-foreground">
-          Shown on the plan. You can undo after applying.
-        </span>
+      <div className="flex items-center gap-2">
+        <Button
+          size="sm"
+          className="flex-1"
+          onClick={() => onApply(idea, variant)}
+        >
+          Apply
+        </Button>
         <Button variant="outline" size="sm" onClick={onClose}>
           Not now
         </Button>
-        <Button size="sm" onClick={() => onApply(idea, variant)}>
-          Apply
-        </Button>
       </div>
+      <p className="text-xs text-muted-foreground">
+        Shown on the plan. You can undo after applying.
+      </p>
     </div>
   );
 }

@@ -454,7 +454,7 @@ export function windowRooms(g: Grid, doc: Doc, r: Rooms): boolean[] {
 }
 
 /** For each cell, how many cells it is from the nearest wall or the outdoors. */
-function clearance(g: Grid) {
+export function clearance(g: Grid) {
   const d = new Int32Array(g.n).fill(-1);
   const queue: number[] = [];
   for (let k = 0; k < g.n; k++) {
@@ -475,123 +475,6 @@ function clearance(g: Grid) {
   return d;
 }
 
-/** A path this far from walls each side is wide enough to walk past: about 0.5 m across. */
-const PATH_HALF_M = 0.25;
-
-/**
- * Which rooms can be walked to from the front door, along a path wide
- * enough to walk (not a 20 cm squeeze), and through doorways, not windows.
- * Dividers don't block the way; they aren't walls. With no front door, from
- * the largest room instead.
- */
-export function reachableRooms(g: Grid, doc: Doc, r: Rooms): boolean[] {
-  const doors = new Set(
-    doc.openings.filter((o) => o.type === "door").map((o) => o.id),
-  );
-  const room = clearance(g);
-  const minCells = Math.round(PATH_HALF_M / g.cell);
-  const walk = (k: number) =>
-    seeThrough(g, k) &&
-    (g.gate[k] >= 0 ? doors.has(g.gates[g.gate[k]]) : room[k] >= minCells);
-  let seeds = frontDoorCells(g, doc, r);
-  if (!seeds.length && r.count) {
-    const largest = r.areaM2.indexOf(Math.max(...r.areaM2));
-    const k = r.id.indexOf(largest);
-    seeds = k >= 0 ? [k] : [];
-  }
-  // Doorways are narrower than paths, so within a few cells of a door (or
-  // the doorstep) any open floor will do; elsewhere the path must be wide.
-  const seen = new Uint8Array(g.n);
-  const sinceDoor = new Int32Array(g.n);
-  const queue = [...seeds];
-  for (const s0 of seeds) seen[s0] = 1;
-  for (let h = 0; h < queue.length; h++) {
-    const k = queue[h];
-    for (let e = k * 4; e < k * 4 + 4; e++) {
-      const m = g.nb[e];
-      if (m < 0 || seen[m] || !seeThrough(g, m)) continue;
-      const atDoor = g.gate[m] >= 0 && doors.has(g.gates[g.gate[m]]);
-      const steps = atDoor ? 0 : sinceDoor[k] + 1;
-      if (!atDoor && !walk(m) && steps > minCells + 1) continue;
-      if (g.gate[m] >= 0 && !atDoor) continue; // not through windows
-      seen[m] = 1;
-      sinceDoor[m] = steps;
-      queue.push(m);
-    }
-  }
-  const reached = Array.from({ length: r.count }, () => false);
-  for (let k = 0; k < g.n; k++)
-    if (seen[k] && r.id[k] >= 0) reached[r.id[k]] = true;
-  return reached;
-}
-
-/** Narrower than this, open floor is a passage. */
-const PASSAGE_M = 1.5;
-
-/**
- * Walkways inside rooms: open floor narrower than 1.5 m across or down, in a
- * room that is itself wider than that. A hallway arm of the living room,
- * like the strip down to the front door, is one; a whole narrow room (a
- * bathroom, a hallway on its own) is handled by its type instead. The
- * user's room boundaries count as edges (`cut`).
- */
-export function walkway(g: Grid, r: Rooms, cut: Uint8Array | null = null) {
-  const open = (k: number) => seeThrough(g, k) && !(cut && cut[k]);
-  const runX = new Float32Array(g.n);
-  const runZ = new Float32Array(g.n);
-  for (let j = 0; j < g.nz; j++) {
-    let i = 0;
-    while (i < g.nx) {
-      if (!open(j * g.nx + i)) {
-        i++;
-        continue;
-      }
-      let e = i;
-      while (e < g.nx && open(j * g.nx + e)) e++;
-      for (let q = i; q < e; q++) runX[j * g.nx + q] = (e - i) * g.cell;
-      i = e;
-    }
-  }
-  for (let i = 0; i < g.nx; i++) {
-    let j = 0;
-    while (j < g.nz) {
-      if (!open(j * g.nx + i)) {
-        j++;
-        continue;
-      }
-      let e = j;
-      while (e < g.nz && open(e * g.nx + i)) e++;
-      for (let q = j; q < e; q++) runZ[q * g.nx + i] = (e - j) * g.cell;
-      j = e;
-    }
-  }
-  const wide = roomShortSides(g, r).map((m) => m >= PASSAGE_M);
-  const mask = new Uint8Array(g.n);
-  for (let k = 0; k < g.n; k++) {
-    const room = r.id[k];
-    if (room < 0 || !wide[room] || !open(k)) continue;
-    if (Math.min(runX[k], runZ[k]) < PASSAGE_M) mask[k] = 1;
-  }
-  return mask;
-}
-
-/** Each room's bounding box short side, m. */
-function roomShortSides(g: Grid, r: Rooms) {
-  const lo = Array.from({ length: r.count }, () => [Infinity, Infinity]);
-  const hi = Array.from({ length: r.count }, () => [-Infinity, -Infinity]);
-  for (let k = 0; k < g.n; k++) {
-    const room = r.id[k];
-    if (room < 0) continue;
-    const i = k % g.nx;
-    const j = (k - i) / g.nx;
-    lo[room] = [Math.min(lo[room][0], i), Math.min(lo[room][1], j)];
-    hi[room] = [Math.max(hi[room][0], i), Math.max(hi[room][1], j)];
-  }
-  return lo.map(
-    (l, n) => Math.min(hi[n][0] - l[0] + 1, hi[n][1] - l[1] + 1) * g.cell,
-  );
-}
-
 /** Room a door needs to open, each side, m. */
 const SWING_M = 0.9;
 
@@ -600,19 +483,78 @@ const SWING_M = 0.9;
  * Per door id, as cells; new walls stay out, and a new door needs it clear.
  */
 export function doorZones(g: Grid, doc: Doc) {
+  // Just inside the door's width, so the wall it sits next to doesn't count.
+  return doorBoxes(g, doc, SWING_M, -g.cell);
+}
+
+/** Clear floor in front of a door, each side, to step through it, m. */
+const APPROACH_M = 1.0;
+/** And this much past each side of the door, for the frame and a hand on the handle, m. */
+const APPROACH_SIDE_M = 0.15;
+
+/**
+ * The floor each door needs kept clear to walk up to it and through: 1 m
+ * out on both sides, and a little wider than the door. Per door id, as
+ * cells. No new wall may stand in it, and no new room may take it in.
+ */
+export function doorApproaches(g: Grid, doc: Doc) {
+  return doorBoxes(g, doc, APPROACH_M, APPROACH_SIDE_M);
+}
+
+/** Floor kept clear in front of a window, each side: no new wall stands right against the glass, m. */
+const WINDOW_CLEAR_M = 0.6;
+
+/**
+ * The floor in front of each window, 0.6 m out on both sides and as wide
+ * as the window. Per window id, as cells. No new wall may stand in it, so
+ * none runs across a window or right beside its glass.
+ */
+export function windowApproaches(g: Grid, doc: Doc) {
   const scene = buildScene(doc);
+  return openingBoxes(
+    g,
+    (scene?.windows ?? []).map((w) => ({
+      id: w.id,
+      base: w.centre,
+      along: w.along,
+      width: w.width,
+      thickness: 2 * w.depth,
+    })),
+    WINDOW_CLEAR_M,
+    0,
+  );
+}
+
+/** Cells in a box each side of every door: `depth` out, the door's width plus `side` each end. */
+function doorBoxes(g: Grid, doc: Doc, depth: number, side: number) {
+  return openingBoxes(g, buildScene(doc)?.doors ?? [], depth, side);
+}
+
+/** Cells in a box each side of each opening: `depth` out, its width plus `side` each end. */
+function openingBoxes(
+  g: Grid,
+  openings: {
+    id: string;
+    base: [number, number, number];
+    along: [number, number, number];
+    width: number;
+    thickness: number;
+  }[],
+  depth: number,
+  side: number,
+) {
   const zones = new Map<string, Set<number>>();
-  for (const d of scene?.doors ?? []) {
+  for (const d of openings) {
     const [bx, , bz] = d.base;
     const [ux, , uz] = d.along;
     const cells = new Set<number>();
     const step = g.cell / 2;
-    // Just inside the door's width, so the wall it sits next to doesn't count.
-    for (let t = -d.width / 2 + g.cell; t <= d.width / 2 - g.cell; t += step) {
+    const half = d.width / 2 + side;
+    for (let t = -half; t <= half; t += step) {
       for (const side of [1, -1]) {
         for (
           let s = d.thickness / 2 + g.cell;
-          s <= d.thickness / 2 + SWING_M;
+          s <= d.thickness / 2 + depth;
           s += step
         ) {
           const k = g.at(

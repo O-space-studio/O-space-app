@@ -43,15 +43,26 @@ export const VISIBILITY = {
   "in-full-view": 1,
 } as const;
 export type Visibility = keyof typeof VISIBILITY;
-export const VISIBILITY_LEVELS = Object.keys(VISIBILITY) as Visibility[];
 
 export const VISIBILITY_LABEL: Record<Visibility, string> = {
-  hidden: "Fully private",
-  private: "Mostly private",
+  hidden: "Out of sight",
+  private: "Out of sight",
   either: "Doesn’t matter",
-  open: "Mostly open",
-  "in-full-view": "Open to the living room",
+  open: "In view of the living room",
+  "in-full-view": "In view of the living room",
 };
+
+/**
+ * The three choices people see: out of sight, doesn't matter, in view.
+ * Plans saved with the in-between levels show as the nearest of these.
+ */
+export const VISIBILITY_CHOICES = ["hidden", "either", "in-full-view"] as const;
+export const visibilityChoice = (v: Visibility) =>
+  v === "hidden" || v === "private"
+    ? "hidden"
+    : v === "either"
+      ? "either"
+      : "in-full-view";
 
 export const DEFAULT_VISIBILITY: Record<RoomType, Visibility> = {
   living: "in-full-view",
@@ -334,7 +345,16 @@ export function describeRooms(
   return infos;
 }
 
-/** Set a room's type or visibility, adding a tag at `at` (drawing units) if none falls in it yet. */
+export type RoomChange = Partial<
+  Pick<RoomTag, "type" | "visibility" | "wants" | "name">
+>;
+
+/**
+ * Set a room's type, visibility, wishes or name, adding a tag at `at`
+ * (drawing units) if none falls in it yet. A new type without a new name
+ * drops the old name, so a room once called "Nursery" made a study is
+ * called Study. An empty name goes back to the type's.
+ */
 export function retag(
   g: Grid,
   doc: Doc,
@@ -342,12 +362,30 @@ export function retag(
   tags: RoomTag[],
   room: number,
   at: Vec,
-  change: Partial<Pick<RoomTag, "type" | "visibility" | "wants">>,
+  change: RoomChange,
   current: RoomInfo,
 ): RoomTag[] {
   const i = tagRooms(g, doc, r, tags).indexOf(room);
-  if (i >= 0) {
-    return tags.map((t, n) => (n === i ? { ...t, ...change } : t));
-  }
-  return [...tags, { x: at.x, y: at.y, type: current.type, ...change }];
+  const next: RoomTag =
+    i >= 0
+      ? { ...tags[i], ...change }
+      : { x: at.x, y: at.y, type: current.type, ...change };
+  if ("name" in change) {
+    const name = change.name?.trim().slice(0, 40);
+    if (name && name !== ROOM_LABEL[next.type]) next.name = name;
+    else delete next.name;
+  } else if (change.type) delete next.name;
+  return i >= 0 ? tags.map((t, n) => (n === i ? next : t)) : [...tags, next];
+}
+
+/** Forget what the user said about a room: back to what we guessed. */
+export function untag(
+  g: Grid,
+  doc: Doc,
+  r: Rooms,
+  tags: RoomTag[],
+  room: number,
+): RoomTag[] {
+  const where = tagRooms(g, doc, r, tags);
+  return tags.filter((_, n) => where[n] !== room);
 }

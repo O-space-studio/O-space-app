@@ -7,21 +7,27 @@ import {
 } from "./analysis";
 import type { Vec } from "./geometry";
 import type { GoalId } from "./goalPresets";
-import { goalsMet, visibilityStatus, type RoomGoal } from "./roomGoals";
+import { goalsMet, type RoomGoal } from "./roomGoals";
 import { VISIBILITY_LABEL, type RoomDivider, type RoomInfo } from "./roomTypes";
 import type { Doc } from "./types";
 import { fromFloor } from "./walls3d";
 
 /**
- * What to do about the room goals not met: the few that matter most, each
- * in plain words with one button where there's something to press.
+ * What to do about the room goals not met, biggest rooms first, each in
+ * plain words with one button where there's something to press.
  */
 
 export type FixAction =
   /** Look for layout ideas for a goal, in the room at `target` (or anywhere). */
   | { kind: "ideas"; goalId: GoalId; target: Vec | null }
-  /** Draw a room boundary, to mark a room the plan merged. */
-  | { kind: "boundary" }
+  /**
+   * Draw a room boundary, to mark a room the plan merged; then, if given,
+   * look for ideas for that goal there.
+   */
+  | {
+      kind: "boundary";
+      then?: { goalId: GoalId; target: Vec | null; room: string };
+    }
   /** Open a window fully. */
   | { kind: "open-window"; openingId: string }
   /** Add a fan, which happens in the 3D view. */
@@ -37,8 +43,6 @@ export interface Fix {
   /** How much it's pulling the score down, for ordering. */
   impact: number;
 }
-
-export const SHOWN = 4;
 
 /** Rooms that one of the user's boundaries runs along. */
 function bounded(g: Grid, doc: Doc, r: Rooms, dividers: RoomDivider[]) {
@@ -67,8 +71,6 @@ export function fixesFor(
   scores: RoomScore[],
   goals: RoomGoal[],
   dividers: RoomDivider[],
-  /** How many to give; all of them with Infinity. */
-  limit = SHOWN,
 ): Fix[] {
   const fixes: Fix[] = [];
   const marked = bounded(g, doc, r, dividers);
@@ -96,11 +98,11 @@ export function fixesFor(
     const shut = openings[goal.room]?.windows.find((w) => (w.open ?? 1) < 1);
     switch (goal.kind) {
       case "privacy": {
-        const exposed = visibilityStatus(s) === "less";
+        const exposed = goal.want === "hidden";
         if (exposed) {
           fixes.push({
             ...base,
-            title: `${s.name} can be seen from the living room`,
+            title: goal.label,
             why: `${goal.detail} You wanted it “${VISIBILITY_LABEL[info.visibility].toLowerCase()}”.`,
             ...(marked.has(s.room)
               ? {
@@ -112,16 +114,23 @@ export function fixesFor(
                   },
                 }
               : {
-                  actionLabel: "Mark its edge",
-                  action: { kind: "boundary" as const },
+                  actionLabel: "Show ways to fix",
+                  action: {
+                    kind: "boundary" as const,
+                    then: {
+                      goalId: "privacy" as const,
+                      target: at(s.room),
+                      room: s.name,
+                    },
+                  },
                 }),
             impact: 1.5 * s.areaM2,
           });
         } else {
           fixes.push({
             ...base,
-            title: `Open up ${s.name}`,
-            why: `${goal.detail} You wanted it more open.`,
+            title: goal.label,
+            why: `${goal.detail} You wanted it in view.`,
             ...(userWalls
               ? {
                   actionLabel: "Show ways to open it",
@@ -192,14 +201,14 @@ export function fixesFor(
     fixes.push({
       id: `merged-${s.room}`,
       title: `Is part of ${s.name} really a bedroom or study?`,
-      why: "If a room opens onto the living room with no door drawn, mark where it ends so we can judge it on its own.",
+      why: "If a room opens onto the living room with no door, draw a line where it ends, so we can judge it on its own.",
       actionLabel: "Mark a room",
       action: { kind: "boundary" },
       impact: 0.06 * s.areaM2,
     });
   }
   fixes.sort((a, b) => b.impact - a.impact);
-  const top = fixes.slice(0, limit);
+  const top = fixes;
   if (!top.length) {
     const { met, total } = goalsMet(goals);
     top.push({
