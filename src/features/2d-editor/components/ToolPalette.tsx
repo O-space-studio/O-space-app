@@ -57,6 +57,7 @@ function WithTip({
 export function ToolPalette({
   tool,
   scaleKnown,
+  onlyScale = false,
   onTool,
   canUndo,
   canRedo,
@@ -65,6 +66,8 @@ export function ToolPalette({
 }: {
   tool: Tool;
   scaleKnown: boolean;
+  /** The plan needs its scale before anything else, so every tool waits. */
+  onlyScale?: boolean;
   onTool: (tool: Tool) => void;
   canUndo: boolean;
   canRedo: boolean;
@@ -79,7 +82,7 @@ export function ToolPalette({
       className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border bg-card p-1.5 shadow-md"
     >
       {TOOLS.map(({ tool: t, label, key, icon }) => {
-        const needsScale = t === "measure" && !scaleKnown;
+        const needsScale = onlyScale || (t === "measure" && !scaleKnown);
         return (
           <WithTip
             key={t}

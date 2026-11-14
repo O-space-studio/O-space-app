@@ -13,6 +13,7 @@ import {
   type Op,
 } from "./ops";
 import { wallPieces } from "./panels";
+import { initialState, reducer } from "./state";
 import { emptyDoc, type Doc, type EditorOpening, type Origin } from "./types";
 
 /** A doc at 1 unit = 1 mm. Walls are [from, to, origin?, kind?]. */
@@ -168,5 +169,17 @@ refused(
 refused(setWallLength(withDoor, "edit", "w0", 1500));
 refused(setWallLength(apart, "edit", "w0", 2000));
 docOf(setWallLength(apart, "edit", "w1", 2000));
+
+// ---- a plan read without a scale can't be confirmed until it has one.
+const unscaled = { ...plan, scale: null };
+const reviewing = { ...initialState, phase: "review" as const, doc: unscaled };
+const tooSoon = reducer(reviewing, { type: "confirm" });
+assert.equal(tooSoon.phase, "review");
+assert.ok(tooSoon.error?.includes("scale"));
+const scaled = reducer(reviewing, {
+  type: "set-scale",
+  scale: { metresPerUnit: 0.001, source: "user" },
+});
+assert.equal(reducer(scaled, { type: "confirm" }).phase, "edit");
 
 console.log("ops ok");

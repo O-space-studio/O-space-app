@@ -122,7 +122,7 @@ function download(filename: string, text: string) {
 
 export function Editor2D() {
   const [state, dispatch] = useReducer(reducer, initialState);
-  const [tool, setTool] = useState<Tool>("select");
+  const [chosenTool, setTool] = useState<Tool>("select");
   const [selection, setSelection] = useState<Selection>(null);
   const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS);
   const [ruler, setRuler] = useState<Ruler | null>(null);
@@ -147,6 +147,10 @@ export function Editor2D() {
   const undoKeys = useUndoKeys();
 
   const { doc, phase } = state;
+  // A plan read without a scale gets one before anything else, so its sizes
+  // are right before it's confirmed. Until then, setting it is the only tool.
+  const scaleFirst = phase === "review" && !doc.scale;
+  const tool: Tool = scaleFirst ? "calibrate" : chosenTool;
   /**
    * Show a message, or clear it with null. Clearing leaves a message that
    * offers to undo, so a click on the canvas doesn't take that away.
@@ -229,6 +233,12 @@ export function Editor2D() {
 
   const selectTool = useCallback(
     (next: Tool) => {
+      if (scaleFirst && next !== "calibrate") {
+        notify(
+          "Please set the scale first. We couldn't read it from your plan.",
+        );
+        return;
+      }
       if (next === "measure" && !doc.scale) {
         notify("Set the scale first, then measuring will work.");
         return;
@@ -238,7 +248,7 @@ export function Editor2D() {
       setDrawFrom(null);
       notify(null);
     },
-    [doc.scale, notify],
+    [doc.scale, scaleFirst, notify],
   );
 
   /** Set the scale from a wall: its two ends are the points, the user types its length. */
@@ -452,7 +462,7 @@ export function Editor2D() {
   /** Why "Continue" can't go on yet, and the way to fix it. */
   const blocked = (reason: string) => {
     notify(reason);
-    if (phase === "edit" && !doc.scale) selectTool("calibrate");
+    if (!doc.scale) selectTool("calibrate");
     else if (phase === "edit") document.getElementById("ceiling")?.focus();
   };
 
@@ -483,7 +493,7 @@ export function Editor2D() {
         dismiss();
         if (drawFrom) setDrawFrom(null);
         else if (ruler) updateRuler(null);
-        else if (tool === "calibrate") selectTool("select");
+        else if (tool === "calibrate" && !scaleFirst) selectTool("select");
         else setSelection(null);
       } else if (key === "enter") {
         setDrawFrom(null);
@@ -512,8 +522,20 @@ export function Editor2D() {
         doc={doc}
         ruler={ruler}
         dispatch={dispatch}
-        onTool={selectTool}
-        onRuler={updateRuler}
+        // Straight back to selecting: the scale is set, so nothing blocks it.
+        onDone={() => {
+          updateRuler(null);
+          setTool("select");
+        }}
+        // Without a scale to fall back on, there's no leaving until it's set.
+        onCancel={
+          scaleFirst
+            ? undefined
+            : () => {
+                updateRuler(null);
+                selectTool("select");
+              }
+        }
       />
     ) : tool === "wall" && drawFrom && doc.scale ? (
       <LengthBox
@@ -660,6 +682,7 @@ export function Editor2D() {
                     <ToolPalette
                       tool={tool}
                       scaleKnown={!!doc.scale}
+                      onlyScale={scaleFirst}
                       onTool={selectTool}
                       canUndo={state.past.length > 0}
                       canRedo={state.future.length > 0}

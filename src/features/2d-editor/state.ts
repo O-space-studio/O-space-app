@@ -189,6 +189,13 @@ function replace(state: EditorState, op: Op): EditorState {
 }
 
 function confirm(state: EditorState): EditorState {
+  // Sizes are only right once the scale is known, so it comes first.
+  if (!state.doc.scale) {
+    return {
+      ...state,
+      error: "Set the scale before confirming the floor plan.",
+    };
+  }
   const crooked = crookedWalls(state.doc).length;
   if (crooked > 0) return { ...state, error: crookedWarning(crooked) };
   try {

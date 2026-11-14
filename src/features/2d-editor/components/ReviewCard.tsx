@@ -1,5 +1,5 @@
 import { Check, ScanSearch, TriangleAlert } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@/lib/ui/alert";
+import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { Button } from "@/lib/ui/button";
 import { CONFIDENCE_MEDIUM, type Doc, type Selection } from "../types";
 import { Section } from "./Section";
@@ -63,15 +63,6 @@ export function ReviewCard({
           <p className="text-xs text-muted-foreground">
             Red = low confidence, light red = medium.
           </p>
-        )}
-        {!doc.scale && (
-          <Alert>
-            <TriangleAlert />
-            <AlertTitle>No scale found</AlertTitle>
-            <AlertDescription>
-              You can still confirm, but measuring stays off until you set it.
-            </AlertDescription>
-          </Alert>
         )}
         {warnings.map((w) => (
           <Alert key={w}>

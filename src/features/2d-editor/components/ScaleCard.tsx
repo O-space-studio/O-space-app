@@ -9,7 +9,7 @@ import { Input } from "@/lib/ui/input";
 import { computeFaces, describeLine, lineThrough } from "../faces";
 import { dist, formatMm } from "../geometry";
 import type { Action } from "../state";
-import { CONFIDENCE_MEDIUM, type Doc, type Ruler, type Tool } from "../types";
+import { CONFIDENCE_MEDIUM, type Doc, type Ruler } from "../types";
 import { Section } from "./Section";
 
 const SOURCES = {
@@ -62,14 +62,16 @@ export function ScaleCard({
   doc,
   ruler,
   dispatch,
-  onTool,
-  onRuler,
+  onDone,
+  onCancel,
 }: {
   doc: Doc;
   ruler: Ruler | null;
   dispatch: Dispatch<Action>;
-  onTool: (tool: Tool) => void;
-  onRuler: (ruler: Ruler | null) => void;
+  /** The scale is set. */
+  onDone: () => void;
+  /** Stop without setting it. Without this there's no Cancel: the scale is needed first. */
+  onCancel?: () => void;
 }) {
   // Typed in mm, like the plan's dimensions.
   const [mm, setMm] = useState("");
@@ -98,8 +100,7 @@ export function ScaleCard({
       },
     });
     setMm("");
-    onRuler(null);
-    onTool("select");
+    onDone();
   };
 
   return (
@@ -169,16 +170,11 @@ export function ScaleCard({
         >
           Set scale
         </Button>
-        <Button
-          variant="ghost"
-          className="h-10"
-          onClick={() => {
-            onRuler(null);
-            onTool("select");
-          }}
-        >
-          Cancel
-        </Button>
+        {onCancel && (
+          <Button variant="ghost" className="h-10" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
       </div>
       <p className="text-xs text-muted-foreground">
         Points snap to the corners and faces of walls. Tip: pick the longest
