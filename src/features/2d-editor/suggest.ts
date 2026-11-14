@@ -4,6 +4,7 @@ import {
   exposureField,
   layoutScore,
   publicPoints,
+  reachableRooms,
   roomScores,
   rooms,
   type RoomScore,
@@ -24,6 +25,8 @@ import { countPanels } from "./panels";
 import {
   anchors,
   describeRooms,
+  frontDoorCells,
+  roomBoxes,
   type Priorities,
   type RoomDivider,
   type RoomTag,
@@ -73,6 +76,8 @@ export interface Suggestion {
   /** The new room's tag, and the divider closing an open-ended wall, to keep on Apply. */
   tag: RoomTag | null;
   divider: RoomDivider | null;
+  /** A room boundary the user drew that this idea builds a real wall along, to drop on Apply. */
+  replacesDivider: string | null;
 }
 
 export interface SuggestResult {
@@ -107,8 +112,12 @@ interface Candidate {
   doc: Doc;
   kind: Move;
   label: string;
+  /** The room it works on in the current plan, and that room's name; -1 for the whole plan. */
+  room: number;
+  roomName: string;
   tag: RoomTag | null;
   divider: RoomDivider | null;
+  replacesDivider?: string;
 }
 
 interface Evaluated {
@@ -226,28 +235,58 @@ export function* suggest(
   const baseWith = (tag: RoomTag | null, air: AirField | null) =>
     evaluate(doc, tag ? [tag, ...req.tags] : req.tags, req.dividers, air, tag)!;
 
-  // The room to work on.
+  // The rooms to work on: the one the user clicked, or every room big
+  // enough for the goal. Bathrooms, stores, hallways and kitchens are left
+  // alone, except that hiding the kitchen works on kitchens and living rooms.
   const base0 = evaluate(doc, req.tags, req.dividers, null, null)!;
-  let targetRoom = -1;
-  let targetName = "the home";
+  const label = goal.newRoomLabel.toLowerCase();
+  let targets: number[] = [];
   if (goal.targetRoomOnly) {
-    const p = req.target && toFloor(doc, req.target);
-    const k = p ? g0.at(p.x, p.y) : -1;
-    targetRoom = k >= 0 ? base0.r.id[k] : -1;
-    if (targetRoom < 0) {
-      return { suggestions: [], message: "Click inside a room to work on." };
-    }
-    targetName = base0.scores[targetRoom].name;
-    if (
-      goal.moves.includes("split") &&
-      base0.r.areaM2[targetRoom] < 2 * goal.minNewRoomArea
-    ) {
-      return {
-        suggestions: [],
-        message: `${targetName} is too small for a ${goal.newRoomLabel.toLowerCase()}: each part needs ${goal.minNewRoomArea} m².`,
-      };
+    if (req.target) {
+      const p = toFloor(doc, req.target);
+      const k = p ? g0.at(p.x, p.y) : -1;
+      const room = k >= 0 ? base0.r.id[k] : -1;
+      if (room < 0) {
+        return {
+          suggestions: [],
+          message: "Click inside a room to put it there.",
+        };
+      }
+      if (base0.r.areaM2[room] < 2 * goal.minNewRoomArea) {
+        return {
+          suggestions: [],
+          message: `${base0.scores[room].name} is too small for a ${label}: it needs about ${2 * goal.minNewRoomArea} m\u00b2 to split. Try a bigger room, or leave the choice to us.`,
+        };
+      }
+      targets = [room];
+    } else {
+      const allowed =
+        goal.id === "screen"
+          ? ["living", "kitchen", "other"]
+          : ["living", "bedroom", "study", "other"];
+      targets = base0.scores
+        .filter(
+          (s) =>
+            allowed.includes(s.type) && s.areaM2 >= 2 * goal.minNewRoomArea,
+        )
+        .map((s) => s.room);
+      if (!targets.length) {
+        return {
+          suggestions: [],
+          message: `No room is big enough for a ${label}: it needs about ${2 * goal.minNewRoomArea} m\u00b2 to split.${goal.id === "wfh" ? "" : " Try \u201cAdd a home office\u201d, which fits smaller spaces."}`,
+        };
+      }
     }
   }
+  const baseRooms = roomBoxes(g0, base0.r);
+  const narrowest = Math.min(...baseRooms.map((b) => b.shortM), Infinity);
+  const reach0 = reachableRooms(g0, doc, base0.r);
+  const unreachable0 = base0.r.areaM2.reduce(
+    (sum, a, i) => sum + (reach0[i] ? 0 : a),
+    0,
+  );
+  // Fewer split positions when there are several rooms to try.
+  const stepM = targets.length > 1 ? 0.45 : SPLIT_STEP_M;
   yield 0.05;
 
   // ---------------------------------------------------------- candidates
@@ -256,22 +295,31 @@ export function* suggest(
     if (candidates.length < MAX_CANDIDATES) candidates.push(c);
   };
 
-  if (goal.moves.includes("split") && targetRoom >= 0) {
+  if (goal.moves.includes("close")) {
+    for (const c of closes(doc, g0, base0, goal, req, m)) {
+      if (!req.target || targets.includes(c.room)) add(c);
+    }
+  }
+  for (const room of goal.moves.includes("split") ? targets : []) {
+    const roomName = base0.scores[room].name;
     for (const c of splits(
       doc,
       g0,
       base0.r,
-      targetRoom,
+      room,
+      roomName,
       goal,
-      req.thickness,
+      req,
       m,
+      stepM,
     )) {
       add(c);
     }
   }
-  if (goal.moves.includes("slide") && targetRoom >= 0) {
+  for (const room of goal.moves.includes("slide") ? targets : []) {
+    const roomName = base0.scores[room].name;
     for (const w of doc.walls) {
-      if (w.origin !== "user" || !touches(doc, g0, base0.r, targetRoom, w.id)) {
+      if (w.origin !== "user" || !touches(doc, g0, base0.r, room, w.id)) {
         continue;
       }
       for (const shift of SLIDES_M) {
@@ -280,7 +328,9 @@ export function* suggest(
           add({
             doc: op.doc,
             kind: "slide",
-            label: `Move a panel wall ${Math.abs(shift)} m`,
+            label: `Move a wall in ${roomName} by ${Math.abs(shift)} m`,
+            room,
+            roomName,
             tag: null,
             divider: null,
           });
@@ -297,6 +347,8 @@ export function* suggest(
           doc: op.doc,
           kind: "delete",
           label: "Take out a panel wall",
+          room: -1,
+          roomName: "your home",
           tag: null,
           divider: null,
         });
@@ -313,6 +365,8 @@ export function* suggest(
             doc: op.doc,
             kind: "widen",
             label: `Widen a window by ${extra.toFixed(1)} m`,
+            room: -1,
+            roomName: "your home",
             tag: null,
             divider: null,
           });
@@ -326,7 +380,7 @@ export function* suggest(
       message:
         goal.id === "open"
           ? "There are no panel walls or windows of yours to open up."
-          : `Nothing fits a ${goal.newRoomLabel.toLowerCase()} in ${targetName}.`,
+          : `We couldn\u2019t fit a ${label} with a straight panel wall here. Try another room, or draw a boundary if a room is missing.`,
     };
   }
 
@@ -347,7 +401,10 @@ export function* suggest(
         goal,
         g0,
         base0.r,
-        targetRoom,
+        {
+          narrowest,
+          unreachable: unreachable0,
+        },
       )
     ) {
       const tags = c.tag ? [c.tag, ...req.tags] : req.tags;
@@ -362,21 +419,25 @@ export function* suggest(
   if (!ranked.length) {
     return {
       suggestions: [],
-      message: `No way to split ${targetName} leaves both parts at least ${goal.minNewRoomArea} m².`,
+      message: `Every way of fitting a ${label} would leave a part too small or narrow, or cut a room off from the front door. Try another room.`,
     };
   }
   ranked.sort((a, b) => b.s - a.s);
   // The best of each kind of idea (way across, where the door goes), so the
   // three shown are different ideas, not one idea nudged along.
   const seenLabels = new Set<string>();
+  // A goal that makes a room was asked for, so its best ways are shown even
+  // when the score dips (a smaller living room); other goals must improve.
+  const makesRoom = (c: Candidate) => c.kind === "split" || c.kind === "close";
   const shortlist = ranked
-    .filter((x) => x.s > -0.05)
+    .filter((x) => makesRoom(x.c) || x.s > -0.05)
     .filter((x) => !seenLabels.has(x.c.label) && !!seenLabels.add(x.c.label))
     .slice(0, AIR_CHECKS);
   if (!shortlist.length) {
     return {
       suggestions: [],
-      message: "Nothing scored better than your plan as it is.",
+      message:
+        "Your plan already does this well: no change we tried scored better.",
     };
   }
 
@@ -414,7 +475,7 @@ export function* suggest(
       label: c.label,
       delta,
       parts,
-      why: explain(goal, c.kind, targetName, parts),
+      why: explain(goal, c.kind, c.roomName, parts),
       newWallIds: c.doc.walls
         .filter((w) => w.origin === "user" && !before.has(w.id))
         .map((w) => w.id),
@@ -424,18 +485,21 @@ export function* suggest(
       panelsDelta: total(c.doc) - total(doc),
       tag: c.tag,
       divider: c.divider,
+      replacesDivider: c.replacesDivider ?? null,
     });
     yield 0.7 + 0.3 * ((i + 1) / shortlist.length);
   }
   const suggestions = finals
-    .filter((s) => s.delta >= MIN_GAIN)
+    .filter(
+      (s) => s.kind === "split" || s.kind === "close" || s.delta >= MIN_GAIN,
+    )
     .sort((a, b) => b.delta - a.delta)
     .slice(0, SHOWN);
   return {
     suggestions,
     message: suggestions.length
       ? null
-      : "Nothing scored better than your plan as it is.",
+      : "Your plan already does this well: no change we tried scored better.",
   };
 }
 
@@ -486,6 +550,168 @@ function touches(doc: Doc, g: Grid, r: Rooms, room: number, wallId: string) {
   return false;
 }
 
+/** The wall running between two points, if there is one. */
+function wallBetween(d: Doc, p: Vec, q: Vec) {
+  const ns = nodeMap(d);
+  return d.walls.find((w) => {
+    const a = ns.get(w.from);
+    const b = ns.get(w.to);
+    return (
+      a &&
+      b &&
+      ((dist(a, p) < AXIS_EPS && dist(b, q) < AXIS_EPS) ||
+        (dist(a, q) < AXIS_EPS && dist(b, p) < AXIS_EPS))
+    );
+  });
+}
+
+/** A new panel wall from p to q, with a door near p's end or q's end, or none. */
+function panelWall(
+  doc: Doc,
+  p: Vec,
+  q: Vec,
+  thickness: number,
+  door: "p" | "q" | null,
+  m: (metres: number) => number,
+) {
+  const op = addWall(doc, "edit", { from: p, to: q, thickness });
+  if (!op.ok) return null;
+  const wall = wallBetween(op.doc, p, q);
+  if (!wall) return null;
+  if (!door) return op.doc;
+  const ns = nodeMap(op.doc);
+  const from = ns.get(wall.from)!;
+  const len = dist(from, ns.get(wall.to)!);
+  const fromIsP = dist(from, p) < AXIS_EPS;
+  const near = m(DOOR_END_M);
+  const centre = (door === "p") === fromIsP ? near : len - near;
+  const withDoor = addOpening(op.doc, "edit", {
+    wallId: wall.id,
+    type: "door",
+    centre,
+    width: m(DOOR_M),
+  });
+  return withDoor.ok ? withDoor.doc : null;
+}
+
+/** The point `by` along from p towards q. */
+const toward = (p: Vec, q: Vec, by: number): Vec => {
+  const l = dist(p, q);
+  return { x: p.x + ((q.x - p.x) * by) / l, y: p.y + ((q.y - p.y) * by) / l };
+};
+
+/**
+ * Real walls where the user drew a room boundary: the boundary already says
+ * where one room ends, so a panel wall there (with a door, or stopping short
+ * to leave a way through) closes that room off. The room on the far side
+ * from the front door becomes the goal's room.
+ */
+function* closes(
+  doc: Doc,
+  g: Grid,
+  base: Evaluated,
+  goal: GoalPreset,
+  req: SuggestRequest,
+  m: (metres: number) => number,
+): Generator<Candidate> {
+  const { r, scores } = base;
+  const entrance = new Set(frontDoorCells(g, doc, r).map((k) => r.id[k]));
+  const fits = (room: number) =>
+    room >= 0 &&
+    !entrance.has(room) &&
+    r.areaM2[room] >= goal.minNewRoomArea &&
+    (goal.id === "screen"
+      ? ["kitchen", "other"].includes(scores[room].type)
+      : !["living", "kitchen", "bathroom", "storage", "corridor"].includes(
+          scores[room].type,
+        ));
+  const centres = anchors(g, r);
+  const roomAt = (p: Vec) => {
+    const f = toFloor(doc, p);
+    const k = f ? g.at(f.x, f.y) : -1;
+    return k >= 0 ? r.id[k] : -1;
+  };
+  for (const d of req.dividers) {
+    const len = dist(d.a, d.b);
+    if (len < m(1.2)) continue;
+    const mid = { x: (d.a.x + d.b.x) / 2, y: (d.a.y + d.b.y) / 2 };
+    const off = m(3 * g.cell);
+    const n = { x: -(d.b.y - d.a.y) / len, y: (d.b.x - d.a.x) / len };
+    const sides = [1, -1].map((s) =>
+      roomAt({ x: mid.x + n.x * off * s, y: mid.y + n.y * off * s }),
+    );
+    const vertical = Math.abs(d.a.x - d.b.x) < Math.abs(d.a.y - d.b.y);
+    const [endA, endB] = vertical
+      ? d.a.y < d.b.y
+        ? ["north", "south"]
+        : ["south", "north"]
+      : d.a.x < d.b.x
+        ? ["west", "east"]
+        : ["east", "west"];
+    for (const room of sides.filter(fits)) {
+      const roomName = scores[room].name;
+      const at = fromFloor(doc, { x: centres[room].x, y: centres[room].z });
+      if (!at) continue;
+      const tag: RoomTag = {
+        x: at.x,
+        y: at.y,
+        type: goal.newRoomType,
+        visibility: goal.newRoomVisibility,
+      };
+      const base = {
+        kind: "close" as const,
+        room,
+        roomName,
+        tag,
+        divider: null,
+        replacesDivider: d.id,
+      };
+      const what =
+        goal.id === "screen"
+          ? `Screen wall between ${roomName} and the living room`
+          : `Wall closing off ${roomName}`;
+      for (const [door, end] of [
+        ["p", endA],
+        ["q", endB],
+      ] as const) {
+        const built = panelWall(doc, d.a, d.b, req.thickness, door, m);
+        if (built) {
+          yield {
+            ...base,
+            doc: built,
+            label: `${what}, door at the ${end} end`,
+          };
+        }
+      }
+      if (goal.requireDoor === "any" && len > m(DOOR_M + 1)) {
+        const gap = m(DOOR_M) + req.thickness;
+        for (const [shortAtA, end] of [
+          [true, endA],
+          [false, endB],
+        ] as const) {
+          const built = shortAtA
+            ? panelWall(doc, toward(d.a, d.b, gap), d.b, req.thickness, null, m)
+            : panelWall(
+                doc,
+                d.a,
+                toward(d.b, d.a, gap),
+                req.thickness,
+                null,
+                m,
+              );
+          if (built) {
+            yield {
+              ...base,
+              doc: built,
+              label: `${what}, open at the ${end} end`,
+            };
+          }
+        }
+      }
+    }
+  }
+}
+
 /**
  * Straight partitions across the room, both ways, every 0.3 m from a fifth
  * to four fifths of the way: each from the wall on one side to the wall on
@@ -498,10 +724,13 @@ function* splits(
   g: Grid,
   r: Rooms,
   room: number,
+  roomName: string,
   goal: GoalPreset,
-  thickness: number,
+  req: SuggestRequest,
   m: (metres: number) => number,
+  stepM: number,
 ): Generator<Candidate> {
+  const { thickness } = req;
   let i0 = g.nx;
   let i1 = -1;
   let j0 = g.nz;
@@ -515,7 +744,7 @@ function* splits(
     j0 = Math.min(j0, j);
     j1 = Math.max(j1, j);
   }
-  const step = Math.max(1, Math.round(SPLIT_STEP_M / g.cell));
+  const step = Math.max(1, Math.round(stepM / g.cell));
   const nodes = nodeMap(doc);
   const walls = doc.walls.flatMap((w) => {
     const a = nodes.get(w.from);
@@ -547,9 +776,28 @@ function* splits(
         y: g.minZ + (mj + 0.5) * g.cell,
       });
       if (!at) continue;
-      // The nearest wall on each side that the line meets square on.
-      let before: { pos: number; id: string } | null = null;
-      let after: { pos: number; id: string } | null = null;
+      // The nearest wall on each side that the line meets square on, or
+      // the user's room boundary: a wall meeting one stops there, so it
+      // never runs on into the room the boundary marks off.
+      let before: { pos: number; id: string | null } | null = null;
+      let after: { pos: number; id: string | null } | null = null;
+      for (const d of req.dividers) {
+        const across = vertical
+          ? Math.abs(d.a.y - d.b.y) <= AXIS_EPS
+          : Math.abs(d.a.x - d.b.x) <= AXIS_EPS;
+        if (!across) continue;
+        const along = vertical ? at.x : at.y;
+        const [s0, s1] = vertical
+          ? [Math.min(d.a.x, d.b.x), Math.max(d.a.x, d.b.x)]
+          : [Math.min(d.a.y, d.b.y), Math.max(d.a.y, d.b.y)];
+        if (along < s0 + EPS || along > s1 - EPS) continue;
+        const pos = vertical ? d.a.y : d.a.x;
+        const here = vertical ? at.y : at.x;
+        if (pos < here && (!before || pos > before.pos))
+          before = { pos, id: null };
+        if (pos > here && (!after || pos < after.pos))
+          after = { pos, id: null };
+      }
       for (const { w, a, b } of walls) {
         const across = vertical
           ? Math.abs(a.y - b.y) <= AXIS_EPS
@@ -570,6 +818,7 @@ function* splits(
       if (!before || !after) continue;
       // Not into a door or window on either wall.
       const crossesOpening = [before, after].some(({ id }) => {
+        if (id === null) return false;
         const host = walls.find((x) => x.w.id === id)!;
         const start = vertical
           ? Math.min(host.a.x, host.b.x)
@@ -591,7 +840,6 @@ function* splits(
         vertical ? { x: at.x, y: pos } : { x: pos, y: at.y };
       const A = point(before.pos);
       const B = point(after.pos);
-      const axis = vertical ? "north–south" : "east–west";
       const ends = vertical ? ["north", "south"] : ["west", "east"];
 
       const wallBetween = (d: Doc, p: Vec, q: Vec) => {
@@ -637,7 +885,9 @@ function* splits(
           yield {
             doc: d,
             kind: "split",
-            label: `${goal.newRoomLabel}: ${axis} wall, door at the ${ends[atStart ? 0 : 1]} end`,
+            label: `Wall across ${roomName}, door at the ${ends[atStart ? 0 : 1]} end`,
+            room,
+            roomName,
             tag: null,
             divider: null,
           };
@@ -649,7 +899,9 @@ function* splits(
           yield {
             doc: solid.doc,
             kind: "split",
-            label: `${goal.newRoomLabel}: solid ${axis} wall`,
+            label: `Solid wall across ${roomName}`,
+            room,
+            roomName,
             tag: null,
             divider: null,
           };
@@ -672,7 +924,9 @@ function* splits(
             yield {
               doc: built.doc,
               kind: "split",
-              label: `${goal.newRoomLabel}: ${axis} wall, open at the ${ends[shortAtA ? 0 : 1]} end`,
+              label: `Short wall in ${roomName}, open at the ${ends[shortAtA ? 0 : 1]} end`,
+              room,
+              roomName,
               tag: null,
               divider: { id: "suggested", a: free, b: host },
             };
@@ -683,9 +937,18 @@ function* splits(
   }
 }
 
+/** Parts of a split narrower than this would be a passage, not a room. */
+const MIN_PART_SHORT_M = 1.8;
+/** Never squeeze any room narrower than this, unless it already was. */
+const MIN_PASSAGE_M = 1.2;
+
 /**
- * Whether a candidate keeps to the goal's rules. A split must leave the room
- * in exactly two parts, each big enough; the smaller becomes the new room,
+ * Whether a candidate keeps to the goal's rules and the home still works:
+ * - nothing that could be walked to from the front door is cut off
+ * - no room gets squeezed narrower than a passage
+ * - a split leaves its room in exactly two parts, each big enough and at
+ *   least 1.8 m across, so a hallway arm is never boxed off as a room
+ * The new room is the part away from the front door (else the smaller),
  * tagged with what the goal wants of it.
  */
 function valid(
@@ -695,22 +958,42 @@ function valid(
   goal: GoalPreset,
   g0: Grid,
   r0: Rooms,
-  room: number,
+  base: { narrowest: number; unreachable: number },
 ) {
-  if (c.kind !== "split") return true;
   if (g.nx !== g0.nx || g.nz !== g0.nz) return false;
+  const reach = reachableRooms(g, c.doc, r);
+  const unreachable = r.areaM2.reduce(
+    (sum, a, i) => sum + (reach[i] ? 0 : a),
+    0,
+  );
+  if (unreachable > base.unreachable + 0.5) return false;
+  const boxes = roomBoxes(g, r);
+  const floor = Math.min(MIN_PASSAGE_M, base.narrowest);
+  if (boxes.some((b) => b.shortM < floor - 0.05)) return false;
+  if (c.kind !== "split") return true;
+
   const cellM2 = g.cell * g.cell;
   const share = new Map<number, number>();
   for (let k = 0; k < g0.n; k++) {
-    if (r0.id[k] !== room) continue;
+    if (r0.id[k] !== c.room) continue;
     const id = r.id[k];
     if (id >= 0) share.set(id, (share.get(id) ?? 0) + cellM2);
   }
   const parts = [...share].filter(([, a]) => a >= 0.5).map(([id]) => id);
   if (parts.length !== 2) return false;
   if (parts.some((id) => r.areaM2[id] < goal.minNewRoomArea)) return false;
-  const small = parts.sort((a, b) => r.areaM2[a] - r.areaM2[b])[0];
-  const at = anchors(g, r)[small];
+  if (parts.some((id) => boxes[id].shortM < MIN_PART_SHORT_M)) return false;
+  // The new room is the part away from the front door, and no bigger than
+  // what's left: a nursery shouldn't take most of the living room and leave
+  // an entrance hall.
+  const entrance = new Set(frontDoorCells(g, c.doc, r).map((k) => r.id[k]));
+  const away = parts.filter((id) => !entrance.has(id));
+  const pick = (away.length ? away : parts).sort(
+    (a, b) => r.areaM2[a] - r.areaM2[b],
+  )[0];
+  const rest = parts.find((id) => id !== pick)!;
+  if (r.areaM2[pick] > r.areaM2[rest] + 0.5) return false;
+  const at = anchors(g, r)[pick];
   const p = fromFloor(c.doc, { x: at.x, y: at.z });
   if (!p) return false;
   c.tag = {
@@ -722,7 +1005,7 @@ function valid(
   return true;
 }
 
-/** One sentence on what a suggestion does and what it trades. */
+/** One plain sentence on what a suggestion gives, and what it costs. */
 function explain(
   goal: GoalPreset,
   kind: Move,
@@ -731,23 +1014,33 @@ function explain(
 ) {
   const air =
     parts.air >= -0.01
-      ? `keeps cross-breeze (${signed(parts.air)} air)`
-      : `costs some breeze (${signed(parts.air)} air)`;
-  const sight = `${signed(parts.sight)} sight`;
+      ? "and keeps the breeze flowing"
+      : "though it gets a little less breeze";
+  const smaller =
+    parts.sight < -0.02 ? " The living area will feel a little smaller." : "";
+  const label = goal.newRoomLabel.toLowerCase();
   switch (kind) {
+    case "close":
+      return goal.id === "screen"
+        ? `Hides the kitchen from the living room, ${air}.${smaller}`
+        : `Closes off ${room} as a private ${label} with its own way in, ${air}.${smaller}`;
     case "split": {
       const kindOf =
         goal.newRoomVisibility === "hidden" ||
         goal.newRoomVisibility === "private"
           ? "private "
           : "";
-      return `Splits ${room} to create a ${kindOf}${goal.newRoomLabel} (${sight} privacy) and ${air}.`;
+      return goal.id === "screen"
+        ? `Screens a kitchen corner off from ${room}, ${air}.${smaller}`
+        : `Makes a ${kindOf}${label} out of part of ${room}, ${air}.${smaller}`;
     }
     case "slide":
-      return `Moves a panel wall in ${room} (${sight}) and ${air}.`;
+      return parts.sight >= 0
+        ? `Better privacy where you want it in ${room}, ${air}.`
+        : `More space in ${room}, ${air}.`;
     case "delete":
-      return `Takes out a panel wall to open up the home (${sight}) and ${air}.`;
+      return `Opens up your home so it feels bigger and brighter, ${air}.`;
     case "widen":
-      return `Widens a window for more light and view (${sight}) and ${air}.`;
+      return `A wider window brings in more light and view, ${air}.`;
   }
 }

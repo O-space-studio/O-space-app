@@ -15,12 +15,13 @@ export const GOAL_IDS = [
 ] as const;
 export type GoalId = (typeof GOAL_IDS)[number];
 
-export type Move = "split" | "slide" | "delete" | "widen";
+export type Move = "split" | "close" | "slide" | "delete" | "widen";
 
 export interface GoalPreset {
   id: GoalId;
-  /** The chip's text. */
+  /** The chip's text, and the line under it saying what it's for. */
   label: string;
+  description: string;
   /** What the new room is called in the explanation, and what it's tagged as. */
   newRoomLabel: string;
   newRoomType: RoomType;
@@ -49,7 +50,8 @@ export interface GoalPreset {
 export const GOALS: Record<GoalId, GoalPreset> = {
   nursery: {
     id: "nursery",
-    label: "+ Nursery",
+    label: "Add a nursery",
+    description: "A quiet room with a door for baby, with fresh air.",
     newRoomLabel: "Nursery",
     newRoomType: "bedroom",
     newRoomVisibility: "hidden",
@@ -64,12 +66,13 @@ export const GOALS: Record<GoalId, GoalPreset> = {
       windowSight: 0,
       keepAir: 0,
     },
-    moves: ["split", "slide"],
+    moves: ["close", "split", "slide"],
   },
   wfh: {
     id: "wfh",
-    label: "+ WFH Nook",
-    newRoomLabel: "WFH nook",
+    label: "Add a home office",
+    description: "A private corner to work in, ideally by a window.",
+    newRoomLabel: "Home office",
     newRoomType: "study",
     newRoomVisibility: "private",
     targetRoomOnly: true,
@@ -83,12 +86,13 @@ export const GOALS: Record<GoalId, GoalPreset> = {
       windowSight: 1,
       keepAir: 0,
     },
-    moves: ["split", "slide"],
+    moves: ["close", "split", "slide"],
   },
   bedroom: {
     id: "bedroom",
-    label: "+ Guest Bedroom",
-    newRoomLabel: "Guest bedroom",
+    label: "Add a guest room",
+    description: "A proper room with a door for visitors.",
+    newRoomLabel: "Guest room",
     newRoomType: "bedroom",
     newRoomVisibility: "hidden",
     targetRoomOnly: true,
@@ -102,12 +106,14 @@ export const GOALS: Record<GoalId, GoalPreset> = {
       windowSight: 0,
       keepAir: 0,
     },
-    moves: ["split", "slide"],
+    moves: ["close", "split", "slide"],
   },
   screen: {
     id: "screen",
-    label: "Hide Clutter / Kitchen",
-    newRoomLabel: "Screened area",
+    label: "Hide the kitchen",
+    description:
+      "Screen cooking mess from the living room and keep the breeze.",
+    newRoomLabel: "Kitchen",
     newRoomType: "kitchen",
     newRoomVisibility: "hidden",
     targetRoomOnly: true,
@@ -121,11 +127,13 @@ export const GOALS: Record<GoalId, GoalPreset> = {
       windowSight: 0,
       keepAir: 1,
     },
-    moves: ["split", "slide"],
+    moves: ["close", "split", "slide"],
   },
   open: {
     id: "open",
-    label: "Open Up Space",
+    label: "Make it feel bigger",
+    description:
+      "Take out or open up your panel walls for more space and light.",
     newRoomLabel: "",
     newRoomType: "living",
     newRoomVisibility: "in-full-view",

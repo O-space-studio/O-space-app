@@ -22,8 +22,8 @@ import { toFloor } from "./walls3d";
  * `gridFor`, so their cells line up one to one.
  */
 
-/** Pieces of open floor smaller than this are slivers between walls, not rooms. */
-const MIN_ROOM_M2 = 0.5;
+/** Pieces of open floor smaller than this are slivers or ledges, not rooms. */
+const MIN_ROOM_M2 = 1.5;
 
 /** A value per cell on the slice grid, with its range over the indoor cells. */
 export interface CellField {
@@ -326,4 +326,56 @@ export function layoutScore(
     floor += s.areaM2;
   }
   return floor ? total / floor : 0;
+}
+
+/**
+ * The score split by concern, each 0–1 and on its own: how well rooms are
+ * as private or open as wanted (with how much of the home they take in),
+ * how well the air moves, and how cool it stays. Null when there's nothing
+ * to judge yet (no airflow, or no aircon for cool).
+ */
+export function scoreParts(scores: RoomScore[]) {
+  const only = (p: Omit<Priorities, "preset">) => layoutScore(scores, p);
+  const hasAir = scores.some((s) => s.breezeMs !== null);
+  const hasCool = scores.some((s) => s.meanTempC !== null);
+  return {
+    privacy: scores.length ? only({ visibility: 1, breeze: 0, cool: 0 }) : null,
+    air: hasAir ? only({ visibility: 0, breeze: 1, cool: 0 }) : null,
+    cool: hasCool ? only({ visibility: 0, breeze: 0, cool: 1 }) : null,
+  };
+}
+
+/**
+ * Which rooms can be walked to from the front door: through open floor and
+ * doorways, not through windows or walls. Dividers don't block the way;
+ * they aren't walls. With no front door, from the largest room instead.
+ */
+export function reachableRooms(g: Grid, doc: Doc, r: Rooms): boolean[] {
+  const doors = new Set(
+    doc.openings.filter((o) => o.type === "door").map((o) => o.id),
+  );
+  const walk = (k: number) =>
+    seeThrough(g, k) && (g.gate[k] < 0 || doors.has(g.gates[g.gate[k]]));
+  let seeds = frontDoorCells(g, doc, r);
+  if (!seeds.length && r.count) {
+    const largest = r.areaM2.indexOf(Math.max(...r.areaM2));
+    const k = r.id.indexOf(largest);
+    seeds = k >= 0 ? [k] : [];
+  }
+  const seen = new Uint8Array(g.n);
+  const queue = [...seeds];
+  for (const s of seeds) seen[s] = 1;
+  for (let h = 0; h < queue.length; h++) {
+    const k = queue[h];
+    for (let e = k * 4; e < k * 4 + 4; e++) {
+      const m = g.nb[e];
+      if (m < 0 || seen[m] || !walk(m)) continue;
+      seen[m] = 1;
+      queue.push(m);
+    }
+  }
+  const reached = Array.from({ length: r.count }, () => false);
+  for (let k = 0; k < g.n; k++)
+    if (seen[k] && r.id[k] >= 0) reached[r.id[k]] = true;
+  return reached;
 }

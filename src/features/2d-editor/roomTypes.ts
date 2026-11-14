@@ -17,6 +17,8 @@ export const ROOM_TYPES = [
   "study",
   "kitchen",
   "bathroom",
+  "storage",
+  "corridor",
   "other",
 ] as const;
 export type RoomType = (typeof ROOM_TYPES)[number];
@@ -27,6 +29,8 @@ export const ROOM_LABEL: Record<RoomType, string> = {
   study: "Study",
   kitchen: "Kitchen",
   bathroom: "Bathroom",
+  storage: "Store",
+  corridor: "Hallway",
   other: "Room",
 };
 
@@ -42,11 +46,11 @@ export type Visibility = keyof typeof VISIBILITY;
 export const VISIBILITY_LEVELS = Object.keys(VISIBILITY) as Visibility[];
 
 export const VISIBILITY_LABEL: Record<Visibility, string> = {
-  hidden: "Hidden",
-  private: "Private",
-  either: "Either",
-  open: "Open",
-  "in-full-view": "In full view",
+  hidden: "Fully private",
+  private: "Mostly private",
+  either: "Doesn’t matter",
+  open: "Mostly open",
+  "in-full-view": "Open to the living room",
 };
 
 export const DEFAULT_VISIBILITY: Record<RoomType, Visibility> = {
@@ -55,6 +59,8 @@ export const DEFAULT_VISIBILITY: Record<RoomType, Visibility> = {
   study: "either",
   kitchen: "open",
   bathroom: "hidden",
+  storage: "hidden",
+  corridor: "either",
   other: "either",
 };
 
@@ -72,6 +78,9 @@ export const NEEDS: Record<
   study: { visibility: 1, reach: 0.3, breeze: 0.5, cool: 0.6 },
   kitchen: { visibility: 0.5, reach: 0.4, breeze: 1, cool: 0.3 },
   bathroom: { visibility: 1, reach: 0, breeze: 0.8, cool: 0 },
+  // A store or shelter isn't lived in; a hallway is for passing through.
+  storage: { visibility: 0, reach: 0, breeze: 0, cool: 0 },
+  corridor: { visibility: 0, reach: 0.2, breeze: 0.3, cool: 0 },
   other: { visibility: 0.5, reach: 0.5, breeze: 0.5, cool: 0.5 },
 };
 
@@ -107,25 +116,35 @@ export type PresetId = (typeof PRESET_IDS)[number];
 
 export const PRESETS: Record<
   PresetId,
-  { label: string; priorities: Priorities; shift: -1 | 0 | 1 }
+  {
+    label: string;
+    /** What picking it does, in a sentence. */
+    note: string;
+    priorities: Priorities;
+    shift: -1 | 0 | 1;
+  }
 > = {
   open: {
-    label: "Open & social",
+    label: "Love hosting",
+    note: "Rooms you haven’t set are now a bit more open to the living room.",
     priorities: { preset: "open", visibility: 0.8, breeze: 0.5, cool: 0.3 },
     shift: 1,
   },
   balanced: {
     label: "Balanced",
+    note: "Each room gets the usual amount of privacy for what it’s used for.",
     priorities: { preset: "balanced", visibility: 0.6, breeze: 0.5, cool: 0.4 },
     shift: 0,
   },
   private: {
-    label: "Private & quiet",
+    label: "Need quiet",
+    note: "Rooms you haven’t set are now a bit more private.",
     priorities: { preset: "private", visibility: 0.8, breeze: 0.4, cool: 0.3 },
     shift: -1,
   },
   breezy: {
-    label: "Breezy & cool",
+    label: "Keep it breezy",
+    note: "Fresh air and staying cool now count for more.",
     priorities: { preset: "breezy", visibility: 0.4, breeze: 1, cool: 0.8 },
     shift: 0,
   },
@@ -228,11 +247,47 @@ function openingsPerRoom(g: Grid, doc: Doc, r: Rooms) {
   return seen.map((s) => ({ doors: s.doors.size, windows: s.windows.size }));
 }
 
+/** Each room's bounding box in metres: its short side and how long it is for its width. */
+export function roomBoxes(g: Grid, r: Rooms) {
+  const box = Array.from({ length: r.count }, () => ({
+    i0: Infinity,
+    i1: -Infinity,
+    j0: Infinity,
+    j1: -Infinity,
+  }));
+  for (let k = 0; k < g.n; k++) {
+    const room = r.id[k];
+    if (room < 0) continue;
+    const i = k % g.nx;
+    const j = (k - i) / g.nx;
+    const b = box[room];
+    b.i0 = Math.min(b.i0, i);
+    b.i1 = Math.max(b.i1, i);
+    b.j0 = Math.min(b.j0, j);
+    b.j1 = Math.max(b.j1, j);
+  }
+  return box.map((b) => {
+    const w = (b.i1 - b.i0 + 1) * g.cell;
+    const h = (b.j1 - b.j0 + 1) * g.cell;
+    return {
+      shortM: Math.min(w, h),
+      aspect: Math.max(w, h) / Math.max(g.cell, Math.min(w, h)),
+    };
+  });
+}
+
+/** Narrower than this, or longer than `HALLWAY_ASPECT` times its width, with two ways in: a hallway. */
+const HALLWAY_WIDTH_M = 1.5;
+const HALLWAY_ASPECT = 3;
+
 /**
- * A first guess at each room's type from its size and openings: the room
- * with the front door (or else the largest) is the living room, small rooms
- * with one door are bathrooms, mid-sized ones with one door and a window are
- * bedrooms. Kitchens and studies can't be told from a plan; the user tags them.
+ * A first guess at each room's type from its size, shape and openings:
+ * - the room with the front door (or else the largest) is the living room
+ * - a narrow or long room with two or more doors is a hallway
+ * - a small room with no door or window is a store (like a household shelter)
+ * - a small room with a door or window is a bathroom
+ * - a mid-sized room with one door and a window is a bedroom
+ * Kitchens and studies can't be told from a plan; the user tags them.
  */
 export function guessTypes(g: Grid, doc: Doc, r: Rooms): RoomType[] {
   const types: RoomType[] = r.areaM2.map(() => "other");
@@ -244,12 +299,17 @@ export function guessTypes(g: Grid, doc: Doc, r: Rooms): RoomType[] {
   )[0];
   types[living] = "living";
   const counts = openingsPerRoom(g, doc, r);
+  const boxes = roomBoxes(g, r);
   for (let i = 0; i < r.count; i++) {
     if (i === living) continue;
     const { doors, windows } = counts[i];
     const area = r.areaM2[i];
-    if (area < 4.5 && doors <= 1) types[i] = "bathroom";
-    else if (area >= 7 && area <= 16 && doors <= 1 && windows >= 1) {
+    const { shortM, aspect } = boxes[i];
+    if (doors >= 2 && (shortM < HALLWAY_WIDTH_M || aspect > HALLWAY_ASPECT)) {
+      types[i] = "corridor";
+    } else if (area < 4.5) {
+      types[i] = doors === 0 && windows === 0 ? "storage" : "bathroom";
+    } else if (area >= 7 && area <= 16 && doors <= 1 && windows >= 1) {
       types[i] = "bedroom";
     }
   }
@@ -299,6 +359,22 @@ export function describeRooms(
       anchor: centres[room],
     };
   });
+  // There's always somewhere people gather: if the user tagged the room by
+  // the front door as something else, the largest room they haven't tagged
+  // (and that isn't a bathroom, store or hallway) is the living room.
+  if (!infos.some((i) => i.type === "living")) {
+    const spare = infos
+      .filter(
+        (i) =>
+          !i.tagged && !["bathroom", "storage", "corridor"].includes(i.type),
+      )
+      .sort((a, b) => r.areaM2[b.room] - r.areaM2[a.room])[0];
+    if (spare) {
+      spare.type = "living";
+      spare.name = ROOM_LABEL.living;
+      spare.visibility = DEFAULT_VISIBILITY.living;
+    }
+  }
   // Number rooms that share a type, largest first.
   for (const type of ROOM_TYPES) {
     const same = infos
