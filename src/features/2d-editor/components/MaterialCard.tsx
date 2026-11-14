@@ -14,6 +14,12 @@ import {
 } from "@/lib/ui/card";
 import { cn } from "@/lib/utils";
 import { matchSurface } from "../faces";
+import {
+  DIRECTION_NAMES,
+  finishElement,
+  type Element,
+  type Palace,
+} from "../fengshui";
 import { formatMetres, toMetres } from "../geometry";
 import { CATALOGUE } from "../schema";
 import type { Action } from "../state";
@@ -32,9 +38,12 @@ const BY_SERIES = Object.entries(CATALOGUE.series)
 function Swatches({
   current,
   onPick,
+  marked = [],
 }: {
   current: string | null | undefined;
   onPick: (material: string) => void;
+  /** Finishes in these elements get a dot. */
+  marked?: Element[];
 }) {
   return BY_SERIES.map((series) => (
     <div key={series.id} className="flex flex-col gap-1.5">
@@ -51,7 +60,7 @@ function Swatches({
             aria-pressed={current === m.id}
             onClick={() => onPick(m.id)}
             className={cn(
-              "aspect-square overflow-hidden rounded-md ring-1 ring-foreground/15 outline-none hover:ring-2 hover:ring-foreground/40 focus-visible:ring-2 focus-visible:ring-ring",
+              "relative aspect-square overflow-hidden rounded-md ring-1 ring-foreground/15 outline-none hover:ring-2 hover:ring-foreground/40 focus-visible:ring-2 focus-visible:ring-ring",
               current === m.id && "ring-2 ring-primary",
             )}
             style={{ backgroundColor: m.color }}
@@ -63,6 +72,12 @@ function Swatches({
               height={48}
               className="size-full object-cover"
             />
+            {marked.includes(finishElement(m.id)) && (
+              <span
+                aria-label="Suits this area"
+                className="absolute top-0.5 right-0.5 size-2 rounded-full bg-emerald-500 ring-1 ring-white"
+              />
+            )}
           </button>
         ))}
       </div>
@@ -75,10 +90,13 @@ export function MaterialCard({
   doc,
   picked,
   dispatch,
+  suggest = null,
 }: {
   doc: Doc;
   picked: Picked;
   dispatch: Dispatch<Action>;
+  /** From the feng shui lens: the elements that suit where the picked face is. */
+  suggest?: { palace: Palace; elements: Element[]; reason: string } | null;
 }) {
   const stale = useMemo(() => buildScene(doc)?.stale ?? 0, [doc]);
   const face = picked?.kind === "face" ? picked.surface : null;
@@ -103,7 +121,7 @@ export function MaterialCard({
             ? `Door, ${formatMetres(toMetres(doc.scale!, door.width))} wide`
             : !face
               ? "Click a face of a wall you drew, or a door, to choose its finish."
-              : `${face.facing[0].toUpperCase()}${face.facing.slice(1)}-facing side, ${formatMetres(toMetres(doc.scale!, face.to - face.from))} long`}
+              : `Wall face, ${formatMetres(toMetres(doc.scale!, face.to - face.from))} long`}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -115,7 +133,19 @@ export function MaterialCard({
         )}
         {face && canFinish(face) && (
           <>
-            <Swatches current={current} onPick={paint} />
+            {suggest && (
+              <p className="text-xs text-muted-foreground">
+                <span className="mr-1 inline-block size-2 rounded-full bg-emerald-500" />
+                Dotted finishes suit the{" "}
+                {DIRECTION_NAMES[suggest.palace].toLowerCase()} area this year.{" "}
+                {suggest.reason}
+              </p>
+            )}
+            <Swatches
+              current={current}
+              onPick={paint}
+              marked={suggest?.elements}
+            />
             <Button
               variant="outline"
               size="sm"

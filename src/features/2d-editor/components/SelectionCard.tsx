@@ -20,7 +20,15 @@ import { formatMetres, fromMetres, toMetres, wallLength } from "../geometry";
 import { deleteNode, isLocked, nodeRole } from "../ops";
 import type { Action } from "../state";
 import type { Doc, Phase, Selection } from "../types";
-import type { WallKind } from "@/lib/schema";
+import type { Facing, WallKind } from "@/lib/schema";
+
+/** Which side of the plan a face looks towards, without compass words. */
+const PLAN_SIDE: Record<Facing, string> = {
+  north: "Top",
+  south: "Bottom",
+  east: "Right",
+  west: "Left",
+};
 
 const WALL_KIND_LABEL: Record<WallKind, string> = {
   structural: "Structural",
@@ -129,10 +137,7 @@ export function SelectionCard({
             SIDES.map((side) => {
               const facing = facingOf(doc, wall, side);
               return (
-                <Row
-                  key={side}
-                  label={`${facing[0].toUpperCase()}${facing.slice(1)} face`}
-                >
+                <Row key={side} label={`${PLAN_SIDE[facing]} face`}>
                   {formatMetres(
                     toMetres(scale, faceLength(doc, wall, faces[side])),
                   )}

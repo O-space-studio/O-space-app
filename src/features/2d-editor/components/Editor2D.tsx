@@ -1,6 +1,13 @@
 "use client";
 
-import { FilePlus, Layers, Upload, Wind as WindIcon, X } from "lucide-react";
+import {
+  Compass,
+  FilePlus,
+  Layers,
+  Upload,
+  Wind as WindIcon,
+  X,
+} from "lucide-react";
 import dynamic from "next/dynamic";
 import {
   useCallback,
@@ -26,6 +33,7 @@ import { TooltipProvider } from "@/lib/ui/tooltip";
 import { openness, type Wind } from "../airflow";
 import { cn } from "@/lib/utils";
 import { computeFaces } from "../faces";
+import { chartFor, fengShuiYear, remedy } from "../fengshui";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
@@ -44,6 +52,7 @@ import {
 } from "../types";
 import { EditorCanvas, type CanvasHandle } from "./EditorCanvas";
 import { AirflowCard } from "./AirflowCard";
+import { FengShuiCard, sectorOfFace } from "./FengShuiCard";
 import { ApplianceCard, type Tuning } from "./ApplianceCard";
 import { LengthBox } from "./LengthBox";
 import { MaterialCard } from "./MaterialCard";
@@ -56,7 +65,7 @@ import { SidePanel } from "./SidePanel";
 import { Toolbar, type View } from "./Toolbar";
 import { ToolPalette } from "./ToolPalette";
 import { useAirflow } from "./useAirflow";
-import type { Heat } from "./View3D";
+import type { FengShuiView, Heat } from "./View3D";
 
 // three.js only loads once someone opens the 3D view.
 const View3D = dynamic(() => import("./View3D"), {
@@ -92,7 +101,7 @@ function hintFor(tool: Tool, drawing: boolean, scaleKnown: boolean) {
     case "wall":
       return drawing
         ? "Click where the wall ends, or type its length. Lengths are measured from the wall surface it starts on. Ending on a wall finishes; Esc to stop."
-        : "Click the wall surface a new wall should come out of (it lights up), or a point. Walls run north–south or east–west.";
+        : "Click the wall surface a new wall should come out of (it lights up), or a point. Walls run straight across or straight up and down the plan.";
     case "node":
       return "Click on a wall to drop a point there. The wall is split in two, so you can start a new wall from it.";
     case "door":
@@ -137,6 +146,11 @@ export function Editor2D() {
   const [wind, setWind] = useState<Wind>("N");
   const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
   const [heat, setHeat] = useState<Heat>("speed");
+  const [showFengShui, setShowFengShui] = useState(false);
+  // Only read in the 3D view, which never renders on the server.
+  const [fsYear, setFsYear] = useState(() => fengShuiYear(new Date()));
+  const [fsSlot, setFsSlot] = useState<number | null>(null);
+  const [changingNorth, setChangingNorth] = useState(false);
   // A floor fan's slider mid-drag: shown and simulated, not yet kept.
   const [tuning, setTuning] = useState<Tuning | null>(null);
   // Showing the start options again (from the nav bar) over the current plan.
@@ -188,6 +202,47 @@ export function Editor2D() {
     [in3d, airDoc],
   );
   const airflow = useAirflow(airDoc, wind, in3d && showAir);
+  const { northDeg } = doc;
+  const chart = useMemo(
+    () =>
+      in3d && showFengShui ? chartFor(airDoc, northDeg ?? 0, fsYear) : null,
+    [in3d, showFengShui, airDoc, northDeg, fsYear],
+  );
+  const known = northDeg !== undefined;
+  const aimingNorth = showFengShui && (changingNorth || !known);
+  const fengShui = useMemo<FengShuiView | null>(
+    () => chart && { chart, known, selected: known ? fsSlot : null },
+    [chart, known, fsSlot],
+  );
+  const pickedFace = picked?.kind === "face" ? picked.surface : null;
+  // Finishes that suit the part of the grid the clicked wall face is in.
+  const suggest = useMemo(() => {
+    if (!chart || !known || !pickedFace) return null;
+    const sector = sectorOfFace(chart, pickedFace);
+    if (!sector || sector.missing || !sector.roomy) return null;
+    return { palace: sector.palace, ...remedy(sector.star) };
+  }, [chart, known, pickedFace]);
+  /** A click in 3D. With the feng shui lens on, a wall face also picks its part of the grid. */
+  const pick = (next: Picked) => {
+    setPicked(next);
+    if (chart && known && !aimingNorth && next?.kind === "face") {
+      const sector = sectorOfFace(chart, next.surface);
+      if (sector) setFsSlot(sector.slot);
+    }
+  };
+  /** With the feng shui lens on, a click on the floor picks the part of the grid under it. */
+  const pickZone =
+    chart && known && !aimingNorth
+      ? (at: { x: number; y: number }) => {
+          const zone = chart.sectors.find(
+            ({ rect: r }) =>
+              at.x >= r.x0 && at.x < r.x1 && at.y >= r.z0 && at.y < r.z1,
+          );
+          setFsSlot((slot) =>
+            !zone ? slot : zone.slot === slot ? null : zone.slot,
+          );
+        }
+      : undefined;
   // Temperature only exists with an aircon.
   const shownHeat = airflow?.current.temp ? heat : "speed";
   // Where the plan is, as the parts of the Editor step in the nav bar.
@@ -517,7 +572,7 @@ export function Editor2D() {
                   doc={shown}
                   open={opened}
                   picked={picked}
-                  onPick={setPicked}
+                  onPick={pick}
                   placing={placing}
                   onPlace={(appliance) => {
                     dispatch({ type: "place-appliance", appliance });
@@ -527,6 +582,9 @@ export function Editor2D() {
                   lighting={lighting}
                   airflow={airflow?.current ?? null}
                   heat={shownHeat}
+                  fengShui={fengShui}
+                  aim={aimingNorth ? pickedFace : null}
+                  onFloor={pickZone}
                 />
                 <div className="absolute top-3 right-3 flex flex-wrap justify-end gap-2">
                   <div className="flex items-center rounded-lg border bg-background p-0.5 shadow-sm">
@@ -563,6 +621,20 @@ export function Editor2D() {
                   >
                     <WindIcon className="size-4" />
                     Airflow
+                  </Button>
+                  <Button
+                    variant={showFengShui ? "secondary" : "outline"}
+                    size="sm"
+                    aria-pressed={showFengShui}
+                    className="shadow-sm"
+                    onClick={() => {
+                      setShowFengShui((on) => !on);
+                      setChangingNorth(false);
+                      setPlacing(null);
+                    }}
+                  >
+                    <Compass className="size-4" />
+                    Feng shui
                   </Button>
                 </div>
               </>
@@ -712,6 +784,20 @@ export function Editor2D() {
           <aside className="flex max-h-[45vh] w-full shrink-0 flex-col gap-3 overflow-y-auto border-t bg-sidebar p-3 [&>*]:shrink-0 md:max-h-none md:w-80 md:border-t-0 md:border-l">
             {in3d ? (
               <>
+                {showFengShui && (
+                  <FengShuiCard
+                    doc={doc}
+                    picked={picked}
+                    chart={chart}
+                    aiming={aimingNorth}
+                    onAim={setChangingNorth}
+                    year={fsYear}
+                    onYear={setFsYear}
+                    slot={fsSlot}
+                    onSlot={setFsSlot}
+                    dispatch={dispatch}
+                  />
+                )}
                 {showAir && (
                   <AirflowCard
                     airflow={airflow}
@@ -737,7 +823,12 @@ export function Editor2D() {
                   onRemoved={() => setPicked(null)}
                 />
                 <RoomCard doc={doc} dispatch={dispatch} />
-                <MaterialCard doc={doc} picked={picked} dispatch={dispatch} />
+                <MaterialCard
+                  doc={doc}
+                  picked={picked}
+                  dispatch={dispatch}
+                  suggest={suggest}
+                />
                 <PanelCard doc={doc} />
               </>
             ) : (

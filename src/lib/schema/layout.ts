@@ -214,6 +214,9 @@ export const Layout = z
     floor: Floor.optional(), // used by 3D; a default floor when absent
     wallPaint: Hex.optional(), // used by 3D; white when absent
     appliances: z.array(Appliance).default([]), // used by 3D airflow
+    // Compass bearing of the top of the drawing, in degrees clockwise from
+    // true north. Used by the feng shui lens; unknown when absent.
+    northDeg: z.number().min(0).lt(360).optional(),
   })
   .superRefine((layout, ctx) => {
     const issue = (message: string, path: (string | number)[]) =>

@@ -107,6 +107,7 @@ export type Action =
       change: Partial<Pick<Appliance, "on" | "turnDeg" | "speed">>;
     }
   | { type: "delete-appliance"; id: string }
+  | { type: "set-north"; northDeg: number }
   | { type: "set-underlay"; underlay: Underlay | undefined }
   | { type: "set-underlay-opacity"; opacity: number }
   | { type: "undo" }
@@ -125,6 +126,7 @@ export function docFromLayout(layout: Layout): Doc {
     floor: layout.floor,
     wallPaint: layout.wallPaint,
     appliances: layout.appliances,
+    northDeg: layout.northDeg,
   };
 }
 
@@ -185,6 +187,7 @@ export function docToLayout(doc: Doc): Layout {
     floor: doc.floor,
     wallPaint: doc.wallPaint,
     appliances: doc.appliances,
+    northDeg: doc.northDeg,
   });
 }
 
@@ -406,6 +409,12 @@ export function reducer(state: EditorState, action: Action): EditorState {
           ...doc,
           appliances: doc.appliances?.filter((a) => a.id !== action.id),
         },
+      });
+    case "set-north":
+      // Where the plan sits on the compass; it doesn't change the plan itself.
+      return commit(state, {
+        ok: true,
+        doc: { ...doc, northDeg: action.northDeg },
       });
     case "set-underlay":
       return commit(state, {

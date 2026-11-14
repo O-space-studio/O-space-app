@@ -242,6 +242,41 @@ The 3D view's **Airflow** button simulates air moving through the plan, live. Th
 | `components/View3D.tsx` (`addAirflow`) | Draws the speed or temperature heatmap and the drifting streaks.                                                                                                              |
 | `airflow.test.ts`                      | Behaviour checks: cross-ventilation, partly open windows, doorways, fans, aircon cooling.                                                                                     |
 
+### Feng shui model
+
+The 3D view's **Feng shui** button lays the year's **annual flying stars** over the plan and suggests finishes for each part of it.
+
+**Setting north.** The user clicks any wall face and a blue arrow points out of it. They read the bearing of that arrow off a phone compass. The plan stores the bearing of the top of the drawing as `northDeg` (`Layout` in `src/lib/schema`). The editor itself uses no compass words: wall faces are top, bottom, left and right.
+
+**The grid.**
+
+- A 3 × 3 grid spans the house's extreme ends.
+- A part with under 25 % floor is a **missing corner**.
+- An arrow from the middle points north. The ring cell it leaves through is **North**, and the other seven follow clockwise.
+- If the arrow is within **2°** of the line between two cells, the user is asked to check the reading.
+
+**The stars.**
+
+- The year starts at **Li Chun**, when the sun reaches 315° of ecliptic longitude (about 4 February). The time is computed from the abridged VSOP87 series (Meeus ch. 25), with nutation and aberration. Tests check it to within 2 minutes of the almanac for 2019–2027.
+- The centre star is 9 in 2000 and drops by one each year. The other stars fly along the Lo Shu path.
+- What each star means, and whether it's good or bad (as read in Period 9, 2024–2043), is in `stars.json`. Add an aspect to a star there to have the lens suggest it.
+
+**Suggestions.**
+
+- A part needs a clear **900 × 900 mm** of floor for any changes.
+- Good stars get one line per aspect they bring (Academics, Career, Relationship, Health, Wealth), plus finishes that **feed** them: the element that produces theirs, or the same element.
+- Bad stars get finishes that **drain** them: the element theirs produces. Earth stars 2 and 5 are drained by Metal, for example. Draining is gentler than overcoming a star head on.
+- A finish's element comes from its material first (timber is Wood, stone Earth, metallic Metal, glossy Water), then from its colour.
+- Only walls the user drew can take finishes. Those in the chosen part show in amber, and the finish picker dots the finishes that suit them.
+
+| File                          | What it does                                                                                |
+| ----------------------------- | ------------------------------------------------------------------------------------------- |
+| `fengshui.ts`                 | Li Chun, the annual chart, the grid and its directions, floor checks, and finish elements.  |
+| `stars.json`, `elements.json` | What each star means, and the five elements' producing cycle.                               |
+| `components/FengShuiCard.tsx` | Setting north, the year, the star grid and the advice for each part.                        |
+| `components/View3D.tsx`       | Draws the grid, the North arrow and the arrow out of the wall being read.                   |
+| `fengshui.test.ts`            | Li Chun times, annual charts for 2024–2027, which cell is North, missing corners, elements. |
+
 ## Getting started
 
 **Prerequisites:** Git, Node 22+, and access to this repo (ask a tech lead).

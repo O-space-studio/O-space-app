@@ -32,6 +32,8 @@ export interface Doc {
   wallPaint?: string;
   /** Aircons and fans, for the airflow. */
   appliances?: Appliance[];
+  /** Compass bearing of the top of the drawing, for the feng shui lens. */
+  northDeg?: number;
 }
 
 /**
