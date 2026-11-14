@@ -31,9 +31,20 @@ assert.ok(panel, "panel wall added");
 const frozen = run(s, { type: "slide-wall", id: "w2", shift: 5 });
 assert.ok(frozen.error, "imported wall can't move while confirmed");
 
+// What a wall is built as (whether it can be hacked) is part of the plan:
+// it can't be changed while the plan is confirmed...
+assert.ok(
+  run(s, { type: "set-wall-kind", id: "w2", kind: "non-structural" }).error,
+);
+
 // Reopened: they can be corrected; the panel wall stays a panel wall.
 s = run(s, { type: "reopen" });
 assert.equal(s.phase, "review");
+
+// ...but can while fixing the flat's walls.
+s = run(s, { type: "set-wall-kind", id: "w2", kind: "non-structural" });
+assert.equal(s.error, null);
+assert.equal(s.doc.walls.find((w) => w.id === "w2")?.kind, "non-structural");
 s = run(s, { type: "slide-wall", id: "w2", shift: 5 });
 assert.equal(s.error, null, "imported wall moves while fixing");
 const before = s.doc.walls.length;

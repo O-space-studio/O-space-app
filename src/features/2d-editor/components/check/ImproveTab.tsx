@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { Button, buttonVariants } from "@/lib/ui/button";
 import {
   Item,
@@ -30,6 +31,7 @@ export function ImproveTab({
   onGoal,
   state,
   stale,
+  panels,
 }: {
   fixes: Fix[];
   onFix: (fix: Fix) => void;
@@ -39,6 +41,8 @@ export function ImproveTab({
   onGoal: (goal: GoalId | null) => void;
   state: SuggestState;
   stale: boolean;
+  /** The panel count card, shown underneath. */
+  panels: ReactNode;
 }) {
   const running = state.status === "running";
   const result = state.status === "done" && !stale ? state.result : null;
@@ -47,6 +51,10 @@ export function ImproveTab({
     <div className="flex flex-col gap-4 text-sm">
       <section className="flex flex-col gap-2">
         <h3 className="font-medium">What to fix first</h3>
+        <p className="text-xs text-muted-foreground">
+          Room goals your home doesn&rsquo;t meet yet. Change what each room
+          needs in Rooms.
+        </p>
         <ItemGroup className="gap-1.5">
           {fixes.map((f) => (
             <Item key={f.id} variant="outline" size="sm">
@@ -145,6 +153,9 @@ export function ImproveTab({
           </p>
         )}
       </section>
+
+      <Separator />
+      {panels}
 
       <Link href="/quiz" className={buttonVariants({ className: "mt-2" })}>
         Next: pick your style

@@ -15,7 +15,8 @@ import {
 } from "./analysis";
 import { AirSim } from "./fluid";
 import { nodeMap } from "./geometry";
-import { DEFAULT_PRIORITIES, describeRooms } from "./roomTypes";
+import { landsOnOpening } from "./homeRules";
+import { describeRooms } from "./roomTypes";
 import { docFromLayout } from "./state";
 import { suggestAll, type SuggestRequest } from "./suggest";
 import { toFloor } from "./walls3d";
@@ -69,7 +70,6 @@ const ask = (
   target: null,
   tags: [{ x: 360, y: 820, type: "kitchen" }],
   dividers,
-  priorities: DEFAULT_PRIORITIES,
   thickness: 8,
 });
 
@@ -107,6 +107,11 @@ for (const [goalId, dividers] of [
   for (const idea of res.ideas) {
     for (const v of idea.styles) {
       assert.ok(!crossesKitchen(v.doc, v.newWallIds), `${idea.title}`);
+      assert.equal(
+        landsOnOpening(doc, v.doc, (x) => x / doc.scale!.metresPerUnit),
+        null,
+        `${idea.title}: a wall ends on a door or window`,
+      );
       if (v.style === "mark") continue;
       const vg = gridFor(v.doc)!;
       const vr = rooms(

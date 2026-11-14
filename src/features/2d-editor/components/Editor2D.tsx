@@ -20,24 +20,24 @@ import {
   CardHeader,
   CardTitle,
 } from "@/lib/ui/card";
-import { updateJourney, useJourney } from "@/lib/journey";
+import { updateJourney } from "@/lib/journey";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { AIRCON_C, OUTDOOR_C, gridFor, openness, type Wind } from "../airflow";
 import {
   dividerCells,
+  doorsShut,
   exposureField,
   fieldFromAir,
   fieldFromSeen,
   fieldFromVis,
-  layoutScore,
   publicPoints,
   roomScores,
   rooms,
-  scoreParts,
   walkway,
   type CellField,
 } from "../analysis";
+import { roomGoals, visibilityStatus } from "../roomGoals";
 import {
   describeRooms,
   retag,
@@ -49,7 +49,7 @@ import { computeFaces } from "../faces";
 import { wallEnds, type Vec } from "../geometry";
 import { GOALS, type GoalId } from "../goalPresets";
 import type { Idea, Style, Variant } from "../suggest";
-import { fixesFor, type Fix } from "../fixes";
+import { SHOWN, fixesFor, type Fix } from "../fixes";
 import { isovist } from "../isovist";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
@@ -84,8 +84,7 @@ import { ColourKey } from "./check/ColourKey";
 import { FitPill } from "./check/FitPill";
 import { IdeaCard } from "./check/IdeaCard";
 import { ImproveTab } from "./check/ImproveTab";
-import { PrefsTab } from "./check/PrefsTab";
-import { RoomsTab, visibilityStatus } from "./check/RoomsTab";
+import { RoomsTab } from "./check/RoomsTab";
 import { ViewSwitcher, type Overlay } from "./check/ViewSwitcher";
 import {
   AlertDialog,
@@ -228,10 +227,9 @@ export function Editor2D() {
   // The idea shown on the plan, and the way to build it the user picked.
   const [ideaIndex, setIdeaIndex] = useState(0);
   const [ideaStyle, setIdeaStyle] = useState<Style | null>(null);
-  const [tab, setTab] = useState<"improve" | "rooms" | "prefs">("improve");
+  const [tab, setTab] = useState<"improve" | "rooms">("improve");
   // Asking before unfreezing the flat's own walls (step 1b).
   const [askFixWalls, setAskFixWalls] = useState(false);
-  const { priorities } = useJourney();
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
   const jsonInput = useRef<HTMLInputElement>(null);
@@ -298,29 +296,49 @@ export function Editor2D() {
     [grid, airDoc, dividers],
   );
   const infos = useMemo(
-    () =>
-      grid && roomMap
-        ? describeRooms(grid, airDoc, roomMap, tags, priorities.preset)
-        : [],
-    [grid, roomMap, airDoc, tags, priorities.preset],
+    () => (grid && roomMap ? describeRooms(grid, airDoc, roomMap, tags) : []),
+    [grid, roomMap, airDoc, tags],
   );
-  // Which open floor can be seen from the front door and living rooms.
-  const seen = useMemo(
-    () =>
-      grid && roomMap
-        ? exposureField(grid, publicPoints(grid, airDoc, roomMap, infos))
-        : null,
-    [grid, roomMap, airDoc, infos],
-  );
+  // Which open floor can be seen from the front door and living rooms,
+  // with the inside doors open, and shut.
+  const sight = useMemo(() => {
+    if (!grid || !roomMap) return null;
+    const points = publicPoints(grid, airDoc, roomMap, infos);
+    const shut = doorsShut(grid, airDoc);
+    return {
+      seen: exposureField(grid, points),
+      shut: shut === grid ? null : exposureField(shut, points),
+    };
+  }, [grid, roomMap, airDoc, infos]);
+  const seen = sight?.seen ?? null;
   const air = airflow?.current ?? null;
   const scores = useMemo(
     () =>
       grid && roomMap && visibility
-        ? roomScores(grid, roomMap, visibility, air, infos, seen)
+        ? roomScores(grid, roomMap, visibility, air, infos, seen, {
+            doc: airDoc,
+            seenShut: sight?.shut,
+          })
         : null,
-    [grid, roomMap, visibility, air, infos, seen],
+    [grid, roomMap, visibility, air, infos, seen, sight, airDoc],
   );
-  const score = scores && layoutScore(scores, priorities);
+  const goals = useMemo(
+    () => (scores ? roomGoals(scores, infos) : null),
+    [scores, infos],
+  );
+  const fixes =
+    grid && roomMap && scores && goals
+      ? fixesFor(
+          grid,
+          airDoc,
+          roomMap,
+          infos,
+          scores,
+          goals,
+          dividers,
+          Infinity,
+        )
+      : [];
   // Walls moving can renumber the rooms; a stale pick is dropped.
   const selectedRoom =
     pickedRoom !== null && pickedRoom < infos.length ? pickedRoom : null;
@@ -422,7 +440,6 @@ export function Editor2D() {
       target,
       tags,
       dividers,
-      priorities,
       thickness: settings.thickness,
       baseAir: airflow && !airflow.settling ? airflow.current : null,
     });
@@ -586,7 +603,7 @@ export function Editor2D() {
   /** Change what a room is for or how visible it should be. */
   const changeRoom = (
     room: number,
-    change: Partial<Pick<RoomTag, "type" | "visibility">>,
+    change: Partial<Pick<RoomTag, "type" | "visibility" | "wants">>,
   ) => {
     const info = infos[room];
     const at =
@@ -1173,13 +1190,10 @@ export function Editor2D() {
               <>
                 <div className="absolute top-3 left-3 z-10">
                   <FitPill
-                    score={score}
-                    parts={
-                      scores
-                        ? scoreParts(scores)
-                        : { privacy: null, air: null, cool: null }
-                    }
-                    preset={priorities.preset}
+                    goals={goals}
+                    infos={infos}
+                    fixes={fixes}
+                    onFix={runFix}
                   />
                 </div>
                 <div className="absolute top-3 left-1/2 z-10 -translate-x-1/2">
@@ -1288,24 +1302,12 @@ export function Editor2D() {
                   <TabsList className="w-full">
                     <TabsTrigger value="improve">Improve</TabsTrigger>
                     <TabsTrigger value="rooms">Rooms</TabsTrigger>
-                    <TabsTrigger value="prefs">Preferences</TabsTrigger>
                   </TabsList>
                   <TabsContent value="improve">
                     <ImproveTab
-                      fixes={
-                        grid && roomMap && scores
-                          ? fixesFor(
-                              grid,
-                              airDoc,
-                              roomMap,
-                              infos,
-                              scores,
-                              dividers,
-                              score ?? 0,
-                            )
-                          : []
-                      }
+                      fixes={fixes.slice(0, SHOWN)}
                       onFix={runFix}
+                      panels={<PanelCard doc={doc} />}
                       picking={goalPicking}
                       chooseRoom={chooseRoom}
                       onChooseRoom={(on) => {
@@ -1321,6 +1323,7 @@ export function Editor2D() {
                     <RoomsTab
                       infos={infos}
                       scores={scores}
+                      goals={goals}
                       selected={selectedRoom}
                       onSelect={setPickedRoom}
                       onChange={changeRoom}
@@ -1335,15 +1338,6 @@ export function Editor2D() {
                         setDividers((ds) => ds.filter((_, n) => n !== i))
                       }
                       onFixWalls={() => setAskFixWalls(true)}
-                    />
-                  </TabsContent>
-                  <TabsContent value="prefs">
-                    <PrefsTab
-                      priorities={priorities}
-                      onPriorities={(next) =>
-                        updateJourney((j) => ({ ...j, priorities: next }))
-                      }
-                      panels={<PanelCard doc={doc} />}
                     />
                   </TabsContent>
                 </Tabs>

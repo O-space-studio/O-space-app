@@ -89,8 +89,18 @@ export interface RoomTag {
   x: number;
   y: number;
   type: RoomType;
-  /** Absent: the type's default, nudged by the preset. */
+  /** Absent: the type's default. */
   visibility?: Visibility;
+  /** What the user calls it, like "Nursery"; absent: by its type. */
+  name?: string;
+  /** Whether daylight and fresh air matter here; absent: the type's default. */
+  wants?: Wants;
+}
+
+/** The room goals a user can switch on or off for a room. */
+export interface Wants {
+  daylight?: boolean;
+  air?: boolean;
 }
 
 /**
@@ -103,62 +113,6 @@ export interface RoomDivider {
   b: Vec;
 }
 
-/** How much each concern counts across the whole home, 0–1, and the preset they came from. */
-export interface Priorities {
-  preset: PresetId;
-  visibility: number;
-  breeze: number;
-  cool: number;
-}
-
-export const PRESET_IDS = ["open", "balanced", "private", "breezy"] as const;
-export type PresetId = (typeof PRESET_IDS)[number];
-
-export const PRESETS: Record<
-  PresetId,
-  {
-    label: string;
-    /** What picking it does, in a sentence. */
-    note: string;
-    priorities: Priorities;
-    shift: -1 | 0 | 1;
-  }
-> = {
-  open: {
-    label: "Love hosting",
-    note: "Rooms you haven’t set are now a bit more open to the living room.",
-    priorities: { preset: "open", visibility: 0.8, breeze: 0.5, cool: 0.3 },
-    shift: 1,
-  },
-  balanced: {
-    label: "Balanced",
-    note: "Each room gets the usual amount of privacy for what it’s used for.",
-    priorities: { preset: "balanced", visibility: 0.6, breeze: 0.5, cool: 0.4 },
-    shift: 0,
-  },
-  private: {
-    label: "Need quiet",
-    note: "Rooms you haven’t set are now a bit more private.",
-    priorities: { preset: "private", visibility: 0.8, breeze: 0.4, cool: 0.3 },
-    shift: -1,
-  },
-  breezy: {
-    label: "Keep it breezy",
-    note: "Fresh air and staying cool now count for more.",
-    priorities: { preset: "breezy", visibility: 0.4, breeze: 1, cool: 0.8 },
-    shift: 0,
-  },
-};
-export const DEFAULT_PRIORITIES = PRESETS.balanced.priorities;
-
-/** A visibility level moved `by` steps, kept in range. */
-function nudge(v: Visibility, by: number): Visibility {
-  const i = VISIBILITY_LEVELS.indexOf(v) + by;
-  return VISIBILITY_LEVELS[
-    Math.min(VISIBILITY_LEVELS.length - 1, Math.max(0, i))
-  ];
-}
-
 /** A room as the analysis sees it: what it's for, and what's wanted of it. */
 export interface RoomInfo {
   room: number;
@@ -166,6 +120,8 @@ export interface RoomInfo {
   /** "Bedroom 2"; numbered only when there's more than one of a type. */
   name: string;
   visibility: Visibility;
+  /** What the user switched on or off for this room. */
+  wants: Wants;
   /** Whether the user set the type or visibility, rather than it being guessed. */
   tagged: boolean;
   /** A cell in the room near its middle, as a 3D floor point. */
@@ -328,33 +284,26 @@ export function tagRooms(g: Grid, doc: Doc, r: Rooms, tags: RoomTag[]) {
 /**
  * Every room's type, name and visibility target: from the user's tag when
  * one falls in the room (the first, if walls were removed and two now do),
- * otherwise guessed. The preset nudges the default visibility of rooms the
- * user hasn't set, never ones they have.
+ * otherwise guessed.
  */
 export function describeRooms(
   g: Grid,
   doc: Doc,
   r: Rooms,
   tags: RoomTag[],
-  preset: PresetId = "balanced",
 ): RoomInfo[] {
   const guessed = guessTypes(g, doc, r);
   const where = tagRooms(g, doc, r, tags);
   const centres = anchors(g, r);
-  const shift = PRESETS[preset].shift;
   const infos = guessed.map((guess, room) => {
     const tag = tags[where.indexOf(room)] as RoomTag | undefined;
     const type = tag?.type ?? guess;
-    const visibility =
-      tag?.visibility ??
-      (type === "living"
-        ? DEFAULT_VISIBILITY.living
-        : nudge(DEFAULT_VISIBILITY[type], shift));
     return {
       room,
       type,
-      name: ROOM_LABEL[type],
-      visibility,
+      name: tag?.name ?? ROOM_LABEL[type],
+      visibility: tag?.visibility ?? DEFAULT_VISIBILITY[type],
+      wants: tag?.wants ?? {},
       tagged: !!tag,
       anchor: centres[room],
     };
@@ -375,10 +324,10 @@ export function describeRooms(
       spare.visibility = DEFAULT_VISIBILITY.living;
     }
   }
-  // Number rooms that share a type, largest first.
-  for (const type of ROOM_TYPES) {
+  // Number rooms that share a name, largest first.
+  for (const name of new Set(infos.map((i) => i.name))) {
     const same = infos
-      .filter((i) => i.type === type)
+      .filter((i) => i.name === name)
       .sort((a, b) => r.areaM2[b.room] - r.areaM2[a.room]);
     if (same.length > 1) same.forEach((i, n) => (i.name += ` ${n + 1}`));
   }
@@ -393,7 +342,7 @@ export function retag(
   tags: RoomTag[],
   room: number,
   at: Vec,
-  change: Partial<Pick<RoomTag, "type" | "visibility">>,
+  change: Partial<Pick<RoomTag, "type" | "visibility" | "wants">>,
   current: RoomInfo,
 ): RoomTag[] {
   const i = tagRooms(g, doc, r, tags).indexOf(room);

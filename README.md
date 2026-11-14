@@ -242,11 +242,11 @@ The 3D view's **Airflow** button simulates air moving through the plan, live. Th
 | `components/View3D.tsx` (`addAirflow`) | Draws the speed or temperature heatmap and the drifting streaks.                                                                                                              |
 | `airflow.test.ts`                      | Behaviour checks: cross-ventilation, partly open windows, doorways, fans, aircon cooling.                                                                                     |
 
-### Isovists and the layout score
+### Isovists and room goals
 
 An **isovist** is everything that can be seen from one spot on the floor. It is computed on the same 1.2 m slice grid as the airflow, so the two line up cell for cell.
 
-- **Sight** passes through open indoor floor and stops at walls and at the outdoors. A window shows its own gap but not the street. Doorways are always see-through.
+- **Sight** passes through open indoor floor and stops at walls and at the outdoors. A window shows its own gap but not the street. Doorways are see-through, but a door inside the home can also be shut (`doorsShut`): a room with a door of its own counts as seen with the door open or shut, whichever is closer to what's wanted. The front door stays open, since that's where a visitor stands.
 - **From one spot**, 720 rays are walked cell by cell (Amanatides & Woo), so none can slip through a thin wall. The tips of the rays make the visible outline, which gives its area, perimeter, furthest and mean view, and compactness (4πA/P², which is 1 for a circle).
 - **Across the plan**, every second cell each way casts 64 rays, and its neighbours share the value. The visible area is ½ Σ d² Δθ.
 - **Rooms** are pieces of open indoor floor split at doors and windows. Pieces under 1.5 m² count as slivers or ledges, not rooms.
@@ -257,31 +257,44 @@ An **isovist** is everything that can be seen from one spot on the floor. It is 
   - mean breeze, still-air share and mean temperature, once airflow is known
 - **Room types.** Each room is a Living room, Bedroom, Study, Kitchen, Bathroom, Store, Hallway or Other.
   - **Guessed** from the plan: the room with the front door (a door that opens onto the outdoors), or else the largest, is Living. A room narrower than 1.5 m (or over 3 : 1 long) with two or more doors is a Hallway. Under 4.5 m² with no door or window is a Store (like a household shelter); with a door or window, a Bathroom. 7–16 m² with one door and a window is a Bedroom. If the user tags the front-door room as something else, the largest untagged room becomes Living.
-  - **Tagged** by the user in the Analyse step. A tag is a point on the plan with a type and, optionally, a visibility. It applies to whichever room the point falls in, so it survives walls moving and rooms being renumbered. Tags are kept in sessionStorage under `ospace:rooms`.
+  - **Tagged** by the user in the Analyse step. A tag is a point on the plan with a type and, optionally, a visibility, a name ("Nursery") and whether daylight and fresh air matter there. It applies to whichever room the point falls in, so it survives walls moving and rooms being renumbered. Tags are kept in sessionStorage under `ospace:rooms`.
 - **Room dividers.** Where the plan finds two rooms as one (a kitchen open to the living room through a doorway with no door drawn), the user can draw a divider across the gap in the Rooms card. It splits the room for the analysis only: it isn't a wall, so sight and air still pass, and it never counts as a panel. Dividers are kept with the tags under `ospace:rooms`.
 - **Visibility target.** Each room has a wanted visibility from the front door and living room: Hidden, Private, Either, Open or In full view (0, 25, 50, 75 or 100 % of the room seen). It defaults from the type: a bedroom is Private, a bathroom Hidden, a study Either. The user can set it per room, for example keeping a study In full view so children can be watched from the living room.
 - **Exposure.** The share of a room's open floor with line of sight to a public point: just inside each front door, and the middle of each Living room. Living rooms aren't judged on it.
-- **Presets.** Open & social, Balanced, Private & quiet and Breezy & cool. They set how much visibility, breeze and cool count overall. They also move the default visibility of rooms the user hasn't set by one step (Open & social one step more visible, Private & quiet one step more hidden), but never a room the user has set. Kept in the journey as `priorities`.
-- **`layoutScore`** gives one number from 0 to 1 for comparing layouts. Each room's parts are scored 0–1, weighted by what its type needs (`NEEDS`) times the user's priorities, and averaged by floor area. Parts with no data are left out. The parts are:
+- **Room goals** (`roomGoals.ts`) are what people see instead of a score: "7 of 9 room goals met", with a ✓ / ✗ list by room. Each goal not met is a fix.
+
+  | Goal     | Rooms                                                              | Met when                                                                                        |
+  | -------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+  | Privacy  | all but living rooms, stores and hallways, unless "Doesn't matter" | exposure within 20 % of the target, with the room's own door open or shut                       |
+  | Daylight | living, bedroom, study, kitchen, other (switchable per room)       | it touches a window                                                                             |
+  | Air      | living, bedroom, study, kitchen, bathroom (switchable per room)    | air moves over at least half its floor; a room with a door of its own also needs an open window |
+  | Cool     | living and bedrooms, with an aircon on                             | 26 °C or less on average                                                                        |
+  | Open     | living rooms                                                       | a spot takes in at least half the home                                                          |
+
+  Fresh air waits for the airflow and is left out of the count until then.
+
+- **`layoutScore`** is a finer 0–1 number the layout ideas use to tell apart ones that meet the same goals. Each room's parts are scored 0–1, weighted by what its type needs (`NEEDS`) times fixed weights, and averaged by floor area. Parts with no data are left out. The parts are:
   - **visibility**: 1 − |exposure − target|. It is a target, not "more is better", so a hidden bedroom and a study in full view can both score 1.
   - **reach**: used instead of openness, so splitting a room never looks like opening it up.
   - **breeze**, **moving air**, and **cool floor** when an aircon is on.
-  - The layout suggestions will maximise this score.
 
-| File              | What it does                                                                                           |
-| ----------------- | ------------------------------------------------------------------------------------------------------ |
-| `isovist.ts`      | `isovist` (one spot) and `visibilityField` (every cell).                                               |
-| `analysis.ts`     | `CellField` adapters, `rooms`, `roomScores` and `layoutScore`: the shared layer for both analyses.     |
-| `roomTypes.ts`    | Room types, visibility levels, `NEEDS`, presets, guessing types, resolving tags to rooms.              |
-| `isovist.test.ts` | Checks: an empty room is seen whole, a partition hides half, a door shows more, score ordering.        |
-| `suggest.ts`      | Layout ideas: candidates, rules and ranking; `suggest.worker.ts` runs it a slice at a time.            |
-| `goalPresets.ts`  | The five goals and their rules and weights.                                                            |
-| `suggest.test.ts` | Checks: nursery splits with doors, too-small rooms, open-ended nooks, opening up, progress.            |
-| `fixes.ts`        | “What to fix”: the changes that would help the score most, each with one action.                       |
-| `fixes.test.ts`   | Checks: exposed study, merged room, stuffy room with a shut window, nothing to fix.                    |
-| `state.test.ts`   | Checks: reopening a confirmed plan to fix the flat’s walls, and freezing it again.                     |
-| `sample.test.ts`  | The 2-room Flexi sample: wind through both north windows, stores, ideas around user boundaries.        |
-| `rooms.test.ts`   | Checks: type guessing, exposure, visibility targets deciding which plan wins, presets, tags, dividers. |
+| File                | What it does                                                                                             |
+| ------------------- | -------------------------------------------------------------------------------------------------------- |
+| `isovist.ts`        | `isovist` (one spot) and `visibilityField` (every cell).                                                 |
+| `analysis.ts`       | `CellField` adapters, `rooms`, `roomScores` and `layoutScore`: the shared layer for both analyses.       |
+| `roomTypes.ts`      | Room types, visibility levels, `NEEDS`, guessing types, resolving tags to rooms.                         |
+| `roomGoals.ts`      | Room goals: what each room needs, met or not, in plain words.                                            |
+| `homeRules.ts`      | The rules every layout change keeps (shared by layout ideas and, later, re-planning after hacking).      |
+| `isovist.test.ts`   | Checks: an empty room is seen whole, a partition hides half, a door shows more, score ordering.          |
+| `suggest.ts`        | Layout ideas: candidates, rules and ranking; `suggest.worker.ts` runs it a slice at a time.              |
+| `goalPresets.ts`    | The five goals and their rules and weights.                                                              |
+| `suggest.test.ts`   | Checks: nursery splits with doors, too-small rooms, open-ended nooks, opening up, progress.              |
+| `fixes.ts`          | “What to fix”: a fix for each room goal not met, each with one action where there is one.                |
+| `roomGoals.test.ts` | Checks: a door that can be shut makes a room private, fresh air with the door shut, switching goals off. |
+| `fixes.test.ts`     | Checks: exposed study, merged room, stuffy room with a shut window, nothing to fix.                      |
+| `state.test.ts`     | Checks: reopening a confirmed plan to fix the flat’s walls, and freezing it again.                       |
+| `sample.test.ts`    | The 2-room Flexi sample: wind through both north windows, stores, ideas around user boundaries.          |
+| `rooms.test.ts`     | Checks: type guessing, exposure, visibility targets deciding which plan wins, tags, dividers.            |
 
 ### Layout ideas
 
@@ -307,21 +320,27 @@ In the **Check & improve** step (route `/editor?view=analyse`), **Layout ideas**
 
 Rooms can be a straight split, an **L-shaped corner** (two walls, snapping to where existing walls end, so a stub of wall is carried on rather than doubled), or a room the user already bounded.
 
-**The home keeps working** (`valid` in `suggest.ts`, helpers in `analysis.ts`):
+**The home keeps working** (`checkLayout` in `homeRules.ts`, helpers in `analysis.ts`). A rule that fails says why, and when no idea passes, the message gives the most common reason:
 
+- **Doors and windows:** no new wall ends on a door or window, or within 5 cm of its frame.
 - **Daylight:** no room that had a window loses it. A nursery or guest room must have one.
 - **Walkways:** strips of floor narrower than 1.5 m inside a bigger room (like a hallway arm down to the front door) are kept clear.
 - **Doors:** 0.9 m each side of every door is kept clear so it can open, and a new door needs the same.
 - **Getting around:** every room stays reachable from the front door along a path at least about 0.5 m wide.
 - **Size:** a new room is at most 60 % of the room it comes from, and at least 2.1 m wide for a nursery or guest room.
 
-**What to fix** (`fixes.ts`) lists the few things pulling the score down most, each with one button:
+**Rooms that are never divided:** bathrooms, kitchens, stores and hallways (`isLocked`).
 
-- a room too exposed: ideas for more privacy, or mark its edge first
-- a room that could be more open
-- a room with stuffy corners: open its window fully, or add a fan in 3D
-- a big living room that may hide a bedroom
-- a living room that feels closed in
+**What to fix** (`fixes.ts`) has a fix for each room goal not met, biggest rooms first. The Improve tab shows the top four, and the goals list on the plan shows a button by each:
+
+- privacy: ideas for more privacy, or mark the room's edge first; or ways to open it up
+- fresh air: open its window fully, or add a fan in 3D
+- staying cool: add a fan in 3D
+- a living room that feels closed in: ways to open up
+- no daylight: advice (use it for storage or sleeping, or switch daylight off for that room)
+- and a big living room that may hide a bedroom: mark the room
+
+**What a wall is built as.** Plans mark walls structural, non-structural or gable end (`Wall.kind`, set by the plan reader). While checking the plan or fixing the flat's walls, a wall's type can be corrected in its card (`set-wall-kind`). Non-structural walls can be hacked (`canHack`); a later step will suggest layouts with them taken out.
 
 **Fixing the flat's own walls (step 1b).** After the plan is confirmed, "Fix walls" in the Editor step (or in the Rooms tab) unfreezes the flat's walls, doors and windows after a confirmation. Anything drawn while fixing counts as the flat's own; panel walls stay the user's. **Done** freezes them again and keeps everything else (height, finishes, appliances). This is the `reopen` action in `state.ts`.
 
@@ -336,12 +355,12 @@ Rooms can be a straight split, an **L-shaped corner** (two walls, snapping to wh
    - **Nothing is cut off.** Every room that could be walked to from the front door (through floor and doorways, not windows) still can be.
    - **No room is squeezed** narrower than 1.2 m, unless it already was.
    - **Splits.** A split must leave the room in exactly two parts, each big enough for the goal and at least 1.8 m across, so a hallway arm is never boxed off. The new room is the part away from the front door, and no bigger than what's left. An open-ended wall's gap gets a room boundary, so the nook still counts as a room.
-3. **Sight.** Each candidate gets the layout score with the goal's weights averaged with the user's priorities. It is compared with the current plan judged as if it already had to hold the new room in that spot.
+3. **Sight.** Each candidate is judged by its room goals (fewest missed first), then the finer layout score with the goal's weights. The new room carries the goal's name, so its goals read "Nursery is private".
 4. **Air.** The best of each kind of idea (up to four) is run through the airflow, starting from the current plan's air. It scores breeze, still air in the new room, a window for a home office, and keeping at least 85 % of the fresh air when hiding the kitchen.
 5. **Results.**
-   - Up to three ideas, each with a plain reason, its points and panel change, a preview on the plan, and **Apply** (one undo step).
-   - Ideas that make a room are shown even when the score dips, since the user asked for that room; the reason says what it costs (e.g. "The living area will feel a little smaller").
-   - Other goals only show changes that gain at least 2 points.
+   - Up to three ideas, each with a plain reason, its panel change, the room goals it gains and loses compared with the plan as it is (✓ "Nursery is private", ✗ "No longer: living feels open"), a preview on the plan, and **Apply** (one undo step).
+   - The recommended way to build each is the one missing the fewest goals.
+   - Ideas that make a room are shown even when they cost something, since the user asked for that room. Other goals only show changes that do better than the plan.
 
 A search on a 6 × 5 m room, or on the 2-room Flexi sample, takes about 8–11 s in the tests (Node). In the app it's quicker, since it reuses the airflow already running for the current plan.
 

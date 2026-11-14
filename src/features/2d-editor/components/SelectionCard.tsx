@@ -21,12 +21,15 @@ import { deleteNode, isLocked, nodeRole } from "../ops";
 import type { Action } from "../state";
 import type { Doc, Phase, Selection } from "../types";
 import type { WallKind } from "@/lib/schema";
+import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
+import { canHack } from "../homeRules";
 
 const WALL_KIND_LABEL: Record<WallKind, string> = {
   structural: "Structural",
   "non-structural": "Non-structural",
   "gable-end": "Gable end",
 };
+const WALL_KINDS = Object.keys(WALL_KIND_LABEL) as WallKind[];
 
 function Row({
   label,
@@ -118,7 +121,41 @@ export function SelectionCard({
           )}
         </CardHeader>
         <CardContent className="flex flex-col gap-1.5">
-          {wall.kind && <Row label="Type">{WALL_KIND_LABEL[wall.kind]}</Row>}
+          {wall.origin === "imported" && phase === "review" ? (
+            <div className="flex flex-col gap-1">
+              <span className="text-xs text-muted-foreground">
+                Built as (non-structural walls can be hacked)
+              </span>
+              <ToggleGroup
+                value={wall.kind ? [wall.kind] : []}
+                onValueChange={(v) =>
+                  v[0] &&
+                  dispatch({
+                    type: "set-wall-kind",
+                    id: wall.id,
+                    kind: v[0] as WallKind,
+                  })
+                }
+                aria-label="What the wall is built as"
+                className="flex-wrap"
+              >
+                {WALL_KINDS.map((k) => (
+                  <ToggleGroupItem key={k} value={k} size="sm">
+                    {WALL_KIND_LABEL[k]}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </div>
+          ) : (
+            wall.kind && (
+              <Row label="Type">
+                {WALL_KIND_LABEL[wall.kind]}
+                {canHack(wall) && wall.origin === "imported"
+                  ? " (can be hacked)"
+                  : ""}
+              </Row>
+            )
+          )}
           <Row label="Length (middle)">
             {scale
               ? formatMetres(toMetres(scale, wallLength(doc, wall)))

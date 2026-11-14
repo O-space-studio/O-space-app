@@ -12,12 +12,7 @@ import {
 } from "./analysis";
 import { visibilityField } from "./isovist";
 import { slideWall } from "./ops";
-import {
-  describeRooms,
-  guessTypes,
-  type PresetId,
-  type RoomTag,
-} from "./roomTypes";
+import { describeRooms, guessTypes, type RoomTag } from "./roomTypes";
 import { emptyDoc, type Doc, type EditorOpening } from "./types";
 
 /**
@@ -99,14 +94,10 @@ function flat(partition?: { door: boolean }): Doc {
 }
 
 /** Everything the Analyse step works out for a plan, without airflow. */
-function analyse(
-  doc: Doc,
-  tags: RoomTag[] = [],
-  preset: PresetId = "balanced",
-) {
+function analyse(doc: Doc, tags: RoomTag[] = []) {
   const g = gridFor(doc)!;
   const r = rooms(g);
-  const infos = describeRooms(g, doc, r, tags, preset);
+  const infos = describeRooms(g, doc, r, tags);
   const seen = exposureField(g, publicPoints(g, doc, r, infos));
   const scores = roomScores(g, r, visibilityField(g), null, infos, seen);
   return { g, r, infos, scores, score: layoutScore(scores) };
@@ -163,17 +154,14 @@ assert.ok(
   `watched: open ${score(flat(), watched)} vs blocked ${score(flat({ door: false }), watched)}`,
 );
 
-// Presets nudge the default visibility of rooms the user hasn't set, but
-// never one they have.
-const visibilityOf = (tags: RoomTag[], preset: PresetId) => {
-  const a = analyse(flat({ door: false }), tags, preset);
+// A room the user hasn't set takes its type's privacy; one they have keeps theirs.
+const visibilityOf = (tags: RoomTag[]) => {
+  const a = analyse(flat({ door: false }), tags);
   return a.infos[a.r.id[a.g.at(0, 1)]].visibility;
 };
-assert.equal(visibilityOf([], "balanced"), "private");
-assert.equal(visibilityOf([], "private"), "hidden");
-assert.equal(visibilityOf([], "open"), "either");
+assert.equal(visibilityOf([]), "private");
 const set: RoomTag[] = [{ ...SOUTH, type: "bedroom", visibility: "open" }];
-assert.equal(visibilityOf(set, "private"), "open");
+assert.equal(visibilityOf(set), "open");
 
 // A tag is a point, so it stays with its room when the partition slides.
 const slid = slideWall(flat({ door: false }), "edit", "w9", 300);

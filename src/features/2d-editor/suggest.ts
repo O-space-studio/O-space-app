@@ -1,29 +1,26 @@
 import { gridFor, type AirField, type Grid, type Wind } from "./airflow";
 import {
   dividerCells,
-  doorZones,
+  doorsShut,
   exposureField,
   layoutScore,
   publicPoints,
-  reachableRooms,
   roomScores,
   rooms,
-  walkway,
   windowRooms,
   type RoomScore,
   type Rooms,
 } from "./analysis";
 import { AirSim } from "./fluid";
+import { AXIS_EPS, EPS, dist, fromMetres, nodeMap, type Vec } from "./geometry";
+import { GOALS, type GoalId, type GoalPreset } from "./goalPresets";
 import {
-  AXIS_EPS,
-  EPS,
-  dist,
-  fromMetres,
-  nodeMap,
-  solidSpans,
-  type Vec,
-} from "./geometry";
-import { GOALS, type GoalId, type GoalPreset, type Move } from "./goalPresets";
+  MAX_SHARE,
+  checkLayout,
+  isLocked,
+  ruleContext,
+  type Proposal,
+} from "./homeRules";
 import { visibilityField, type VisField } from "./isovist";
 import {
   addOpening,
@@ -37,12 +34,11 @@ import {
   anchors,
   describeRooms,
   frontDoorCells,
-  roomBoxes,
-  type Priorities,
   type RoomDivider,
   type RoomInfo,
   type RoomTag,
 } from "./roomTypes";
+import { roomGoals, type RoomGoal } from "./roomGoals";
 import type { Doc } from "./types";
 import { fromFloor, toFloor } from "./walls3d";
 
@@ -70,7 +66,6 @@ export interface SuggestRequest {
   target: Vec | null;
   tags: RoomTag[];
   dividers: RoomDivider[];
-  priorities: Priorities;
   /** Thickness for new walls, drawing units. */
   thickness: number;
   /** The current plan's settled air, when the page already has it; saves simulating it again. */
@@ -83,9 +78,15 @@ export type Style = "door" | "screen" | "mark" | "change";
 export interface Variant {
   style: Style;
   doc: Doc;
-  /** Change in the goal's score, and in its sight and air parts. */
+  /**
+   * How much better than the plan as it is: how many fewer room goals are
+   * missed, plus the change in the goal's finer score to break ties. And the sight and air
+   * parts of that finer score.
+   */
   delta: number;
   parts: { sight: number; air: number };
+  /** Room goals it meets that the plan doesn't, and ones it stops meeting. */
+  goals: { gained: string[]; lost: string[] };
   why: string;
   /** New user walls, and user walls taken away, for the preview. */
   newWallIds: string[];
@@ -147,31 +148,15 @@ const DOOR_M = 0.9;
 /** A door's centre sits this far from the end of its wall, leaving a short return, m. */
 const DOOR_END_M = 0.75;
 const SLIDES_M = [-0.9, -0.6, -0.3, 0.3, 0.6, 0.9];
-/** A new room takes at most this share of the room it comes from. */
-const MAX_SHARE = 0.6;
-/** And at most this share of it may be walkway. */
-const MAX_WALKWAY = 0.1;
-/** Never squeeze any room narrower than this, unless it already was. */
-const MIN_PASSAGE_M = 1.2;
-
-interface Candidate {
-  doc: Doc;
-  kind: Move;
+interface Candidate extends Omit<Proposal, "builds"> {
   style: Style;
   /** Candidates making the same room in different styles share a zone. */
   zone: string;
   title: string;
-  /** The room it works on in the current plan; -1 for the whole plan. */
-  room: number;
   roomName: string;
-  tag: RoomTag | null;
   /** Room boundaries to add with it: an open screen's gap, or a marked room's edges. */
   dividers: RoomDivider[];
   replacesDivider: string | null;
-  /** Set when checked: the new room's cells. */
-  roomCells?: Uint8Array;
-  roomArea?: number;
-  roomLit?: boolean;
 }
 
 interface Evaluated {
@@ -182,21 +167,13 @@ interface Evaluated {
   air: AirField | null;
   /** Index of the goal's new room, or -1. */
   newRoom: number;
+  goals: RoomGoal[];
 }
 
 const total = (doc: Doc) => {
   const c = countPanels(doc);
   return c ? Object.values(c.panels).reduce((a, b) => a + b, 0) : 0;
 };
-
-/** The goal's weights, averaged with what the user asked for overall. */
-function blend(goal: GoalPreset, p: Priorities) {
-  return {
-    visibility: (goal.weights.visibility + p.visibility) / 2,
-    breeze: (goal.weights.breeze + p.breeze) / 2,
-    cool: (goal.weights.cool + p.cool) / 2,
-  };
-}
 
 export function* suggest(
   req: SuggestRequest,
@@ -207,7 +184,7 @@ export function* suggest(
   const g0 = gridFor(doc);
   if (!scale || !g0) return { ideas: [], message: "Set the scale first." };
   const m = (metres: number) => fromMetres(scale, metres);
-  const weights = blend(goal, req.priorities);
+  const { weights } = goal;
 
   // The current plan is judged many times; its views are worked out once.
   const views = new Map<Doc, VisField>();
@@ -221,31 +198,45 @@ export function* suggest(
     const g = gridFor(d);
     if (!g) return null;
     const r = rooms(g, dividerCells(g, d, dividers));
-    const infos = describeRooms(g, d, r, tags, req.priorities.preset);
+    const infos = describeRooms(g, d, r, tags);
     if (goal.id === "open") {
       for (const i of infos) {
         if (i.type !== "living") i.visibility = goal.newRoomVisibility;
       }
     }
-    const seen = exposureField(g, publicPoints(g, d, r, infos));
+    const points = publicPoints(g, d, r, infos);
+    const seen = exposureField(g, points);
+    const shut = doorsShut(g, d);
+    const seenShut = shut === g ? null : exposureField(shut, points);
     let vis = views.get(d);
     if (!vis) {
       vis = visibilityField(g, SEARCH_RAYS, SEARCH_STRIDE);
       views.set(d, vis);
     }
-    const scores = roomScores(g, r, vis, air, infos, seen);
     let newRoom = -1;
     if (newTag) {
       const p = toFloor(d, newTag);
       const k = p ? g.at(p.x, p.y) : -1;
       newRoom = k >= 0 ? r.id[k] : -1;
     }
-    return { g, r, infos, scores, air, newRoom };
+    const scores = roomScores(g, r, vis, air, infos, seen, {
+      doc: d,
+      seenShut,
+    });
+    return {
+      g,
+      r,
+      infos,
+      scores,
+      air,
+      newRoom,
+      goals: roomGoals(scores, infos),
+    };
   };
 
-  /** The goal's score: the layout score for its weights, plus its own rules. */
+  /** The goal's finer score: the layout score for its weights, plus its own rules. */
   const scoreOf = (e: Evaluated, baseAch: number | null) => {
-    let s = layoutScore(e.scores, { ...weights });
+    let s = layoutScore(e.scores, weights);
     const room = e.newRoom >= 0 ? e.scores[e.newRoom] : null;
     if (room && room.stillShare !== null) {
       s -= 0.15 * goal.weights.stillPenalty * room.stillShare;
@@ -272,19 +263,19 @@ export function* suggest(
       breeze: weights.breeze,
       cool: weights.cool,
     });
+  /**
+   * How good a layout is: fewer room goals missed first, then the finer
+   * score to break ties. Counted by goals missed rather than met, so a new
+   * room isn't a gain just for having goals, and merging two rooms isn't a
+   * loss for the goals the room it takes away had met.
+   */
+  const value = (e: Evaluated, baseAch: number | null) =>
+    -e.goals.filter((x) => x.met === false).length + scoreOf(e, baseAch);
   const simulate = (d: Doc, from?: AirField) => {
     const sim = new AirSim(d, req.wind);
     if (from) sim.warmFrom(from);
     return sim.settle(from ? AIR_STEPS : BASE_AIR_STEPS);
   };
-  /**
-   * The plan as it is, judged as if it already had to hold the goal's room
-   * where the idea puts it: a nursery wished for in an open living room is
-   * fully seen today. Comparing against this is what lets a new room score
-   * as an improvement.
-   */
-  const baseWith = (tag: RoomTag | null, air: AirField | null) =>
-    evaluate(doc, tag ? [tag, ...req.tags] : req.tags, req.dividers, air, tag)!;
 
   // ------------------------------------------------------ rooms to work on
   const base0 = evaluate(doc, req.tags, req.dividers, null, null)!;
@@ -306,15 +297,12 @@ export function* suggest(
       }
       targets = [room];
     } else {
-      const allowed =
+      const fits = (s: RoomScore) =>
         goal.id === "screen"
-          ? ["living", "kitchen", "other"]
-          : ["living", "bedroom", "study", "other"];
+          ? ["living", "kitchen", "other"].includes(s.type)
+          : !isLocked(s.type);
       targets = base0.scores
-        .filter(
-          (s) =>
-            allowed.includes(s.type) && s.areaM2 >= 2 * goal.minNewRoomArea,
-        )
+        .filter((s) => fits(s) && s.areaM2 >= 2 * goal.minNewRoomArea)
         .map((s) => s.room);
       if (!targets.length) {
         return {
@@ -326,27 +314,8 @@ export function* suggest(
   }
 
   // What the rules compare against.
-  const baseCut = dividerCells(g0, doc, req.dividers);
-  const reach0 = reachableRooms(g0, doc, base0.r);
-  const ctx: Context = {
-    goal,
-    g0,
-    r0: base0.r,
-    narrowest: Math.min(
-      ...roomBoxes(g0, base0.r).map((b) => b.shortM),
-      Infinity,
-    ),
-    unreachable: base0.r.areaM2.reduce(
-      (sum, a, i) => sum + (reach0[i] ? 0 : a),
-      0,
-    ),
-    lit: windowRooms(g0, doc, base0.r),
-    walk: walkway(g0, base0.r, baseCut),
-    zones: zoneMask(g0, doorZones(g0, doc)),
-    baseWalls: new Set(doc.walls.map((w) => w.id)),
-    baseOpenings: new Set(doc.openings.map((o) => o.id)),
-    m,
-  };
+  const ctx = ruleContext(doc, g0, base0.r, req.dividers, goal, m);
+  const value0 = value(base0, null);
   const stepM = targets.length > 1 ? 0.45 : SPLIT_STEP_M;
   yield 0.05;
 
@@ -451,20 +420,28 @@ export function* suggest(
   // Each zone is one room in up to five styles. Rank zones by their first
   // style that passes the rules, then score every style of the best few.
   type Scored = { c: Candidate; e: Evaluated; s: number };
+  /** Why candidates failed the rules, and how often. */
+  const reasons = new Map<string, number>();
   const judge = (c: Candidate): Scored | null => {
     const dividers = [...req.dividers, ...c.dividers];
     const g = gridFor(c.doc);
-    if (!g || !valid(c, g, rooms(g, dividerCells(g, c.doc, dividers)), ctx)) {
+    if (!g) return null;
+    const r = rooms(g, dividerCells(g, c.doc, dividers));
+    const proposal: Proposal = { ...c, builds: c.style !== "mark" };
+    const why = checkLayout(proposal, g, r, ctx);
+    if (why) {
+      reasons.set(why, (reasons.get(why) ?? 0) + 1);
       return null;
     }
+    // The rules work out the new room; keep it with the candidate.
+    c.tag = proposal.tag;
+    c.roomCells = proposal.roomCells;
+    c.roomArea = proposal.roomArea;
+    c.roomLit = proposal.roomLit;
     const tags = c.tag ? [c.tag, ...req.tags] : req.tags;
     const e = evaluate(c.doc, tags, dividers, null, c.tag);
     if (!e) return null;
-    return {
-      c,
-      e,
-      s: scoreOf(e, null) - scoreOf(baseWith(c.tag, null), null),
-    };
+    return { c, e, s: value(e, null) - value0 };
   };
   const byZone = new Map<string, Candidate[]>();
   for (const c of candidates) {
@@ -486,12 +463,13 @@ export function* suggest(
     yield 0.05 + 0.45 * (++looked / byZone.size);
   }
   if (!firsts.length) {
+    const common = [...reasons].sort((a, b) => b[1] - a[1])[0]?.[0];
     return {
       ideas: [],
       message:
         goal.id === "privacy"
-          ? "We couldn’t find a wall that keeps every door and walkway clear. Try moving the room boundary."
-          : `Every way of fitting a ${label} would leave a room without daylight, block a walkway or door, or be too small. Try another room.`,
+          ? `We couldn’t find a wall that works here: the best spots ${common ?? "would block a door or walkway"}. Try moving the room boundary.`
+          : `Every way of fitting a ${label} here ${common ?? "breaks a rule"}. Try another room.`,
     };
   }
   firsts.sort((a, b) => b.rep.s - a.rep.s);
@@ -547,6 +525,8 @@ export function* suggest(
   const baseField =
     given && given.nx === g0.nx && given.nz === g0.nz ? given : simulate(doc);
   const baseAch = baseField.ach;
+  // Every style is compared with the plan as it is, with its air.
+  const plan = evaluate(doc, req.tags, req.dividers, baseField, null)!;
   yield 0.7;
   const ideas: Idea[] = [];
   const steps = shownZones.reduce((n, z) => n + z.styles.size, 0);
@@ -564,18 +544,19 @@ export function* suggest(
       // Marking a room builds nothing, so its air is the plan's own.
       const air = style === "mark" ? baseField : simulate(c.doc, baseField);
       const e = evaluate(c.doc, tags, dividers, air, c.tag)!;
-      const baseAir = baseWith(c.tag, baseField);
       const parts = {
-        sight: sight(e) - sight(baseAir),
-        air: airPart(e) - airPart(baseAir),
+        sight: sight(e) - sight(plan),
+        air: airPart(e) - airPart(plan),
       };
+      const goals = flipped(plan.goals, e.goals);
       const before = new Set(doc.walls.map((w) => w.id));
       const after = new Set(c.doc.walls.map((w) => w.id));
       variants.push({
         style,
         doc: c.doc,
-        delta: scoreOf(e, baseAch) - scoreOf(baseAir, baseAch),
+        delta: value(e, baseAch) - value(plan, baseAch),
         parts,
+        goals,
         why: explain(goal, c, parts),
         newWallIds: c.doc.walls
           .filter((w) => w.origin === "user" && !before.has(w.id))
@@ -650,12 +631,6 @@ function overlap(a: Uint8Array, b: Uint8Array) {
   return count ? both / count : 0;
 }
 
-function zoneMask(g: Grid, zones: Map<string, Set<number>>) {
-  const mask = new Uint8Array(g.n);
-  for (const cells of zones.values()) for (const k of cells) mask[k] = 1;
-  return mask;
-}
-
 /** Whether a wall runs along the room: a cell just off either face is in it. */
 function touches(doc: Doc, g: Grid, r: Rooms, room: number, wallId: string) {
   const wall = doc.walls.find((w) => w.id === wallId);
@@ -677,29 +652,6 @@ function touches(doc: Doc, g: Grid, r: Rooms, room: number, wallId: string) {
     }
   }
   return false;
-}
-
-/** The cells under a wall's solid parts (not its doors and windows). */
-function wallCells(g: Grid, doc: Doc, wallId: string) {
-  const wall = doc.walls.find((w) => w.id === wallId);
-  const nodes = nodeMap(doc);
-  const a = wall && nodes.get(wall.from);
-  const b = wall && nodes.get(wall.to);
-  const cells = new Set<number>();
-  if (!wall || !a || !b || !doc.scale) return cells;
-  const len = dist(a, b);
-  const step = g.cell / 2 / doc.scale.metresPerUnit;
-  for (const [s0, s1] of solidSpans(doc, wall, len)) {
-    for (let t = s0; t <= s1; t += step) {
-      const p = toFloor(doc, {
-        x: a.x + ((b.x - a.x) * t) / len,
-        y: a.y + ((b.y - a.y) * t) / len,
-      });
-      const k = p ? g.at(p.x, p.y) : -1;
-      if (k >= 0) cells.add(k);
-    }
-  }
-  return cells;
 }
 
 /** The wall running between two points, if there is one. */
@@ -1009,11 +961,10 @@ function* closes(
     if (room < 0 || r.areaM2[room] < goal.minNewRoomArea) return false;
     if (goal.id === "privacy") return true;
     if (entrance.has(room)) return false;
+    const type = scores[room].type;
     return goal.id === "screen"
-      ? ["kitchen", "other"].includes(scores[room].type)
-      : !["living", "kitchen", "bathroom", "storage", "corridor"].includes(
-          scores[room].type,
-        );
+      ? ["kitchen", "other"].includes(type)
+      : type !== "living" && !isLocked(type);
   };
   const centres = anchors(g, r);
   const roomAt = (p: Vec) => {
@@ -1043,6 +994,7 @@ function* closes(
               y: at.y,
               type: goal.newRoomType,
               visibility: goal.newRoomVisibility,
+              name: goal.newRoomLabel,
             };
       const title =
         goal.id === "privacy"
@@ -1086,7 +1038,6 @@ function* splits(
   m: (metres: number) => number,
   stepM: number,
 ): Generator<Candidate> {
-  const { thickness } = req;
   let i0 = g.nx;
   let i1 = -1;
   let j0 = g.nz;
@@ -1158,25 +1109,6 @@ function* splits(
         { pos: number; id: string | null } | null,
       ];
       if (!lo2 || !hi2) continue;
-      // Not into a door or window on either wall.
-      const crossesOpening = [lo2, hi2].some(({ id }) => {
-        if (id === null) return false;
-        const host = walls.find((x) => x.w.id === id)!;
-        const start = vertical
-          ? Math.min(host.a.x, host.b.x)
-          : Math.min(host.a.y, host.b.y);
-        const fromIsStart = vertical
-          ? host.a.x <= host.b.x
-          : host.a.y <= host.b.y;
-        const len = dist(host.a, host.b);
-        const along = (vertical ? at.x : at.y) - start;
-        return doc.openings.some((o) => {
-          if (o.wallId !== id) return false;
-          const s = fromIsStart ? o.offset : len - o.offset - o.width;
-          return along > s - thickness && along < s + o.width + thickness;
-        });
-      });
-      if (crossesOpening) continue;
       const point = (pos: number): Vec =>
         vertical ? { x: at.x, y: pos } : { x: pos, y: at.y };
       yield* styles(
@@ -1197,132 +1129,6 @@ function* splits(
       );
     }
   }
-}
-
-interface Context {
-  goal: GoalPreset;
-  g0: Grid;
-  r0: Rooms;
-  narrowest: number;
-  unreachable: number;
-  /** Which of the current plan's rooms have a window. */
-  lit: boolean[];
-  /** Walkways and door swing zones in the current plan. */
-  walk: Uint8Array;
-  zones: Uint8Array;
-  baseWalls: Set<string>;
-  baseOpenings: Set<string>;
-  m: (metres: number) => number;
-}
-
-/**
- * Whether a candidate keeps the home working and the goal's rules:
- * - every room that could be walked to from the front door still can be,
- *   along a path wide enough to walk, and no room is squeezed narrow
- * - new walls keep out of walkways and the space doors need to open, and a
- *   new door has room to open
- * - no room that had a window loses it; a nursery or guest room gets one
- * - a new room comes out of its room in one piece, big and wide enough,
- *   away from the front door, no more than 60 % of the room, and mostly
- *   not walkway
- * It sets the new room's tag and floor on the candidate.
- */
-function valid(c: Candidate, g: Grid, r: Rooms, ctx: Context) {
-  const { goal, g0, r0 } = ctx;
-  if (g.nx !== g0.nx || g.nz !== g0.nz) return false;
-  const builds = c.style !== "mark";
-
-  if (builds) {
-    const reach = reachableRooms(g, c.doc, r);
-    const unreachable = r.areaM2.reduce(
-      (sum, a, i) => sum + (reach[i] ? 0 : a),
-      0,
-    );
-    if (unreachable > ctx.unreachable + 0.5) return false;
-    const floor = Math.min(MIN_PASSAGE_M, ctx.narrowest);
-    if (roomBoxes(g, r).some((b) => b.shortM < floor - 0.05)) return false;
-    for (const w of c.doc.walls) {
-      if (w.origin !== "user" || ctx.baseWalls.has(w.id)) continue;
-      for (const k of wallCells(g, c.doc, w.id)) {
-        if (ctx.walk[k] || ctx.zones[k]) return false;
-      }
-    }
-    const newDoors = c.doc.openings.filter(
-      (o) => o.type === "door" && !ctx.baseOpenings.has(o.id),
-    );
-    if (newDoors.length) {
-      const zones = doorZones(g, c.doc);
-      for (const o of newDoors) {
-        for (const k of zones.get(o.id) ?? []) if (g.solid[k]) return false;
-      }
-    }
-  }
-
-  // The new room.
-  let pick = -1;
-  if (c.kind === "split") {
-    const cellM2 = g.cell * g.cell;
-    const share = new Map<number, number>();
-    for (let k = 0; k < g0.n; k++) {
-      if (r0.id[k] !== c.room) continue;
-      const id = r.id[k];
-      if (id >= 0) share.set(id, (share.get(id) ?? 0) + cellM2);
-    }
-    const parts = [...share].filter(([, a]) => a >= 0.5).map(([id]) => id);
-    if (parts.length !== 2) return false;
-    if (parts.some((id) => r.areaM2[id] < goal.minNewRoomArea)) return false;
-    const entrance = new Set(frontDoorCells(g, c.doc, r).map((k) => r.id[k]));
-    const away = parts.filter((id) => !entrance.has(id));
-    pick = (away.length ? away : parts).sort(
-      (a, b) => r.areaM2[a] - r.areaM2[b],
-    )[0];
-    if (r.areaM2[pick] > MAX_SHARE * r0.areaM2[c.room]) return false;
-    const at = anchors(g, r)[pick];
-    const p = fromFloor(c.doc, { x: at.x, y: at.z });
-    if (!p) return false;
-    c.tag = {
-      x: p.x,
-      y: p.y,
-      type: goal.newRoomType,
-      visibility: goal.newRoomVisibility,
-    };
-  } else if (c.kind === "close" && c.tag) {
-    const p = toFloor(c.doc, c.tag);
-    const k = p ? g.at(p.x, p.y) : -1;
-    pick = k >= 0 ? r.id[k] : -1;
-    if (pick < 0) return false;
-  }
-
-  if (pick >= 0) {
-    const boxes = roomBoxes(g, r);
-    if (boxes[pick].shortM < goal.minShortM) return false;
-    let cells = 0;
-    let walkway = 0;
-    const mine = new Uint8Array(g.n);
-    for (let k = 0; k < g.n; k++) {
-      if (r.id[k] !== pick) continue;
-      mine[k] = 1;
-      cells++;
-      if (ctx.walk[k]) walkway++;
-    }
-    if (c.kind === "split" && walkway > MAX_WALKWAY * cells) return false;
-    c.roomCells = mine;
-    c.roomArea = r.areaM2[pick];
-  }
-
-  // Daylight: rooms that had a window keep one; the new room needs one if
-  // the goal says so.
-  const lit = windowRooms(g, c.doc, r);
-  if (goal.needsWindow && pick >= 0 && !lit[pick]) return false;
-  if (pick >= 0) c.roomLit = lit[pick];
-  const centres = anchors(g, r);
-  for (let i = 0; i < r.count; i++) {
-    if (i === pick || r.areaM2[i] < 3 || lit[i]) continue;
-    const k = g0.at(centres[i].x, centres[i].z);
-    const was = k >= 0 ? r0.id[k] : -1;
-    if (was >= 0 && ctx.lit[was]) return false;
-  }
-  return true;
 }
 
 /** One plain sentence on what a style gives, and what it costs. */
@@ -1369,4 +1175,16 @@ function explain(
           return `A wider window brings in more light and view, ${air}.`;
       }
   }
+}
+
+/** Labels of the room goals met after a change and not before, and the other way round. */
+function flipped(before: RoomGoal[], after: RoomGoal[]) {
+  const met = (gs: RoomGoal[]) =>
+    new Set(gs.filter((g) => g.met).map((g) => g.label));
+  const was = met(before);
+  const now = met(after);
+  return {
+    gained: [...now].filter((l) => !was.has(l)),
+    lost: [...was].filter((l) => !now.has(l)),
+  };
 }

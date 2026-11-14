@@ -1,5 +1,7 @@
 "use client";
 
+import { Check, CircleDashed, X } from "lucide-react";
+import { Button } from "@/lib/ui/button";
 import {
   Popover,
   PopoverContent,
@@ -8,76 +10,111 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/lib/ui/popover";
-import { Progress, ProgressLabel, ProgressValue } from "@/lib/ui/progress";
-import { PRESETS, type PresetId } from "../../roomTypes";
+import { cn } from "@/lib/utils";
+import type { Fix } from "../../fixes";
+import { goalsMet, type RoomGoal } from "../../roomGoals";
+import type { RoomInfo } from "../../roomTypes";
 
-export const band = (score: number) =>
-  score >= 0.75 ? "Great fit" : score >= 0.55 ? "Good fit" : "Could be better";
-
-const PARTS = [
-  { key: "privacy", label: "Privacy & openness", missing: "" },
-  { key: "air", label: "Fresh air", missing: "Working out the airflow…" },
-  {
-    key: "cool",
-    label: "Staying cool",
-    missing: "Add an aircon in 3D to see this",
-  },
-] as const;
+/** A goal met, not met, or still being worked out. */
+export function GoalMark({ met }: { met: boolean | null }) {
+  return met === null ? (
+    <CircleDashed className="size-3.5 shrink-0 text-muted-foreground" />
+  ) : met ? (
+    <Check className="size-3.5 shrink-0 text-emerald-600" />
+  ) : (
+    <X className="size-3.5 shrink-0 text-amber-600" />
+  );
+}
 
 /**
- * The home's fit score, floating on the plan. Clicking it shows what it's
- * made of; what to do about it is in the Improve tab.
+ * How many room goals the home meets, floating on the plan. Clicking it
+ * lists every goal by room, with a button for the ones that can be fixed.
  */
 export function FitPill({
-  score,
-  parts,
-  preset,
+  goals,
+  infos,
+  fixes,
+  onFix,
 }: {
-  score: number | null;
-  parts: { privacy: number | null; air: number | null; cool: number | null };
-  preset: PresetId;
+  goals: RoomGoal[] | null;
+  infos: RoomInfo[];
+  fixes: Fix[];
+  onFix: (fix: Fix) => void;
 }) {
+  const count = goals && goalsMet(goals);
+  const fixFor = new Map(fixes.map((f) => [f.id, f]));
   return (
     <Popover>
       <PopoverTrigger
-        className="flex items-baseline gap-2 rounded-full bg-background/95 px-3.5 py-1.5 text-sm shadow-sm ring-1 ring-foreground/10 backdrop-blur hover:bg-background"
-        aria-label="How well your home fits you"
+        className="flex items-baseline gap-1.5 rounded-full bg-background/95 px-3.5 py-1.5 text-sm shadow-sm ring-1 ring-foreground/10 backdrop-blur hover:bg-background"
+        aria-label="Room goals your home meets"
       >
-        <span className="text-muted-foreground">Home fit</span>
-        {score == null ? (
-          <span className="text-muted-foreground">…</span>
+        {!count || !count.total ? (
+          <span className="text-muted-foreground">Checking your rooms…</span>
         ) : (
           <>
             <span className="text-base font-semibold tabular-nums">
-              {Math.round(score * 100)}
+              {count.met} of {count.total}
             </span>
-            <span className="text-muted-foreground">/ 100 · {band(score)}</span>
+            <span className="text-muted-foreground">room goals met</span>
           </>
         )}
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80">
+      <PopoverContent
+        align="start"
+        className="max-h-[70vh] w-96 overflow-y-auto"
+      >
         <PopoverHeader>
-          <PopoverTitle>How well your home fits you</PopoverTitle>
+          <PopoverTitle>What each room needs</PopoverTitle>
           <PopoverDescription>
-            For &ldquo;{PRESETS[preset].label}&rdquo;. See the Improve tab for
-            what to change, and Preferences for what matters to you.
+            Change what a room needs, or how private it should be, in the Rooms
+            tab.
+            {count?.pending ? " Fresh air is still being worked out." : ""}
           </PopoverDescription>
         </PopoverHeader>
         <div className="flex flex-col gap-3">
-          {PARTS.map((p) => {
-            const value = parts[p.key];
-            return value == null ? (
-              <div key={p.key} className="flex flex-col gap-0.5 text-sm">
-                <span className="font-medium">{p.label}</span>
-                <span className="text-xs text-muted-foreground">
-                  {p.missing}
-                </span>
-              </div>
-            ) : (
-              <Progress key={p.key} value={Math.round(value * 100)}>
-                <ProgressLabel>{p.label}</ProgressLabel>
-                <ProgressValue className="ml-auto" />
-              </Progress>
+          {infos.map((info) => {
+            const mine = goals?.filter((g) => g.room === info.room) ?? [];
+            if (!mine.length) return null;
+            return (
+              <section key={info.room} className="flex flex-col gap-1">
+                <h4 className="text-sm font-medium">{info.name}</h4>
+                <ul className="flex flex-col gap-1">
+                  {mine.map((g) => {
+                    const fix =
+                      g.met === false
+                        ? fixFor.get(`${g.kind}-${g.room}`)
+                        : undefined;
+                    return (
+                      <li key={g.kind} className="flex items-start gap-2">
+                        <span className="mt-0.5">
+                          <GoalMark met={g.met} />
+                        </span>
+                        <span className="flex flex-col">
+                          <span
+                            className={cn(g.met === false && "font-medium")}
+                          >
+                            {g.label}
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            {g.detail}
+                          </span>
+                        </span>
+                        {fix?.action && (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            className="ml-auto shrink-0"
+                            onClick={() => onFix(fix)}
+                          >
+                            {fix.actionLabel}
+                          </Button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
             );
           })}
         </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
@@ -86,13 +86,32 @@ export function IdeaCard({
           <Badge variant="secondary">
             {idea.room.hasWindow ? "Has a window" : "No window"}
           </Badge>
-          <Badge variant="secondary">
-            {variant.parts.air >= -0.01
-              ? "Breeze kept"
-              : "A little less breeze"}
-          </Badge>
           <Badge variant="secondary">{panels(variant.panelsDelta)}</Badge>
         </div>
+      )}
+      {(variant.goals.gained.length > 0 || variant.goals.lost.length > 0) && (
+        <ul className="flex flex-wrap gap-1.5" aria-label="Room goals">
+          {variant.goals.gained.map((g) => (
+            <li key={`+${g}`}>
+              <Badge
+                variant="outline"
+                className="border-emerald-600/40 text-emerald-800 dark:text-emerald-300"
+              >
+                <Check /> {g}
+              </Badge>
+            </li>
+          ))}
+          {variant.goals.lost.map((g) => (
+            <li key={`-${g}`}>
+              <Badge
+                variant="outline"
+                className="border-amber-600/40 text-amber-800 dark:text-amber-300"
+              >
+                <X /> No longer: {g.charAt(0).toLowerCase() + g.slice(1)}
+              </Badge>
+            </li>
+          ))}
+        </ul>
       )}
       {roomStyles.length > 1 && (
         <ToggleGroup

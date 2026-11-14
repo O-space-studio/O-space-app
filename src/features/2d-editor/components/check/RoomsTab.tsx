@@ -2,8 +2,10 @@
 
 import { Button } from "@/lib/ui/button";
 import { Separator } from "@/lib/ui/separator";
+import { Switch } from "@/lib/ui/switch";
 import { cn } from "@/lib/utils";
 import type { RoomScore } from "../../analysis";
+import { goalsMet, wanted, type RoomGoal } from "../../roomGoals";
 import {
   ROOM_LABEL,
   ROOM_TYPES,
@@ -12,45 +14,24 @@ import {
   type RoomInfo,
   type RoomTag,
 } from "../../roomTypes";
+import { GoalMark } from "./FitPill";
 
-/** How a room compares with how private it should be: close enough, too exposed, or could be more open. */
-export function visibilityStatus(s: RoomScore): "ok" | "more" | "less" | null {
-  if (s.exposure === null || s.target === null) return null;
-  const off = s.exposure - s.target;
-  return Math.abs(off) <= 0.2 ? "ok" : off > 0 ? "less" : "more";
-}
-
-/** The room's privacy in a few words, for the list. */
-function privacyNote(s: RoomScore | undefined, info: RoomInfo) {
-  if (info.type === "living") return { text: "Main living space", tone: "" };
-  if (info.type === "storage") return { text: "Storage", tone: "" };
-  if (info.type === "corridor") return { text: "Walkway", tone: "" };
-  if (!s) return { text: "…", tone: "" };
-  const status = visibilityStatus(s);
-  if (status === "ok") {
-    return { text: "✓ As private as you want", tone: "text-emerald-700" };
-  }
-  if (status === "less") {
-    return {
-      text: `⚠ Visitors can see in (${Math.round((s.exposure ?? 0) * 100)} %)`,
-      tone: "text-amber-700",
-    };
-  }
-  if (status === "more") {
-    return { text: "↑ Could be more open", tone: "text-sky-700" };
-  }
-  return { text: "", tone: "" };
-}
+/** The goals a user can switch on or off for a room. */
+const SWITCHES = [
+  { key: "daylight", label: "Daylight matters here" },
+  { key: "air", label: "Fresh air matters here" },
+] as const;
 
 /**
- * The rooms as people know them: what each is for and whether it's as
- * private as wanted. A room the plan merged with another can be marked off
+ * The rooms as people know them: what each is for, how private it should
+ * be, what else it needs, and which of its goals it meets. A room the plan merged with another can be marked off
  * with a boundary, and the flat's own walls corrected if the plan was read
  * wrong.
  */
 export function RoomsTab({
   infos,
   scores,
+  goals,
   selected,
   onSelect,
   onChange,
@@ -62,11 +43,12 @@ export function RoomsTab({
 }: {
   infos: RoomInfo[];
   scores: RoomScore[] | null;
+  goals: RoomGoal[] | null;
   selected: number | null;
   onSelect: (room: number | null) => void;
   onChange: (
     room: number,
-    change: Partial<Pick<RoomTag, "type" | "visibility">>,
+    change: Partial<Pick<RoomTag, "type" | "visibility" | "wants">>,
   ) => void;
   dividers: number;
   drawing: boolean;
@@ -77,14 +59,16 @@ export function RoomsTab({
   return (
     <div className="flex flex-col gap-3 text-sm">
       <p className="text-muted-foreground">
-        Click a room to say what it&rsquo;s for and how private it should be.
-        Grey stripes on the plan are walkways we keep clear.
+        Click a room to say what it&rsquo;s for and what it needs. Grey stripes
+        on the plan are walkways we keep clear.
       </p>
       <ul className="flex flex-col">
         {infos.map((info) => {
           const s = scores?.[info.room];
-          const note = privacyNote(s, info);
+          const mine = goals?.filter((g) => g.room === info.room) ?? [];
+          const count = goalsMet(mine);
           const open = selected === info.room;
+          const wants = wanted(info);
           return (
             <li key={info.room} className="flex flex-col">
               <button
@@ -100,8 +84,21 @@ export function RoomsTab({
                 <span className="text-xs text-muted-foreground tabular-nums">
                   {s ? `${s.areaM2.toFixed(1)} m²` : ""}
                 </span>
-                <span className={cn("ml-auto text-xs", note.tone)}>
-                  {note.text}
+                <span
+                  className={cn(
+                    "ml-auto text-xs tabular-nums",
+                    count.total
+                      ? count.met === count.total
+                        ? "text-emerald-700"
+                        : "text-amber-700"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  {count.total
+                    ? `${count.met} / ${count.total} goals met`
+                    : info.type === "corridor"
+                      ? "Walkway"
+                      : ""}
                 </span>
               </button>
               {open && (
@@ -147,9 +144,43 @@ export function RoomsTab({
                       </div>
                       <p className="text-xs text-muted-foreground">
                         Pick &ldquo;Open to the living room&rdquo; to keep an
-                        eye on kids.
+                        eye on kids. A door you can shut counts as private.
                       </p>
                     </>
+                  )}
+                  {SWITCHES.map((sw) => (
+                    <label
+                      key={sw.key}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span>{sw.label}</span>
+                      <Switch
+                        size="sm"
+                        checked={wants[sw.key]}
+                        onCheckedChange={(on) =>
+                          onChange(info.room, {
+                            wants: { ...info.wants, [sw.key]: on },
+                          })
+                        }
+                      />
+                    </label>
+                  ))}
+                  {mine.length > 0 && (
+                    <ul className="flex flex-col gap-1 border-t pt-2">
+                      {mine.map((g) => (
+                        <li key={g.kind} className="flex items-start gap-2">
+                          <span className="mt-0.5">
+                            <GoalMark met={g.met} />
+                          </span>
+                          <span className="flex flex-col">
+                            <span>{g.label}</span>
+                            <span className="text-xs text-muted-foreground">
+                              {g.detail}
+                            </span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </div>
               )}

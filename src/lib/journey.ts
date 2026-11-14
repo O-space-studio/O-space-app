@@ -27,18 +27,6 @@ const Journey = z.object({
       liked: z.array(z.string()).catch([]),
     })
     .catch({ screen: 0, reached: 0, floor: null, sofa: null, liked: [] }),
-  /**
-   * What the user wants from the home overall, set in the Analyse step: a
-   * preset, and how much sight, breeze and cool each count (0–1).
-   */
-  priorities: z
-    .object({
-      preset: z.enum(["open", "balanced", "private", "breezy"]),
-      visibility: z.number().min(0).max(1),
-      breeze: z.number().min(0).max(1),
-      cool: z.number().min(0).max(1),
-    })
-    .catch({ preset: "balanced", visibility: 0.6, breeze: 0.5, cool: 0.4 }),
   /** The starting look picked at the end of the quiz. */
   look: z
     .string()

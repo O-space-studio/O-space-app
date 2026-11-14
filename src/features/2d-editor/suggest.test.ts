@@ -10,12 +10,9 @@ import {
   windowRooms,
 } from "./analysis";
 import { wallLength } from "./geometry";
-import {
-  DEFAULT_PRIORITIES,
-  cellCentre,
-  guessTypes,
-  roomBoxes,
-} from "./roomTypes";
+import { landsOnOpening } from "./homeRules";
+import { addWall } from "./ops";
+import { cellCentre, guessTypes, roomBoxes } from "./roomTypes";
 import { fromFloor, toFloor } from "./walls3d";
 import { suggest, suggestAll, type SuggestRequest } from "./suggest";
 import { emptyDoc, type Doc, type EditorOpening } from "./types";
@@ -99,7 +96,6 @@ const request = (
   target,
   tags: [],
   dividers: [],
-  priorities: DEFAULT_PRIORITIES,
   thickness: 100,
 });
 
@@ -164,6 +160,57 @@ assert.ok(
   firstStyles.includes("door") || firstStyles.includes("screen"),
   `${firstStyles}`,
 );
+
+// A door can be shut, so a nursery behind one is private: some idea's
+// wall-with-a-door says so.
+assert.ok(
+  nursery.ideas.some((i) =>
+    i.styles.some(
+      (v) =>
+        v.style === "door" && v.goals.gained.includes("Nursery is private"),
+    ),
+  ),
+  JSON.stringify(nursery.ideas.map((i) => i.styles.map((v) => v.goals))),
+);
+
+// No new wall ends on a door or window. One can't be drawn through a window
+// at all, but one just beside it would cover its frame; one well clear of
+// the front door is fine.
+const mm = (metres: number) => metres * 1000;
+const onWindow = addWall(big, "edit", {
+  from: { x: 2980, y: 0 },
+  to: { x: 2980, y: 2000 },
+  thickness: 100,
+});
+assert.ok(onWindow.ok);
+assert.equal(landsOnOpening(big, onWindow.doc, mm)?.id, "o1");
+const clear = addWall(big, "edit", {
+  from: { x: 1500, y: 0 },
+  to: { x: 1500, y: 2000 },
+  thickness: 100,
+});
+assert.ok(clear.ok);
+assert.equal(landsOnOpening(big, clear.doc, mm), null);
+
+// A room boundary that runs into both windows: the room can only be marked,
+// not walled; and no idea anywhere builds a wall into a window.
+const across = suggestAll({
+  ...request(big, "wfh", null),
+  dividers: [{ id: "d1", a: { x: 3500, y: 0 }, b: { x: 3500, y: 5000 } }],
+});
+const closed = across.ideas.find((i) => i.title.startsWith("Use "));
+assert.ok(closed, across.ideas.map((i) => i.title).join("; "));
+assert.deepEqual(
+  closed.styles.map((v) => v.style),
+  ["mark"],
+);
+for (const res of [nursery, across]) {
+  for (const idea of res.ideas) {
+    for (const v of idea.styles) {
+      assert.equal(landsOnOpening(big, v.doc, mm), null, idea.title);
+    }
+  }
+}
 
 // A guest bedroom needs 7.5 m² each side: a 4 × 3 m flat is too small.
 const small = suggestAll(
