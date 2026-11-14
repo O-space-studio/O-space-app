@@ -46,6 +46,10 @@ export function RoomsCard({
   selected,
   onSelect,
   onChange,
+  dividers,
+  drawing,
+  onSplit,
+  onRemoveDivider,
 }: {
   infos: RoomInfo[];
   scores: RoomScore[] | null;
@@ -55,6 +59,11 @@ export function RoomsCard({
     room: number,
     change: Partial<Pick<RoomTag, "type" | "visibility">>,
   ) => void;
+  /** How many room dividers there are, and whether one is being drawn. */
+  dividers: number;
+  drawing: boolean;
+  onSplit: () => void;
+  onRemoveDivider: (index: number) => void;
 }) {
   const room = selected === null ? null : infos[selected];
   const score = selected === null ? null : scores?.[selected];
@@ -114,6 +123,35 @@ export function RoomsCard({
             })}
           </tbody>
         </table>
+
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              size="sm"
+              variant={drawing ? "secondary" : "outline"}
+              aria-pressed={drawing}
+              onClick={onSplit}
+            >
+              {drawing ? "Cancel split" : "Split a room"}
+            </Button>
+            {Array.from({ length: dividers }, (_, i) => (
+              <Button
+                key={i}
+                size="sm"
+                variant="ghost"
+                aria-label={`Remove divider ${i + 1}`}
+                onClick={() => onRemoveDivider(i)}
+              >
+                Divider {i + 1} ✕
+              </Button>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {drawing
+              ? "Click where the room should split, then click again."
+              : "Two rooms found as one, like a kitchen open to the living room? Split them here. A divider isn’t a wall: sight and air still pass."}
+          </p>
+        </div>
 
         {room && (
           <div className="flex flex-col gap-2 rounded-lg border p-2">

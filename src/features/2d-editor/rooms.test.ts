@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { gridFor } from "./airflow";
 import {
+  dividerCells,
   exposureField,
   layoutScore,
   publicPoints,
@@ -181,6 +182,34 @@ const moved = analyse(slid.doc, watched);
 assert.equal(moved.r.count, 2);
 assert.equal(south(moved).type, "study");
 assert.equal(moved.infos.find((i) => i.type === "study")!.tagged, true);
+
+// A partition with a 1.5 m gap and no door drawn: the plan sees one room,
+// as with a kitchen open to the living room. A divider across the gap
+// splits it for the analysis, without changing what can be seen.
+const gapped: Doc = (() => {
+  const d = flat();
+  return {
+    ...d,
+    nodes: [...d.nodes, { id: "g", x: 2500, y: 2000 }],
+    walls: [
+      ...d.walls,
+      { id: "w9", from: "e", to: "g", thickness: 100, origin: "user" },
+    ],
+  };
+})();
+const gg = gridFor(gapped)!;
+assert.equal(rooms(gg).count, 1, "a gap with no door joins the rooms");
+const cut = dividerCells(gg, gapped, [
+  { id: "d1", a: { x: 2550, y: 2000 }, b: { x: 3950, y: 2000 } },
+]);
+const split = rooms(gg, cut);
+assert.equal(split.count, 2, "the divider splits them");
+for (const a of split.areaM2) assert.ok(a > 5, `each part: ${a} m²`);
+assert.equal(
+  visibilityField(gg).meanAreaM2,
+  visibilityField(gridFor(gapped)!).meanAreaM2,
+  "sight ignores dividers",
+);
 
 console.log("rooms ok", {
   exposure: [south(blocked).exposure, south(withDoor).exposure].map((e) =>

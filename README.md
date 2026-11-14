@@ -258,6 +258,7 @@ An **isovist** is everything that can be seen from one spot on the floor. It is 
 - **Room types.** Each room is a Living room, Bedroom, Study, Kitchen, Bathroom or Other.
   - **Guessed** from the plan: the room with the front door (a door that opens onto the outdoors), or else the largest, is Living. Under 4.5 m² with one door is a Bathroom. 7–16 m² with one door and a window is a Bedroom.
   - **Tagged** by the user in the Analyse step. A tag is a point on the plan with a type and, optionally, a visibility. It applies to whichever room the point falls in, so it survives walls moving and rooms being renumbered. Tags are kept in sessionStorage under `ospace:rooms`.
+- **Room dividers.** Where the plan finds two rooms as one (a kitchen open to the living room through a doorway with no door drawn), the user can draw a divider across the gap in the Rooms card. It splits the room for the analysis only: it isn't a wall, so sight and air still pass, and it never counts as a panel. Dividers are kept with the tags under `ospace:rooms`.
 - **Visibility target.** Each room has a wanted visibility from the front door and living room: Hidden, Private, Either, Open or In full view (0, 25, 50, 75 or 100 % of the room seen). It defaults from the type: a bedroom is Private, a bathroom Hidden, a study Either. The user can set it per room, for example keeping a study In full view so children can be watched from the living room.
 - **Exposure.** The share of a room's open floor with line of sight to a public point: just inside each front door, and the middle of each Living room. Living rooms aren't judged on it.
 - **Presets.** Open & social, Balanced, Private & quiet and Breezy & cool. They set how much visibility, breeze and cool count overall. They also move the default visibility of rooms the user hasn't set by one step (Open & social one step more visible, Private & quiet one step more hidden), but never a room the user has set. Kept in the journey as `priorities`.
@@ -267,13 +268,13 @@ An **isovist** is everything that can be seen from one spot on the floor. It is 
   - **breeze**, **moving air**, and **cool floor** when an aircon is on.
   - The layout suggestions will maximise this score.
 
-| File              | What it does                                                                                       |
-| ----------------- | -------------------------------------------------------------------------------------------------- |
-| `isovist.ts`      | `isovist` (one spot) and `visibilityField` (every cell).                                           |
-| `analysis.ts`     | `CellField` adapters, `rooms`, `roomScores` and `layoutScore`: the shared layer for both analyses. |
-| `roomTypes.ts`    | Room types, visibility levels, `NEEDS`, presets, guessing types, resolving tags to rooms.          |
-| `isovist.test.ts` | Checks: an empty room is seen whole, a partition hides half, a door shows more, score ordering.    |
-| `rooms.test.ts`   | Checks: type guessing, exposure, visibility targets deciding which plan wins, presets, tags.       |
+| File              | What it does                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------ |
+| `isovist.ts`      | `isovist` (one spot) and `visibilityField` (every cell).                                               |
+| `analysis.ts`     | `CellField` adapters, `rooms`, `roomScores` and `layoutScore`: the shared layer for both analyses.     |
+| `roomTypes.ts`    | Room types, visibility levels, `NEEDS`, presets, guessing types, resolving tags to rooms.              |
+| `isovist.test.ts` | Checks: an empty room is seen whole, a partition hides half, a door shows more, score ordering.        |
+| `rooms.test.ts`   | Checks: type guessing, exposure, visibility targets deciding which plan wins, presets, tags, dividers. |
 
 ## Getting started
 

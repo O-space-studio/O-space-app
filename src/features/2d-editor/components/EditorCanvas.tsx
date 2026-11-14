@@ -55,6 +55,7 @@ import {
   DimensionLine,
   FaceDimensions,
   FaceHighlight,
+  DividerLine,
   FieldOverlay,
   IsovistShape,
   RoomLabel,
@@ -100,7 +101,18 @@ export interface AnalysisLayer {
     selected: boolean;
   }[];
   onRoom: (index: number) => void;
+  /** The user's room dividers, in drawing units. */
+  dividers: { a: Vec; b: Vec }[];
+  /** While drawing a divider: where it starts, once the first click is in. */
+  divider: { from: Vec | null } | null;
+  onDividerPoint: (at: Vec) => void;
 }
+
+/** A divider runs straight across or down, like a wall: the cursor's longer axis wins. */
+export const dividerEnd = (from: Vec, to: Vec): Vec =>
+  Math.abs(to.x - from.x) >= Math.abs(to.y - from.y)
+    ? { x: to.x, y: from.y }
+    : { x: from.x, y: to.y };
 
 type Drag =
   | { kind: "pan"; x: number; y: number; view: View }
@@ -324,6 +336,11 @@ export function EditorCanvas({
     if (e.button !== 0) return;
     const world = nav.toWorld(e.clientX, e.clientY);
     onNotice(null);
+
+    if (analysis?.divider) {
+      analysis.onDividerPoint(world);
+      return;
+    }
 
     if (tool === "select") {
       const hit = hitTest(doc, world, view.k, { nodes: true });
@@ -646,7 +663,7 @@ export function EditorCanvas({
   const cursor =
     dragKind === "pan"
       ? "cursor-grabbing"
-      : tool === "select"
+      : tool === "select" && !analysis?.divider
         ? "cursor-default"
         : "cursor-crosshair";
 
@@ -724,6 +741,17 @@ export function EditorCanvas({
             isovist={analysis.isovist}
             eye={analysis.eye}
             k={k}
+          />
+        )}
+        {analysis?.dividers.map((d, i) => (
+          <DividerLine key={i} a={d.a} b={d.b} k={k} />
+        ))}
+        {analysis?.divider?.from && hover && (
+          <DividerLine
+            a={analysis.divider.from}
+            b={dividerEnd(analysis.divider.from, hover)}
+            k={k}
+            ghost
           />
         )}
         {analysis?.rooms.map((r, i) => (

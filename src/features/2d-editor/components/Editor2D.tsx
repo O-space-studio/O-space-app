@@ -25,6 +25,7 @@ import { JourneyNav } from "@/lib/ui/journey-nav";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { AIRCON_C, OUTDOOR_C, gridFor, openness, type Wind } from "../airflow";
 import {
+  dividerCells,
   exposureField,
   fieldFromAir,
   fieldFromSeen,
@@ -34,7 +35,12 @@ import {
   roomScores,
   rooms,
 } from "../analysis";
-import { describeRooms, retag, type RoomTag } from "../roomTypes";
+import {
+  describeRooms,
+  retag,
+  type RoomDivider,
+  type RoomTag,
+} from "../roomTypes";
 import { cn } from "@/lib/utils";
 import { computeFaces } from "../faces";
 import type { Vec } from "../geometry";
@@ -44,8 +50,8 @@ import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
 import {
   loadPlan,
-  loadRoomTags,
-  saveRoomTags,
+  loadRooms,
+  saveRooms,
   savePlan,
   takeArrival,
 } from "../persist";
@@ -64,6 +70,7 @@ import {
 import { fromFloor, toFloor } from "../walls3d";
 import {
   EditorCanvas,
+  dividerEnd,
   type AnalysisLayer,
   type CanvasHandle,
 } from "./EditorCanvas";
@@ -177,7 +184,13 @@ export function Editor2D() {
   const [eye, setEye] = useState<Vec | null>(null);
   const [overlay, setOverlay] = useState<Overlay>("visibility");
   // What the user said about each room, kept as points so it survives edits.
-  const [tags, setTags] = useState<RoomTag[]>(loadRoomTags);
+  const [tags, setTags] = useState<RoomTag[]>(() => loadRooms().tags);
+  // Lines splitting rooms the plan merged, for the analysis only.
+  const [dividers, setDividers] = useState<RoomDivider[]>(
+    () => loadRooms().dividers,
+  );
+  const [splitting, setSplitting] = useState(false);
+  const [dividerFrom, setDividerFrom] = useState<Vec | null>(null);
   const [pickedRoom, setPickedRoom] = useState<number | null>(null);
   const { priorities } = useJourney();
   const canvas = useRef<CanvasHandle>(null);
@@ -237,7 +250,10 @@ export function Editor2D() {
     const at = grid && eye && toFloor(airDoc, eye);
     return grid && at ? isovist(grid, at.x, at.y) : null;
   }, [grid, eye, airDoc]);
-  const roomMap = useMemo(() => (grid ? rooms(grid) : null), [grid]);
+  const roomMap = useMemo(
+    () => (grid ? rooms(grid, dividerCells(grid, airDoc, dividers)) : null),
+    [grid, airDoc, dividers],
+  );
   const infos = useMemo(
     () =>
       grid && roomMap
@@ -296,6 +312,21 @@ export function Editor2D() {
           : [];
       }),
       onRoom: setPickedRoom,
+      dividers,
+      divider: splitting ? { from: dividerFrom } : null,
+      onDividerPoint: (at) => {
+        if (!dividerFrom) {
+          setDividerFrom(at);
+          return;
+        }
+        const end = dividerEnd(dividerFrom, at);
+        if (end.x !== dividerFrom.x || end.y !== dividerFrom.y) {
+          const id = `d${Math.max(0, ...dividers.map((d) => Number(d.id.slice(1)) || 0)) + 1}`;
+          setDividers((ds) => [...ds, { id, a: dividerFrom, b: end }]);
+        }
+        setDividerFrom(null);
+        setSplitting(false);
+      },
     };
   }, [
     inAnalyse,
@@ -310,6 +341,9 @@ export function Editor2D() {
     airDoc,
     scores,
     selectedRoom,
+    dividers,
+    splitting,
+    dividerFrom,
   ]);
 
   /** Change what a room is for or how visible it should be. */
@@ -383,6 +417,9 @@ export function Editor2D() {
   const open = (file: EditorFile) => {
     setChoosing(false);
     setTags([]);
+    setDividers([]);
+    setSplitting(false);
+    setDividerFrom(null);
     setPickedRoom(null);
     dispatch(
       file.kind === "draft"
@@ -435,7 +472,7 @@ export function Editor2D() {
   useEffect(() => {
     if (phase === "edit") savePlan(doc);
   }, [doc, phase]);
-  useEffect(() => saveRoomTags(tags), [tags]);
+  useEffect(() => saveRooms({ tags, dividers }), [tags, dividers]);
 
   // Open the quiz in the nav bar once the plan is ready for it. Skipped until
   // the saved plan has had its chance to load, so it doesn't flicker shut.
@@ -469,6 +506,9 @@ export function Editor2D() {
   const newBlank = () => {
     setChoosing(false);
     setTags([]);
+    setDividers([]);
+    setSplitting(false);
+    setDividerFrom(null);
     setPickedRoom(null);
     dispatch({ type: "new-blank" });
     setView("2d");
@@ -605,6 +645,8 @@ export function Editor2D() {
           setPlacing(null);
         }
       } else if (key === "escape") {
+        setSplitting(false);
+        setDividerFrom(null);
         setNotice(null);
         dispatch({ type: "dismiss-error" });
         if (drawFrom) setDrawFrom(null);
@@ -870,7 +912,9 @@ export function Editor2D() {
                 {in3d
                   ? HINT_3D
                   : inAnalyse
-                    ? HINT_ANALYSE
+                    ? splitting
+                      ? "Click where the room should split, then click again. Esc cancels."
+                      : HINT_ANALYSE
                     : hintFor(tool, !!drawFrom, !!doc.scale)}
               </p>
             )}
@@ -925,6 +969,15 @@ export function Editor2D() {
                   selected={selectedRoom}
                   onSelect={setPickedRoom}
                   onChange={changeRoom}
+                  dividers={dividers.length}
+                  drawing={splitting}
+                  onSplit={() => {
+                    setSplitting((on) => !on);
+                    setDividerFrom(null);
+                  }}
+                  onRemoveDivider={(i) =>
+                    setDividers((ds) => ds.filter((_, n) => n !== i))
+                  }
                 />
                 <PreferencesCard
                   priorities={priorities}

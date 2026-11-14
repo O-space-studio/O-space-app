@@ -8,10 +8,12 @@ import {
   cellCentre,
   frontDoorCells,
   type Priorities,
+  type RoomDivider,
   type RoomInfo,
   type RoomType,
 } from "./roomTypes";
 import type { Doc } from "./types";
+import { toFloor } from "./walls3d";
 
 /**
  * One layer over the plan's analyses, for comparing layouts: any per-cell
@@ -70,12 +72,35 @@ export interface Rooms {
 }
 
 /**
- * The rooms: pieces of open indoor floor, split at doors and windows. Like
- * `opennessOn`, but every piece is labelled, not just the aircon's.
+ * The cells under the user's room dividers: lines that split a room for the
+ * analysis only, where the plan merged two rooms through an opening with no
+ * door drawn. Sight and air still pass; only `rooms` stops at them.
  */
-export function rooms(g: Grid): Rooms {
+export function dividerCells(g: Grid, doc: Doc, dividers: RoomDivider[]) {
+  const cut = new Uint8Array(g.n);
+  for (const d of dividers) {
+    const a = toFloor(doc, d.a);
+    const b = toFloor(doc, d.b);
+    if (!a || !b) continue;
+    const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (g.cell / 2));
+    for (let s = 0; s <= steps; s++) {
+      const t = steps ? s / steps : 0;
+      const k = g.at(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+      if (k >= 0) cut[k] = 1;
+    }
+  }
+  return cut;
+}
+
+/**
+ * The rooms: pieces of open indoor floor, split at doors and windows, and at
+ * the user's dividers (`cut`). Like `opennessOn`, but every piece is
+ * labelled, not just the aircon's.
+ */
+export function rooms(g: Grid, cut: Uint8Array | null = null): Rooms {
   const id = new Int32Array(g.n).fill(-1);
-  const open = (k: number) => seeThrough(g, k) && g.gate[k] < 0;
+  const open = (k: number) =>
+    seeThrough(g, k) && g.gate[k] < 0 && !(cut && cut[k]);
   const cellM2 = g.cell * g.cell;
   const areaM2: number[] = [];
   const queue = new Int32Array(g.n);

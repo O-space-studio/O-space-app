@@ -84,6 +84,16 @@ export interface RoomTag {
   visibility?: Visibility;
 }
 
+/**
+ * A line splitting a room for the analysis only, in drawing units: not a
+ * wall, so sight and air pass, and it never counts as a panel.
+ */
+export interface RoomDivider {
+  id: string;
+  a: Vec;
+  b: Vec;
+}
+
 /** How much each concern counts across the whole home, 0–1, and the preset they came from. */
 export interface Priorities {
   preset: PresetId;
