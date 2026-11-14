@@ -23,9 +23,18 @@ import {
 import { updateJourney } from "@/lib/journey";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { TooltipProvider } from "@/lib/ui/tooltip";
-import { openness, type Wind } from "../airflow";
+import { AIRCON_C, OUTDOOR_C, gridFor, openness, type Wind } from "../airflow";
+import {
+  fieldFromAir,
+  fieldFromVis,
+  layoutScore,
+  roomScores,
+  rooms,
+} from "../analysis";
 import { cn } from "@/lib/utils";
 import { computeFaces } from "../faces";
+import type { Vec } from "../geometry";
+import { isovist } from "../isovist";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
@@ -42,7 +51,13 @@ import {
   type Settings,
   type Tool,
 } from "../types";
-import { EditorCanvas, type CanvasHandle } from "./EditorCanvas";
+import { toFloor } from "../walls3d";
+import {
+  EditorCanvas,
+  type AnalysisLayer,
+  type CanvasHandle,
+} from "./EditorCanvas";
+import { AnalysisCard, type Overlay } from "./AnalysisCard";
 import { AirflowCard } from "./AirflowCard";
 import { ApplianceCard, type Tuning } from "./ApplianceCard";
 import { LengthBox } from "./LengthBox";
@@ -56,6 +71,7 @@ import { SidePanel } from "./SidePanel";
 import { Toolbar, type View } from "./Toolbar";
 import { ToolPalette } from "./ToolPalette";
 import { useAirflow } from "./useAirflow";
+import { useVisibility } from "./useVisibility";
 import type { Heat } from "./View3D";
 
 // three.js only loads once someone opens the 3D view.
@@ -68,6 +84,9 @@ const View3D = dynamic(() => import("./View3D"), {
 
 const HINT_3D =
   "Drag to turn the view, right-drag to pan, scroll to zoom. Click a face of a wall you drew to choose its finish, or a door or window to open it.";
+
+const HINT_ANALYSE =
+  "Click or drag on the floor to see what can be seen from there. Drag a wall you drew to try another layout.";
 
 const INITIAL_SETTINGS: Settings = {
   showDimensions: false,
@@ -141,6 +160,10 @@ export function Editor2D() {
   const [tuning, setTuning] = useState<Tuning | null>(null);
   // Showing the start options again (from the nav bar) over the current plan.
   const [choosing, setChoosing] = useState(false);
+  // The Analyse step: the 2D plan with isovists and airflow over it.
+  const [analysing, setAnalysing] = useState(false);
+  const [eye, setEye] = useState<Vec | null>(null);
+  const [overlay, setOverlay] = useState<Overlay>("visibility");
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
   const jsonInput = useRef<HTMLInputElement>(null);
@@ -157,6 +180,7 @@ export function Editor2D() {
         : null;
   // Undo can take the scale or height away again; then 2D is all there is.
   const in3d = view === "3d" && !no3d;
+  const inAnalyse = analysing && view === "2d" && !no3d;
   const shown = useMemo(
     () =>
       tuning
@@ -187,7 +211,41 @@ export function Editor2D() {
     () => (in3d ? openness(airDoc) : new Map<string, number>()),
     [in3d, airDoc],
   );
-  const airflow = useAirflow(airDoc, wind, in3d && showAir);
+  const airflow = useAirflow(airDoc, wind, (in3d && showAir) || inAnalyse);
+  const visibility = useVisibility(airDoc, inAnalyse);
+  const grid = useMemo(
+    () => (inAnalyse ? gridFor(airDoc) : null),
+    [inAnalyse, airDoc],
+  );
+  const eyeView = useMemo(() => {
+    const at = grid && eye && toFloor(airDoc, eye);
+    return grid && at ? isovist(grid, at.x, at.y) : null;
+  }, [grid, eye, airDoc]);
+  const roomMap = useMemo(() => (grid ? rooms(grid) : null), [grid]);
+  const air = airflow?.current ?? null;
+  const scores = useMemo(
+    () =>
+      grid && roomMap && visibility
+        ? roomScores(grid, roomMap, visibility, air)
+        : null,
+    [grid, roomMap, visibility, air],
+  );
+  const analysis = useMemo((): AnalysisLayer | undefined => {
+    if (!inAnalyse) return undefined;
+    const field =
+      overlay === "visibility"
+        ? visibility && fieldFromVis(visibility)
+        : overlay === "none"
+          ? null
+          : air && fieldFromAir(air, overlay === "temp" ? "temp" : "speed");
+    return {
+      field: field ?? null,
+      range: overlay === "temp" ? [AIRCON_C, OUTDOOR_C] : undefined,
+      eye,
+      isovist: eyeView,
+      onEye: setEye,
+    };
+  }, [inAnalyse, overlay, visibility, air, eye, eyeView]);
   // Temperature only exists with an aircon.
   const shownHeat = airflow?.current.temp ? heat : "speed";
   // Where the plan is, as the parts of the Editor step in the nav bar.
@@ -270,16 +328,23 @@ export function Editor2D() {
   useEffect(() => {
     const arrival = takeArrival();
     const saved = loadPlan();
+    const step = arrival.view === "analyse" ? "Analyse" : "3D";
     if (!saved) {
-      if (arrival.view === "3d") {
-        setNotice("Draw and confirm your plan first, then come back for 3D.");
+      if (arrival.view === "3d" || arrival.view === "analyse") {
+        setNotice(
+          `Draw and confirm your plan first, then come back for ${step}.`,
+        );
       }
       return;
     }
     dispatch({ type: "load-layout", layout: saved });
-    if (arrival.view !== "3d") return;
+    if (arrival.view !== "3d" && arrival.view !== "analyse") return;
     if (!saved.scale || saved.ceilingHeightM === null) {
-      setNotice("Set the scale and ceiling height first, then open 3D.");
+      setNotice(`Set the scale and ceiling height first, then open ${step}.`);
+      return;
+    }
+    if (arrival.view === "analyse") {
+      setAnalysing(true);
       return;
     }
     if (arrival.look) dispatch({ type: "apply-look", lookId: arrival.look });
@@ -302,11 +367,18 @@ export function Editor2D() {
 
   const switchView = (next: View) => {
     setView(next);
+    setAnalysing(false);
     setPicked(null);
     setPlacing(null);
     setSelection(null);
     setRuler(null);
     setDrawFrom(null);
+  };
+
+  const startAnalyse = () => {
+    switchView("2d");
+    setTool("select");
+    setAnalysing(true);
   };
 
   const loadSample = (id: string) => {
@@ -467,7 +539,7 @@ export function Editor2D() {
         setFlipped((f) => !f);
       } else if (key === "f") {
         canvas.current?.fit();
-      } else if (TOOL_KEYS[key]) {
+      } else if (TOOL_KEYS[key] && !inAnalyse) {
         selectTool(TOOL_KEYS[key]);
       }
     };
@@ -481,13 +553,21 @@ export function Editor2D() {
         {in3d ? (
           <JourneyNav
             current="3d"
-            actions={{ editor: () => switchView("2d") }}
+            actions={{ editor: () => switchView("2d"), analyse: startAnalyse }}
+          />
+        ) : inAnalyse ? (
+          <JourneyNav
+            current="analyse"
+            actions={{
+              editor: () => setAnalysing(false),
+              "3d": () => switchView("3d"),
+            }}
           />
         ) : (
           <JourneyNav
             current="editor"
             parts={editorParts}
-            actions={{ "3d": () => switchView("3d") }}
+            actions={{ analyse: startAnalyse, "3d": () => switchView("3d") }}
           />
         )}
         <Toolbar
@@ -582,6 +662,7 @@ export function Editor2D() {
                 onDrawFrom={setDrawFrom}
                 partition={placement}
                 onNotice={setNotice}
+                analysis={analysis}
               />
             )}
 
@@ -653,7 +734,7 @@ export function Editor2D() {
               </div>
             )}
 
-            {phase !== "empty" && !in3d && (
+            {phase !== "empty" && !in3d && !inAnalyse && (
               <ToolPalette
                 tool={tool}
                 scaleKnown={!!doc.scale}
@@ -704,7 +785,11 @@ export function Editor2D() {
               <p
                 className={`pointer-events-none absolute bottom-3 left-3 rounded-md bg-background/85 px-2.5 py-1.5 text-xs text-muted-foreground ring-1 ring-foreground/10 ${bottomCard ? "max-w-[calc(100%-20rem)]" : "max-w-[70%]"}`}
               >
-                {in3d ? HINT_3D : hintFor(tool, !!drawFrom, !!doc.scale)}
+                {in3d
+                  ? HINT_3D
+                  : inAnalyse
+                    ? HINT_ANALYSE
+                    : hintFor(tool, !!drawFrom, !!doc.scale)}
               </p>
             )}
           </main>
@@ -738,6 +823,20 @@ export function Editor2D() {
                 />
                 <RoomCard doc={doc} dispatch={dispatch} />
                 <MaterialCard doc={doc} picked={picked} dispatch={dispatch} />
+                <PanelCard doc={doc} />
+              </>
+            ) : inAnalyse ? (
+              <>
+                <AnalysisCard
+                  overlay={overlay}
+                  onOverlay={setOverlay}
+                  hasTemp={!!air?.temp}
+                  wind={wind}
+                  onWind={setWind}
+                  isovist={eyeView}
+                  scores={scores}
+                  score={scores && layoutScore(scores)}
+                />
                 <PanelCard doc={doc} />
               </>
             ) : (

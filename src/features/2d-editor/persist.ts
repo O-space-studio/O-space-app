@@ -41,7 +41,7 @@ export function loadPlan(): Layout | null {
 
 /** What another step can ask for in the editor's URL. */
 const Arrival = z.object({
-  view: z.enum(["2d", "3d"]).optional().catch(undefined),
+  view: z.enum(["2d", "analyse", "3d"]).optional().catch(undefined),
   look: z
     .string()
     .regex(/^[a-z0-9-]{1,40}$/)
@@ -50,7 +50,7 @@ const Arrival = z.object({
 });
 export type Arrival = z.infer<typeof Arrival>;
 
-/** Read `?view=3d&look=<id>` and take it off the URL, so a refresh doesn't repeat it. */
+/** Read `?view=3d|analyse&look=<id>` and take it off the URL, so a refresh doesn't repeat it. */
 export function takeArrival(): Arrival {
   const params = new URLSearchParams(window.location.search);
   const arrival = Arrival.parse({
