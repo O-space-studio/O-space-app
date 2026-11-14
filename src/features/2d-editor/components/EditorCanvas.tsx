@@ -57,6 +57,7 @@ import {
   FaceHighlight,
   FieldOverlay,
   IsovistShape,
+  RoomLabel,
   NodeDots,
   OpeningShape,
   PartitionGhost,
@@ -91,6 +92,14 @@ export interface AnalysisLayer {
   isovist: Isovist | null;
   /** A click or drag on open floor moves the eye there. */
   onEye: (at: Vec) => void;
+  /** Each room's name chip, in drawing units. */
+  rooms: {
+    name: string;
+    at: Vec;
+    status: "ok" | "more" | "less" | null;
+    selected: boolean;
+  }[];
+  onRoom: (index: number) => void;
 }
 
 type Drag =
@@ -717,6 +726,9 @@ export function EditorCanvas({
             k={k}
           />
         )}
+        {analysis?.rooms.map((r, i) => (
+          <RoomLabel key={i} {...r} k={k} onSelect={() => analysis.onRoom(i)} />
+        ))}
         <NodeDots
           doc={doc}
           k={k}

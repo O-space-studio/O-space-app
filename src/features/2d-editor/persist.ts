@@ -1,5 +1,11 @@
 import { z } from "zod";
 import type { Layout } from "@/lib/schema";
+import {
+  ROOM_TYPES,
+  VISIBILITY,
+  type RoomTag,
+  type Visibility,
+} from "./roomTypes";
 import { parseEditorFile } from "./schema";
 import { docToLayout } from "./state";
 import type { Doc } from "./types";
@@ -24,6 +30,38 @@ export function savePlan(doc: Doc) {
     }
   } catch {
     // Storage blocked, or a layout that doesn't save yet: keep editing without it.
+  }
+}
+
+/** What the user said about each room, kept beside the plan in this tab. */
+const ROOMS_KEY = "ospace:rooms";
+
+const RoomTags = z.array(
+  z.object({
+    x: z.number().finite(),
+    y: z.number().finite(),
+    type: z.enum(ROOM_TYPES),
+    visibility: z
+      .enum(Object.keys(VISIBILITY) as [Visibility, ...Visibility[]])
+      .optional(),
+  }),
+);
+
+export function saveRoomTags(tags: RoomTag[]) {
+  try {
+    sessionStorage.setItem(ROOMS_KEY, JSON.stringify(tags));
+  } catch {
+    // Storage blocked: the tags last until the tab closes.
+  }
+}
+
+/** The saved room tags; none if there are none or they no longer parse. */
+export function loadRoomTags(): RoomTag[] {
+  try {
+    const text = sessionStorage.getItem(ROOMS_KEY);
+    return text ? RoomTags.parse(JSON.parse(text)) : [];
+  } catch {
+    return [];
   }
 }
 

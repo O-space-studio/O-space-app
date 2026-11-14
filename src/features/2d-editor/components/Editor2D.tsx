@@ -20,17 +20,21 @@ import {
   CardHeader,
   CardTitle,
 } from "@/lib/ui/card";
-import { updateJourney } from "@/lib/journey";
+import { updateJourney, useJourney } from "@/lib/journey";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { AIRCON_C, OUTDOOR_C, gridFor, openness, type Wind } from "../airflow";
 import {
+  exposureField,
   fieldFromAir,
+  fieldFromSeen,
   fieldFromVis,
   layoutScore,
+  publicPoints,
   roomScores,
   rooms,
 } from "../analysis";
+import { describeRooms, retag, type RoomTag } from "../roomTypes";
 import { cn } from "@/lib/utils";
 import { computeFaces } from "../faces";
 import type { Vec } from "../geometry";
@@ -38,7 +42,13 @@ import { isovist } from "../isovist";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
-import { loadPlan, savePlan, takeArrival } from "../persist";
+import {
+  loadPlan,
+  loadRoomTags,
+  saveRoomTags,
+  savePlan,
+  takeArrival,
+} from "../persist";
 import { parseEditorFile, type EditorFile } from "../schema";
 import { SAMPLES } from "../samples";
 import { docToLayout, initialState, reducer } from "../state";
@@ -51,13 +61,15 @@ import {
   type Settings,
   type Tool,
 } from "../types";
-import { toFloor } from "../walls3d";
+import { fromFloor, toFloor } from "../walls3d";
 import {
   EditorCanvas,
   type AnalysisLayer,
   type CanvasHandle,
 } from "./EditorCanvas";
 import { AnalysisCard, type Overlay } from "./AnalysisCard";
+import { PreferencesCard } from "./PreferencesCard";
+import { RoomsCard, visibilityStatus } from "./RoomsCard";
 import { AirflowCard } from "./AirflowCard";
 import { ApplianceCard, type Tuning } from "./ApplianceCard";
 import { LengthBox } from "./LengthBox";
@@ -164,6 +176,10 @@ export function Editor2D() {
   const [analysing, setAnalysing] = useState(false);
   const [eye, setEye] = useState<Vec | null>(null);
   const [overlay, setOverlay] = useState<Overlay>("visibility");
+  // What the user said about each room, kept as points so it survives edits.
+  const [tags, setTags] = useState<RoomTag[]>(loadRoomTags);
+  const [pickedRoom, setPickedRoom] = useState<number | null>(null);
+  const { priorities } = useJourney();
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
   const jsonInput = useRef<HTMLInputElement>(null);
@@ -222,30 +238,91 @@ export function Editor2D() {
     return grid && at ? isovist(grid, at.x, at.y) : null;
   }, [grid, eye, airDoc]);
   const roomMap = useMemo(() => (grid ? rooms(grid) : null), [grid]);
+  const infos = useMemo(
+    () =>
+      grid && roomMap
+        ? describeRooms(grid, airDoc, roomMap, tags, priorities.preset)
+        : [],
+    [grid, roomMap, airDoc, tags, priorities.preset],
+  );
+  // Which open floor can be seen from the front door and living rooms.
+  const seen = useMemo(
+    () =>
+      grid && roomMap
+        ? exposureField(grid, publicPoints(grid, airDoc, roomMap, infos))
+        : null,
+    [grid, roomMap, airDoc, infos],
+  );
   const air = airflow?.current ?? null;
   const scores = useMemo(
     () =>
       grid && roomMap && visibility
-        ? roomScores(grid, roomMap, visibility, air)
+        ? roomScores(grid, roomMap, visibility, air, infos, seen)
         : null,
-    [grid, roomMap, visibility, air],
+    [grid, roomMap, visibility, air, infos, seen],
   );
+  const score = scores && layoutScore(scores, priorities);
+  // Walls moving can renumber the rooms; a stale pick is dropped.
+  const selectedRoom =
+    pickedRoom !== null && pickedRoom < infos.length ? pickedRoom : null;
   const analysis = useMemo((): AnalysisLayer | undefined => {
     if (!inAnalyse) return undefined;
     const field =
       overlay === "visibility"
         ? visibility && fieldFromVis(visibility)
-        : overlay === "none"
-          ? null
-          : air && fieldFromAir(air, overlay === "temp" ? "temp" : "speed");
+        : overlay === "exposure"
+          ? grid && seen && fieldFromSeen(grid, seen)
+          : overlay === "none"
+            ? null
+            : air && fieldFromAir(air, overlay === "temp" ? "temp" : "speed");
     return {
       field: field ?? null,
       range: overlay === "temp" ? [AIRCON_C, OUTDOOR_C] : undefined,
       eye,
       isovist: eyeView,
       onEye: setEye,
+      rooms: infos.flatMap((info) => {
+        const at = fromFloor(airDoc, { x: info.anchor.x, y: info.anchor.z });
+        const s = scores?.[info.room];
+        return at
+          ? [
+              {
+                name: info.name,
+                at,
+                status: s ? visibilityStatus(s) : null,
+                selected: selectedRoom === info.room,
+              },
+            ]
+          : [];
+      }),
+      onRoom: setPickedRoom,
     };
-  }, [inAnalyse, overlay, visibility, air, eye, eyeView]);
+  }, [
+    inAnalyse,
+    overlay,
+    visibility,
+    grid,
+    seen,
+    air,
+    eye,
+    eyeView,
+    infos,
+    airDoc,
+    scores,
+    selectedRoom,
+  ]);
+
+  /** Change what a room is for or how visible it should be. */
+  const changeRoom = (
+    room: number,
+    change: Partial<Pick<RoomTag, "type" | "visibility">>,
+  ) => {
+    const info = infos[room];
+    const at =
+      info && fromFloor(airDoc, { x: info.anchor.x, y: info.anchor.z });
+    if (!grid || !roomMap || !at) return;
+    setTags((t) => retag(grid, airDoc, roomMap, t, room, at, change, info));
+  };
   // Temperature only exists with an aircon.
   const shownHeat = airflow?.current.temp ? heat : "speed";
   // Where the plan is, as the parts of the Editor step in the nav bar.
@@ -305,6 +382,8 @@ export function Editor2D() {
 
   const open = (file: EditorFile) => {
     setChoosing(false);
+    setTags([]);
+    setPickedRoom(null);
     dispatch(
       file.kind === "draft"
         ? { type: "load-draft", draft: file.draft }
@@ -356,6 +435,7 @@ export function Editor2D() {
   useEffect(() => {
     if (phase === "edit") savePlan(doc);
   }, [doc, phase]);
+  useEffect(() => saveRoomTags(tags), [tags]);
 
   // Open the quiz in the nav bar once the plan is ready for it. Skipped until
   // the saved plan has had its chance to load, so it doesn't flicker shut.
@@ -388,6 +468,8 @@ export function Editor2D() {
 
   const newBlank = () => {
     setChoosing(false);
+    setTags([]);
+    setPickedRoom(null);
     dispatch({ type: "new-blank" });
     setView("2d");
     setPicked(null);
@@ -834,8 +916,21 @@ export function Editor2D() {
                   wind={wind}
                   onWind={setWind}
                   isovist={eyeView}
+                  score={score}
+                  preset={priorities.preset}
+                />
+                <RoomsCard
+                  infos={infos}
                   scores={scores}
-                  score={scores && layoutScore(scores)}
+                  selected={selectedRoom}
+                  onSelect={setPickedRoom}
+                  onChange={changeRoom}
+                />
+                <PreferencesCard
+                  priorities={priorities}
+                  onChange={(next) =>
+                    updateJourney((j) => ({ ...j, priorities: next }))
+                  }
                 />
                 <PanelCard doc={doc} />
               </>
