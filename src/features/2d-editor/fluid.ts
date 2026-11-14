@@ -445,6 +445,21 @@ export class AirSim {
     };
   }
 
+  /**
+   * Start from another plan's air on a grid the same size, for comparing
+   * small changes (a moved panel wall): the flow then only has to settle
+   * around the change, not from still air. Cells that are walls here stay still.
+   */
+  warmFrom(f: AirField) {
+    if (f.nx !== this.g.nx || f.nz !== this.g.nz) return;
+    for (let k = 0; k < this.g.n; k++) {
+      if (!this.fluid[k]) continue;
+      this.u[k] = f.vx[k];
+      this.v[k] = f.vz[k];
+      if (f.temp) this.t[k] = f.temp[k];
+    }
+  }
+
   /** Step until settled, or `maxSteps`; for tests and the original plan's numbers. */
   settle(maxSteps = 2000) {
     for (let s = 0; s < maxSteps && !this.settled; s++) this.step();

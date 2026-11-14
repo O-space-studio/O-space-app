@@ -274,7 +274,37 @@ An **isovist** is everything that can be seen from one spot on the floor. It is 
 | `analysis.ts`     | `CellField` adapters, `rooms`, `roomScores` and `layoutScore`: the shared layer for both analyses.     |
 | `roomTypes.ts`    | Room types, visibility levels, `NEEDS`, presets, guessing types, resolving tags to rooms.              |
 | `isovist.test.ts` | Checks: an empty room is seen whole, a partition hides half, a door shows more, score ordering.        |
+| `suggest.ts`      | Layout ideas: candidates, rules and ranking; `suggest.worker.ts` runs it a slice at a time.            |
+| `goalPresets.ts`  | The five goals and their rules and weights.                                                            |
+| `suggest.test.ts` | Checks: nursery splits with doors, too-small rooms, open-ended nooks, opening up, progress.            |
 | `rooms.test.ts`   | Checks: type guessing, exposure, visibility targets deciding which plan wins, presets, tags, dividers. |
+
+### Layout ideas
+
+In the Analyse step, **Layout ideas** suggests changes to the user's own panel walls for a goal. It is rule-based and gives the same answer every time; no AI is involved. Imported walls are never moved or removed (a new wall may join one, splitting it in two at the joint).
+
+**Goals** (`goalPresets.ts`):
+
+| Goal                   | Works in        | Door                            | Each part at least | New room                |
+| ---------------------- | --------------- | ------------------------------- | ------------------ | ----------------------- |
+| + Nursery              | the room picked | 900 mm door                     | 6.5 m²             | Bedroom, Hidden         |
+| + WFH Nook             | the room picked | door, solid, or open at one end | 4 m²               | Study, Private          |
+| + Guest Bedroom        | the room picked | 900 mm door                     | 7.5 m²             | Bedroom, Hidden         |
+| Hide Clutter / Kitchen | the room picked | door, solid, or open at one end | 2.5 m²             | Kitchen, Hidden         |
+| Open Up Space          | the whole plan  | n/a                             | n/a                | every room In full view |
+
+**How a search runs** (`suggest.ts`, in `suggest.worker.ts`):
+
+1. **Candidates.**
+   - **Splits:** straight walls across the picked room, both ways, every 0.3 m from a fifth to four fifths of the way, each from wall to wall. Each is tried with a door near either end, and, where the goal allows, solid or stopping a door's width short of one side.
+   - **Slides:** the user's walls along that room, moved by up to 0.9 m.
+   - **Open Up Space:** taking out user walls, and widening user windows.
+2. **Rules.** A split must leave the room in exactly two parts, each big enough for the goal. The smaller part becomes the new room, tagged as the goal wants it. An open-ended wall's gap gets a room divider, so the nook still counts as a room.
+3. **Sight.** Each candidate gets the layout score with the goal's weights averaged with the user's priorities. It is compared with the current plan judged as if it already had to hold the new room in that spot. That's what lets a split count as an improvement.
+4. **Air.** The best of each kind of idea (up to four) is run through the airflow, starting from the current plan's air. It scores breeze, still air in the new room, a window for a WFH nook, and keeping at least 85 % of the fresh air for Hide Clutter.
+5. **Results.** The top three that gain at least 2 points, each with a one-line reason, the change in panels, a preview on the plan, and **Apply**, which is one undo step.
+
+A search on a 6 × 5 m room takes about 8 s in the test (Node). In the app it's quicker, since it reuses the airflow already running for the current plan.
 
 ## Getting started
 

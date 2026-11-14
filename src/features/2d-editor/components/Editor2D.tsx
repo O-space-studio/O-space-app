@@ -34,6 +34,7 @@ import {
   publicPoints,
   roomScores,
   rooms,
+  type CellField,
 } from "../analysis";
 import {
   describeRooms,
@@ -43,7 +44,9 @@ import {
 } from "../roomTypes";
 import { cn } from "@/lib/utils";
 import { computeFaces } from "../faces";
-import type { Vec } from "../geometry";
+import { wallEnds, type Vec } from "../geometry";
+import { GOALS, type GoalId } from "../goalPresets";
+import type { Suggestion } from "../suggest";
 import { isovist } from "../isovist";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
@@ -91,6 +94,8 @@ import { Toolbar, type View } from "./Toolbar";
 import { ToolPalette } from "./ToolPalette";
 import { useAirflow } from "./useAirflow";
 import { useVisibility } from "./useVisibility";
+import { useSuggestions } from "./useSuggestions";
+import { SuggestionsCard } from "./SuggestionsCard";
 import type { Heat } from "./View3D";
 
 // three.js only loads once someone opens the 3D view.
@@ -106,6 +111,10 @@ const HINT_3D =
 
 const HINT_ANALYSE =
   "Click or drag on the floor to see what can be seen from there. Drag a wall you drew to try another layout.";
+
+/** The next free divider id: d1, d2, … */
+const nextDividerId = (ds: { id: string }[]) =>
+  `d${Math.max(0, ...ds.map((d) => Number(d.id.slice(1)) || 0)) + 1}`;
 
 const INITIAL_SETTINGS: Settings = {
   showDimensions: false,
@@ -192,6 +201,11 @@ export function Editor2D() {
   const [splitting, setSplitting] = useState(false);
   const [dividerFrom, setDividerFrom] = useState<Vec | null>(null);
   const [pickedRoom, setPickedRoom] = useState<number | null>(null);
+  // Layout ideas: the goal waiting for a room to be clicked, the cursor while
+  // choosing, and the idea being previewed.
+  const [goalPicking, setGoalPicking] = useState<GoalId | null>(null);
+  const [hoverAt, setHoverAt] = useState<Vec | null>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const { priorities } = useJourney();
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
@@ -242,6 +256,10 @@ export function Editor2D() {
   );
   const airflow = useAirflow(airDoc, wind, (in3d && showAir) || inAnalyse);
   const visibility = useVisibility(airDoc, inAnalyse);
+  const suggestions = useSuggestions(inAnalyse);
+  const ideas = suggestions.state;
+  // Ideas are for the plan they were worked out on; any wall change retires them.
+  const staleIdeas = ideas.status !== "idle" && ideas.req.doc !== airDoc;
   const grid = useMemo(
     () => (inAnalyse ? gridFor(airDoc) : null),
     [inAnalyse, airDoc],
@@ -281,6 +299,87 @@ export function Editor2D() {
   // Walls moving can renumber the rooms; a stale pick is dropped.
   const selectedRoom =
     pickedRoom !== null && pickedRoom < infos.length ? pickedRoom : null;
+  // While choosing a room for an idea, the room under the cursor lights up.
+  const hoverField = useMemo((): CellField | null => {
+    if (!goalPicking || !grid || !roomMap || !hoverAt) return null;
+    const p = toFloor(airDoc, hoverAt);
+    const k = p ? grid.at(p.x, p.y) : -1;
+    const room = k >= 0 ? roomMap.id[k] : -1;
+    if (room < 0) return null;
+    const inside = new Uint8Array(grid.n);
+    for (let c = 0; c < grid.n; c++) inside[c] = roomMap.id[c] === room ? 1 : 0;
+    const { nx, nz, cell, minX, minZ } = grid;
+    return {
+      nx,
+      nz,
+      cell,
+      x0: minX,
+      z0: minZ,
+      inside,
+      values: new Float32Array(grid.n),
+      min: 0,
+      max: 1,
+    };
+  }, [goalPicking, grid, roomMap, hoverAt, airDoc]);
+  const previewed =
+    ideas.status === "done" && !staleIdeas
+      ? (ideas.result.suggestions.find((x) => x.id === previewId) ?? null)
+      : null;
+  const preview = useMemo(() => {
+    if (!previewed) return null;
+    const ends = (d: typeof doc, ids: string[]) =>
+      ids.flatMap((id) => {
+        const w = d.walls.find((x) => x.id === id);
+        const e = w && wallEnds(d, w);
+        return w && e ? [{ a: e[0], b: e[1], thickness: w.thickness }] : [];
+      });
+    return {
+      add: ends(previewed.doc, previewed.newWallIds),
+      remove: ends(doc, previewed.removedWallIds),
+      dividers: previewed.divider ? [previewed.divider] : [],
+    };
+  }, [previewed, doc]);
+
+  /** Work out ideas for a goal, in the room at `target` (or the whole plan). */
+  const startIdeas = (goalId: GoalId, target: Vec | null) => {
+    setGoalPicking(null);
+    setHoverAt(null);
+    setPreviewId(null);
+    suggestions.run({
+      doc: airDoc,
+      wind,
+      goalId,
+      target,
+      tags,
+      dividers,
+      priorities,
+      thickness: settings.thickness,
+      baseAir: airflow && !airflow.settling ? airflow.current : null,
+    });
+  };
+  const chooseGoal = (goalId: GoalId | null) => {
+    setSplitting(false);
+    setDividerFrom(null);
+    if (!goalId) setGoalPicking(null);
+    else if (GOALS[goalId].targetRoomOnly) setGoalPicking(goalId);
+    else startIdeas(goalId, null);
+  };
+  const applyIdea = (idea: Suggestion) => {
+    dispatch({
+      type: "apply-walls",
+      walls: idea.doc.walls,
+      nodes: idea.doc.nodes,
+      openings: idea.doc.openings,
+    });
+    const { tag, divider } = idea;
+    if (tag) setTags((t) => [tag, ...t]);
+    if (divider) {
+      setDividers((ds) => [...ds, { ...divider, id: nextDividerId(ds) }]);
+    }
+    suggestions.clear();
+    setPreviewId(null);
+  };
+
   const analysis = useMemo((): AnalysisLayer | undefined => {
     if (!inAnalyse) return undefined;
     const field =
@@ -292,8 +391,12 @@ export function Editor2D() {
             ? null
             : air && fieldFromAir(air, overlay === "temp" ? "temp" : "speed");
     return {
-      field: field ?? null,
-      range: overlay === "temp" ? [AIRCON_C, OUTDOOR_C] : undefined,
+      field: hoverField ?? field ?? null,
+      range: hoverField
+        ? [0, 1]
+        : overlay === "temp"
+          ? [AIRCON_C, OUTDOOR_C]
+          : undefined,
       eye,
       isovist: eyeView,
       onEye: setEye,
@@ -321,12 +424,18 @@ export function Editor2D() {
         }
         const end = dividerEnd(dividerFrom, at);
         if (end.x !== dividerFrom.x || end.y !== dividerFrom.y) {
-          const id = `d${Math.max(0, ...dividers.map((d) => Number(d.id.slice(1)) || 0)) + 1}`;
-          setDividers((ds) => [...ds, { id, a: dividerFrom, b: end }]);
+          const from = dividerFrom;
+          setDividers((ds) => [
+            ...ds,
+            { id: nextDividerId(ds), a: from, b: end },
+          ]);
         }
         setDividerFrom(null);
         setSplitting(false);
       },
+      pickRoom: null,
+      onHover: goalPicking ? setHoverAt : null,
+      preview,
     };
   }, [
     inAnalyse,
@@ -344,7 +453,16 @@ export function Editor2D() {
     dividers,
     splitting,
     dividerFrom,
+    hoverField,
+    goalPicking,
+    preview,
   ]);
+  // Picking a room starts a search with the latest plan and settings, so
+  // it's attached each render rather than kept in the memo.
+  const canvasAnalysis: AnalysisLayer | undefined = analysis && {
+    ...analysis,
+    pickRoom: goalPicking ? (at) => startIdeas(goalPicking, at) : null,
+  };
 
   /** Change what a room is for or how visible it should be. */
   const changeRoom = (
@@ -645,6 +763,8 @@ export function Editor2D() {
           setPlacing(null);
         }
       } else if (key === "escape") {
+        setGoalPicking(null);
+        setHoverAt(null);
         setSplitting(false);
         setDividerFrom(null);
         setNotice(null);
@@ -786,7 +906,7 @@ export function Editor2D() {
                 onDrawFrom={setDrawFrom}
                 partition={placement}
                 onNotice={setNotice}
-                analysis={analysis}
+                analysis={canvasAnalysis}
               />
             )}
 
@@ -912,9 +1032,11 @@ export function Editor2D() {
                 {in3d
                   ? HINT_3D
                   : inAnalyse
-                    ? splitting
-                      ? "Click where the room should split, then click again. Esc cancels."
-                      : HINT_ANALYSE
+                    ? goalPicking
+                      ? `Click the room to put the ${GOALS[goalPicking].newRoomLabel.toLowerCase()} in. Esc cancels.`
+                      : splitting
+                        ? "Click where the room should split, then click again. Esc cancels."
+                        : HINT_ANALYSE
                     : hintFor(tool, !!drawFrom, !!doc.scale)}
               </p>
             )}
@@ -978,6 +1100,15 @@ export function Editor2D() {
                   onRemoveDivider={(i) =>
                     setDividers((ds) => ds.filter((_, n) => n !== i))
                   }
+                />
+                <SuggestionsCard
+                  picking={goalPicking}
+                  onGoal={chooseGoal}
+                  state={ideas}
+                  stale={staleIdeas}
+                  previewing={previewId}
+                  onPreview={setPreviewId}
+                  onApply={applyIdea}
                 />
                 <PreferencesCard
                   priorities={priorities}

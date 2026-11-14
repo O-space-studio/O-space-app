@@ -59,6 +59,7 @@ import {
   FieldOverlay,
   IsovistShape,
   RoomLabel,
+  SuggestionPreview,
   NodeDots,
   OpeningShape,
   PartitionGhost,
@@ -106,6 +107,15 @@ export interface AnalysisLayer {
   /** While drawing a divider: where it starts, once the first click is in. */
   divider: { from: Vec | null } | null;
   onDividerPoint: (at: Vec) => void;
+  /** While picking a room for a suggestion: a click picks, the cursor highlights. */
+  pickRoom: ((at: Vec) => void) | null;
+  onHover: ((at: Vec) => void) | null;
+  /** A layout suggestion being looked at. */
+  preview: {
+    add: { a: Vec; b: Vec; thickness: number }[];
+    remove: { a: Vec; b: Vec }[];
+    dividers: { a: Vec; b: Vec }[];
+  } | null;
 }
 
 /** A divider runs straight across or down, like a wall: the cursor's longer axis wins. */
@@ -337,6 +347,10 @@ export function EditorCanvas({
     const world = nav.toWorld(e.clientX, e.clientY);
     onNotice(null);
 
+    if (analysis?.pickRoom) {
+      analysis.pickRoom(world);
+      return;
+    }
     if (analysis?.divider) {
       analysis.onDividerPoint(world);
       return;
@@ -471,6 +485,7 @@ export function EditorCanvas({
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const world = nav.toWorld(e.clientX, e.clientY);
     setHover(world);
+    analysis?.onHover?.(world);
     const d = drag.current;
     if (!d) return;
 
@@ -663,7 +678,7 @@ export function EditorCanvas({
   const cursor =
     dragKind === "pan"
       ? "cursor-grabbing"
-      : tool === "select" && !analysis?.divider
+      : tool === "select" && !analysis?.divider && !analysis?.pickRoom
         ? "cursor-default"
         : "cursor-crosshair";
 
@@ -743,6 +758,16 @@ export function EditorCanvas({
             k={k}
           />
         )}
+        {analysis?.preview && (
+          <SuggestionPreview
+            add={analysis.preview.add}
+            remove={analysis.preview.remove}
+            k={k}
+          />
+        )}
+        {analysis?.preview?.dividers.map((d, i) => (
+          <DividerLine key={`p${i}`} a={d.a} b={d.b} k={k} ghost />
+        ))}
         {analysis?.dividers.map((d, i) => (
           <DividerLine key={i} a={d.a} b={d.b} k={k} />
         ))}

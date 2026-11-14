@@ -776,3 +776,42 @@ export function DividerLine({
     </g>
   );
 }
+
+/** What a layout suggestion changes: new panel walls in blue, ones it takes out dashed red. */
+export function SuggestionPreview({
+  add,
+  remove,
+  k,
+}: {
+  add: { a: Vec; b: Vec; thickness: number }[];
+  remove: { a: Vec; b: Vec }[];
+  k: number;
+}) {
+  return (
+    <g pointerEvents="none">
+      {remove.map((w, i) => (
+        <line
+          key={`r${i}`}
+          x1={w.a.x}
+          y1={w.a.y}
+          x2={w.b.x}
+          y2={w.b.y}
+          strokeWidth={3 / k}
+          strokeDasharray={`${6 / k} ${4 / k}`}
+          className="stroke-destructive"
+        />
+      ))}
+      {add.map((w, i) => (
+        <line
+          key={`a${i}`}
+          x1={w.a.x}
+          y1={w.a.y}
+          x2={w.b.x}
+          y2={w.b.y}
+          strokeWidth={Math.max(w.thickness, 4 / k)}
+          className="stroke-blue-500/70"
+        />
+      ))}
+    </g>
+  );
+}
