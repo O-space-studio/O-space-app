@@ -193,6 +193,17 @@ export const Scale = z.object({
   reference: ScaleReference.optional(),
 });
 
+/**
+ * A word printed on the plan, like "BEDROOM 3" or "KITCHEN", where it sits
+ * (same units as the nodes). The editor names rooms from these.
+ */
+export const PlanLabel = z.object({
+  text: z.string().min(1).max(60),
+  x: z.number(),
+  y: z.number(),
+});
+export type PlanLabel = z.infer<typeof PlanLabel>;
+
 /** The uploaded image shown faintly behind the walls. Same units as the nodes. */
 export const Underlay = z.object({
   src: z.string().min(1), // URL or data URL
@@ -211,6 +222,7 @@ export const Layout = z
     openings: z.array(Opening),
     surfaces: z.array(Surface).default([]),
     underlay: Underlay.optional(),
+    labels: z.array(PlanLabel).default([]), // room names printed on the plan
     floor: Floor.optional(), // used by 3D; a default floor when absent
     wallPaint: Hex.optional(), // used by 3D; white when absent
     appliances: z.array(Appliance).default([]), // used by 3D airflow
