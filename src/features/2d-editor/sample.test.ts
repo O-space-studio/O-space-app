@@ -6,7 +6,13 @@ import assert from "node:assert/strict";
 import draft from "@/lib/schema/samples/draft-2room-flexi.json";
 import { FloorplanDraft, confirmDraft } from "@/lib/schema";
 import { gridFor } from "./airflow";
-import { dividerCells, rooms } from "./analysis";
+import {
+  dividerCells,
+  doorZones,
+  rooms,
+  walkway,
+  windowRooms,
+} from "./analysis";
 import { AirSim } from "./fluid";
 import { nodeMap } from "./geometry";
 import { DEFAULT_PRIORITIES, describeRooms } from "./roomTypes";
@@ -81,28 +87,73 @@ const crossesKitchen = (d: typeof doc, ids: string[]) => {
   });
 };
 
-// With no room picked, the search finds a place for a nursery and a home
-// office, and no new wall runs on through the kitchen boundary.
+// With no room picked, the search finds a room for a nursery: with the
+// bedroom corner marked, and without (a corner room). The living room always
+// keeps a window, and no new wall runs through the kitchen boundary, the
+// walkway to the front door, or the space a door needs to open.
+const r1 = rooms(g, dividerCells(g, doc, [kitchen]));
+const walk = walkway(g, r1, dividerCells(g, doc, [kitchen]));
+const zones = doorZones(g, doc);
+const blocked = new Set<number>();
+for (let k = 0; k < g.n; k++) if (walk[k]) blocked.add(k);
+for (const cells of zones.values()) for (const k of cells) blocked.add(k);
 for (const [goalId, dividers] of [
   ["nursery", [kitchen, ...bedroomL]],
+  ["nursery", [kitchen]],
   ["wfh", [kitchen]],
 ] as const) {
   const res = suggestAll(ask(goalId, [...dividers]));
-  assert.ok(res.suggestions.length > 0, `${goalId}: ${res.message}`);
-  for (const s of res.suggestions) {
-    assert.ok(!crossesKitchen(s.doc, s.newWallIds), `${goalId}: ${s.label}`);
+  assert.ok(res.ideas.length > 0, `${goalId}: ${res.message}`);
+  for (const idea of res.ideas) {
+    for (const v of idea.styles) {
+      assert.ok(!crossesKitchen(v.doc, v.newWallIds), `${idea.title}`);
+      if (v.style === "mark") continue;
+      const vg = gridFor(v.doc)!;
+      const vr = rooms(
+        vg,
+        dividerCells(vg, v.doc, [...dividers, ...v.dividers]),
+      );
+      const lit = windowRooms(vg, v.doc, vr);
+      const types = describeRooms(vg, v.doc, vr, v.tag ? [v.tag] : []);
+      types.forEach((t, i) => {
+        if (t.type === "living")
+          assert.ok(lit[i], `${idea.title}: living keeps daylight`);
+      });
+      for (const id of v.newWallIds) {
+        const w = v.doc.walls.find((x) => x.id === id)!;
+        const nodes = nodeMap(v.doc);
+        const a = nodes.get(w.from)!;
+        const b = nodes.get(w.to)!;
+        for (let t = 0.05; t < 0.95; t += 0.05) {
+          const p = toFloor(v.doc, {
+            x: a.x + (b.x - a.x) * t,
+            y: a.y + (b.y - a.y) * t,
+          })!;
+          const k = g.at(p.x, p.y);
+          const inDoorGap = v.doc.openings.some((o) => o.wallId === id);
+          if (!inDoorGap)
+            assert.ok(
+              !blocked.has(k),
+              `${idea.title}: wall in a walkway or door swing`,
+            );
+        }
+      }
+    }
   }
   console.log(
     goalId,
-    res.suggestions.map((s) => `${s.label} (${s.why})`),
+    dividers.length,
+    res.ideas.map(
+      (i) => `${i.title} ${i.room?.areaM2.toFixed(1)} m² (${i.recommended})`,
+    ),
   );
 }
 
 // Hiding the kitchen builds a wall where the user drew the kitchen's boundary.
 const screen = suggestAll(ask("screen", [kitchen]));
 assert.ok(
-  screen.suggestions.some((s) => s.replacesDivider === "d1"),
-  screen.suggestions.map((s) => s.label).join("; "),
+  screen.ideas.some((i) => i.styles.some((v) => v.replacesDivider === "d1")),
+  screen.ideas.map((i) => i.title).join("; "),
 );
 
 console.log("sample ok", {

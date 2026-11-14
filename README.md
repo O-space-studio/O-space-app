@@ -277,6 +277,9 @@ An **isovist** is everything that can be seen from one spot on the floor. It is 
 | `suggest.ts`      | Layout ideas: candidates, rules and ranking; `suggest.worker.ts` runs it a slice at a time.            |
 | `goalPresets.ts`  | The five goals and their rules and weights.                                                            |
 | `suggest.test.ts` | Checks: nursery splits with doors, too-small rooms, open-ended nooks, opening up, progress.            |
+| `fixes.ts`        | “What to fix”: the changes that would help the score most, each with one action.                       |
+| `fixes.test.ts`   | Checks: exposed study, merged room, stuffy room with a shut window, nothing to fix.                    |
+| `state.test.ts`   | Checks: reopening a confirmed plan to fix the flat’s walls, and freezing it again.                     |
 | `sample.test.ts`  | The 2-room Flexi sample: wind through both north windows, stores, ideas around user boundaries.        |
 | `rooms.test.ts`   | Checks: type guessing, exposure, visibility targets deciding which plan wins, presets, tags, dividers. |
 
@@ -295,6 +298,32 @@ In the **Check & improve** step (route `/editor?view=analyse`), **Layout ideas**
 | Make it feel bigger | n/a                             | n/a                | every room Open to the living room |
 
 **Where it looks.** By default the search tries every room big enough for the goal (twice the minimum area), skipping bathrooms, stores, hallways and kitchens. ("Hide the kitchen" works on kitchens and living rooms.) The user can instead click the room themselves.
+
+**Ideas are rooms.** Each idea is a proposed room, shaded on the plan with its name and size, and offered in every way to build it, each scored with a plain reason. The best is marked "Recommended":
+
+- **Wall with a door:** a panel wall with a 900 mm door.
+- **Open screen:** a panel wall stopping a door's width short, so there's no door.
+- **Just mark it:** no panels; the room is only marked with boundaries.
+
+Rooms can be a straight split, an **L-shaped corner** (two walls, snapping to where existing walls end, so a stub of wall is carried on rather than doubled), or a room the user already bounded.
+
+**The home keeps working** (`valid` in `suggest.ts`, helpers in `analysis.ts`):
+
+- **Daylight:** no room that had a window loses it. A nursery or guest room must have one.
+- **Walkways:** strips of floor narrower than 1.5 m inside a bigger room (like a hallway arm down to the front door) are kept clear.
+- **Doors:** 0.9 m each side of every door is kept clear so it can open, and a new door needs the same.
+- **Getting around:** every room stays reachable from the front door along a path at least about 0.5 m wide.
+- **Size:** a new room is at most 60 % of the room it comes from, and at least 2.1 m wide for a nursery or guest room.
+
+**What to fix** (`fixes.ts`) lists the few things pulling the score down most, each with one button:
+
+- a room too exposed: ideas for more privacy, or mark its edge first
+- a room that could be more open
+- a room with stuffy corners: open its window fully, or add a fan in 3D
+- a big living room that may hide a bedroom
+- a living room that feels closed in
+
+**Fixing the flat's own walls (step 1b).** After the plan is confirmed, "Fix walls" in the Editor step (or in the Rooms tab) unfreezes the flat's walls, doors and windows after a confirmation. Anything drawn while fixing counts as the flat's own; panel walls stay the user's. **Done** freezes them again and keeps everything else (height, finishes, appliances). This is the `reopen` action in `state.ts`.
 
 **How a search runs** (`suggest.ts`, in `suggest.worker.ts`):
 

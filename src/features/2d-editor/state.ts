@@ -49,6 +49,12 @@ export interface EditorState {
   error: string | null;
   /** Bumped whenever a new file is loaded, so the canvas can re-fit its view. */
   loadId: number;
+  /**
+   * The confirmed plan was opened again to correct the flat's own walls.
+   * Confirming then only freezes them again; the rest of the plan (panel
+   * walls, height, finishes, appliances) stays as it is.
+   */
+  reopened?: boolean;
 }
 
 export const initialState: EditorState = {
@@ -67,6 +73,8 @@ export type Action =
   | { type: "load-layout"; layout: Layout }
   | { type: "new-blank" }
   | { type: "confirm" }
+  /** Unfreeze the flat's own walls of a confirmed plan, to correct them. */
+  | { type: "reopen" }
   | { type: "checkpoint" }
   | {
       type: "add-wall";
@@ -217,6 +225,17 @@ function replace(state: EditorState, op: Op): EditorState {
 function confirm(state: EditorState): EditorState {
   const crooked = crookedWalls(state.doc).length;
   if (crooked > 0) return { ...state, error: crookedWarning(crooked) };
+  if (state.reopened) {
+    return {
+      ...state,
+      phase: "edit",
+      reopened: false,
+      past: [], // undoing past this point would unfreeze the flat's walls again
+      future: [],
+      warnings: [],
+      error: null,
+    };
+  }
   try {
     const draft = FloorplanDraft.parse({
       version: 1,
@@ -283,6 +302,10 @@ export function reducer(state: EditorState, action: Action): EditorState {
       return { ...initialState, phase: "edit", loadId: state.loadId + 1 };
     case "confirm":
       return confirm(state);
+    case "reopen":
+      return state.phase === "edit"
+        ? { ...state, phase: "review", reopened: true, error: null }
+        : state;
     case "checkpoint":
       return {
         ...state,

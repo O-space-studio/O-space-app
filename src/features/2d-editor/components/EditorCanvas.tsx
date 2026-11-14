@@ -72,6 +72,10 @@ import {
 } from "./CanvasLayers";
 import { useCanvasView, type View } from "./useCanvasView";
 
+/** A layout idea's room in blue; walkways in grey stripes. */
+const IDEA_TINT: [number, number, number, number] = [59, 130, 246, 110];
+const WALKWAY_TINT: [number, number, number, number] = [100, 100, 100, 70];
+
 /** How close, in screen pixels, the cursor must be to snap to something. */
 const SNAP_PX = 10;
 
@@ -95,6 +99,10 @@ export interface AnalysisLayer {
   scale?: "linear" | "sqrt";
   /** Wind arrows, when shown. */
   arrows: AirField | null;
+  /** Walkways kept clear, drawn as faint stripes. */
+  walkway: CellField | null;
+  /** The room a layout idea proposes, shaded, with its name. */
+  ideaRoom: { field: CellField; name: string; at: Vec } | null;
   eye: Vec | null;
   isovist: Isovist | null;
   /** A click or drag on open floor moves the eye there. */
@@ -764,6 +772,20 @@ export function EditorCanvas({
             k={k}
           />
         )}
+        {analysis?.walkway && (
+          <FieldOverlay
+            doc={doc}
+            field={analysis.walkway}
+            tint={WALKWAY_TINT}
+          />
+        )}
+        {analysis?.ideaRoom && (
+          <FieldOverlay
+            doc={doc}
+            field={analysis.ideaRoom.field}
+            tint={IDEA_TINT}
+          />
+        )}
         {analysis?.arrows && (
           <FlowArrows doc={doc} field={analysis.arrows} k={k} />
         )}
@@ -786,6 +808,16 @@ export function EditorCanvas({
             b={dividerEnd(analysis.divider.from, hover)}
             k={k}
             ghost
+          />
+        )}
+        {analysis?.ideaRoom && (
+          <RoomLabel
+            at={analysis.ideaRoom.at}
+            name={analysis.ideaRoom.name}
+            status={null}
+            selected
+            k={k}
+            onSelect={() => {}}
           />
         )}
         {analysis?.rooms.map((r, i) => (

@@ -1,10 +1,22 @@
 // Run from the repo root (on Windows Git Bash, use $(pwd -W) for $PWD):
 // JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/suggest.test.ts
 import assert from "node:assert/strict";
-import { gridFor } from "./airflow";
-import { reachableRooms, rooms } from "./analysis";
+import { gridFor, type Grid } from "./airflow";
+import {
+  dividerCells,
+  doorZones,
+  reachableRooms,
+  rooms,
+  windowRooms,
+} from "./analysis";
 import { wallLength } from "./geometry";
-import { DEFAULT_PRIORITIES, guessTypes, roomBoxes } from "./roomTypes";
+import {
+  DEFAULT_PRIORITIES,
+  cellCentre,
+  guessTypes,
+  roomBoxes,
+} from "./roomTypes";
+import { fromFloor, toFloor } from "./walls3d";
 import { suggest, suggestAll, type SuggestRequest } from "./suggest";
 import { emptyDoc, type Doc, type EditorOpening } from "./types";
 
@@ -97,63 +109,133 @@ const importedLength = (d: Doc) =>
     .filter((w) => w.origin === "imported")
     .reduce((sum, w) => sum + wallLength(d, w), 0);
 
+/**
+ * Whether the cell can be walked to from the front door: split the plan at
+ * the cell's row with a boundary, so the far side is its own room, and ask.
+ */
+function walkable(g: Grid, d: Doc, cell: number) {
+  const c = cellCentre(g, cell);
+  const p = fromFloor(d, { x: c.x, y: c.z })!;
+  const cut = dividerCells(g, d, [
+    { id: "probe", a: { x: 0, y: p.y - 700 }, b: { x: 6000, y: p.y - 700 } },
+  ]);
+  const r = rooms(g, cut);
+  return reachableRooms(g, d, r)[r.id[cell]];
+}
+
 const big = flat(6000, 5000);
 const centre = { x: 3000, y: 2500 };
 
-// A nursery in a big open room: every idea splits it into two rooms of at
-// least 6.5 m², each new wall has a door, and the score goes up.
+// A nursery in a big open room: every idea is a room of at least 6.5 m²,
+// with a window, offered in each style; a wall with a door splits the room
+// in two, and marking it builds nothing.
 const nursery = suggestAll(request(big, "nursery", centre));
-assert.ok(nursery.suggestions.length > 0, `nursery: ${nursery.message}`);
-for (const s of nursery.suggestions) {
-  assert.equal(s.kind, "split");
-  assert.ok(s.delta >= 0.02, `gain ${s.delta}`);
-  const g = gridFor(s.doc)!;
-  const r = rooms(g);
-  assert.equal(r.count, 2, s.label);
-  for (const a of r.areaM2) assert.ok(a >= 6.5, `${s.label}: ${a} m²`);
-  assert.equal(s.newWallIds.length, 1);
-  const door = s.doc.openings.find(
-    (o) => o.wallId === s.newWallIds[0] && o.type === "door",
-  );
-  assert.ok(door, `${s.label} has a door`);
-  assert.equal(door.width, 900);
-  assert.ok(s.tag && s.tag.visibility === "hidden" && s.tag.type === "bedroom");
-  assert.ok(s.why.includes("nursery"), s.why);
-  assert.ok(Math.abs(importedLength(s.doc) - importedLength(big)) < 1);
+assert.ok(nursery.ideas.length > 0, `nursery: ${nursery.message}`);
+for (const idea of nursery.ideas) {
+  assert.ok(idea.room, idea.title);
+  assert.ok(idea.room.areaM2 >= 6.5, `${idea.title}: ${idea.room.areaM2}`);
+  assert.ok(idea.room.hasWindow, `${idea.title} has daylight`);
+  assert.ok(idea.styles.some((v) => v.style === idea.recommended));
+  for (const v of idea.styles) {
+    assert.ok(v.tag?.visibility === "hidden" && v.tag.type === "bedroom");
+    assert.ok(Math.abs(importedLength(v.doc) - importedLength(big)) < 1);
+    if (v.style === "mark") {
+      assert.equal(v.panelsDelta, 0);
+      assert.equal(v.newWallIds.length, 0);
+      assert.ok(v.dividers.length > 0, "marked with boundaries");
+      continue;
+    }
+    const g = gridFor(v.doc)!;
+    const r = rooms(g, dividerCells(g, v.doc, v.dividers));
+    assert.equal(r.count, 2, `${idea.title} (${v.style})`);
+    // Daylight: every room keeps a window.
+    assert.ok(windowRooms(g, v.doc, r).every(Boolean), `${v.style} is lit`);
+    if (v.style === "door") {
+      const door = v.doc.openings.find(
+        (o) => v.newWallIds.includes(o.wallId) && o.type === "door",
+      );
+      assert.equal(door?.width, 900, `${idea.title} has a door`);
+    }
+  }
 }
+const firstStyles = nursery.ideas[0].styles.map((v) => v.style);
+assert.ok(firstStyles.includes("mark"), `${firstStyles}`);
+assert.ok(
+  firstStyles.includes("door") || firstStyles.includes("screen"),
+  `${firstStyles}`,
+);
 
 // A guest bedroom needs 7.5 m² each side: a 4 × 3 m flat is too small.
 const small = suggestAll(
   request(flat(4000, 3000), "bedroom", { x: 2000, y: 1500 }),
 );
-assert.equal(small.suggestions.length, 0);
+assert.equal(small.ideas.length, 0);
 assert.match(small.message ?? "", /too small/);
 
-// A WFH nook may be solid or open-ended, and needs only 4 m² each side.
+// A home office needs only 4 m², and is tagged as a study.
 const wfh = suggestAll(request(big, "wfh", centre));
-assert.ok(wfh.suggestions.length > 0, `wfh: ${wfh.message}`);
-for (const s of wfh.suggestions) {
-  if (s.kind !== "split") continue;
-  const extra = s.divider ? [s.divider] : [];
-  assert.ok(s.tag?.type === "study", s.label);
-  assert.ok(extra.length === 0 || s.label.includes("open"), s.label);
+assert.ok(wfh.ideas.length > 0, `wfh: ${wfh.message}`);
+for (const idea of wfh.ideas) {
+  for (const v of idea.styles) assert.equal(v.tag?.type, "study", idea.title);
 }
 
 // Opening up a flat with a solid partition takes it out; nothing is added.
 const divided = flat(6000, 5000, true);
 const open = suggestAll(request(divided, "open", null));
-assert.ok(open.suggestions.length > 0, `open: ${open.message}`);
-assert.equal(open.suggestions[0].kind, "delete");
-assert.deepEqual(open.suggestions[0].removedWallIds, ["w9"]);
-for (const s of open.suggestions) {
-  assert.ok(s.kind === "delete" || s.kind === "widen");
-  assert.equal(s.newWallIds.length, 0);
+assert.ok(open.ideas.length > 0, `open: ${open.message}`);
+assert.equal(open.ideas[0].styles[0].style, "change");
+assert.deepEqual(open.ideas[0].styles[0].removedWallIds, ["w9"]);
+for (const idea of open.ideas) {
+  assert.equal(idea.room, null);
+  for (const v of idea.styles) assert.equal(v.newWallIds.length, 0);
 }
 
 // Clicking outside any room asks for a room.
 const outside = suggestAll(request(big, "nursery", { x: -2000, y: -2000 }));
-assert.equal(outside.suggestions.length, 0);
+assert.equal(outside.ideas.length, 0);
 assert.match(outside.message ?? "", /inside a room/);
+
+// Every door keeps room to open: its swing zone covers the floor just inside
+// it, not the far side of the room.
+{
+  const g = gridFor(big)!;
+  const zone = doorZones(g, big).get("o0")!;
+  const near = toFloor(big, { x: 750, y: 500 })!;
+  const far = toFloor(big, { x: 750, y: 2500 })!;
+  assert.ok(zone.has(g.at(near.x, near.y)), "just inside the front door");
+  assert.ok(!zone.has(g.at(far.x, far.y)), "not across the room");
+}
+
+// A squeeze too narrow to walk cuts the far room off; a doorway-wide gap doesn't.
+for (const [gapMm, open] of [
+  [250, false],
+  [1000, true],
+] as const) {
+  const d = flat(6000, 5000);
+  const walled: Doc = {
+    ...d,
+    nodes: [...d.nodes, { id: "z", x: 6000 - gapMm - 50, y: 2500 }],
+    walls: [
+      ...d.walls,
+      { id: "w9", from: "e", to: "z", thickness: 100, origin: "user" },
+    ],
+  };
+  const g = gridFor(walled)!;
+  const r = rooms(g);
+  const reach = reachableRooms(g, walled, r);
+  assert.equal(r.count, 1, "a gap joins the rooms");
+  // The whole room counts as reached either way; check the far half's cells.
+  const southCell = (() => {
+    const p = toFloor(walled, { x: 3000, y: 4000 })!;
+    return g.at(p.x, p.y);
+  })();
+  assert.ok(reach[r.id[southCell]], "same room");
+  assert.equal(
+    walkable(g, walled, southCell),
+    open,
+    `${gapMm} mm gap ${open ? "lets you through" : "is a squeeze"}`,
+  );
+}
 
 // Hallways are protected. A 6 × 5 m flat whose front door opens into a
 // 1.2 m-wide hallway running down the west side to the main room: no idea
@@ -216,19 +298,22 @@ const hallway: Doc = {
 };
 for (const goalId of ["wfh", "nursery"] as const) {
   const res = suggestAll(request(hallway, goalId, null));
-  for (const s of res.suggestions) {
-    const g = gridFor(s.doc)!;
-    const r = rooms(g);
-    assert.ok(
-      reachableRooms(g, s.doc, r).every(Boolean),
-      `${goalId}: ${s.label} cuts a room off`,
-    );
-    const boxes = roomBoxes(g, r);
-    for (let i = 0; i < r.count; i++) {
+  for (const idea of res.ideas) {
+    for (const v of idea.styles) {
+      if (v.style === "mark") continue;
+      const g = gridFor(v.doc)!;
+      const r = rooms(g);
       assert.ok(
-        boxes[i].shortM >= 1.15,
-        `${goalId}: ${s.label} leaves a ${boxes[i].shortM} m-wide room`,
+        reachableRooms(g, v.doc, r).every(Boolean),
+        `${goalId}: ${idea.title} (${v.style}) cuts a room off`,
       );
+      const boxes = roomBoxes(g, r);
+      for (let i = 0; i < r.count; i++) {
+        assert.ok(
+          boxes[i].shortM >= 1.15,
+          `${goalId}: ${idea.title} leaves a ${boxes[i].shortM} m-wide room`,
+        );
+      }
     }
   }
 }
@@ -321,9 +406,11 @@ assert.ok(progress.every((p, i) => i === 0 || p >= progress[i - 1]));
 const t0 = performance.now();
 suggestAll(request(big, "nursery", centre));
 console.log("suggest ok", {
-  nursery: nursery.suggestions.map((s) => `${s.label} ${s.delta.toFixed(3)}`),
-  why: nursery.suggestions[0].why,
-  wfh: wfh.suggestions.map((s) => s.label),
-  open: open.suggestions.map((s) => `${s.label} ${s.delta.toFixed(3)}`),
+  nursery: nursery.ideas.map(
+    (i) => `${i.title} ${i.room?.areaM2.toFixed(1)} m² (${i.recommended})`,
+  ),
+  why: nursery.ideas[0].styles.map((v) => v.why),
+  wfh: wfh.ideas.map((i) => i.title),
+  open: open.ideas.map((i) => i.title),
   msNursery: (performance.now() - t0).toFixed(0),
 });

@@ -13,7 +13,8 @@ export const GOAL_IDS = [
   "screen",
   "open",
 ] as const;
-export type GoalId = (typeof GOAL_IDS)[number];
+/** The goals people pick, plus "privacy": making one room more private, from the fix list. */
+export type GoalId = (typeof GOAL_IDS)[number] | "privacy";
 
 export type Move = "split" | "close" | "slide" | "delete" | "widen";
 
@@ -28,8 +29,10 @@ export interface GoalPreset {
   newRoomVisibility: Visibility;
   /** Only change walls in the room the user picks; otherwise the whole plan. */
   targetRoomOnly: boolean;
-  /** true: a new wall must have a 900 mm door; "any": solid or open-ended walls too. */
-  requireDoor: boolean | "any";
+  /** The new room must have a window (a nursery or bedroom needs daylight). */
+  needsWindow: boolean;
+  /** The new room must be at least this wide, m. */
+  minShortM: number;
   /** Neither part of a split room may be smaller than this, m². */
   minNewRoomArea: number;
   /** How much each concern counts for this goal, 0–1, over the user's own priorities. */
@@ -56,7 +59,8 @@ export const GOALS: Record<GoalId, GoalPreset> = {
     newRoomType: "bedroom",
     newRoomVisibility: "hidden",
     targetRoomOnly: true,
-    requireDoor: true,
+    needsWindow: true,
+    minShortM: 2.1,
     minNewRoomArea: 6.5,
     weights: {
       visibility: 0.9,
@@ -76,7 +80,8 @@ export const GOALS: Record<GoalId, GoalPreset> = {
     newRoomType: "study",
     newRoomVisibility: "private",
     targetRoomOnly: true,
-    requireDoor: "any",
+    needsWindow: false,
+    minShortM: 1.8,
     minNewRoomArea: 4,
     weights: {
       visibility: 0.9,
@@ -96,7 +101,8 @@ export const GOALS: Record<GoalId, GoalPreset> = {
     newRoomType: "bedroom",
     newRoomVisibility: "hidden",
     targetRoomOnly: true,
-    requireDoor: true,
+    needsWindow: true,
+    minShortM: 2.1,
     minNewRoomArea: 7.5,
     weights: {
       visibility: 0.9,
@@ -117,7 +123,8 @@ export const GOALS: Record<GoalId, GoalPreset> = {
     newRoomType: "kitchen",
     newRoomVisibility: "hidden",
     targetRoomOnly: true,
-    requireDoor: "any",
+    needsWindow: false,
+    minShortM: 1.8,
     minNewRoomArea: 2.5,
     weights: {
       visibility: 1,
@@ -138,7 +145,8 @@ export const GOALS: Record<GoalId, GoalPreset> = {
     newRoomType: "living",
     newRoomVisibility: "in-full-view",
     targetRoomOnly: false,
-    requireDoor: "any",
+    needsWindow: false,
+    minShortM: 0,
     minNewRoomArea: 0,
     weights: {
       visibility: 1,
@@ -149,5 +157,26 @@ export const GOALS: Record<GoalId, GoalPreset> = {
       keepAir: 0,
     },
     moves: ["delete", "widen"],
+  },
+  privacy: {
+    id: "privacy",
+    label: "Make a room more private",
+    description: "A panel wall along its open side, with a door or a screen.",
+    newRoomLabel: "",
+    newRoomType: "other",
+    newRoomVisibility: "private",
+    targetRoomOnly: true,
+    needsWindow: false,
+    minShortM: 0,
+    minNewRoomArea: 0,
+    weights: {
+      visibility: 1,
+      breeze: 0.5,
+      cool: 0.3,
+      stillPenalty: 0.3,
+      windowSight: 0,
+      keepAir: 0,
+    },
+    moves: ["close"],
   },
 };

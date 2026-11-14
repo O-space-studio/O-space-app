@@ -35,6 +35,7 @@ import {
   roomScores,
   rooms,
   scoreParts,
+  walkway,
   type CellField,
 } from "../analysis";
 import {
@@ -47,7 +48,8 @@ import { cn } from "@/lib/utils";
 import { computeFaces } from "../faces";
 import { wallEnds, type Vec } from "../geometry";
 import { GOALS, type GoalId } from "../goalPresets";
-import type { Suggestion } from "../suggest";
+import type { Idea, Style, Variant } from "../suggest";
+import { fixesFor, type Fix } from "../fixes";
 import { isovist } from "../isovist";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
@@ -78,9 +80,24 @@ import {
   type AnalysisLayer,
   type CanvasHandle,
 } from "./EditorCanvas";
-import { FitCard } from "./FitCard";
-import { PlanViewCard, type Overlay } from "./PlanViewCard";
-import { RoomsCard, visibilityStatus } from "./RoomsCard";
+import { ColourKey } from "./check/ColourKey";
+import { FitPill } from "./check/FitPill";
+import { IdeaCard } from "./check/IdeaCard";
+import { ImproveTab } from "./check/ImproveTab";
+import { PrefsTab } from "./check/PrefsTab";
+import { RoomsTab, visibilityStatus } from "./check/RoomsTab";
+import { ViewSwitcher, type Overlay } from "./check/ViewSwitcher";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/lib/ui/alert-dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/lib/ui/tabs";
 import { AirflowCard } from "./AirflowCard";
 import { ApplianceCard, type Tuning } from "./ApplianceCard";
 import { LengthBox } from "./LengthBox";
@@ -96,7 +113,6 @@ import { ToolPalette } from "./ToolPalette";
 import { useAirflow } from "./useAirflow";
 import { useVisibility } from "./useVisibility";
 import { useSuggestions } from "./useSuggestions";
-import { SuggestionsCard } from "./SuggestionsCard";
 import type { Heat } from "./View3D";
 
 // three.js only loads once someone opens the 3D view.
@@ -209,7 +225,12 @@ export function Editor2D() {
   // choosing, and the idea being previewed.
   const [goalPicking, setGoalPicking] = useState<GoalId | null>(null);
   const [hoverAt, setHoverAt] = useState<Vec | null>(null);
-  const [previewId, setPreviewId] = useState<string | null>(null);
+  // The idea shown on the plan, and the way to build it the user picked.
+  const [ideaIndex, setIdeaIndex] = useState(0);
+  const [ideaStyle, setIdeaStyle] = useState<Style | null>(null);
+  const [tab, setTab] = useState<"improve" | "rooms" | "prefs">("improve");
+  // Asking before unfreezing the flat's own walls (step 1b).
+  const [askFixWalls, setAskFixWalls] = useState(false);
   const { priorities } = useJourney();
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
@@ -325,12 +346,20 @@ export function Editor2D() {
       max: 1,
     };
   }, [goalPicking, grid, roomMap, hoverAt, airDoc]);
-  const previewed =
-    ideas.status === "done" && !staleIdeas
-      ? (ideas.result.suggestions.find((x) => x.id === previewId) ?? null)
-      : null;
+  const shownIdeas: Idea[] =
+    ideas.status === "done" && !staleIdeas ? ideas.result.ideas : [];
+  const currentIdea = shownIdeas.length
+    ? shownIdeas[Math.min(ideaIndex, shownIdeas.length - 1)]
+    : null;
+  const currentVariant: Variant | null = currentIdea
+    ? (currentIdea.styles.find(
+        (v) => v.style === (ideaStyle ?? currentIdea.recommended),
+      ) ??
+      currentIdea.styles.find((v) => v.style === currentIdea.recommended) ??
+      null)
+    : null;
   const preview = useMemo(() => {
-    if (!previewed) return null;
+    if (!currentVariant) return null;
     const ends = (d: typeof doc, ids: string[]) =>
       ids.flatMap((id) => {
         const w = d.walls.find((x) => x.id === id);
@@ -338,17 +367,54 @@ export function Editor2D() {
         return w && e ? [{ a: e[0], b: e[1], thickness: w.thickness }] : [];
       });
     return {
-      add: ends(previewed.doc, previewed.newWallIds),
-      remove: ends(doc, previewed.removedWallIds),
-      dividers: previewed.divider ? [previewed.divider] : [],
+      add: ends(currentVariant.doc, currentVariant.newWallIds),
+      remove: ends(doc, currentVariant.removedWallIds),
+      dividers: currentVariant.dividers,
     };
-  }, [previewed, doc]);
+  }, [currentVariant, doc]);
+  const ideaRoom = useMemo(() => {
+    const room = currentIdea?.room;
+    if (!room) return null;
+    const field: CellField = {
+      nx: room.nx,
+      nz: room.nz,
+      cell: room.cell,
+      x0: room.x0,
+      z0: room.z0,
+      inside: room.cells,
+      values: new Float32Array(room.cells.length),
+      min: 0,
+      max: 1,
+    };
+    return {
+      field,
+      name: `${room.name} · ${room.areaM2.toFixed(1)} m²`,
+      at: room.labelAt,
+    };
+  }, [currentIdea]);
+  // Walkways we keep clear, shown while looking at the rooms.
+  const walkwayField = useMemo((): CellField | null => {
+    if (!inAnalyse || tab !== "rooms" || !grid || !roomMap) return null;
+    const mask = walkway(grid, roomMap, dividerCells(grid, airDoc, dividers));
+    return {
+      nx: grid.nx,
+      nz: grid.nz,
+      cell: grid.cell,
+      x0: grid.minX,
+      z0: grid.minZ,
+      inside: mask,
+      values: new Float32Array(grid.n),
+      min: 0,
+      max: 1,
+    };
+  }, [inAnalyse, tab, grid, roomMap, airDoc, dividers]);
 
   /** Work out ideas for a goal, in the room at `target` (or the whole plan). */
   const startIdeas = (goalId: GoalId, target: Vec | null) => {
     setGoalPicking(null);
     setHoverAt(null);
-    setPreviewId(null);
+    setIdeaIndex(0);
+    setIdeaStyle(null);
     suggestions.run({
       doc: airDoc,
       wind,
@@ -369,24 +435,55 @@ export function Editor2D() {
       setGoalPicking(goalId);
     } else startIdeas(goalId, null);
   };
-  const applyIdea = (idea: Suggestion) => {
-    dispatch({
-      type: "apply-walls",
-      walls: idea.doc.walls,
-      nodes: idea.doc.nodes,
-      openings: idea.doc.openings,
-    });
-    const { tag, divider, replacesDivider } = idea;
+  const applyIdea = (_idea: Idea, variant: Variant) => {
+    // Just marking a room builds nothing.
+    if (variant.style !== "mark") {
+      dispatch({
+        type: "apply-walls",
+        walls: variant.doc.walls,
+        nodes: variant.doc.nodes,
+        openings: variant.doc.openings,
+      });
+    }
+    const { tag, dividers: added, replacesDivider } = variant;
     if (tag) setTags((t) => [tag, ...t]);
-    // A real wall now stands where the user's boundary was.
-    if (replacesDivider) {
-      setDividers((ds) => ds.filter((d) => d.id !== replacesDivider));
-    }
-    if (divider) {
-      setDividers((ds) => [...ds, { ...divider, id: nextDividerId(ds) }]);
-    }
+    setDividers((ds) => {
+      // A real wall now stands where the user's boundary was.
+      let next = replacesDivider
+        ? ds.filter((d) => d.id !== replacesDivider)
+        : ds;
+      for (const d of added)
+        next = [...next, { ...d, id: nextDividerId(next) }];
+      return next;
+    });
     suggestions.clear();
-    setPreviewId(null);
+  };
+
+  /** Do what a "what to fix" item says. */
+  const runFix = (fix: Fix) => {
+    const action = fix.action;
+    if (!action) return;
+    if (action.kind === "ideas") startIdeas(action.goalId, action.target);
+    else if (action.kind === "boundary") {
+      setTab("rooms");
+      setGoalPicking(null);
+      setSplitting(true);
+      setDividerFrom(null);
+    } else if (action.kind === "open-window") {
+      dispatch({ type: "set-opening-open", id: action.openingId, open: 1 });
+    } else {
+      switchView("3d");
+      setShowAir(true);
+    }
+  };
+
+  /** Step 1b: unfreeze the flat's own walls to correct them. */
+  const fixWalls = () => {
+    setAskFixWalls(false);
+    switchView("2d");
+    setTool("select");
+    suggestions.clear();
+    dispatch({ type: "reopen" });
   };
 
   const analysis = useMemo((): AnalysisLayer | undefined => {
@@ -451,6 +548,8 @@ export function Editor2D() {
         setSplitting(false);
       },
       pickRoom: null,
+      walkway: walkwayField,
+      ideaRoom,
       onHover: goalPicking ? setHoverAt : null,
       preview,
     };
@@ -474,6 +573,8 @@ export function Editor2D() {
     hoverField,
     goalPicking,
     preview,
+    walkwayField,
+    ideaRoom,
   ]);
   // Picking a room starts a search with the latest plan and settings, so
   // it's attached each render rather than kept in the memo.
@@ -497,13 +598,21 @@ export function Editor2D() {
   const shownHeat = airflow?.current.temp ? heat : "speed";
   // Where the plan is, as the parts of the Editor step in the nav bar.
   const planAt = phase === "empty" ? 0 : phase === "review" ? 1 : no3d ? 2 : 3;
+  // Correcting the flat's walls after the plan was confirmed.
+  const fixing = phase === "review" && !!state.reopened;
   const editorParts = {
-    labels: ["Plan", "Check", "Scale & height"],
-    at: choosing ? 0 : planAt,
-    // Plan reopens the start options; from there, the plan's own part goes back to it.
+    labels: ["Plan", "Check", "Scale & height", "Fix walls"],
+    at: choosing ? 0 : fixing ? 3 : planAt === 3 ? 4 : planAt,
+    // Plan reopens the start options; from there, the plan's own part goes
+    // back to it. Fix walls unfreezes the flat's walls of a confirmed plan.
     canSelect: (i: number) =>
-      choosing ? i === Math.min(planAt, 2) : i === 0 && phase !== "empty",
-    onSelect: (i: number) => setChoosing(i === 0),
+      choosing
+        ? i === Math.min(planAt, 2)
+        : (i === 0 && phase !== "empty") || (i === 3 && phase === "edit"),
+    onSelect: (i: number) => {
+      if (i === 3) setAskFixWalls(true);
+      else setChoosing(i === 0);
+    },
   };
 
   const updateRuler = (next: Ruler | null) => {
@@ -811,6 +920,23 @@ export function Editor2D() {
 
   return (
     <TooltipProvider>
+      <AlertDialog open={askFixWalls} onOpenChange={setAskFixWalls}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Change the flat&rsquo;s own walls?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Only do this if the plan was read wrong. Your panel walls stay as
+              they are. Click Done when you&rsquo;ve finished.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={fixWalls}>Fix walls</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <div className="flex h-dvh flex-col bg-background">
         {in3d ? (
           <JourneyNav
@@ -1043,19 +1169,80 @@ export function Editor2D() {
               </div>
             )}
 
-            {phase !== "empty" && (
+            {inAnalyse && (
+              <>
+                <div className="absolute top-3 left-3 z-10">
+                  <FitPill
+                    score={score}
+                    parts={
+                      scores
+                        ? scoreParts(scores)
+                        : { privacy: null, air: null, cool: null }
+                    }
+                    preset={priorities.preset}
+                  />
+                </div>
+                <div className="absolute top-3 left-1/2 z-10 -translate-x-1/2">
+                  <ViewSwitcher
+                    overlay={overlay}
+                    onOverlay={setOverlay}
+                    hasCool={!!air?.temp}
+                    wind={wind}
+                    onWind={setWind}
+                    arrows={arrows}
+                    onArrows={setArrows}
+                  />
+                </div>
+                <div className="absolute bottom-3 left-3 z-10">
+                  <ColourKey
+                    overlay={overlay}
+                    isovist={eyeView}
+                    homeM2={roomMap?.areaM2.reduce((a, b) => a + b, 0) ?? 0}
+                    hint={
+                      goalPicking
+                        ? `Click the room${GOALS[goalPicking].newRoomLabel ? ` for the ${GOALS[goalPicking].newRoomLabel.toLowerCase()}` : ""}. Esc cancels.`
+                        : splitting
+                          ? "Click where the room starts, then where it ends. Esc cancels."
+                          : HINT_ANALYSE
+                    }
+                  />
+                </div>
+                {currentIdea && currentVariant && (
+                  <div className="absolute right-3 bottom-3 z-10 max-w-[calc(100%-1.5rem)]">
+                    <IdeaCard
+                      ideas={shownIdeas}
+                      index={Math.min(ideaIndex, shownIdeas.length - 1)}
+                      onIndex={(i) => {
+                        setIdeaIndex(i);
+                        setIdeaStyle(null);
+                      }}
+                      style={currentVariant.style}
+                      onStyle={setIdeaStyle}
+                      onApply={applyIdea}
+                      onClose={() => suggestions.clear()}
+                    />
+                  </div>
+                )}
+              </>
+            )}
+
+            {fixing && (
+              <div className="absolute inset-x-3 top-3 z-10 mx-auto flex max-w-xl items-center gap-3 rounded-xl bg-amber-50 px-3 py-2 text-sm shadow-sm ring-1 ring-amber-300">
+                <span className="flex-1">
+                  You&rsquo;re correcting the flat&rsquo;s own walls. Click Done
+                  when they match your home.
+                </span>
+                <Button size="sm" onClick={() => dispatch({ type: "confirm" })}>
+                  Done
+                </Button>
+              </div>
+            )}
+
+            {phase !== "empty" && !inAnalyse && (
               <p
                 className={`pointer-events-none absolute bottom-3 left-3 rounded-md bg-background/85 px-2.5 py-1.5 text-xs text-muted-foreground ring-1 ring-foreground/10 ${bottomCard ? "max-w-[calc(100%-20rem)]" : "max-w-[70%]"}`}
               >
-                {in3d
-                  ? HINT_3D
-                  : inAnalyse
-                    ? goalPicking
-                      ? `Click the room to put the ${GOALS[goalPicking].newRoomLabel.toLowerCase()} in. Esc cancels.`
-                      : splitting
-                        ? "Click where the room should split, then click again. Esc cancels."
-                        : HINT_ANALYSE
-                    : hintFor(tool, !!drawFrom, !!doc.scale)}
+                {in3d ? HINT_3D : hintFor(tool, !!drawFrom, !!doc.scale)}
               </p>
             )}
           </main>
@@ -1093,61 +1280,73 @@ export function Editor2D() {
               </>
             ) : inAnalyse ? (
               <>
-                <FitCard
-                  score={score}
-                  parts={
-                    scores
-                      ? scoreParts(scores)
-                      : { privacy: null, air: null, cool: null }
-                  }
-                  priorities={priorities}
-                  onPriorities={(next) =>
-                    updateJourney((j) => ({ ...j, priorities: next }))
-                  }
-                />
-                <RoomsCard
-                  infos={infos}
-                  scores={scores}
-                  selected={selectedRoom}
-                  onSelect={setPickedRoom}
-                  onChange={changeRoom}
-                  dividers={dividers.length}
-                  drawing={splitting}
-                  onSplit={() => {
-                    setSplitting((on) => !on);
-                    setDividerFrom(null);
-                    setGoalPicking(null);
-                  }}
-                  onRemoveDivider={(i) =>
-                    setDividers((ds) => ds.filter((_, n) => n !== i))
-                  }
-                />
-                <SuggestionsCard
-                  picking={goalPicking}
-                  chooseRoom={chooseRoom}
-                  onChooseRoom={(on) => {
-                    setChooseRoom(on);
-                    if (!on) setGoalPicking(null);
-                  }}
-                  onGoal={chooseGoal}
-                  state={ideas}
-                  stale={staleIdeas}
-                  previewing={previewId}
-                  onPreview={setPreviewId}
-                  onApply={applyIdea}
-                />
-                <PlanViewCard
-                  overlay={overlay}
-                  onOverlay={setOverlay}
-                  hasCool={!!air?.temp}
-                  wind={wind}
-                  onWind={setWind}
-                  arrows={arrows}
-                  onArrows={setArrows}
-                  isovist={eyeView}
-                  homeM2={roomMap?.areaM2.reduce((a, b) => a + b, 0) ?? 0}
-                />
-                <PanelCard doc={doc} />
+                <Tabs
+                  value={tab}
+                  onValueChange={(v) => setTab(v as typeof tab)}
+                  className="gap-3"
+                >
+                  <TabsList className="w-full">
+                    <TabsTrigger value="improve">Improve</TabsTrigger>
+                    <TabsTrigger value="rooms">Rooms</TabsTrigger>
+                    <TabsTrigger value="prefs">Preferences</TabsTrigger>
+                  </TabsList>
+                  <TabsContent value="improve">
+                    <ImproveTab
+                      fixes={
+                        grid && roomMap && scores
+                          ? fixesFor(
+                              grid,
+                              airDoc,
+                              roomMap,
+                              infos,
+                              scores,
+                              dividers,
+                              score ?? 0,
+                            )
+                          : []
+                      }
+                      onFix={runFix}
+                      picking={goalPicking}
+                      chooseRoom={chooseRoom}
+                      onChooseRoom={(on) => {
+                        setChooseRoom(on);
+                        if (!on) setGoalPicking(null);
+                      }}
+                      onGoal={chooseGoal}
+                      state={ideas}
+                      stale={staleIdeas}
+                    />
+                  </TabsContent>
+                  <TabsContent value="rooms">
+                    <RoomsTab
+                      infos={infos}
+                      scores={scores}
+                      selected={selectedRoom}
+                      onSelect={setPickedRoom}
+                      onChange={changeRoom}
+                      dividers={dividers.length}
+                      drawing={splitting}
+                      onSplit={() => {
+                        setSplitting((on) => !on);
+                        setDividerFrom(null);
+                        setGoalPicking(null);
+                      }}
+                      onRemoveDivider={(i) =>
+                        setDividers((ds) => ds.filter((_, n) => n !== i))
+                      }
+                      onFixWalls={() => setAskFixWalls(true)}
+                    />
+                  </TabsContent>
+                  <TabsContent value="prefs">
+                    <PrefsTab
+                      priorities={priorities}
+                      onPriorities={(next) =>
+                        updateJourney((j) => ({ ...j, priorities: next }))
+                      }
+                      panels={<PanelCard doc={doc} />}
+                    />
+                  </TabsContent>
+                </Tabs>
               </>
             ) : (
               <SidePanel

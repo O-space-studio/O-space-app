@@ -1,0 +1,70 @@
+// Run from the repo root (on Windows Git Bash, use $(pwd -W) for $PWD):
+// JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/state.test.ts
+//
+// Step 1b: correcting the flat's own walls after the plan is confirmed.
+import assert from "node:assert/strict";
+import layout from "@/lib/schema/samples/layout-2room-flexi.json";
+import { Layout } from "@/lib/schema";
+import { initialState, reducer, type EditorState } from "./state";
+
+const run = (state: EditorState, ...actions: Parameters<typeof reducer>[1][]) =>
+  actions.reduce(reducer, state);
+
+let s = run(initialState, {
+  type: "load-layout",
+  layout: Layout.parse({ ...layout, ceilingHeightM: 2.6 }),
+});
+assert.equal(s.phase, "edit");
+
+// A panel wall of the user's own, across the living room.
+s = run(s, {
+  type: "add-wall",
+  from: { x: 437, y: 600 },
+  to: { x: 590, y: 600 },
+  thickness: 8,
+});
+assert.equal(s.error, null);
+const panel = s.doc.walls.find((w) => w.origin === "user")!;
+assert.ok(panel, "panel wall added");
+
+// Confirmed: the flat's walls are frozen.
+const frozen = run(s, { type: "slide-wall", id: "w2", shift: 5 });
+assert.ok(frozen.error, "imported wall can't move while confirmed");
+
+// Reopened: they can be corrected; the panel wall stays a panel wall.
+s = run(s, { type: "reopen" });
+assert.equal(s.phase, "review");
+s = run(s, { type: "slide-wall", id: "w2", shift: 5 });
+assert.equal(s.error, null, "imported wall moves while fixing");
+const before = s.doc.walls.length;
+s = run(s, {
+  type: "add-wall",
+  from: { x: 284, y: 560 },
+  to: { x: 380, y: 560 },
+  thickness: 14,
+});
+assert.equal(s.error, null);
+const added = s.doc.walls.slice(before).find((w) => w.thickness === 14);
+assert.equal(
+  added?.origin,
+  "imported",
+  "walls drawn while fixing are the flat's",
+);
+
+// Done: frozen again, with the height and the panel wall kept.
+s = run(s, { type: "confirm" });
+assert.equal(s.phase, "edit");
+assert.equal(s.reopened, false);
+assert.equal(s.doc.ceilingHeightM, 2.6);
+assert.equal(
+  s.doc.walls.find((w) => w.id === panel.id)?.origin,
+  "user",
+  "panel wall is still the user's",
+);
+assert.equal(s.past.length, 0, "can't undo back into fixing");
+assert.ok(run(s, { type: "slide-wall", id: "w2", shift: 5 }).error);
+
+// Reopen does nothing before a plan is confirmed.
+assert.equal(run(initialState, { type: "reopen" }).phase, "empty");
+
+console.log("state ok");
