@@ -34,6 +34,7 @@ import {
   publicPoints,
   roomScores,
   rooms,
+  scoreParts,
   type CellField,
 } from "../analysis";
 import {
@@ -77,8 +78,8 @@ import {
   type AnalysisLayer,
   type CanvasHandle,
 } from "./EditorCanvas";
-import { AnalysisCard, type Overlay } from "./AnalysisCard";
-import { PreferencesCard } from "./PreferencesCard";
+import { FitCard } from "./FitCard";
+import { PlanViewCard, type Overlay } from "./PlanViewCard";
 import { RoomsCard, visibilityStatus } from "./RoomsCard";
 import { AirflowCard } from "./AirflowCard";
 import { ApplianceCard, type Tuning } from "./ApplianceCard";
@@ -110,7 +111,7 @@ const HINT_3D =
   "Drag to turn the view, right-drag to pan, scroll to zoom. Click a face of a wall you drew to choose its finish, or a door or window to open it.";
 
 const HINT_ANALYSE =
-  "Click or drag on the floor to see what can be seen from there. Drag a wall you drew to try another layout.";
+  "Click anywhere to see what you’d see standing there. Drag one of your own walls to try another layout.";
 
 /** The next free divider id: d1, d2, … */
 const nextDividerId = (ds: { id: string }[]) =>
@@ -191,7 +192,10 @@ export function Editor2D() {
   // The Analyse step: the 2D plan with isovists and airflow over it.
   const [analysing, setAnalysing] = useState(false);
   const [eye, setEye] = useState<Vec | null>(null);
-  const [overlay, setOverlay] = useState<Overlay>("visibility");
+  const [overlay, setOverlay] = useState<Overlay>("privacy");
+  const [arrows, setArrows] = useState(true);
+  // Whether the user picks the room for a layout idea, rather than us.
+  const [chooseRoom, setChooseRoom] = useState(false);
   // What the user said about each room, kept as points so it survives edits.
   const [tags, setTags] = useState<RoomTag[]>(() => loadRooms().tags);
   // Lines splitting rooms the plan merged, for the analysis only.
@@ -361,8 +365,9 @@ export function Editor2D() {
     setSplitting(false);
     setDividerFrom(null);
     if (!goalId) setGoalPicking(null);
-    else if (GOALS[goalId].targetRoomOnly) setGoalPicking(goalId);
-    else startIdeas(goalId, null);
+    else if (GOALS[goalId].targetRoomOnly && chooseRoom) {
+      setGoalPicking(goalId);
+    } else startIdeas(goalId, null);
   };
   const applyIdea = (idea: Suggestion) => {
     dispatch({
@@ -371,8 +376,12 @@ export function Editor2D() {
       nodes: idea.doc.nodes,
       openings: idea.doc.openings,
     });
-    const { tag, divider } = idea;
+    const { tag, divider, replacesDivider } = idea;
     if (tag) setTags((t) => [tag, ...t]);
+    // A real wall now stands where the user's boundary was.
+    if (replacesDivider) {
+      setDividers((ds) => ds.filter((d) => d.id !== replacesDivider));
+    }
     if (divider) {
       setDividers((ds) => [...ds, { ...divider, id: nextDividerId(ds) }]);
     }
@@ -383,20 +392,28 @@ export function Editor2D() {
   const analysis = useMemo((): AnalysisLayer | undefined => {
     if (!inAnalyse) return undefined;
     const field =
-      overlay === "visibility"
+      overlay === "openness"
         ? visibility && fieldFromVis(visibility)
-        : overlay === "exposure"
+        : overlay === "privacy"
           ? grid && seen && fieldFromSeen(grid, seen)
-          : overlay === "none"
-            ? null
-            : air && fieldFromAir(air, overlay === "temp" ? "temp" : "speed");
+          : overlay === "airflow"
+            ? air && fieldFromAir(air, "speed")
+            : overlay === "coolness"
+              ? air && fieldFromAir(air, "temp")
+              : null;
     return {
       field: hoverField ?? field ?? null,
+      // Air speed on the same fixed scale as the 3D view, square-rooted so a
+      // gentle draught still shows next to the jet through the front door.
       range: hoverField
         ? [0, 1]
-        : overlay === "temp"
+        : overlay === "coolness"
           ? [AIRCON_C, OUTDOOR_C]
-          : undefined,
+          : overlay === "airflow"
+            ? [0, 1.5]
+            : undefined,
+      scale: !hoverField && overlay === "airflow" ? "sqrt" : "linear",
+      arrows: !hoverField && overlay === "airflow" && arrows ? air : null,
       eye,
       isovist: eyeView,
       onEye: setEye,
@@ -440,6 +457,7 @@ export function Editor2D() {
   }, [
     inAnalyse,
     overlay,
+    arrows,
     visibility,
     grid,
     seen,
@@ -1075,15 +1093,17 @@ export function Editor2D() {
               </>
             ) : inAnalyse ? (
               <>
-                <AnalysisCard
-                  overlay={overlay}
-                  onOverlay={setOverlay}
-                  hasTemp={!!air?.temp}
-                  wind={wind}
-                  onWind={setWind}
-                  isovist={eyeView}
+                <FitCard
                   score={score}
-                  preset={priorities.preset}
+                  parts={
+                    scores
+                      ? scoreParts(scores)
+                      : { privacy: null, air: null, cool: null }
+                  }
+                  priorities={priorities}
+                  onPriorities={(next) =>
+                    updateJourney((j) => ({ ...j, priorities: next }))
+                  }
                 />
                 <RoomsCard
                   infos={infos}
@@ -1096,6 +1116,7 @@ export function Editor2D() {
                   onSplit={() => {
                     setSplitting((on) => !on);
                     setDividerFrom(null);
+                    setGoalPicking(null);
                   }}
                   onRemoveDivider={(i) =>
                     setDividers((ds) => ds.filter((_, n) => n !== i))
@@ -1103,6 +1124,11 @@ export function Editor2D() {
                 />
                 <SuggestionsCard
                   picking={goalPicking}
+                  chooseRoom={chooseRoom}
+                  onChooseRoom={(on) => {
+                    setChooseRoom(on);
+                    if (!on) setGoalPicking(null);
+                  }}
                   onGoal={chooseGoal}
                   state={ideas}
                   stale={staleIdeas}
@@ -1110,11 +1136,16 @@ export function Editor2D() {
                   onPreview={setPreviewId}
                   onApply={applyIdea}
                 />
-                <PreferencesCard
-                  priorities={priorities}
-                  onChange={(next) =>
-                    updateJourney((j) => ({ ...j, priorities: next }))
-                  }
+                <PlanViewCard
+                  overlay={overlay}
+                  onOverlay={setOverlay}
+                  hasCool={!!air?.temp}
+                  wind={wind}
+                  onWind={setWind}
+                  arrows={arrows}
+                  onArrows={setArrows}
+                  isovist={eyeView}
+                  homeM2={roomMap?.areaM2.reduce((a, b) => a + b, 0) ?? 0}
                 />
                 <PanelCard doc={doc} />
               </>

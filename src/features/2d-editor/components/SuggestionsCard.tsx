@@ -13,16 +13,24 @@ import { GOAL_IDS, GOALS, type GoalId } from "../goalPresets";
 import type { Suggestion } from "../suggest";
 import type { SuggestState } from "./useSuggestions";
 
-const signed = (x: number) =>
-  `${x >= 0 ? "+" : "−"}${Math.round(Math.abs(x) * 100)}`;
+const points = (x: number) =>
+  `${x >= 0 ? "+" : "−"}${Math.abs(Math.round(x * 100))} points`;
+
+const panels = (n: number) =>
+  n === 0
+    ? "No extra panels"
+    : `${n > 0 ? "+" : "−"}${Math.abs(n)} panel${Math.abs(n) === 1 ? "" : "s"}`;
 
 /**
- * Layout ideas for a goal. Pick a goal; for one that makes a new room, then
- * click the room to put it in. Up to three ideas come back, each previewed
- * on the plan while hovered, and applied with one click (one undo step).
+ * Layout ideas for what the user wants: a nursery, a home office, hiding
+ * the kitchen. We find the best spot ourselves, or the user picks the room.
+ * Each idea is previewed on the plan while hovered and applied with one
+ * click (one undo step).
  */
 export function SuggestionsCard({
   picking,
+  chooseRoom,
+  onChooseRoom,
   onGoal,
   state,
   stale,
@@ -32,6 +40,9 @@ export function SuggestionsCard({
 }: {
   /** The goal waiting for a room to be clicked. */
   picking: GoalId | null;
+  /** Whether the user wants to pick the room rather than let us find it. */
+  chooseRoom: boolean;
+  onChooseRoom: (on: boolean) => void;
   onGoal: (goal: GoalId | null) => void;
   state: SuggestState;
   /** The plan changed since these ideas were worked out. */
@@ -42,59 +53,81 @@ export function SuggestionsCard({
 }) {
   const running = state.status === "running";
   const result = state.status === "done" && !stale ? state.result : null;
+  const asked = state.status !== "idle" ? state.req.goalId : null;
   return (
     <Card size="sm">
       <CardHeader>
         <CardTitle>Layout ideas</CardTitle>
         <CardDescription>
-          Pick what you want, then the room for it. Ideas only move your own
-          panel walls, never the walls from the plan.
+          Tell us what you&rsquo;d like. We&rsquo;ll find the best spot and only
+          move your own panel walls, never the flat&rsquo;s walls.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
-        <div className="flex flex-wrap gap-1.5">
-          {GOAL_IDS.map((id) => (
-            <Button
-              key={id}
-              size="sm"
-              variant={
-                picking === id ||
-                (state.status !== "idle" && state.req.goalId === id)
-                  ? "secondary"
-                  : "outline"
-              }
-              aria-pressed={picking === id}
-              disabled={running}
-              onClick={() => onGoal(picking === id ? null : id)}
-            >
-              {GOALS[id].label}
-            </Button>
-          ))}
+        <div className="flex flex-col gap-1.5">
+          {GOAL_IDS.map((id) => {
+            const goal = GOALS[id];
+            const active = picking === id || asked === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                disabled={running}
+                aria-pressed={active}
+                onClick={() => onGoal(picking === id ? null : id)}
+                className={cn(
+                  "flex flex-col rounded-lg border px-3 py-2 text-left transition-colors hover:bg-muted disabled:opacity-50",
+                  active && "border-primary bg-muted",
+                )}
+              >
+                <span className="font-medium">{goal.label}</span>
+                <span className="text-xs text-muted-foreground">
+                  {goal.description}
+                </span>
+              </button>
+            );
+          })}
         </div>
+        <Button
+          variant="link"
+          size="sm"
+          className="h-auto self-start p-0"
+          onClick={() => onChooseRoom(!chooseRoom)}
+        >
+          {chooseRoom
+            ? "Let us find the best spot instead"
+            : "Or choose the room yourself"}
+        </Button>
         {picking && (
-          <p className="text-muted-foreground">
-            Click the room to split for the{" "}
+          <p className="rounded-md bg-muted px-2 py-1.5">
+            Now click the room on the plan for the{" "}
             {GOALS[picking].newRoomLabel.toLowerCase()}. Esc cancels.
           </p>
         )}
         {running && (
-          <div
-            className="h-1.5 overflow-hidden rounded-full bg-muted"
-            role="progressbar"
-            aria-valuenow={Math.round(state.progress * 100)}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-label="Working out layout ideas"
-          >
+          <div className="flex flex-col gap-1">
+            <span className="text-muted-foreground">
+              Trying layouts for you…
+            </span>
             <div
-              className="h-full bg-primary transition-[width]"
-              style={{ width: `${Math.round(state.progress * 100)}%` }}
-            />
+              className="h-1.5 overflow-hidden rounded-full bg-muted"
+              role="progressbar"
+              aria-valuenow={Math.round(state.progress * 100)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Working out layout ideas"
+            >
+              <div
+                className="h-full bg-primary transition-[width]"
+                style={{ width: `${Math.round(state.progress * 100)}%` }}
+              />
+            </div>
           </div>
         )}
         {stale && state.status === "done" && (
           <p className="text-xs text-muted-foreground">
-            The plan has changed since; pick a goal again for fresh ideas.
+            Your plan has changed since. Pick an idea again for fresh
+            suggestions.
           </p>
         )}
         {result?.message && (
@@ -112,20 +145,13 @@ export function SuggestionsCard({
             onFocus={() => onPreview(s.id)}
             onBlur={() => onPreview(null)}
           >
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="font-medium">
-                {i + 1}. {s.label}
-              </span>
-              <span className="tabular-nums text-muted-foreground">
-                {signed(s.delta)} pts
-              </span>
-            </div>
-            <p className="text-xs text-muted-foreground">{s.why}</p>
+            <span className="font-medium">
+              Idea {i + 1} · {s.label}
+            </span>
+            <p className="text-muted-foreground">{s.why}</p>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-muted-foreground">
-                {s.panelsDelta === 0
-                  ? "Same panels"
-                  : `${s.panelsDelta > 0 ? "+" : "−"}${Math.abs(s.panelsDelta)} panel${Math.abs(s.panelsDelta) === 1 ? "" : "s"}`}
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {points(s.delta)} · {panels(s.panelsDelta)}
               </span>
               <Button size="sm" onClick={() => onApply(s)}>
                 Apply
@@ -133,6 +159,11 @@ export function SuggestionsCard({
             </div>
           </div>
         ))}
+        {result && result.suggestions.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            Hover an idea to see it on the plan. You can undo after applying.
+          </p>
+        )}
       </CardContent>
     </Card>
   );

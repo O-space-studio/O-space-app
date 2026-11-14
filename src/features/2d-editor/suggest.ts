@@ -134,8 +134,6 @@ const total = (doc: Doc) => {
   return c ? Object.values(c.panels).reduce((a, b) => a + b, 0) : 0;
 };
 
-const signed = (x: number) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(2)}`;
-
 /** The goal's weights, averaged with what the user asked for overall. */
 function blend(goal: GoalPreset, p: Priorities) {
   return {

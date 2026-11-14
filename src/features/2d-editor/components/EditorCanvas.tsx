@@ -46,6 +46,7 @@ import {
   slideAxis,
   slideWall,
 } from "../ops";
+import type { AirField } from "../airflow";
 import type { CellField } from "../analysis";
 import type { Isovist } from "../isovist";
 import type { Placement } from "../partition";
@@ -57,6 +58,7 @@ import {
   FaceHighlight,
   DividerLine,
   FieldOverlay,
+  FlowArrows,
   IsovistShape,
   RoomLabel,
   SuggestionPreview,
@@ -88,8 +90,11 @@ export interface CanvasHandle {
 /** The Analyse view's layers: a heatmap, and what can be seen from the eye. */
 export interface AnalysisLayer {
   field: CellField | null;
-  /** The heatmap's colour range, when not the field's own. */
+  /** The heatmap's colour range, when not the field's own, and how it's spread. */
   range?: [number, number];
+  scale?: "linear" | "sqrt";
+  /** Wind arrows, when shown. */
+  arrows: AirField | null;
   eye: Vec | null;
   isovist: Isovist | null;
   /** A click or drag on open floor moves the eye there. */
@@ -714,6 +719,7 @@ export function EditorCanvas({
             field={analysis.field}
             lo={analysis.range?.[0]}
             hi={analysis.range?.[1]}
+            scale={analysis.scale}
           />
         )}
 
@@ -757,6 +763,9 @@ export function EditorCanvas({
             eye={analysis.eye}
             k={k}
           />
+        )}
+        {analysis?.arrows && (
+          <FlowArrows doc={doc} field={analysis.arrows} k={k} />
         )}
         {analysis?.preview && (
           <SuggestionPreview

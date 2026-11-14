@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { AirField } from "../airflow";
 import type { CellField } from "../analysis";
 import {
   faceLength,
@@ -590,11 +591,14 @@ export function FieldOverlay({
   field,
   lo = field.min,
   hi = field.max,
+  scale = "linear",
 }: {
   doc: Doc;
   field: CellField;
   lo?: number;
   hi?: number;
+  /** "sqrt" lifts low values, so gentle air still shows next to a strong draught. */
+  scale?: "linear" | "sqrt";
 }) {
   const src = useMemo(() => {
     if (typeof document === "undefined") return null;
@@ -607,13 +611,14 @@ export function FieldOverlay({
     const span = hi - lo || 1;
     for (let k = 0; k < field.values.length; k++) {
       if (!field.inside[k]) continue;
-      const t = Math.min(1, Math.max(0, (field.values[k] - lo) / span));
+      const linear = Math.min(1, Math.max(0, (field.values[k] - lo) / span));
+      const t = scale === "sqrt" ? Math.sqrt(linear) : linear;
       const [r, g, b] = hsl(0.66 * (1 - t), 0.85, 0.5);
       image.data.set([r, g, b, 150], k * 4);
     }
     ctx.putImageData(image, 0, 0);
     return canvas.toDataURL();
-  }, [field, lo, hi]);
+  }, [field, lo, hi, scale]);
   // The grid's rows run north to south, like the drawing's y.
   const corner = fromFloor(doc, { x: field.x0, y: field.z0 });
   const m = doc.scale?.metresPerUnit;
@@ -704,7 +709,7 @@ export function RoomLabel({
       : status === "more"
         ? " ↑"
         : status === "less"
-          ? " ↓"
+          ? " ⚠"
           : "";
   const text = name + mark;
   const w = (text.length * 7 + 16) / k;
@@ -812,6 +817,111 @@ export function SuggestionPreview({
           className="stroke-blue-500/70"
         />
       ))}
+    </g>
+  );
+}
+
+/** Air this fast or more draws a full-length arrow, as in the 3D view. */
+const FAST_MS = 1.5;
+/** Slower than this is still air: no arrow. */
+const STILL_ARROW_MS = 0.05;
+/** One arrow per this many metres. */
+const ARROW_SPACING_M = 0.5;
+
+const reducedMotion = () =>
+  typeof window !== "undefined" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * Wind arrows over the plan: one every half metre, pointing the way the air
+ * moves, longer and brighter where it's faster, none where it's still.
+ * Outdoors they're fainter, showing the wind arriving. They drift a little
+ * along the flow, like the 3D view's streaks, unless the user prefers less
+ * motion.
+ */
+export function FlowArrows({
+  doc,
+  field,
+  k,
+}: {
+  doc: Doc;
+  field: AirField;
+  k: number;
+}) {
+  const [phase, setPhase] = useState(0);
+  useEffect(() => {
+    if (reducedMotion()) return;
+    let frame = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      setPhase(((now - start) / 1000) % 1);
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  const arrows = useMemo(() => {
+    const step = Math.max(1, Math.round(ARROW_SPACING_M / field.cell));
+    const out: { at: Vec; dir: Vec; t: number; inside: boolean }[] = [];
+    for (let j = Math.floor(step / 2); j < field.nz; j += step) {
+      for (let i = Math.floor(step / 2); i < field.nx; i += step) {
+        const c = j * field.nx + i;
+        const speed = field.speed[c] || Math.hypot(field.vx[c], field.vz[c]);
+        if (speed < STILL_ARROW_MS) continue;
+        const at = fromFloor(doc, {
+          x: field.x0 + (i + 0.5) * field.cell,
+          y: field.z0 + (j + 0.5) * field.cell,
+        });
+        if (!at) continue;
+        out.push({
+          at,
+          dir: { x: field.vx[c] / speed, y: field.vz[c] / speed },
+          t: Math.sqrt(Math.min(1, speed / FAST_MS)),
+          inside: !!field.inside[c],
+        });
+      }
+    }
+    return out;
+  }, [doc, field]);
+
+  return (
+    <g pointerEvents="none">
+      {arrows.map(({ at, dir, t, inside }, n) => {
+        const len = (8 + 14 * t) / k;
+        // Each arrow drifts its own length along the flow, then starts again.
+        const shift = len * (((phase + (n % 7) / 7) % 1) - 0.5);
+        const tail = { x: at.x + dir.x * shift, y: at.y + dir.y * shift };
+        const tip = { x: tail.x + dir.x * len, y: tail.y + dir.y * len };
+        const side = { x: -dir.y, y: dir.x };
+        const head = 4 / k;
+        const barbs = [1, -1].map((s) => ({
+          x: tip.x - dir.x * head + side.x * head * 0.6 * s,
+          y: tip.y - dir.y * head + side.y * head * 0.6 * s,
+        }));
+        const d = `M${tail.x},${tail.y} L${tip.x},${tip.y} M${barbs[0].x},${barbs[0].y} L${tip.x},${tip.y} L${barbs[1].x},${barbs[1].y}`;
+        const opacity = (inside ? 0.45 + 0.55 * t : 0.35) * 1;
+        return (
+          <g key={n} opacity={opacity}>
+            <path
+              d={d}
+              strokeWidth={3 / k}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+              className="stroke-black/50"
+            />
+            <path
+              d={d}
+              strokeWidth={1.4 / k}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+              className="stroke-white"
+            />
+          </g>
+        );
+      })}
     </g>
   );
 }
