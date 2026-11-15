@@ -55,12 +55,8 @@ const WALL = {
   }),
   plastic: new THREE.MeshStandardMaterial({ color: "#fbfbf9", roughness: 0.4 }),
   dark: new THREE.MeshStandardMaterial({ color: "#3a3a3a", roughness: 0.5 }),
-  halo: new THREE.MeshBasicMaterial({
-    color: "#717850",
-    transparent: true,
-    opacity: 0.45,
-    depthWrite: false,
-  }),
+  // The outline round a socket on the Plugs tab: bright yellow, not dulled by tone mapping.
+  outline: new THREE.MeshBasicMaterial({ color: "#ffe600", toneMapped: false }),
   highlight: new THREE.MeshBasicMaterial({
     // Bright yellow: no finish looks like it, so a selection can't be mistaken for one.
     color: "#ffe600",
@@ -543,8 +539,31 @@ function socketMesh(
   group.position.set(at.x, s.heightM, at.y);
   const d = facingVector(s.facing);
   group.rotation.y = Math.atan2(d.x, d.y); // local +z points into the room
-  // While placing sockets (the Plugs tab): a bigger pad behind the plate, since real sockets are far too small to find or grab from across a room. Hidden otherwise, so the room looks as it will.
-  if (pad) box([0.28, 0.28, 0.004], [0, 0, 0.002], WALL.halo, group, tag);
+  if (pad) {
+    // While placing sockets (the Plugs tab): a yellow outline and a bigger area
+    // to grab, since real sockets are far too small to find or click from across
+    // a room. Hidden otherwise, so the room looks as it will.
+    const side = 0.28;
+    const line = 0.012;
+    const edge = side / 2 - line / 2;
+    box([side, side, 0.004], [0, 0, 0.002], PICK_ONLY, group, tag);
+    for (const sign of [-1, 1]) {
+      box(
+        [side, line, 0.006],
+        [0, sign * edge, 0.003],
+        WALL.outline,
+        group,
+        tag,
+      );
+      box(
+        [line, side, 0.006],
+        [sign * edge, 0, 0.003],
+        WALL.outline,
+        group,
+        tag,
+      );
+    }
+  }
   box([0.09, 0.09, 0.012], [0, 0, 0.006], WALL.plastic, group, tag);
   if (s.type === "usb") {
     box([0.03, 0.012, 0.004], [0, 0.015, 0.013], WALL.dark, group, tag);
