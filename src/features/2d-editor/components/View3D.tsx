@@ -540,7 +540,7 @@ function socketMesh(
   const d = facingVector(s.facing);
   group.rotation.y = Math.atan2(d.x, d.y); // local +z points into the room
   // A bigger, softer pad behind the plate: real sockets are far too small to find or grab from across a room.
-  box([0.22, 0.22, 0.004], [0, 0, 0.002], WALL.halo, group, tag);
+  box([0.28, 0.28, 0.004], [0, 0, 0.002], WALL.halo, group, tag);
   box([0.09, 0.09, 0.012], [0, 0, 0.006], WALL.plastic, group, tag);
   if (s.type === "usb") {
     box([0.03, 0.012, 0.004], [0, 0.015, 0.013], WALL.dark, group, tag);
@@ -1076,7 +1076,8 @@ export default function View3D({
         .find(
           (h) =>
             (h.object.userData.pickable || h.object.userData.floor) &&
-            h.object.userData.socketId !== except,
+            // Not the socket being moved; when none is, any socket counts.
+            !(except && h.object.userData.socketId === except),
         );
       const tag = hit?.object.userData ?? {};
       if (
