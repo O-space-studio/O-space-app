@@ -1,0 +1,424 @@
+"use client";
+
+import { Redo2, Undo2, Wind as WindIcon } from "lucide-react";
+import dynamic from "next/dynamic";
+import { useEffect, useMemo, useState, type Dispatch } from "react";
+import type { Appliance, Socket } from "@/lib/schema";
+import { LOOKS } from "@/lib/looks";
+import { updateJourney, useJourney } from "@/lib/journey";
+import { Button } from "@/lib/ui/button";
+import { JourneyNav } from "@/lib/ui/journey-nav";
+import { cn } from "@/lib/utils";
+import { openness, type Wind } from "../airflow";
+import { LIGHTINGS, type Lighting } from "../lighting";
+import { detectRooms } from "../rooms";
+import { type Action } from "../state";
+import type { Doc, Picked } from "../types";
+import { AirflowCard } from "./AirflowCard";
+import { ApplianceCard, type Tuning } from "./ApplianceCard";
+import { FloorsTab, type FloorRoom } from "./FloorsTab";
+import { FurnitureTab } from "./FurnitureTab";
+import { OpeningCard } from "./OpeningCard";
+import { PanelCard } from "./PanelCard";
+import { PlugsTab } from "./PlugsTab";
+import { RoomMinimap } from "./RoomMinimap";
+import { useAirflow } from "./useAirflow";
+import type { Heat } from "./View3D";
+import { WallsTab } from "./WallsTab";
+
+// three.js only loads once someone opens the 3D view.
+const View3D = dynamic(() => import("./View3D"), {
+  ssr: false,
+  loading: () => (
+    <p className="p-4 text-sm text-muted-foreground">Loading 3D view…</p>
+  ),
+});
+
+const TABS = ["Walls", "Floors", "Plugs", "Furniture"] as const;
+type Tab = (typeof TABS)[number];
+
+/**
+ * The 3D visualiser step: the home in 3D with a panel to finish the walls and
+ * floors, place sockets and add furniture. Owns all the 3D-only state.
+ */
+export function Visualiser({
+  doc,
+  dispatch,
+  canUndo,
+  canRedo,
+  onBack,
+}: {
+  doc: Doc;
+  dispatch: Dispatch<Action>;
+  canUndo: boolean;
+  canRedo: boolean;
+  /** Back to the 2D editor. */
+  onBack: () => void;
+}) {
+  const journey = useJourney();
+  const [tab, setTab] = useState<Tab>("Walls");
+  const [picked, setPicked] = useState<Picked>(null);
+  const [lowPlan, setLowPlan] = useState(false);
+  const [lighting, setLighting] = useState<Lighting>("day");
+  const [showAir, setShowAir] = useState(false);
+  const [wind, setWind] = useState<Wind>("N");
+  const [heat, setHeat] = useState<Heat>("speed");
+  const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
+  const [placingSocket, setPlacingSocket] = useState<Socket["type"] | null>(
+    null,
+  );
+  const [tuning, setTuning] = useState<Tuning | null>(null);
+  // The room the Floors tab edits ("all" or one), and the one furniture goes in.
+  const [floorAt, setFloorRoom] = useState<FloorRoom>("all");
+  const [roomAt, setRoom] = useState(0);
+  const [focus, setFocus] = useState<{
+    key: number;
+    room: { centre: { x: number; y: number }; radius: number } | null;
+  } | null>(null);
+
+  const shown = useMemo(
+    () =>
+      tuning
+        ? {
+            ...doc,
+            appliances: doc.appliances?.map((a) =>
+              a.id === tuning.id ? { ...a, ...tuning } : a,
+            ),
+          }
+        : doc,
+    [doc, tuning],
+  );
+  const { walls, openings, nodes, scale, ceilingHeightM, appliances } = shown;
+  // Only the geometry matters, so painting finishes doesn't re-run these.
+  const geometry = useMemo(
+    () => ({
+      ...doc,
+      walls,
+      openings,
+      nodes,
+      scale,
+      ceilingHeightM,
+      appliances,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [walls, openings, nodes, scale, ceilingHeightM, appliances],
+  );
+  const found = useMemo(() => detectRooms(geometry), [geometry]);
+  const opened = useMemo(() => openness(geometry), [geometry]);
+  const airflow = useAirflow(geometry, wind, showAir);
+  const shownHeat = airflow?.current.temp ? heat : "speed";
+  const roomCount = found?.rooms.length ?? 0;
+  // Rooms can come and go as walls change, so a stale choice falls back.
+  const room = roomAt < roomCount ? roomAt : 0;
+  const floorRoom: FloorRoom =
+    floorAt === "all" || floorAt < roomCount ? floorAt : "all";
+
+  const size = useMemo<[number, number]>(() => {
+    const r = found?.rooms ?? [];
+    if (!r.length) return [1, 1];
+    // The plan's extent on the 3D floor, which the rooms' bounds are measured on.
+    const half = (f: (b: (typeof r)[number]["bounds"]) => number) =>
+      Math.max(...r.map((x) => Math.abs(f(x.bounds))));
+    return [
+      2 *
+        Math.max(
+          half((b) => b.minX),
+          half((b) => b.maxX),
+        ),
+      2 *
+        Math.max(
+          half((b) => b.minY),
+          half((b) => b.maxY),
+        ),
+    ];
+  }, [found]);
+
+  const goTo = (i: number | null) => {
+    if (i !== null) setRoom(i);
+    const r = i === null ? null : found?.rooms[i];
+    setFocus({
+      key: (focus?.key ?? 0) + 1,
+      room: r
+        ? {
+            centre: r.centre,
+            radius:
+              Math.max(
+                r.bounds.maxX - r.bounds.minX,
+                r.bounds.maxY - r.bounds.minY,
+              ) /
+                2 +
+              0.5,
+          }
+        : null,
+    });
+  };
+
+  const choose = (next: Tab) => {
+    setTab(next);
+    setPicked(null);
+    setPlacing(null);
+    setPlacingSocket(null);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setPicked(null);
+        setPlacing(null);
+        setPlacingSocket(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <div className="flex h-dvh flex-col bg-background">
+      <JourneyNav
+        current="3d"
+        parts={{
+          labels: [...TABS],
+          at: TABS.indexOf(tab),
+          canSelect: () => true,
+          onSelect: (i) => choose(TABS[i]),
+        }}
+        actions={{ editor: onBack }}
+      />
+      <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 lg:flex-row">
+        <section className="flex min-h-96 min-w-0 flex-1 flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="font-heading text-h2 mr-auto">
+              Explore your space in 3D
+            </h1>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              aria-label="Undo"
+              disabled={!canUndo}
+              onClick={() => dispatch({ type: "undo" })}
+            >
+              <Undo2 />
+            </Button>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              aria-label="Redo"
+              disabled={!canRedo}
+              onClick={() => dispatch({ type: "redo" })}
+            >
+              <Redo2 />
+            </Button>
+          </div>
+          <div
+            className="flex flex-wrap gap-1.5"
+            role="group"
+            aria-label="Starting look"
+          >
+            {LOOKS.map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                aria-pressed={journey.look === l.id}
+                onClick={() => {
+                  dispatch({ type: "apply-look", lookId: l.id });
+                  updateJourney((j) => ({ ...j, look: l.id }));
+                }}
+                className={cn(
+                  "rounded-full border bg-background px-3 py-1.5 text-[13px]",
+                  journey.look === l.id &&
+                    "border-ring bg-ring text-primary-foreground",
+                )}
+              >
+                {l.name}
+              </button>
+            ))}
+          </div>
+          <div className="relative min-h-80 flex-1 overflow-hidden rounded-2xl border bg-card">
+            <View3D
+              doc={shown}
+              open={opened}
+              picked={picked}
+              onPick={(p) => {
+                setPicked(p);
+                if (p?.kind === "furniture") choose("Furniture");
+                else if (p?.kind === "socket") choose("Plugs");
+              }}
+              placing={placing}
+              onPlace={(appliance) => {
+                dispatch({ type: "place-appliance", appliance });
+                setPlacing(null);
+              }}
+              placingSocket={placingSocket}
+              onPlaceSocket={(socket) => {
+                dispatch({ type: "place-socket", socket });
+                setPlacingSocket(null);
+              }}
+              onFloor={(r) => {
+                if (r < 0) return;
+                setRoom(r);
+                setFloorRoom(r);
+                setTab("Floors");
+              }}
+              onMoveFurniture={(id, at, done) => {
+                void done;
+                dispatch({ type: "set-furniture", id, change: at });
+              }}
+              focus={focus}
+              lowPlan={lowPlan}
+              lighting={lighting}
+              airflow={airflow?.current ?? null}
+              heat={shownHeat}
+            />
+            <div className="absolute top-3 right-3 flex flex-wrap justify-end gap-2">
+              <div className="flex items-center rounded-lg border bg-background p-0.5 shadow-sm">
+                {Object.entries(LIGHTINGS).map(([id, preset]) => (
+                  <Button
+                    key={id}
+                    variant={lighting === id ? "secondary" : "ghost"}
+                    size="sm"
+                    aria-pressed={lighting === id}
+                    onClick={() => setLighting(id as Lighting)}
+                  >
+                    {preset.label}
+                  </Button>
+                ))}
+              </div>
+              <Button
+                variant={lowPlan ? "secondary" : "outline"}
+                size="sm"
+                aria-pressed={lowPlan}
+                className="shadow-sm"
+                onClick={() => setLowPlan((on) => !on)}
+              >
+                {lowPlan ? "Full-height plan walls" : "Lower plan walls"}
+              </Button>
+              <Button
+                variant={showAir ? "secondary" : "outline"}
+                size="sm"
+                aria-pressed={showAir}
+                className="shadow-sm"
+                onClick={() => {
+                  setShowAir((on) => !on);
+                  setPlacing(null);
+                }}
+              >
+                <WindIcon className="size-4" />
+                Airflow
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="shadow-sm"
+                onClick={() => goTo(null)}
+              >
+                All rooms
+              </Button>
+            </div>
+            {found && found.rooms.length > 1 && (
+              <RoomMinimap
+                found={found}
+                size={size}
+                room={room}
+                onRoom={goTo}
+              />
+            )}
+          </div>
+        </section>
+
+        <aside className="flex max-h-[50vh] w-full shrink-0 flex-col gap-3 overflow-y-auto lg:max-h-none lg:w-96 [&>*]:shrink-0">
+          <div
+            role="tablist"
+            aria-label="Customise"
+            className="flex gap-1 rounded-full border bg-card p-1"
+          >
+            {TABS.map((t) => (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                aria-selected={tab === t}
+                onClick={() => choose(t)}
+                className={cn(
+                  "flex-1 rounded-full px-3 py-1.5 text-sm",
+                  tab === t && "bg-ring text-primary-foreground",
+                )}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+          {showAir && (
+            <AirflowCard
+              airflow={airflow}
+              wind={wind}
+              onWind={setWind}
+              placing={placing}
+              onPlacing={setPlacing}
+              heat={shownHeat}
+              onHeat={setHeat}
+            />
+          )}
+          <OpeningCard
+            doc={doc}
+            open={opened}
+            picked={picked}
+            dispatch={dispatch}
+          />
+          <ApplianceCard
+            doc={shown}
+            picked={picked}
+            dispatch={dispatch}
+            onTune={setTuning}
+            onRemoved={() => setPicked(null)}
+          />
+          <div className="flex min-h-0 flex-col rounded-2xl border bg-card p-4">
+            {tab === "Walls" && (
+              <WallsTab
+                doc={doc}
+                picked={picked}
+                onPick={setPicked}
+                dispatch={dispatch}
+              />
+            )}
+            {tab === "Floors" && (
+              <FloorsTab
+                doc={doc}
+                found={found}
+                room={floorRoom}
+                onRoom={(r) => {
+                  setFloorRoom(r);
+                  if (r !== "all") goTo(r);
+                }}
+                dispatch={dispatch}
+              />
+            )}
+            {tab === "Plugs" && (
+              <PlugsTab
+                doc={doc}
+                picked={picked}
+                placing={placingSocket}
+                onPlacing={(t) => {
+                  setPlacingSocket(t);
+                  setPicked(null);
+                }}
+                dispatch={dispatch}
+                onRemoved={() => setPicked(null)}
+              />
+            )}
+            {tab === "Furniture" && (
+              <FurnitureTab
+                doc={doc}
+                found={found}
+                room={room}
+                picked={picked}
+                onPick={setPicked}
+                dispatch={dispatch}
+              />
+            )}
+          </div>
+          {tab === "Walls" && <PanelCard doc={doc} />}
+        </aside>
+      </div>
+    </div>
+  );
+}
