@@ -123,11 +123,20 @@ export type Action =
   | { type: "delete-appliance"; id: string }
   | { type: "place-socket"; socket: Omit<Socket, "id"> }
   | { type: "delete-socket"; id: string }
+  /** `live` changes it without an undo step, for drags; `checkpoint` first. */
+  | {
+      type: "set-socket";
+      id: string;
+      change: Partial<Pick<Socket, "x" | "y" | "facing" | "heightM">>;
+      live?: boolean;
+    }
   | { type: "add-furniture"; id: string; kind: Furniture["type"]; at: Vec }
   | {
       type: "set-furniture";
       id: string;
       change: Partial<Pick<Furniture, "x" | "y" | "turnDeg" | "color">>;
+      /** Changes it without an undo step, for drags and sliders; `checkpoint` first. */
+      live?: boolean;
     }
   | { type: "delete-furniture"; id: string }
   | { type: "clear-furniture" }
@@ -524,12 +533,22 @@ export function reducer(state: EditorState, action: Action): EditorState {
       });
     }
     case "set-furniture":
-      return commit(state, {
+      return (action.live ? replace : commit)(state, {
         ok: true,
         doc: {
           ...doc,
           furniture: doc.furniture?.map((f) =>
             f.id === action.id ? { ...f, ...action.change } : f,
+          ),
+        },
+      });
+    case "set-socket":
+      return (action.live ? replace : commit)(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          sockets: doc.sockets?.map((x) =>
+            x.id === action.id ? { ...x, ...action.change } : x,
           ),
         },
       });

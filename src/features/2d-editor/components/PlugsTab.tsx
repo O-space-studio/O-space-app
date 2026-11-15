@@ -1,11 +1,13 @@
 "use client";
 
+import { Trash2 } from "lucide-react";
 import type { Dispatch } from "react";
 import type { Socket } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { cn } from "@/lib/utils";
 import type { Action } from "../state";
 import type { Doc, Picked } from "../types";
+import { SOCKET_ICON } from "./icons";
 
 export const SOCKET_NAMES = {
   "3-pin": "3-pin 13A",
@@ -14,73 +16,109 @@ export const SOCKET_NAMES = {
 
 /**
  * Sockets on the power track. Pick a kind, then click a wall face in the 3D
- * view; click a placed one to take it off again. They are priced in the buy
- * step.
+ * view. Drag a placed one to move it along the walls, or remove it here.
  */
 export function PlugsTab({
   doc,
   picked,
   placing,
   onPlacing,
+  onPick,
   dispatch,
-  onRemoved,
 }: {
   doc: Doc;
   picked: Picked;
   placing: Socket["type"] | null;
   onPlacing: (type: Socket["type"] | null) => void;
+  onPick: (picked: Picked) => void;
   dispatch: Dispatch<Action>;
-  onRemoved: () => void;
 }) {
   const sockets = doc.sockets ?? [];
-  const chosen =
-    picked?.kind === "socket"
-      ? sockets.find((s) => s.id === picked.id)
-      : undefined;
+  const remove = (id: string) => {
+    dispatch({ type: "delete-socket", id });
+    if (picked?.kind === "socket" && picked.id === id) onPick(null);
+  };
   return (
     <>
       <h3 className="mb-2.5 text-[17px] font-semibold">Plugs</h3>
       <p className="mb-3 text-[13px] text-muted-foreground">
         {placing
           ? `Now click a wall to place a ${SOCKET_NAMES[placing]} socket.`
-          : "Tap one, then tap a wall. Tap a placed socket to select it."}
+          : "Tap a kind, then tap a wall to place it."}
       </p>
-      {(Object.keys(SOCKET_NAMES) as Socket["type"][]).map((type) => (
-        <button
-          key={type}
-          type="button"
-          aria-pressed={placing === type}
-          onClick={() => onPlacing(placing === type ? null : type)}
-          className={cn(
-            "mb-2 flex w-full items-center justify-between gap-2.5 rounded-xl border bg-card px-3.5 py-3 text-left",
-            placing === type && "border-2 border-ring",
-          )}
-        >
-          <span>
-            {SOCKET_NAMES[type]}
-            <small className="block text-muted-foreground">
-              {sockets.filter((s) => s.type === type).length} placed
-            </small>
-          </span>
-          <span aria-hidden="true">⏚</span>
-        </button>
-      ))}
-      {chosen && (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            dispatch({ type: "delete-socket", id: chosen.id });
-            onRemoved();
-          }}
-        >
-          Remove this {SOCKET_NAMES[chosen.type]} socket
-        </Button>
+      <div className="mb-4 grid grid-cols-2 gap-2">
+        {(Object.keys(SOCKET_NAMES) as Socket["type"][]).map((type) => {
+          const Icon = SOCKET_ICON[type];
+          return (
+            <button
+              key={type}
+              type="button"
+              aria-pressed={placing === type}
+              onClick={() => onPlacing(placing === type ? null : type)}
+              className={cn(
+                "flex flex-col items-center gap-1.5 rounded-xl border bg-card px-3 py-3 text-center text-sm",
+                placing === type && "border-2 border-ring",
+              )}
+            >
+              <Icon className="size-6" aria-hidden="true" />
+              {SOCKET_NAMES[type]}
+              <small className="text-muted-foreground">
+                {sockets.filter((s) => s.type === type).length} placed
+              </small>
+            </button>
+          );
+        })}
+      </div>
+
+      <p className="mb-2 text-xs font-medium text-muted-foreground">
+        On your walls · {sockets.length}
+      </p>
+      {sockets.length === 0 && (
+        <p className="text-[13px] text-muted-foreground">
+          None yet. Placed sockets show as green pads on the wall.
+        </p>
       )}
+      {sockets.map((s) => {
+        const Icon = SOCKET_ICON[s.type];
+        const on = picked?.kind === "socket" && picked.id === s.id;
+        return (
+          <div
+            key={s.id}
+            className={cn(
+              "mb-2 flex items-center gap-2 rounded-xl border bg-card py-1.5 pr-1.5 pl-3.5",
+              on && "border-2 border-ring",
+            )}
+          >
+            <button
+              type="button"
+              aria-pressed={on}
+              onClick={() => onPick({ kind: "socket", id: s.id })}
+              className="flex flex-1 items-center gap-2.5 text-left"
+            >
+              <Icon className="size-5 shrink-0" aria-hidden="true" />
+              <span>
+                {SOCKET_NAMES[s.type]}
+                <small className="block text-muted-foreground">
+                  {Math.round(s.heightM * 100)} cm up, {s.facing}-facing wall
+                </small>
+              </span>
+            </button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Remove ${SOCKET_NAMES[s.type]} socket`}
+              onClick={() => remove(s.id)}
+            >
+              <Trash2 />
+            </Button>
+          </div>
+        );
+      })}
       <p className="mt-3 text-[13px] text-muted-foreground">
+        Drag a placed socket in the 3D view to move it along the walls.
         {sockets.length
-          ? "Sockets share one 600mm power track, which is added to your price."
-          : "Sockets need a 600mm power track, which is added to your price when you place the first one."}
+          ? " Sockets share one 600mm power track, which is added to your price."
+          : " Sockets need a 600mm power track, which is added to your price when you place the first one."}
       </p>
     </>
   );

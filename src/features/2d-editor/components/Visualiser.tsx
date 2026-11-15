@@ -2,7 +2,7 @@
 
 import { Redo2, Undo2, Wind as WindIcon } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState, type Dispatch } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch } from "react";
 import type { Appliance, Socket } from "@/lib/schema";
 import { LOOKS } from "@/lib/looks";
 import { updateJourney, useJourney } from "@/lib/journey";
@@ -67,6 +67,8 @@ export function Visualiser({
   const [placingSocket, setPlacingSocket] = useState<Socket["type"] | null>(
     null,
   );
+  // A 3D drag in progress, so it makes one undo step.
+  const dragging = useRef(false);
   const [tuning, setTuning] = useState<Tuning | null>(null);
   // The room the Floors tab edits ("all" or one), and the one furniture goes in.
   const [floorAt, setFloorRoom] = useState<FloorRoom>("all");
@@ -160,17 +162,38 @@ export function Visualiser({
     setPlacingSocket(null);
   };
 
+  const pickedRef = useRef(picked);
+  useEffect(() => {
+    pickedRef.current = picked;
+  });
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const t = e.target;
+      if (
+        t instanceof HTMLElement &&
+        (t.tagName === "INPUT" ||
+          t.tagName === "TEXTAREA" ||
+          t.isContentEditable)
+      ) {
+        return;
+      }
       if (e.key === "Escape") {
         setPicked(null);
         setPlacing(null);
         setPlacingSocket(null);
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        const p = pickedRef.current;
+        if (p?.kind === "socket") dispatch({ type: "delete-socket", id: p.id });
+        else if (p?.kind === "furniture") {
+          dispatch({ type: "delete-furniture", id: p.id });
+        } else return;
+        setPicked(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [dispatch]);
 
   return (
     <div className="flex h-dvh flex-col bg-background">
@@ -260,8 +283,21 @@ export function Visualiser({
                 setTab("Floors");
               }}
               onMoveFurniture={(id, at, done) => {
-                void done;
-                dispatch({ type: "set-furniture", id, change: at });
+                // One undo step for the whole drag.
+                if (!dragging.current) {
+                  dispatch({ type: "checkpoint" });
+                  dragging.current = true;
+                }
+                dispatch({ type: "set-furniture", id, change: at, live: true });
+                if (done) dragging.current = false;
+              }}
+              onMoveSocket={(id, to, done) => {
+                if (!dragging.current) {
+                  dispatch({ type: "checkpoint" });
+                  dragging.current = true;
+                }
+                dispatch({ type: "set-socket", id, change: to, live: true });
+                if (done) dragging.current = false;
               }}
               focus={focus}
               lowPlan={lowPlan}
@@ -401,8 +437,8 @@ export function Visualiser({
                   setPlacingSocket(t);
                   setPicked(null);
                 }}
+                onPick={setPicked}
                 dispatch={dispatch}
-                onRemoved={() => setPicked(null)}
               />
             )}
             {tab === "Furniture" && (

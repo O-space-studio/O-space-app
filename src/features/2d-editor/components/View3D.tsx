@@ -55,6 +55,12 @@ const WALL = {
   }),
   plastic: new THREE.MeshStandardMaterial({ color: "#fbfbf9", roughness: 0.4 }),
   dark: new THREE.MeshStandardMaterial({ color: "#3a3a3a", roughness: 0.5 }),
+  halo: new THREE.MeshBasicMaterial({
+    color: "#717850",
+    transparent: true,
+    opacity: 0.45,
+    depthWrite: false,
+  }),
   highlight: new THREE.MeshBasicMaterial({
     color: "#3b82f6",
     transparent: true,
@@ -533,6 +539,8 @@ function socketMesh(
   group.position.set(at.x, s.heightM, at.y);
   const d = facingVector(s.facing);
   group.rotation.y = Math.atan2(d.x, d.y); // local +z points into the room
+  // A bigger, softer pad behind the plate: real sockets are far too small to find or grab from across a room.
+  box([0.22, 0.22, 0.004], [0, 0, 0.002], WALL.halo, group, tag);
   box([0.09, 0.09, 0.012], [0, 0, 0.006], WALL.plastic, group, tag);
   if (s.type === "usb") {
     box([0.03, 0.012, 0.004], [0, 0.015, 0.013], WALL.dark, group, tag);
@@ -859,6 +867,7 @@ export default function View3D({
   onPlaceSocket,
   onFloor,
   onMoveFurniture,
+  onMoveSocket,
   focus,
   lowPlan,
   lighting,
@@ -883,6 +892,12 @@ export default function View3D({
   onMoveFurniture: (
     id: string,
     at: { x: number; y: number },
+    done: boolean,
+  ) => void;
+  /** A socket was dragged along the walls: where it is now, and whether it was let go. */
+  onMoveSocket: (
+    id: string,
+    to: Pick<Socket, "x" | "y" | "facing" | "heightM">,
     done: boolean,
   ) => void;
   /** Fly the camera to a room (its middle and size on the 3D floor), or back out to the whole plan when `room` is null. */
@@ -923,6 +938,7 @@ export default function View3D({
     onPlaceSocket,
     onFloor,
     onMoveFurniture,
+    onMoveSocket,
   });
   useEffect(() => {
     latest.current = {
@@ -935,6 +951,7 @@ export default function View3D({
       onPlaceSocket,
       onFloor,
       onMoveFurniture,
+      onMoveSocket,
     };
   });
 
@@ -1016,12 +1033,21 @@ export default function View3D({
     });
 
     let down: { x: number; y: number } | null = null;
-    /** A piece of furniture being dragged, and where on it it was grabbed. */
-    let drag: {
-      id: string;
-      grab: { x: number; y: number };
-      to: { x: number; y: number } | null;
-    } | null = null;
+    /** A piece of furniture or a socket being dragged. */
+    let drag:
+      | {
+          kind: "furniture";
+          id: string;
+          /** Where on the piece it was grabbed. */
+          grab: { x: number; y: number };
+          to: { x: number; y: number } | null;
+        }
+      | {
+          kind: "socket";
+          id: string;
+          to: Pick<Socket, "x" | "y" | "facing" | "heightM"> | null;
+        }
+      | null = null;
     const rayAt = (e: PointerEvent) => {
       const rect = renderer.domElement.getBoundingClientRect();
       const ray = new THREE.Raycaster();
@@ -1042,14 +1068,60 @@ export default function View3D({
       );
       return p && { x: p.x, y: p.z };
     };
+    /** The wall face under the pointer as a socket position, ignoring the socket `except`. */
+    const wallSpot = (e: PointerEvent, except?: string) => {
+      const { doc } = latest.current;
+      const hit = rayAt(e)
+        .intersectObjects(walls.children)
+        .find(
+          (h) =>
+            (h.object.userData.pickable || h.object.userData.floor) &&
+            h.object.userData.socketId !== except,
+        );
+      const tag = hit?.object.userData ?? {};
+      if (
+        !hit?.face ||
+        tag.floor ||
+        tag.openingId ||
+        tag.applianceId ||
+        tag.socketId ||
+        tag.furnitureId
+      ) {
+        return null;
+      }
+      const n = hit.face.normal
+        .clone()
+        .transformDirection(hit.object.matrixWorld);
+      const surface = surfaceAtHit(doc, hit.point.toArray(), n.toArray());
+      const at = fromFloor(doc, { x: hit.point.x, y: hit.point.z });
+      if (!surface || !at) return null;
+      // On the face itself, at the height that was pointed at.
+      if (surface.runs === "east-west") at.y = surface.at;
+      else at.x = surface.at;
+      const top = (doc.ceilingHeightM ?? 2.4) - 0.1;
+      const heightM =
+        Math.round(Math.min(top, Math.max(0.1, hit.point.y)) * 100) / 100;
+      return { ...at, facing: surface.facing, heightM };
+    };
     const onDown = (e: PointerEvent) => {
       down = { x: e.clientX, y: e.clientY };
       if (e.button !== 0) return;
       const { doc, placing, placingSocket } = latest.current;
       if (placing || placingSocket) return;
-      const piece = rayAt(e)
+      const grabbed = rayAt(e)
         .intersectObjects(walls.children)
-        .find((h) => h.object.userData.furnitureId);
+        .find(
+          (h) => h.object.userData.furnitureId || h.object.userData.socketId,
+        );
+      const socketId = grabbed?.object.userData.socketId;
+      if (socketId) {
+        // Grabbing a socket moves it along the walls; it doesn't turn the camera.
+        controls.enabled = false;
+        renderer.domElement.setPointerCapture(e.pointerId);
+        drag = { kind: "socket", id: socketId, to: null };
+        return;
+      }
+      const piece = grabbed;
       const ground = groundAt(e);
       const furniture = doc.furniture?.find(
         (f) => f.id === piece?.object.userData.furnitureId,
@@ -1060,6 +1132,7 @@ export default function View3D({
       controls.enabled = false;
       renderer.domElement.setPointerCapture(e.pointerId);
       drag = {
+        kind: "furniture",
         id: furniture.id,
         grab: { x: at.x - ground.x, y: at.y - ground.y },
         to: null,
@@ -1069,6 +1142,13 @@ export default function View3D({
       if (!drag || !down) return;
       if (Math.hypot(e.clientX - down.x, e.clientY - down.y) <= CLICK_PX)
         return;
+      if (drag.kind === "socket") {
+        const to = wallSpot(e, drag.id);
+        if (!to) return;
+        drag.to = to;
+        latest.current.onMoveSocket(drag.id, to, false);
+        return;
+      }
       const ground = groundAt(e);
       const w = world.current;
       if (!ground || !w) return;
@@ -1089,7 +1169,11 @@ export default function View3D({
       controls.enabled = true;
       if (dragged?.to) {
         down = null;
-        latest.current.onMoveFurniture(dragged.id, dragged.to, true);
+        if (dragged.kind === "socket" && dragged.to) {
+          latest.current.onMoveSocket(dragged.id, dragged.to, true);
+        } else if (dragged.kind === "furniture" && dragged.to) {
+          latest.current.onMoveFurniture(dragged.id, dragged.to, true);
+        }
         return;
       }
       if (!down || e.button !== 0) return;
@@ -1118,20 +1202,8 @@ export default function View3D({
           ? surfaceAtHit(doc, hit.point.toArray(), n.toArray())
           : null;
       if (placingSocket) {
-        // On the face itself, at the height that was clicked.
-        if (!hit || !surface) return;
-        const at = fromFloor(doc, { x: hit.point.x, y: hit.point.z })!;
-        if (surface.runs === "east-west") at.y = surface.at;
-        else at.x = surface.at;
-        const top = (doc.ceilingHeightM ?? 2.4) - 0.1;
-        const heightM =
-          Math.round(Math.min(top, Math.max(0.1, hit.point.y)) * 100) / 100;
-        onPlaceSocket({
-          type: placingSocket,
-          ...at,
-          facing: surface.facing,
-          heightM,
-        });
+        const spot = wallSpot(e);
+        if (spot) onPlaceSocket({ type: placingSocket, ...spot });
         return;
       }
       if (placing) {

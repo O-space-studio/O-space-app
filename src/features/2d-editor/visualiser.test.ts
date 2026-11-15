@@ -49,6 +49,28 @@ assert.equal(s.doc.furniture?.length, 1);
 s = reducer(s, { type: "clear-furniture" });
 assert.equal(s.doc.furniture?.length, 0);
 
+// Rotating freely: a live drag makes one undo step, and any 5° step is kept.
+s = reducer(start, {
+  type: "add-furniture",
+  id: "f2",
+  kind: "desk",
+  at: { x: 1, y: 1 },
+});
+const before = s.past.length;
+s = reducer(s, { type: "checkpoint" });
+for (const deg of [5, 40, 135, 355]) {
+  s = reducer(s, {
+    type: "set-furniture",
+    id: "f2",
+    change: { turnDeg: deg },
+    live: true,
+  });
+}
+assert.equal(s.past.length, before + 1);
+assert.equal(s.doc.furniture?.[0].turnDeg, 355);
+s = reducer(s, { type: "undo" });
+assert.equal(s.doc.furniture?.[0].turnDeg, 0);
+
 // Sockets: ids are made, then removed.
 s = reducer(start, {
   type: "place-socket",
@@ -56,6 +78,20 @@ s = reducer(start, {
 });
 assert.equal(s.doc.sockets?.length, 1);
 const id = s.doc.sockets![0].id;
+// Moving a placed socket along the walls, then undoing the move.
+s = reducer(s, { type: "checkpoint" });
+s = reducer(s, {
+  type: "set-socket",
+  id,
+  change: { x: 2000, facing: "north", heightM: 1.1 },
+  live: true,
+});
+assert.deepEqual(
+  [s.doc.sockets![0].x, s.doc.sockets![0].facing, s.doc.sockets![0].heightM],
+  [2000, "north", 1.1],
+);
+s = reducer(s, { type: "undo" });
+assert.equal(s.doc.sockets![0].x, 1000);
 s = reducer(s, { type: "delete-socket", id });
 assert.equal(s.doc.sockets?.length, 0);
 
