@@ -62,9 +62,12 @@ const WALL = {
     depthWrite: false,
   }),
   highlight: new THREE.MeshBasicMaterial({
-    color: "#3b82f6",
+    // Bright yellow: no finish looks like it, so a selection can't be mistaken for one.
+    color: "#ffe600",
+    // Not dulled by the scene's tone mapping, so it stays bright yellow in any light.
+    toneMapped: false,
     transparent: true,
-    opacity: 0.3,
+    opacity: 0.6,
     depthWrite: false,
   }),
 };
