@@ -266,7 +266,7 @@ An **isovist** is everything that can be seen from one spot on the floor. It is 
   - **At what:** the room's floor at least 1 m in from its doorway, gap or boundary (standing in a doorway isn't being seen; windows don't count as ways in).
   - **Out of sight** is met when they see under 10 % of it. A room with its own door counts with the door shut. The goal reads "A guest at the front door can see into Bedroom", or "Nobody walking past can see into Bedroom", with how much is seen.
   - **In view** is met when from the middle of the living room or kitchen you see at least 10 % of it.
-  - "Show what they see" in the room's card puts the eye where they stand, so the plan draws their view. The Guest view overlay shows everything a guest sees.
+  - "Show what they see" in the room's card puts the eye where they stand, so the plan draws their view. The "Seen from where you sit" overlay shows what the sofa, the dining table and the kitchen can see.
 - **Exposure.** The share of a room's open floor a guest can see (from the same spots as the sight checks), used only to tell apart layouts that meet the same goals.
 - **Room goals** (`roomGoals.ts`) are what people see instead of a score. The Check panel says how many things there are to fix, and each room shows ✓ when its goals are met, or how many it misses, in the panel and on its label on the plan. Each goal not met is a fix.
 
@@ -329,7 +329,7 @@ Each spot found must pass the rules, come out the chosen size, and fit its furni
 - **Footfall:** a typical day of trips (bed to bathroom ×4, bed to kitchen ×2, front door to each bedroom ×2, front door to kitchen ×2 and sofa ×3, kitchen to table ×6, sofa to bathroom ×2) walked along the shortest paths, 0.6 m wide. Quiet floor suits sleeping and working.
 - **Seen from where you sit:** what the sofa (the living room's middle, away from walls), the dining table (the living room's side nearest the kitchen) and the kitchen can see. Good for a kids' corner; a bedroom wants the opposite. Who can see into a new room is measured with it built.
 
-**Goals** (`goalPresets.ts`). "Make it feel bigger" and "Hide the kitchen" stay as buttons under Add a space; "Make a room more private" comes from the fix list. Each has a plain label and a one-line benefit.
+**Goals** (`goalPresets.ts`). "Make it feel bigger" and "Hide the kitchen" stay as buttons under Add a space; "Make a room more private" comes from the fix list. The older room goals below (nursery, home office, guest room) are still in the code and its tests, but the app no longer offers them: Add a space replaces them.
 
 | Goal                | Door                            | Each part at least | New room                           |
 | ------------------- | ------------------------------- | ------------------ | ---------------------------------- |
@@ -339,7 +339,7 @@ Each spot found must pass the rules, come out the chosen size, and fit its furni
 | Hide the kitchen    | door, solid, or open at one end | 2.5 m²             | Kitchen, Fully private             |
 | Make it feel bigger | n/a                             | n/a                | every room Open to the living room |
 
-**Where it looks.** By default the search tries every room big enough for the goal (twice the minimum area), skipping bathrooms, stores, hallways and kitchens. ("Hide the kitchen" only builds along a boundary the user drew where the kitchen ends: we can't tell where cooking happens in an open room, so we never carve a new kitchen out of one.) The user can instead click the room themselves.
+**Where it looks.** By default the search tries every room big enough for the goal (twice the minimum area; for a space, its size plus 4 m² left over), skipping bathrooms, stores, hallways and kitchens. A space can also take a room that is already its size, as it is. ("Hide the kitchen" only builds along a boundary the user drew where the kitchen ends: we can't tell where cooking happens in an open room, so we never carve a new kitchen out of one.) The user can instead click the room themselves.
 
 **Ideas are rooms.** Each idea is a proposed room, shaded on the plan with its name and size, and offered in every way to build it, each scored with a plain reason. The best is marked "Recommended":
 
@@ -361,7 +361,7 @@ Rooms can be a straight split, an **L-shaped corner**, or a room the user alread
 - **New doors:** a new door has 0.9 m clear each side to open, and goes at the end of its wall nearest the walking route.
 - **Size:** a new room is at most 60 % of the room it comes from, and at least 2.1 m wide for a nursery or guest room.
 
-**The Check panel** (`components/check/CheckPanel.tsx`) is the one column beside the plan, top to bottom: the layout idea being looked at (with Apply), the things to fix, the rooms (click one, here or on the plan, to rename it, set its type, privacy and needs, see its goals, or reset it), rooms to add, then marking a missing room, fixing the flat's walls and the panel count. The colour key and the view switcher sit together in the plan's bottom-right corner, next to it, so nothing is spread around the screen.
+**The Check panel** (`components/check/CheckPanel.tsx`) is the one column beside the plan, top to bottom: the things to fix, the rooms (click one, here or on the plan, to rename it, set its type, privacy and needs, see its goals, or reset it), Add a space, then marking a missing room, fixing the flat's walls and the panel count. The idea being looked at floats over the plan at the top right, next to the panel, with Apply; the colour key and the view switcher sit together in the plan's bottom-right corner, so nothing is spread around the screen.
 
 **Rooms that are never divided:** bathrooms, kitchens, stores and hallways (`isLocked`).
 
