@@ -75,7 +75,8 @@ export function PlugsTab({
       </p>
       {sockets.length === 0 && (
         <p className="text-[13px] text-muted-foreground">
-          None yet. Placed sockets show as green pads on the wall.
+          None yet. While you are on this tab, placed sockets show with a green
+          pad on the wall to make them easy to find.
         </p>
       )}
       {sockets.map((s) => {

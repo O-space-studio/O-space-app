@@ -533,14 +533,15 @@ function socketMesh(
   s: Socket,
   at: { x: number; y: number },
   highlight: boolean,
+  pad: boolean,
 ) {
   const tag = { pickable: true, socketId: s.id };
   const group = new THREE.Group();
   group.position.set(at.x, s.heightM, at.y);
   const d = facingVector(s.facing);
   group.rotation.y = Math.atan2(d.x, d.y); // local +z points into the room
-  // A bigger, softer pad behind the plate: real sockets are far too small to find or grab from across a room.
-  box([0.28, 0.28, 0.004], [0, 0, 0.002], WALL.halo, group, tag);
+  // While placing sockets (the Plugs tab): a bigger pad behind the plate, since real sockets are far too small to find or grab from across a room. Hidden otherwise, so the room looks as it will.
+  if (pad) box([0.28, 0.28, 0.004], [0, 0, 0.002], WALL.halo, group, tag);
   box([0.09, 0.09, 0.012], [0, 0, 0.006], WALL.plastic, group, tag);
   if (s.type === "usb") {
     box([0.03, 0.012, 0.004], [0, 0.015, 0.013], WALL.dark, group, tag);
@@ -870,6 +871,7 @@ export default function View3D({
   onMoveSocket,
   focus,
   lowPlan,
+  socketPads,
   lighting,
   airflow,
   heat,
@@ -906,6 +908,8 @@ export default function View3D({
     room: { centre: { x: number; y: number }; radius: number } | null;
   } | null;
   lowPlan: boolean;
+  /** Draw the grab pad behind each socket. */
+  socketPads: boolean;
   lighting: Lighting;
   onPick: (picked: Picked) => void;
 }) {
@@ -1320,7 +1324,8 @@ export default function View3D({
     }
     for (const s of doc.sockets ?? []) {
       const at = toFloor(doc, s);
-      if (at) w.walls.add(socketMesh(s, at, isPicked("socket", s.id)));
+      if (at)
+        w.walls.add(socketMesh(s, at, isPicked("socket", s.id), socketPads));
     }
     for (const f of doc.furniture ?? []) {
       const at = toFloor(doc, f);
@@ -1350,7 +1355,7 @@ export default function View3D({
       w.controls.target.set(0, 0, 0);
       w.framed = true;
     }
-  }, [doc, open, picked, lowPlan, lighting]);
+  }, [doc, open, picked, lowPlan, lighting, socketPads]);
 
   // Fly the camera to a room, or back out to the whole plan.
   useEffect(() => {

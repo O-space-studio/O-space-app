@@ -301,6 +301,7 @@ export function Visualiser({
               }}
               focus={focus}
               lowPlan={lowPlan}
+              socketPads={tab === "Plugs"}
               lighting={lighting}
               airflow={airflow?.current ?? null}
               heat={shownHeat}
