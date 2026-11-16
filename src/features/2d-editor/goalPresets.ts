@@ -35,7 +35,7 @@ export interface GoalPreset {
   minShortM: number;
   /** Neither part of a split room may be smaller than this, m². */
   minNewRoomArea: number;
-  /** How much each concern counts for this goal, 0–1, over the user's own priorities. */
+  /** How much each concern counts for this goal, 0–1, the finer score layout ideas are ranked by after room goals. */
   weights: {
     visibility: number;
     breeze: number;
@@ -134,7 +134,9 @@ export const GOALS: Record<GoalId, GoalPreset> = {
       windowSight: 0,
       keepAir: 1,
     },
-    moves: ["close", "split", "slide"],
+    // Only where the user marked the kitchen: we can't tell where cooking
+    // happens in an open room, so we never carve a new kitchen out of it.
+    moves: ["close", "slide"],
   },
   open: {
     id: "open",

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
@@ -46,7 +46,7 @@ export function IdeaCard({
     idea.styles.find((v) => v.style === idea.recommended)!;
   const roomStyles = idea.styles.filter((v) => v.style !== "change");
   return (
-    <div className="flex w-[30rem] max-w-full flex-col gap-2.5 rounded-xl bg-background/95 p-3 text-sm shadow-lg ring-1 ring-foreground/10 backdrop-blur">
+    <div className="flex w-full flex-col gap-2.5 rounded-xl bg-background/95 p-3 text-sm shadow-lg ring-1 ring-foreground/10 backdrop-blur">
       <div className="flex items-center gap-1">
         <span className="text-xs text-muted-foreground">
           Idea {index + 1} of {ideas.length}
@@ -86,27 +86,47 @@ export function IdeaCard({
           <Badge variant="secondary">
             {idea.room.hasWindow ? "Has a window" : "No window"}
           </Badge>
-          <Badge variant="secondary">
-            {variant.parts.air >= -0.01
-              ? "Breeze kept"
-              : "A little less breeze"}
-          </Badge>
           <Badge variant="secondary">{panels(variant.panelsDelta)}</Badge>
         </div>
+      )}
+      {(variant.goals.gained.length > 0 || variant.goals.lost.length > 0) && (
+        <ul className="flex flex-wrap gap-1.5" aria-label="Room goals">
+          {variant.goals.gained.map((g) => (
+            <li key={`+${g}`}>
+              <Badge
+                variant="outline"
+                className="border-emerald-600/40 text-emerald-800 dark:text-emerald-300"
+              >
+                <Check /> {g}
+              </Badge>
+            </li>
+          ))}
+          {variant.goals.lost.map((g) => (
+            <li key={`-${g}`}>
+              <Badge
+                variant="outline"
+                className="border-amber-600/40 text-amber-800 dark:text-amber-300"
+              >
+                <X /> No longer: {g.charAt(0).toLowerCase() + g.slice(1)}
+              </Badge>
+            </li>
+          ))}
+        </ul>
       )}
       {roomStyles.length > 1 && (
         <ToggleGroup
           value={[variant.style]}
           onValueChange={(v) => v[0] && onStyle(v[0] as Style)}
           aria-label="How to build it"
-          className="w-full flex-wrap"
+          orientation="vertical"
+          className="w-full items-stretch"
         >
           {roomStyles.map((v) => (
             <ToggleGroupItem
               key={v.style}
               value={v.style}
               size="sm"
-              className="gap-1.5"
+              className="justify-start gap-1.5"
             >
               {STYLE_LABEL[v.style]}
               {v.style === idea.recommended && (
@@ -117,17 +137,21 @@ export function IdeaCard({
         </ToggleGroup>
       )}
       <p className="text-muted-foreground">{variant.why}</p>
-      <div className="flex items-center justify-end gap-2">
-        <span className="mr-auto text-xs text-muted-foreground">
-          Shown on the plan. You can undo after applying.
-        </span>
+      <div className="flex items-center gap-2">
+        <Button
+          size="sm"
+          className="flex-1"
+          onClick={() => onApply(idea, variant)}
+        >
+          Apply
+        </Button>
         <Button variant="outline" size="sm" onClick={onClose}>
           Not now
         </Button>
-        <Button size="sm" onClick={() => onApply(idea, variant)}>
-          Apply
-        </Button>
       </div>
+      <p className="text-xs text-muted-foreground">
+        Shown on the plan. You can undo after applying.
+      </p>
     </div>
   );
 }

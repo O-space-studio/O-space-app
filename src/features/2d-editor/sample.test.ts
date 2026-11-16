@@ -6,16 +6,11 @@ import assert from "node:assert/strict";
 import draft from "@/lib/schema/samples/draft-2room-flexi.json";
 import { FloorplanDraft, confirmDraft } from "@/lib/schema";
 import { gridFor } from "./airflow";
-import {
-  dividerCells,
-  doorZones,
-  rooms,
-  walkway,
-  windowRooms,
-} from "./analysis";
+import { dividerCells, doorZones, rooms, windowRooms } from "./analysis";
+import { circulation } from "./circulation";
 import { AirSim } from "./fluid";
-import { nodeMap } from "./geometry";
-import { DEFAULT_PRIORITIES, describeRooms } from "./roomTypes";
+import { dist, nodeMap, projectOnSegment } from "./geometry";
+import { describeRooms } from "./roomTypes";
 import { docFromLayout } from "./state";
 import { suggestAll, type SuggestRequest } from "./suggest";
 import { toFloor } from "./walls3d";
@@ -69,9 +64,45 @@ const ask = (
   target: null,
   tags: [{ x: 360, y: 820, type: "kitchen" }],
   dividers,
-  priorities: DEFAULT_PRIORITIES,
   thickness: 8,
 });
+
+/**
+ * How close a new wall comes to any door or window of the plan, past its
+ * own half thickness, m: worked out here on its own, sampling the wall every
+ * 5 cm, so it doesn't lean on the rule it checks.
+ */
+const openingGap = (d: typeof doc, ids: string[]) => {
+  const base = nodeMap(doc);
+  const nodes = nodeMap(d);
+  const per = doc.scale!.metresPerUnit;
+  let gap = Infinity;
+  for (const id of ids) {
+    const w = d.walls.find((x) => x.id === id)!;
+    const a = nodes.get(w.from)!;
+    const b = nodes.get(w.to)!;
+    const len = dist(a, b);
+    for (let t = 0; t <= len; t += 0.05 / per) {
+      const p = {
+        x: a.x + ((b.x - a.x) * t) / len,
+        y: a.y + ((b.y - a.y) * t) / len,
+      };
+      for (const o of doc.openings) {
+        const host = doc.walls.find((x) => x.id === o.wallId)!;
+        const h0 = base.get(host.from)!;
+        const h1 = base.get(host.to)!;
+        const hl = dist(h0, h1);
+        const at = (s: number) => ({
+          x: h0.x + ((h1.x - h0.x) * s) / hl,
+          y: h0.y + ((h1.y - h0.y) * s) / hl,
+        });
+        const near = projectOnSegment(p, at(o.offset), at(o.offset + o.width));
+        gap = Math.min(gap, (near.distance - w.thickness / 2) * per);
+      }
+    }
+  }
+  return gap;
+};
 
 /** Whether a new wall runs through the kitchen boundary (not just touching its ends). */
 const crossesKitchen = (d: typeof doc, ids: string[]) => {
@@ -89,24 +120,37 @@ const crossesKitchen = (d: typeof doc, ids: string[]) => {
 
 // With no room picked, the search finds a room for a nursery: with the
 // bedroom corner marked, and without (a corner room). The living room always
-// keeps a window, and no new wall runs through the kitchen boundary, the
-// walkway to the front door, or the space a door needs to open.
+// keeps a window, and no new wall runs through the kitchen boundary, a
+// walking route, or the space in front of a door.
 const r1 = rooms(g, dividerCells(g, doc, [kitchen]));
-const walk = walkway(g, r1, dividerCells(g, doc, [kitchen]));
-const zones = doorZones(g, doc);
+const circ = circulation(g, doc, r1);
 const blocked = new Set<number>();
-for (let k = 0; k < g.n; k++) if (walk[k]) blocked.add(k);
-for (const cells of zones.values()) for (const k of cells) blocked.add(k);
+// Routes to doors: a route into the middle of a room is fair game for the
+// walls that make that room.
+circ.routes.forEach((route, n) => {
+  if (!("door" in route.to)) return;
+  for (let k = 0; k < g.n; k++) if (circ.clear[n][k]) blocked.add(k);
+});
+for (const cells of doorZones(g, doc).values()) {
+  for (const k of cells) blocked.add(k);
+}
 for (const [goalId, dividers] of [
   ["nursery", [kitchen, ...bedroomL]],
   ["nursery", [kitchen]],
   ["wfh", [kitchen]],
+  // With the bedroom marked, corner offices used to wrap around its corner.
+  ["wfh", [kitchen, ...bedroomL]],
 ] as const) {
   const res = suggestAll(ask(goalId, [...dividers]));
   assert.ok(res.ideas.length > 0, `${goalId}: ${res.message}`);
   for (const idea of res.ideas) {
     for (const v of idea.styles) {
       assert.ok(!crossesKitchen(v.doc, v.newWallIds), `${idea.title}`);
+      const gap = openingGap(v.doc, v.newWallIds);
+      assert.ok(
+        gap >= 0.25,
+        `${idea.title}: a wall comes ${gap.toFixed(2)} m from a door or window`,
+      );
       if (v.style === "mark") continue;
       const vg = gridFor(v.doc)!;
       const vr = rooms(
@@ -134,10 +178,54 @@ for (const [goalId, dividers] of [
           if (!inDoorGap)
             assert.ok(
               !blocked.has(k),
-              `${idea.title}: wall in a walkway or door swing`,
+              `${idea.title}: wall on a walking route or in front of a door`,
             );
         }
       }
+    }
+    // A room made by splitting stays in one room of the plan and comes out
+    // a plain shape: no walls running on through a doorway, no odd corners.
+    const before = rooms(g, dividerCells(g, doc, [...dividers]));
+    const split = idea.styles.find(
+      (v) => v.style !== "mark" && v.replacesDividers.length === 0,
+    );
+    if (split) {
+      const hosts = new Set<number>();
+      for (const id of split.newWallIds) {
+        const w = split.doc.walls.find((x) => x.id === id)!;
+        const nodes = nodeMap(split.doc);
+        const a = nodes.get(w.from)!;
+        const b = nodes.get(w.to)!;
+        for (let t = 0.1; t < 0.9; t += 0.05) {
+          const p = toFloor(split.doc, {
+            x: a.x + (b.x - a.x) * t,
+            y: a.y + (b.y - a.y) * t,
+          })!;
+          const k = g.at(p.x, p.y);
+          if (k >= 0 && before.id[k] >= 0) hosts.add(before.id[k]);
+        }
+      }
+      assert.ok(hosts.size <= 1, `${idea.title}: walls run through two rooms`);
+    }
+    if (idea.room) {
+      const { cells, nx } = idea.room;
+      let [i0, i1, j0, j1, n] = [Infinity, -1, Infinity, -1, 0];
+      cells.forEach((on, k) => {
+        if (!on) return;
+        const i = k % nx;
+        const j = (k - i) / nx;
+        [i0, i1, j0, j1] = [
+          Math.min(i0, i),
+          Math.max(i1, i),
+          Math.min(j0, j),
+          Math.max(j1, j),
+        ];
+        n++;
+      });
+      assert.ok(
+        n >= 0.75 * (i1 - i0 + 1) * (j1 - j0 + 1),
+        `${idea.title}: an odd-shaped room`,
+      );
     }
   }
   console.log(
@@ -149,12 +237,16 @@ for (const [goalId, dividers] of [
   );
 }
 
-// Hiding the kitchen builds a wall where the user drew the kitchen's boundary.
+// The kitchen's boundary runs across the only way into it, beside the
+// front door: no wall or screen is built there, and the reason says so. A
+// new kitchen is never carved out of the living room.
 const screen = suggestAll(ask("screen", [kitchen]));
-assert.ok(
-  screen.ideas.some((i) => i.styles.some((v) => v.replacesDivider === "d1")),
+assert.equal(
+  screen.ideas.length,
+  0,
   screen.ideas.map((i) => i.title).join("; "),
 );
+assert.match(screen.message ?? "", /door|way through/);
 
 console.log("sample ok", {
   bedroomWindowMs: bedroom.map((v) => v.toFixed(2)),

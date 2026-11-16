@@ -7,6 +7,7 @@ import {
   type Scale,
   type Surface,
   type Underlay,
+  type WallKind,
 } from "@/lib/schema";
 import { LOOKS } from "@/lib/looks";
 import { computeFaces, computeSurfaces, surfaceNeedsRedo } from "./faces";
@@ -108,6 +109,8 @@ export type Action =
   | { type: "set-door-finish"; id: string; material: string | null }
   /** `null` goes back to the default: shut in a room with an aircon, else open. */
   | { type: "set-opening-open"; id: string; open: number | null }
+  /** What one of the flat's walls is built as: whether it can be hacked. While checking the plan only. */
+  | { type: "set-wall-kind"; id: string; kind: WallKind }
   | { type: "place-appliance"; appliance: Omit<Appliance, "id"> }
   | {
       type: "set-appliance";
@@ -402,6 +405,25 @@ export function reducer(state: EditorState, action: Action): EditorState {
           ...doc,
           openings: doc.openings.map((o) =>
             o.id === action.id ? { ...o, open: action.open ?? undefined } : o,
+          ),
+        },
+      });
+    case "set-wall-kind":
+      if (state.phase !== "review") {
+        return {
+          ...state,
+          error:
+            "Fix the flat’s walls first to change what a wall is built as.",
+        };
+      }
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          walls: doc.walls.map((w) =>
+            w.id === action.id && w.origin === "imported"
+              ? { ...w, kind: action.kind }
+              : w,
           ),
         },
       });

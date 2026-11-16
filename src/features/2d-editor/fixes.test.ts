@@ -5,7 +5,6 @@ import { gridFor } from "./airflow";
 import {
   dividerCells,
   exposureField,
-  layoutScore,
   publicPoints,
   roomScores,
   rooms,
@@ -13,6 +12,9 @@ import {
 import { fixesFor } from "./fixes";
 import { AirSim } from "./fluid";
 import { visibilityField } from "./isovist";
+import { roomGoals } from "./roomGoals";
+import { sightChecks } from "./sightChecks";
+import { circulation } from "./circulation";
 import { describeRooms, type RoomDivider, type RoomTag } from "./roomTypes";
 import { emptyDoc, type Doc } from "./types";
 
@@ -96,21 +98,27 @@ function fixes(
   const infos = describeRooms(g, doc, r, tags);
   const seen = exposureField(g, publicPoints(g, doc, r, infos));
   const field = air ? new AirSim(doc, "N").settle(800) : null;
-  const scores = roomScores(g, r, visibilityField(g), field, infos, seen);
-  const score = layoutScore(scores);
-  return {
-    list: fixesFor(g, doc, r, infos, scores, dividers, score),
+  const scores = roomScores(g, r, visibilityField(g), field, infos, seen, {
+    doc,
+  });
+  const goals = roomGoals(
     scores,
-    score,
+    infos,
+    sightChecks(g, doc, r, infos, circulation(g, doc, r)),
+  );
+  return {
+    list: fixesFor(g, doc, r, infos, scores, goals, dividers),
+    scores,
+    goals,
   };
 }
 
 // A study marked off with a boundary but in full view: the first fix is to
 // make it more private, and its button looks for ideas in that room.
 const exposed = fixes(flat(), study, [boundary]);
-const privacy = exposed.list.find((f) => f.id.startsWith("exposed-"));
+const privacy = exposed.list.find((f) => f.id.startsWith("privacy-"));
 assert.ok(privacy, exposed.list.map((f) => f.title).join("; "));
-assert.match(privacy.title, /Study can be seen/);
+assert.match(privacy.title, /can see into Study/);
 assert.equal(privacy.action?.kind, "ideas");
 assert.equal(
   privacy.action?.kind === "ideas" && privacy.action.goalId,
@@ -125,18 +133,73 @@ assert.ok(
   merged.list.map((f) => f.title).join("; "),
 );
 
+// A study by the front door, walled off from the rest with a door of its
+// own: shutting it doesn't hide it from the front door, and with no boundary
+// of the user's along it, the fix asks for its open side to be drawn, then
+// looks for privacy ideas there.
+const walled: Doc = (() => {
+  const d = flat();
+  return {
+    ...d,
+    nodes: [
+      ...d.nodes,
+      { id: "e", x: 0, y: 2500 },
+      { id: "f", x: 6000, y: 2500 },
+    ],
+    walls: [
+      ...d.walls,
+      { id: "w9", from: "e", to: "f", thickness: 100, origin: "user" as const },
+    ],
+    openings: [
+      ...d.openings,
+      {
+        id: "o9",
+        wallId: "w9",
+        type: "door" as const,
+        offset: 2500,
+        width: 900,
+        origin: "user" as const,
+      },
+    ],
+  };
+})();
+const byDoor = fixes(
+  walled,
+  [{ x: 3000, y: 1000, type: "study", visibility: "hidden" }],
+  [],
+);
+const guided = byDoor.list.find((f) => f.id.startsWith("privacy-"));
+assert.ok(guided, byDoor.list.map((f) => f.title).join("; "));
+assert.equal(guided.actionLabel, "Show ways to fix");
+assert.ok(
+  guided.action?.kind === "boundary" &&
+    guided.action.then?.goalId === "privacy",
+  JSON.stringify(guided.action),
+);
+
 // A south room whose only window is shut: stuffy, and the fix opens it.
 const stuffy = fixes(flat(0), study, [boundary], true);
-const air = stuffy.list.find((f) => f.id.startsWith("stuffy-"));
+const air = stuffy.list.find(
+  (f) => f.id.startsWith("air-") && f.title.startsWith("Study"),
+);
 assert.ok(air, stuffy.list.map((f) => f.title).join("; "));
 assert.deepEqual(air.action, { kind: "open-window", openingId: "o2" });
 
-// Nothing to fix: one plain message, no button.
+// Every goal met: one plain message, no button.
 const g = gridFor(flat())!;
 const r = rooms(g);
-const fine = fixesFor(g, flat(), r, [], [], [], 0.8);
+const allMet = [
+  {
+    room: 0,
+    kind: "daylight" as const,
+    label: "Living gets daylight",
+    met: true,
+    detail: "",
+  },
+];
+const fine = fixesFor(g, flat(), r, [], [], allMet, []);
 assert.equal(fine.length, 1);
-assert.match(fine[0].title, /already fits you well/);
+assert.match(fine[0].title, /Every room goal is met/);
 assert.equal(fine[0].action, undefined);
 
 console.log("fixes ok", {

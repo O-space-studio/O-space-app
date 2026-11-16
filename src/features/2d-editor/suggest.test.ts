@@ -2,20 +2,12 @@
 // JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/suggest.test.ts
 import assert from "node:assert/strict";
 import { gridFor, type Grid } from "./airflow";
-import {
-  dividerCells,
-  doorZones,
-  reachableRooms,
-  rooms,
-  windowRooms,
-} from "./analysis";
+import { dividerCells, doorZones, rooms, windowRooms } from "./analysis";
+import { reachableRooms } from "./circulation";
 import { wallLength } from "./geometry";
-import {
-  DEFAULT_PRIORITIES,
-  cellCentre,
-  guessTypes,
-  roomBoxes,
-} from "./roomTypes";
+import { nearOpening } from "./homeRules";
+import { addWall } from "./ops";
+import { cellCentre, guessTypes, roomBoxes } from "./roomTypes";
 import { fromFloor, toFloor } from "./walls3d";
 import { suggest, suggestAll, type SuggestRequest } from "./suggest";
 import { emptyDoc, type Doc, type EditorOpening } from "./types";
@@ -99,7 +91,6 @@ const request = (
   target,
   tags: [],
   dividers: [],
-  priorities: DEFAULT_PRIORITIES,
   thickness: 100,
 });
 
@@ -164,6 +155,66 @@ assert.ok(
   firstStyles.includes("door") || firstStyles.includes("screen"),
   `${firstStyles}`,
 );
+
+// A door can be shut, so a nursery behind one is private: some idea's
+// wall-with-a-door says so.
+assert.ok(
+  nursery.ideas.some((i) =>
+    i.styles.some(
+      (v) =>
+        v.style === "door" &&
+        v.goals.gained.includes("Nobody walking past can see into Nursery"),
+    ),
+  ),
+  JSON.stringify(nursery.ideas.map((i) => i.styles.map((v) => v.goals))),
+);
+
+// No new wall comes near a door or window. One can't be drawn through a
+// window at all, but one just beside it would cover its frame, and one
+// running just in front of it would block it; one well clear of the front
+// door (0.3 m past its frame) is fine.
+const mm = (metres: number) => metres * 1000;
+const onWindow = addWall(big, "edit", {
+  from: { x: 2980, y: 0 },
+  to: { x: 2980, y: 2000 },
+  thickness: 100,
+});
+assert.ok(onWindow.ok);
+assert.equal(nearOpening(big, onWindow.doc, mm)?.id, "o1");
+const inFront = addWall(big, "edit", {
+  from: { x: 2600, y: 300 },
+  to: { x: 4400, y: 300 },
+  thickness: 100,
+});
+assert.ok(inFront.ok);
+assert.equal(nearOpening(big, inFront.doc, mm)?.id, "o1");
+const clear = addWall(big, "edit", {
+  from: { x: 1800, y: 0 },
+  to: { x: 1800, y: 2000 },
+  thickness: 100,
+});
+assert.ok(clear.ok);
+assert.equal(nearOpening(big, clear.doc, mm), null);
+
+// A room boundary that runs into both windows: the room can only be marked,
+// not walled; and no idea anywhere builds a wall into a window.
+const across = suggestAll({
+  ...request(big, "wfh", null),
+  dividers: [{ id: "d1", a: { x: 3500, y: 0 }, b: { x: 3500, y: 5000 } }],
+});
+const closed = across.ideas.find((i) => i.title.startsWith("Use "));
+assert.ok(closed, across.ideas.map((i) => i.title).join("; "));
+assert.deepEqual(
+  closed.styles.map((v) => v.style),
+  ["mark"],
+);
+for (const res of [nursery, across]) {
+  for (const idea of res.ideas) {
+    for (const v of idea.styles) {
+      assert.equal(nearOpening(big, v.doc, mm), null, idea.title);
+    }
+  }
+}
 
 // A guest bedroom needs 7.5 m² each side: a 4 × 3 m flat is too small.
 const small = suggestAll(
@@ -395,7 +446,7 @@ for (const goalId of ["wfh", "nursery"] as const) {
 }
 
 // The search reports progress as it goes, so it can be cancelled between steps.
-const run = suggest(request(big, "screen", centre));
+const run = suggest(request(big, "nursery", centre));
 const progress: number[] = [];
 for (let step = run.next(); !step.done; step = run.next()) {
   progress.push(step.value);

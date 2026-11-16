@@ -39,6 +39,10 @@ const RoomTagList = z.array(
     visibility: z
       .enum(Object.keys(VISIBILITY) as [Visibility, ...Visibility[]])
       .optional(),
+    name: z.string().max(40).optional(),
+    wants: z
+      .object({ daylight: z.boolean().optional(), air: z.boolean().optional() })
+      .optional(),
   }),
 );
 

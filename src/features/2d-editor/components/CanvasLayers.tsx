@@ -708,20 +708,13 @@ export function RoomLabel({
 }: {
   at: Vec;
   name: string;
-  /** Whether the room is seen as much as wanted: "ok", or which way it's off. */
-  status: "ok" | "more" | "less" | null;
+  /** Whether the room meets all its goals, or has something to fix. */
+  status: "ok" | "fix" | null;
   selected: boolean;
   k: number;
   onSelect: () => void;
 }) {
-  const mark =
-    status === "ok"
-      ? " ✓"
-      : status === "more"
-        ? " ↑"
-        : status === "less"
-          ? " ⚠"
-          : "";
+  const mark = status === "ok" ? " ✓" : status === "fix" ? " !" : "";
   const text = name + mark;
   const w = (text.length * 7 + 16) / k;
   const h = 20 / k;
@@ -744,7 +737,9 @@ export function RoomLabel({
         className={
           selected
             ? "fill-blue-500 stroke-blue-500"
-            : "fill-background/90 stroke-foreground/20"
+            : status === "fix"
+              ? "fill-amber-50 stroke-amber-500"
+              : "fill-background/90 stroke-foreground/20"
         }
       />
       <text

@@ -82,12 +82,13 @@ function PartBars({ parts }: { parts: StepParts }) {
           />
         );
         const open = parts.onSelect && i !== parts.at && !!parts.canSelect?.(i);
+        const done = i < parts.at;
         return open ? (
           <button
             key={label}
             type="button"
-            title={label}
-            aria-label={`Go to ${label}`}
+            title={done ? `${label} ✓ (go back to it)` : label}
+            aria-label={done ? `Go back to ${label}` : `Go to ${label}`}
             onClick={() => parts.onSelect?.(i)}
             // A taller hit area than the thin bar it shows.
             className={cn(
@@ -98,7 +99,11 @@ function PartBars({ parts }: { parts: StepParts }) {
             {bar}
           </button>
         ) : (
-          <span key={label} className="flex-1" title={label}>
+          <span
+            key={label}
+            className="flex-1"
+            title={done ? `${label} ✓` : label}
+          >
             {bar}
           </span>
         );

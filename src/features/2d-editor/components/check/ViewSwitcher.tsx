@@ -16,8 +16,9 @@ export const OVERLAYS: {
 }[] = [
   {
     id: "privacy",
-    label: "Privacy",
-    about: "What visitors can see from the front door and the living room.",
+    label: "Guest view",
+    about:
+      "What a guest sees from the front door and walking to the living room or bathroom. Click a spot to see from there.",
     ends: ["Out of sight", "In view"],
   },
   {

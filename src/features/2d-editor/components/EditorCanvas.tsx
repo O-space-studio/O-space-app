@@ -72,9 +72,9 @@ import {
 } from "./CanvasLayers";
 import { useCanvasView, type View } from "./useCanvasView";
 
-/** A layout idea's room in blue; walkways in grey stripes. */
+/** A layout idea's room in blue; the floor kept clear (walking routes, in front of doors) in grey. */
 const IDEA_TINT: [number, number, number, number] = [59, 130, 246, 110];
-const WALKWAY_TINT: [number, number, number, number] = [100, 100, 100, 70];
+const CLEAR_TINT: [number, number, number, number] = [100, 100, 100, 70];
 
 /** How close, in screen pixels, the cursor must be to snap to something. */
 const SNAP_PX = 10;
@@ -99,8 +99,8 @@ export interface AnalysisLayer {
   scale?: "linear" | "sqrt";
   /** Wind arrows, when shown. */
   arrows: AirField | null;
-  /** Walkways kept clear, drawn as faint stripes. */
-  walkway: CellField | null;
+  /** The floor layout ideas keep clear (walking routes, in front of doors), drawn faintly. */
+  clear: CellField | null;
   /** The room a layout idea proposes, shaded, with its name. */
   ideaRoom: { field: CellField; name: string; at: Vec } | null;
   eye: Vec | null;
@@ -111,7 +111,7 @@ export interface AnalysisLayer {
   rooms: {
     name: string;
     at: Vec;
-    status: "ok" | "more" | "less" | null;
+    status: "ok" | "fix" | null;
     selected: boolean;
   }[];
   onRoom: (index: number) => void;
@@ -772,12 +772,8 @@ export function EditorCanvas({
             k={k}
           />
         )}
-        {analysis?.walkway && (
-          <FieldOverlay
-            doc={doc}
-            field={analysis.walkway}
-            tint={WALKWAY_TINT}
-          />
+        {analysis?.clear && (
+          <FieldOverlay doc={doc} field={analysis.clear} tint={CLEAR_TINT} />
         )}
         {analysis?.ideaRoom && (
           <FieldOverlay
