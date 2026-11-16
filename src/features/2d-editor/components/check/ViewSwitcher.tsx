@@ -5,7 +5,7 @@ import { Switch } from "@/lib/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { WINDS, type Wind } from "../../airflow";
 
-export type Overlay = "privacy" | "openness" | "airflow" | "coolness" | "none";
+export type Overlay = "footfall" | "seen" | "airflow" | "coolness" | "none";
 
 export const OVERLAYS: {
   id: Overlay;
@@ -15,17 +15,18 @@ export const OVERLAYS: {
   ends: [string, string] | null;
 }[] = [
   {
-    id: "privacy",
-    label: "Guest view",
+    id: "footfall",
+    label: "Footfall",
     about:
-      "What a guest sees from the front door and walking to the living room or bathroom. Click a spot to see from there.",
-    ends: ["Out of sight", "In view"],
+      "How many trips a day pass each spot, walking a typical day at home: bed to bathroom, front door to the bedrooms, kitchen to the table. Quiet spots suit bedrooms and desks.",
+    ends: ["Quiet", "Busy"],
   },
   {
-    id: "openness",
-    label: "Openness",
-    about: "Where you can see the most of your home. Red spots feel spacious.",
-    ends: ["Tucked away", "Feels spacious"],
+    id: "seen",
+    label: "Seen from where you sit",
+    about:
+      "What you can see from the sofa, the dining table and the kitchen. Good for a kids' corner; a bedroom wants the opposite. Click a spot to see from there.",
+    ends: ["Out of view", "Seen from all"],
   },
   {
     id: "airflow",

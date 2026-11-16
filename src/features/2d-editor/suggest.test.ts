@@ -5,7 +5,13 @@ import { gridFor, type Grid } from "./airflow";
 import { dividerCells, doorZones, rooms, windowRooms } from "./analysis";
 import { reachableRooms } from "./circulation";
 import { wallLength } from "./geometry";
-import { nearOpening } from "./homeRules";
+import { GOALS } from "./goalPresets";
+import {
+  checkLayout,
+  nearOpening,
+  ruleContext,
+  type Proposal,
+} from "./homeRules";
 import { addWall } from "./ops";
 import { cellCentre, guessTypes, roomBoxes } from "./roomTypes";
 import { fromFloor, toFloor } from "./walls3d";
@@ -181,13 +187,65 @@ const onWindow = addWall(big, "edit", {
 });
 assert.ok(onWindow.ok);
 assert.equal(nearOpening(big, onWindow.doc, mm)?.id, "o1");
+// A wall may meet a window wall where two windows meet (a mullion), but not
+// in the middle of a pane.
+const panes: Doc = {
+  ...big,
+  openings: big.openings.flatMap((o) =>
+    o.id === "o1"
+      ? [
+          { ...o, id: "o1a", width: 500 },
+          { ...o, id: "o1b", offset: o.offset + 500, width: 500 },
+        ]
+      : [o],
+  ),
+};
+const toWindow = (x: number) => {
+  const op = addWall(panes, "edit", {
+    from: { x, y: 0 },
+    to: { x, y: 2000 },
+    thickness: 100,
+  });
+  return op.ok ? nearOpening(panes, op.doc, mm) : "refused";
+};
+assert.equal(toWindow(3500), null, "at the mullion");
+// The editor won't even split a wall through a pane.
+assert.equal(toWindow(3200), "refused", "mid-pane");
+const beside = toWindow(2960);
+assert.ok(
+  beside !== "refused" && beside?.id === "o1a",
+  "just beside the frame",
+);
+// One running along the glass, 30 cm in front of it, isn't allowed either.
 const inFront = addWall(big, "edit", {
   from: { x: 2600, y: 300 },
   to: { x: 4400, y: 300 },
   thickness: 100,
 });
 assert.ok(inFront.ok);
-assert.equal(nearOpening(big, inFront.doc, mm)?.id, "o1");
+{
+  const g0 = gridFor(big)!;
+  const r0 = rooms(g0);
+  const ctx = ruleContext(big, g0, r0, GOALS.wfh, mm);
+  const g1 = gridFor(inFront.doc)!;
+  const proposal: Proposal = {
+    doc: inFront.doc,
+    kind: "slide",
+    builds: true,
+    room: -1,
+    tag: null,
+    lines: [
+      [
+        { x: 2600, y: 300 },
+        { x: 4400, y: 300 },
+      ],
+    ],
+  };
+  assert.equal(
+    checkLayout(proposal, g1, rooms(g1), ctx),
+    "would run along a window",
+  );
+}
 const clear = addWall(big, "edit", {
   from: { x: 1800, y: 0 },
   to: { x: 1800, y: 2000 },
@@ -445,6 +503,32 @@ for (const goalId of ["wfh", "nursery"] as const) {
   }
 }
 
+// A space the user describes: a small room with a door for work. Each
+// option is buildable, has its desk drawn in, says what it's best at, and
+// gives plain facts; an open play area is only marked, never walled.
+const study = suggestAll({
+  ...request(big, "space", null),
+  space: { kind: "enclosed", size: "S", purpose: "work" },
+});
+assert.ok(study.ideas.length > 0, study.message ?? "");
+for (const idea of study.ideas) {
+  assert.ok(idea.badge, idea.title);
+  assert.ok(
+    idea.facts && idea.facts.fits.includes("Desk and chair"),
+    idea.title,
+  );
+  assert.ok(idea.facts.areaM2 >= 0.9 * 5 && idea.facts.areaM2 <= 1.15 * 7);
+  assert.equal(idea.recommended, "door");
+  assert.ok(idea.furniture && idea.furniture.length >= 2);
+}
+const play = suggestAll({
+  ...request(big, "space", null),
+  space: { kind: "open", size: "M", purpose: "kids" },
+});
+assert.ok(play.ideas.length > 0, play.message ?? "");
+assert.ok(play.ideas.every((i) => i.styles.every((v) => v.style === "mark")));
+assert.match(play.ideas[0].facts!.why, /keep an eye|Out of view/);
+
 // The search reports progress as it goes, so it can be cancelled between steps.
 const run = suggest(request(big, "nursery", centre));
 const progress: number[] = [];
@@ -462,6 +546,7 @@ console.log("suggest ok", {
   ),
   why: nursery.ideas[0].styles.map((v) => v.why),
   wfh: wfh.ideas.map((i) => i.title),
+  study: study.ideas.map((i) => `${i.badge}: ${i.facts?.why}`),
   open: open.ideas.map((i) => i.title),
   msNursery: (performance.now() - t0).toFixed(0),
 });

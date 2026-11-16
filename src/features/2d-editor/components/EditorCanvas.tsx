@@ -57,6 +57,8 @@ import {
   FaceDimensions,
   FaceHighlight,
   DividerLine,
+  FurniturePiece,
+  RejectedLine,
   FieldOverlay,
   FlowArrows,
   IsovistShape,
@@ -103,6 +105,8 @@ export interface AnalysisLayer {
   clear: CellField | null;
   /** The room a layout idea proposes, shaded, with its name. */
   ideaRoom: { field: CellField; name: string; at: Vec } | null;
+  /** Furniture placed in the idea's space, drawing units. */
+  furniture: { label: string; corners: Vec[] }[];
   eye: Vec | null;
   isovist: Isovist | null;
   /** A click or drag on open floor moves the eye there. */
@@ -123,6 +127,8 @@ export interface AnalysisLayer {
   /** While picking a room for a suggestion: a click picks, the cursor highlights. */
   pickRoom: ((at: Vec) => void) | null;
   onHover: ((at: Vec) => void) | null;
+  /** When a search found nothing: the spots it tried, and why each failed. */
+  rejected: { a: Vec; b: Vec; reason: string }[];
   /** A layout suggestion being looked at. */
   preview: {
     add: { a: Vec; b: Vec; thickness: number }[];
@@ -792,6 +798,12 @@ export function EditorCanvas({
             k={k}
           />
         )}
+        {analysis?.furniture.map((f, i) => (
+          <FurniturePiece key={`f${i}`} {...f} k={k} />
+        ))}
+        {analysis?.rejected.map((d, i) => (
+          <RejectedLine key={`r${i}`} a={d.a} b={d.b} reason={d.reason} k={k} />
+        ))}
         {analysis?.preview?.dividers.map((d, i) => (
           <DividerLine key={`p${i}`} a={d.a} b={d.b} k={k} ghost />
         ))}

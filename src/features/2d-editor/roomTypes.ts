@@ -133,8 +133,14 @@ export interface RoomInfo {
   visibility: Visibility;
   /** What the user switched on or off for this room. */
   wants: Wants;
+  /** Other rooms the plan prints inside this one, like a kitchen in an open living room. */
+  alsoMarked?: string[];
+  /** Whether the plan prints several rooms here: walls or doors are probably missing. */
+  planMerged: boolean;
   /** Whether the user set the type or visibility, rather than it being guessed. */
   tagged: boolean;
+  /** Whether its type and name come from a label printed on the plan. */
+  fromPlan: boolean;
   /** A cell in the room near its middle, as a 3D floor point. */
   anchor: { x: number; z: number };
 }
@@ -297,6 +303,95 @@ export function tagRooms(g: Grid, doc: Doc, r: Rooms, tags: RoomTag[]) {
  * one falls in the room (the first, if walls were removed and two now do),
  * otherwise guessed.
  */
+/**
+ * What a word printed on the plan says a room is, and what to call it:
+ * "MASTER BEDROOM" is the master bedroom, "BEDROOM 3" bedroom 3, "BATH / WC"
+ * a bathroom. A note like "SUGGESTED STUDY" isn't a room of its own.
+ */
+export function labelRoom(
+  text: string,
+): { type: RoomType; name: string } | null {
+  const t = text.toUpperCase();
+  if (/SUGGEST|PROPOSED|OPTION/.test(t)) return null;
+  if (/BED/.test(t)) {
+    if (/MASTER|MAIN/.test(t))
+      return { type: "bedroom", name: "Master bedroom" };
+    const n = /(\d+)/.exec(t)?.[1];
+    return { type: "bedroom", name: n ? `Bedroom ${n}` : "Bedroom" };
+  }
+  if (/STUDY/.test(t)) return { type: "study", name: "Study" };
+  if (/LIVING|DINING/.test(t))
+    return { type: "living", name: "Living / dining" };
+  if (/KITCHEN/.test(t)) return { type: "kitchen", name: "Kitchen" };
+  if (/BATH|\bWC\b|TOILET/.test(t)) return { type: "bathroom", name: "Bath" };
+  if (/SHELTER/.test(t)) return { type: "storage", name: "Household shelter" };
+  if (/STORE/.test(t)) return { type: "storage", name: "Store" };
+  if (/YARD/.test(t)) return { type: "storage", name: "Service yard" };
+  if (/LEDGE/.test(t)) return { type: "storage", name: "Air-con ledge" };
+  if (/BALCONY/.test(t)) return { type: "storage", name: "Balcony" };
+  if (/FOYER/.test(t)) return { type: "corridor", name: "Foyer" };
+  return null;
+}
+
+/**
+ * What the plan's printed labels say about each room. One kind of room
+ * names it. An open living room with a kitchen label in it is the living
+ * room, noting the kitchen. Three or more kinds in one space mean walls or
+ * doors the reader missed: it isn't named, and the labels are noted. A
+ * label sitting on a wall or a line counts for the nearest open floor
+ * within half a metre.
+ */
+function labelledRooms(g: Grid, doc: Doc, r: Rooms) {
+  const found = new Map<number, { type: RoomType; name: string }[]>();
+  const reach = Math.round(0.5 / g.cell);
+  for (const label of doc.labels ?? []) {
+    const room = labelRoom(label.text);
+    if (!room) continue;
+    const p = toFloor(doc, label);
+    const k0 = p ? g.at(p.x, p.y) : -1;
+    if (k0 < 0) continue;
+    const i0 = k0 % g.nx;
+    const j0 = (k0 - i0) / g.nx;
+    let at = -1;
+    for (let d = 0; d <= reach && at < 0; d++) {
+      for (let dj = -d; dj <= d && at < 0; dj++) {
+        for (let di = -d; di <= d && at < 0; di++) {
+          const i = i0 + di;
+          const j = j0 + dj;
+          if (i < 0 || j < 0 || i >= g.nx || j >= g.nz) continue;
+          const id = r.id[j * g.nx + i];
+          if (id >= 0) at = id;
+        }
+      }
+    }
+    if (at < 0) continue;
+    const list = found.get(at) ?? [];
+    if (!list.some((x) => x.name === room.name)) list.push(room);
+    found.set(at, list);
+  }
+  const named = new Map<
+    number,
+    { type: RoomType; name: string; also: string[]; merged: boolean }
+  >();
+  for (const [room, list] of found) {
+    const kinds = new Set(list.map((x) => x.type));
+    const living = list.find((x) => x.type === "living");
+    if (kinds.size === 1) {
+      named.set(room, { ...list[0], also: [], merged: false });
+    } else if (kinds.size === 2 && living) {
+      const also = list.filter((x) => x.type !== "living").map((x) => x.name);
+      named.set(room, { ...living, also, merged: false });
+    } else {
+      named.set(room, {
+        ...list[0],
+        also: list.map((x) => x.name),
+        merged: true,
+      });
+    }
+  }
+  return named;
+}
+
 export function describeRooms(
   g: Grid,
   doc: Doc,
@@ -305,17 +400,26 @@ export function describeRooms(
 ): RoomInfo[] {
   const guessed = guessTypes(g, doc, r);
   const where = tagRooms(g, doc, r, tags);
+  const printed = labelledRooms(g, doc, r);
   const centres = anchors(g, r);
   const infos = guessed.map((guess, room) => {
     const tag = tags[where.indexOf(room)] as RoomTag | undefined;
-    const type = tag?.type ?? guess;
+    const printedHere = printed.get(room);
+    const label = printedHere && !printedHere.merged ? printedHere : undefined;
+    // The user's say first, then what the plan prints, then our guess.
+    const type = tag?.type ?? label?.type ?? guess;
     return {
       room,
       type,
-      name: tag?.name ?? ROOM_LABEL[type],
+      name:
+        tag?.name ??
+        (label && label.type === type ? label.name : ROOM_LABEL[type]),
       visibility: tag?.visibility ?? DEFAULT_VISIBILITY[type],
       wants: tag?.wants ?? {},
       tagged: !!tag,
+      fromPlan: !tag && !!label,
+      alsoMarked: printedHere?.also.length ? printedHere.also : undefined,
+      planMerged: !!printedHere?.merged,
       anchor: centres[room],
     };
   });
@@ -326,7 +430,9 @@ export function describeRooms(
     const spare = infos
       .filter(
         (i) =>
-          !i.tagged && !["bathroom", "storage", "corridor"].includes(i.type),
+          !i.tagged &&
+          !i.fromPlan &&
+          !["bathroom", "storage", "corridor"].includes(i.type),
       )
       .sort((a, b) => r.areaM2[b.room] - r.areaM2[a.room])[0];
     if (spare) {

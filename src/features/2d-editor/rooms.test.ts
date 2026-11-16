@@ -15,6 +15,7 @@ import { slideWall } from "./ops";
 import {
   describeRooms,
   guessTypes,
+  labelRoom,
   retag,
   untag,
   type RoomTag,
@@ -225,6 +226,44 @@ assert.equal(
     [],
     "reset forgets the tag",
   );
+}
+
+// Names printed on the plan name its rooms; a note isn't a room, and a
+// space the plan prints three kinds of room in is left for the user to fix.
+assert.deepEqual(labelRoom("MAIN BEDROOM"), {
+  type: "bedroom",
+  name: "Master bedroom",
+});
+assert.deepEqual(labelRoom("BEDROOM 3"), {
+  type: "bedroom",
+  name: "Bedroom 3",
+});
+assert.equal(labelRoom("BATH / WC")?.type, "bathroom");
+assert.equal(labelRoom("HOUSEHOLD SHELTER")?.type, "storage");
+assert.equal(labelRoom("SUGGESTED STUDY"), null);
+{
+  const d = flat({ door: false });
+  const g = gridFor(d)!;
+  const r = rooms(g);
+  const south = r.id[g.at(0, 1)];
+  const named = (labels: { text: string; x: number; y: number }[]) =>
+    describeRooms(g, { ...d, labels }, r, [])[south];
+  const study = named([{ text: "STUDY", ...SOUTH }]);
+  assert.equal(study.type, "study");
+  assert.equal(study.name, "Study");
+  assert.ok(study.fromPlan && !study.tagged);
+  const open = named([
+    { text: "LIVING / DINING", ...SOUTH },
+    { text: "KITCHEN", x: SOUTH.x + 500, y: SOUTH.y },
+  ]);
+  assert.equal(open.type, "living");
+  assert.deepEqual(open.alsoMarked, ["Kitchen"]);
+  const merged = named([
+    { text: "BEDROOM 2", ...SOUTH },
+    { text: "KITCHEN", x: SOUTH.x + 500, y: SOUTH.y },
+    { text: "BATH", x: SOUTH.x - 500, y: SOUTH.y },
+  ]);
+  assert.ok(merged.planMerged && !merged.fromPlan);
 }
 
 console.log("rooms ok", {

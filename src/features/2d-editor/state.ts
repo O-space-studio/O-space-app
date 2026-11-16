@@ -140,6 +140,7 @@ export function docFromLayout(layout: Layout): Doc {
     openings: layout.openings,
     surfaces: layout.surfaces,
     underlay: layout.underlay,
+    labels: layout.labels,
     floor: layout.floor,
     wallPaint: layout.wallPaint,
     appliances: layout.appliances,
@@ -162,6 +163,7 @@ function docFromDraft(draft: FloorplanDraft): Doc {
     })),
     surfaces: [],
     underlay: draft.underlay,
+    labels: draft.labels,
   };
 }
 
@@ -200,6 +202,7 @@ export function docToLayout(doc: Doc): Layout {
     })),
     openings: doc.openings,
     underlay: doc.underlay,
+    labels: doc.labels,
     floor: doc.floor,
     wallPaint: doc.wallPaint,
     appliances: doc.appliances,
@@ -257,6 +260,7 @@ function confirm(state: EditorState): EditorState {
         confidence: o.confidence ?? 1,
       })),
       underlay: state.doc.underlay,
+      labels: state.doc.labels,
     });
     return {
       ...state,

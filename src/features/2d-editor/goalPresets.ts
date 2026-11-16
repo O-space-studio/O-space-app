@@ -1,4 +1,5 @@
 import type { RoomType, Visibility } from "./roomTypes";
+import { goalForSpace, type Space } from "./spaces";
 
 /**
  * What the user wants a layout suggestion to achieve. Each goal turns into
@@ -13,8 +14,11 @@ export const GOAL_IDS = [
   "screen",
   "open",
 ] as const;
-/** The goals people pick, plus "privacy": making one room more private, from the fix list. */
-export type GoalId = (typeof GOAL_IDS)[number] | "privacy";
+/**
+ * The goals people pick, plus "privacy" (making one room more private, from
+ * the fix list) and "space" (a space the user described: see `spaces.ts`).
+ */
+export type GoalId = (typeof GOAL_IDS)[number] | "privacy" | "space";
 
 export type Move = "split" | "close" | "slide" | "delete" | "widen";
 
@@ -35,6 +39,12 @@ export interface GoalPreset {
   minShortM: number;
   /** Neither part of a split room may be smaller than this, m². */
   minNewRoomArea: number;
+  /** The new room may be at most this big, m² (a space's size band). */
+  maxNewRoomArea?: number;
+  /** The ways it may be built; all of them when absent. */
+  styles?: ("door" | "screen" | "mark")[];
+  /** The space the user described, for a "space" goal. */
+  space?: Space;
   /** How much each concern counts for this goal, 0–1, the finer score layout ideas are ranked by after room goals. */
   weights: {
     visibility: number;
@@ -181,4 +191,7 @@ export const GOALS: Record<GoalId, GoalPreset> = {
     },
     moves: ["close"],
   },
+  // Stands in for whatever space the user describes; the search builds the
+  // real one from the request (`goalForSpace`).
+  space: goalForSpace({ kind: "enclosed", size: "M", purpose: "sleep" }),
 };

@@ -68,9 +68,10 @@ const ask = (
 });
 
 /**
- * How close a new wall comes to any door or window of the plan, past its
- * own half thickness, m: worked out here on its own, sampling the wall every
- * 5 cm, so it doesn't lean on the rule it checks.
+ * How much room a new wall leaves by the plan's doors (0.25 m) and windows
+ * (4 cm), past its own half thickness, m: negative when it's too close.
+ * Worked out here on its own, sampling the wall every 5 cm, so it doesn't
+ * lean on the rule it checks. (The sample's windows have no mullions.)
  */
 const openingGap = (d: typeof doc, ids: string[]) => {
   const base = nodeMap(doc);
@@ -97,7 +98,9 @@ const openingGap = (d: typeof doc, ids: string[]) => {
           y: h0.y + ((h1.y - h0.y) * s) / hl,
         });
         const near = projectOnSegment(p, at(o.offset), at(o.offset + o.width));
-        gap = Math.min(gap, (near.distance - w.thickness / 2) * per);
+        // Windows may be met at their frame; doors need room for the handle.
+        const room = o.type === "window" ? 0.04 : 0.25;
+        gap = Math.min(gap, (near.distance - w.thickness / 2) * per - room);
       }
     }
   }
@@ -148,7 +151,7 @@ for (const [goalId, dividers] of [
       assert.ok(!crossesKitchen(v.doc, v.newWallIds), `${idea.title}`);
       const gap = openingGap(v.doc, v.newWallIds);
       assert.ok(
-        gap >= 0.25,
+        gap >= 0,
         `${idea.title}: a wall comes ${gap.toFixed(2)} m from a door or window`,
       );
       if (v.style === "mark") continue;

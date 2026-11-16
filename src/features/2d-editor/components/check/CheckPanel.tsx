@@ -11,7 +11,9 @@ import { Switch } from "@/lib/ui/switch";
 import { cn } from "@/lib/utils";
 import type { RoomScore } from "../../analysis";
 import type { Fix } from "../../fixes";
-import { GOAL_IDS, GOALS, type GoalId } from "../../goalPresets";
+import { GOALS, type GoalId } from "../../goalPresets";
+import type { Space } from "../../spaces";
+import { SpaceCard } from "./SpaceCard";
 import { goalsMet, wanted, type RoomGoal } from "../../roomGoals";
 import {
   ROOM_LABEL,
@@ -58,8 +60,14 @@ export function CheckPanel({
   onChange,
   onReset,
   picking,
-  chooseRoom,
-  onChooseRoom,
+  onPickSpace,
+  space,
+  onSpace,
+  others,
+  onAddSpace,
+  onRemoveSpace,
+  hack,
+  onHack,
   onGoal,
   state,
   stale,
@@ -84,8 +92,18 @@ export function CheckPanel({
   onChange: (room: number, change: RoomChange) => void;
   onReset: (room: number) => void;
   picking: GoalId | null;
-  chooseRoom: boolean;
-  onChooseRoom: (on: boolean) => void;
+  /** Start or stop picking where on the plan the space goes. */
+  onPickSpace: (on: boolean) => void;
+  /** The space being described, and changing it. */
+  space: Space;
+  onSpace: (change: Partial<Space>) => void;
+  /** Spaces already added, to fit with this one. */
+  others: Space[];
+  onAddSpace: () => void;
+  onRemoveSpace: (index: number) => void;
+  /** Whether non-structural walls may be knocked down. */
+  hack: boolean;
+  onHack: (on: boolean) => void;
   onGoal: (goal: GoalId | null) => void;
   state: SuggestState;
   stale: boolean;
@@ -227,56 +245,40 @@ export function CheckPanel({
 
       <Separator />
 
-      <section className="flex flex-col gap-2" aria-label="Add a room">
-        <h3 className="font-medium">Add a room or open up</h3>
+      <section className="flex flex-col gap-2" aria-label="Add a space">
+        <h3 className="font-medium">Add a space</h3>
         <p className="text-xs text-muted-foreground">
-          We find the best spot and only move your own panel walls, never the
-          flat&rsquo;s walls.
+          Say what you&rsquo;d like and how big. We show the best spots, with
+          furniture drawn in and why each spot suits it. Only your own panel
+          walls are built, never the flat&rsquo;s.
         </p>
-        <div className="grid grid-cols-2 gap-1.5">
-          {GOAL_IDS.map((id) => {
-            const goal = GOALS[id];
-            const active = picking === id || asked === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                disabled={running}
-                aria-pressed={active}
-                onClick={() => onGoal(picking === id ? null : id)}
-                className={cn(
-                  "flex flex-col gap-0.5 rounded-lg border px-2.5 py-2 text-left transition-colors hover:bg-muted disabled:opacity-50",
-                  active && "border-primary bg-muted",
-                  id === "open" && "col-span-2",
-                )}
-              >
-                <span className="font-medium">{goal.label}</span>
-                <span className="text-xs text-muted-foreground">
-                  {goal.description}
-                </span>
-              </button>
-            );
-          })}
+        <SpaceCard
+          space={space}
+          onSpace={onSpace}
+          others={others}
+          onAdd={onAddSpace}
+          onRemove={onRemoveSpace}
+          hack={hack}
+          onHack={onHack}
+          onFind={() => onGoal("space")}
+          onPick={() => onPickSpace(picking !== "space")}
+          picking={picking === "space"}
+          busy={running}
+        />
+        <div className="flex flex-wrap gap-1.5 border-t pt-2">
+          {(["open", "screen"] as const).map((id) => (
+            <Button
+              key={id}
+              size="sm"
+              variant={asked === id ? "secondary" : "ghost"}
+              disabled={running}
+              title={GOALS[id].description}
+              onClick={() => onGoal(id)}
+            >
+              {GOALS[id].label}
+            </Button>
+          ))}
         </div>
-        <Button
-          variant="link"
-          size="sm"
-          className="h-auto self-start p-0"
-          onClick={() => onChooseRoom(!chooseRoom)}
-        >
-          {chooseRoom
-            ? "Let us find the best spot instead"
-            : "Or choose the room yourself"}
-        </Button>
-        {picking && (
-          <p className="rounded-md bg-muted px-2 py-1.5">
-            Now click the room on the plan
-            {GOALS[picking].newRoomLabel
-              ? ` for the ${GOALS[picking].newRoomLabel.toLowerCase()}`
-              : ""}
-            . Esc cancels.
-          </p>
-        )}
         {running && (
           <Progress value={Math.round(state.progress * 100)}>
             <span className="text-xs text-muted-foreground">
@@ -393,6 +395,26 @@ function RoomDetails({
           }}
         />
       </label>
+      {info.fromPlan && (
+        <p className="text-xs text-muted-foreground">
+          Named from the label on your plan.
+        </p>
+      )}
+      {info.planMerged && info.alsoMarked ? (
+        <p className="rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-950 ring-1 ring-amber-300 dark:bg-amber-950 dark:text-amber-50">
+          Your plan shows {info.alsoMarked.join(", ").toLowerCase()} all in this
+          one space, so some walls or doors were probably missed. Use &ldquo;Fix
+          the flat&rsquo;s walls&rdquo; below to add them.
+        </p>
+      ) : (
+        info.alsoMarked && (
+          <p className="rounded-md bg-muted px-2 py-1.5 text-xs">
+            Your plan also marks {info.alsoMarked.join(" and ").toLowerCase()}{" "}
+            here. Draw a room boundary where it ends, so we can judge it on its
+            own.
+          </p>
+        )
+      )}
       <span className="text-muted-foreground">What is this room?</span>
       <div className="flex flex-wrap gap-1">
         {ROOM_TYPES.map((t) => (

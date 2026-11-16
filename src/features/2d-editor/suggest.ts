@@ -38,6 +38,7 @@ import {
 import { countPanels } from "./panels";
 import {
   anchors,
+  cellCentre,
   describeRooms,
   frontDoorCells,
   type RoomDivider,
@@ -45,6 +46,9 @@ import {
   type RoomTag,
 } from "./roomTypes";
 import { roomGoals, type RoomGoal } from "./roomGoals";
+import { dayMaps, spaceFacts } from "./dayMaps";
+import { fit, PIECES, type Placed } from "./furniture";
+import { furnitureFor, goalForSpace, type Space } from "./spaces";
 import { guestEyes, sightChecks } from "./sightChecks";
 import type { Doc } from "./types";
 import { fromFloor, toFloor } from "./walls3d";
@@ -71,12 +75,22 @@ export interface SuggestRequest {
   goalId: GoalId;
   /** A point in the room to work on, drawing units; null to search every room that fits. */
   target: Vec | null;
+  /** For the "space" goal: the space the user described. */
+  space?: Space;
   tags: RoomTag[];
   dividers: RoomDivider[];
   /** Thickness for new walls, drawing units. */
   thickness: number;
   /** The current plan's settled air, when the page already has it; saves simulating it again. */
   baseAir?: AirField | null;
+  /** Several spaces to fit together (see `planSearch.ts`). */
+  spaces?: Space[];
+  /** Whether non-structural walls may be knocked down to make room (see `planSearch.ts`). */
+  hack?: boolean;
+  /** For a space: how many options to give, at most (3 by default). */
+  options?: number;
+  /** Skip the airflow runs (a search inside a bigger one, which runs them itself at the end). */
+  skipAir?: boolean;
 }
 
 /** How a proposed room is made: a wall with a door, an open screen, just marked, or (for other goals) the one change. */
@@ -101,6 +115,8 @@ export interface Variant {
   panelsDelta: number;
   /** To keep on Apply: the new room's tag, a room boundary to add, and one a wall replaces. */
   tag: RoomTag | null;
+  /** Several new rooms' tags, when the idea makes more than one. */
+  tags?: RoomTag[];
   dividers: RoomDivider[];
   replacesDividers: string[];
 }
@@ -128,13 +144,51 @@ export interface Idea {
   styles: Variant[];
   /** The style that scores best. */
   recommended: Style;
+  /** For a space the user asked for: the furniture that proves it fits, floor coordinates (m). */
+  furniture?: Placed[];
+  /** What this option is best at, for a space: "Quietest", "Brightest", "Fewest panels". */
+  badge?: string;
+  /** Plain facts about the space, and why it's here. */
+  facts?: SpaceIdeaFacts;
+  /** For several spaces built together: each one's name and facts. */
+  parts?: { title: string; name: string; facts?: SpaceIdeaFacts }[];
+  /** When it needs a wall knocked down first: which rooms it joins. */
+  knock?: { keeps: string; joins: string; gainedM2: number };
+  /** How much fresh air the home gains (+) or loses (−), as a share: from one airflow run. */
+  airChange?: number;
+}
+
+export interface SpaceIdeaFacts {
+  areaM2: number;
+  window: boolean;
+  /** Trips a day passing right by it. */
+  passing: number;
+  /** Where people sit that can see into it: "the sofa", "the kitchen". */
+  seenFrom: string[];
+  /** The furniture placed in it. */
+  fits: string[];
+  /** One plain paragraph on why this spot suits what it's for. */
+  why: string;
 }
 
 export interface SuggestResult {
   ideas: Idea[];
   /** Why there are none, when there are none. */
   message: string | null;
+  /**
+   * When nothing worked: the walls of the spots we tried, and why each
+   * failed (the rule's own words), for drawing on the plan.
+   */
+  rejected?: Rejected[];
 }
+
+export interface Rejected {
+  lines: [Vec, Vec][];
+  reason: string;
+}
+
+/** Rejected spots shown on the plan, at most. */
+const MAX_REJECTED = 30;
 
 const SHOWN = 3;
 const MAX_CANDIDATES = 260;
@@ -158,6 +212,8 @@ const SLIDES_M = [-0.9, -0.6, -0.3, 0.3, 0.6, 0.9];
 /** Corner rooms tried in full per room, the likeliest first. */
 const MAX_CORNERS = 30;
 interface Candidate extends Omit<Proposal, "builds"> {
+  /** For a space: the furniture placed in it. */
+  furniture?: Placed[];
   style: Style;
   /** Candidates making the same room in different styles share a zone. */
   zone: string;
@@ -193,7 +249,7 @@ const total = (doc: Doc) => {
 export function* suggest(
   req: SuggestRequest,
 ): Generator<number, SuggestResult, void> {
-  const goal = GOALS[req.goalId];
+  const goal = req.space ? goalForSpace(req.space) : GOALS[req.goalId];
   const { doc } = req;
   const scale = doc.scale;
   const g0 = gridFor(doc);
@@ -311,7 +367,33 @@ export function* suggest(
   // ------------------------------------------------------ rooms to work on
   const base0 = evaluate(doc, req.tags, req.dividers, null, null)!;
   const label = goal.newRoomLabel.toLowerCase();
+  // A room big enough to take the new one from: twice its size, or for a
+  // sized space, the space plus a usable 4 m² left over.
+  const minHost = goal.space
+    ? goal.minNewRoomArea + 4
+    : 2 * goal.minNewRoomArea;
   let targets: number[] = [];
+  // For a space: rooms already the right size, which can simply become it
+  // (a bedroom used as the study, or two rooms knocked into one). Never
+  // the living room or the room by the front door, a locked room, or a
+  // space the plan prints several rooms in.
+  const entrance = new Set(
+    frontDoorCells(g0, doc, base0.r).map((k) => base0.r.id[k]),
+  );
+  const asIs = goal.space
+    ? base0.scores
+        .filter(
+          (s) =>
+            s.areaM2 >= 0.9 * goal.minNewRoomArea &&
+            s.areaM2 <= 1.15 * (goal.maxNewRoomArea ?? Infinity) &&
+            !isLocked(s.type) &&
+            s.type !== "living" &&
+            !entrance.has(s.room) &&
+            !base0.infos[s.room]?.planMerged,
+        )
+        .map((s) => s.room)
+    : [];
+  let whole: number[] = asIs;
   if (goal.targetRoomOnly) {
     if (req.target) {
       const p = toFloor(doc, req.target);
@@ -320,27 +402,47 @@ export function* suggest(
       if (room < 0) {
         return { ideas: [], message: "Click inside a room to put it there." };
       }
-      if (base0.r.areaM2[room] < 2 * goal.minNewRoomArea) {
+      whole = asIs.filter((x) => x === room);
+      if (base0.r.areaM2[room] < minHost && !whole.length) {
         return {
           ideas: [],
-          message: `${base0.scores[room].name} is too small for a ${label}: it needs about ${2 * goal.minNewRoomArea} m² to split. Try a bigger room, or let us find the spot.`,
+          message: `${base0.scores[room].name} is too small for a ${label}: it needs about ${minHost} m² to split. Try a bigger room, or let us find the spot.`,
         };
       }
-      targets = [room];
+      if (base0.infos[room]?.planMerged) {
+        return {
+          ideas: [],
+          message: `Your plan shows ${(base0.infos[room].alsoMarked ?? []).join(", ").toLowerCase()} in this one space, so some walls or doors were missed when it was read. Add them with “Fix the flat’s walls”, then try again.`,
+        };
+      }
+      targets = base0.r.areaM2[room] >= minHost ? [room] : [];
     } else {
       const fits = (s: RoomScore) =>
         goal.id === "screen"
           ? ["living", "kitchen", "other"].includes(s.type)
           : !isLocked(s.type);
       targets = base0.scores
-        .filter((s) => fits(s) && s.areaM2 >= 2 * goal.minNewRoomArea)
+        .filter((s) => fits(s) && s.areaM2 >= minHost)
         .map((s) => s.room);
-      if (!targets.length) {
+      // A space the plan prints several rooms in is missing walls or doors:
+      // ideas there would be guesses, so it waits until the walls are fixed.
+      const merged = targets.filter((room) => base0.infos[room]?.planMerged);
+      targets = targets.filter((room) => !merged.includes(room));
+      if (!targets.length && !whole.length && merged.length) {
+        const names = base0.infos[merged[0]].alsoMarked ?? [];
+        return {
+          ideas: [],
+          message: `Your plan shows ${names.join(", ").toLowerCase()} in one space, so some walls or doors were missed when it was read. Add them with “Fix the flat’s walls”, then try again.`,
+        };
+      }
+      if (!targets.length && !whole.length) {
         return {
           ideas: [],
           message: !label
             ? "Pick a room first."
-            : `No room is big enough for a ${label}: it needs about ${2 * goal.minNewRoomArea} m² to split.${goal.id === "wfh" ? "" : " Try “Add a home office”, which fits smaller spaces."}`,
+            : goal.space
+              ? `No room is big enough for a size ${goal.space.size} ${label}: it needs a room of about ${minHost} m² to take it from. Try a smaller size, or allow knocking down walls.`
+              : `No room is big enough for a ${label}: it needs about ${minHost} m² to split.${goal.id === "wfh" ? "" : " Try “Add a home office”, which fits smaller spaces."}`,
         };
       }
     }
@@ -348,6 +450,8 @@ export function* suggest(
 
   // What the rules compare against.
   const ctx = ruleContext(doc, g0, base0.r, goal, m);
+  // A day at home on the plan as it is: how busy and how seen each spot is.
+  const maps = dayMaps(g0, doc, base0.r, base0.infos);
   const value0 = value(base0, null);
   const fromRoute = routeDistance(g0, keepClear(g0, ctx.circ, null));
   const search: Search = {
@@ -364,8 +468,37 @@ export function* suggest(
   // ---------------------------------------------------------- candidates
   const candidates: Candidate[] = [];
   const add = (c: Candidate) => {
+    // A space's kind says how it's built: a room with a door, a nook behind
+    // a screen, or an open area only marked out.
+    if (goal.styles && c.style !== "change" && !goal.styles.includes(c.style)) {
+      return;
+    }
     if (candidates.length < MAX_CANDIDATES) candidates.push(c);
   };
+  for (const room of whole) {
+    const at = anchors(g0, base0.r)[room];
+    const p = at && fromFloor(doc, { x: at.x, y: at.z });
+    if (!p) continue;
+    const name = base0.scores[room].name;
+    add({
+      doc,
+      kind: "close",
+      style: "change",
+      zone: `whole:${room}`,
+      title: `Use ${name} as the ${label}`,
+      room,
+      roomName: name,
+      tag: {
+        x: p.x,
+        y: p.y,
+        type: goal.newRoomType,
+        visibility: goal.newRoomVisibility,
+        name: goal.newRoomLabel,
+      },
+      dividers: [],
+      replacesDividers: [],
+    });
+  }
   if (goal.moves.includes("close")) {
     for (const c of closes(doc, g0, base0, goal, search, m)) {
       // A boundary room only needs to fit the new room, not to be split in
@@ -489,7 +622,10 @@ export function* suggest(
   type Scored = { c: Candidate; e: Evaluated; s: number };
   /** Why candidates failed the rules, and how often. */
   const reasons = new Map<string, number>();
+  /** Why the last candidate judged failed, if it did. */
+  let failed: string | null = null;
   const judge = (c: Candidate): Scored | null => {
+    failed = null;
     const dividers = [...req.dividers, ...c.dividers];
     const g = gridFor(c.doc);
     if (!g) return null;
@@ -498,6 +634,7 @@ export function* suggest(
     const why = checkLayout(proposal, g, r, ctx);
     if (why) {
       reasons.set(why, (reasons.get(why) ?? 0) + 1);
+      failed = why;
       return null;
     }
     // The rules work out the new room; keep it with the candidate.
@@ -505,6 +642,27 @@ export function* suggest(
     c.roomCells = proposal.roomCells;
     c.roomArea = proposal.roomArea;
     c.roomLit = proposal.roomLit;
+    // A space has to fit what it's for: its furniture, clear of walking
+    // routes and the floor in front of doors.
+    if (goal.space && c.roomCells) {
+      const { routes, doors } = clearFor(ctx, c.room);
+      const blocked = routes.map((v, k) => v | doors[k]);
+      const sets = furnitureFor(goal.space);
+      c.furniture = undefined;
+      for (const set of sets) {
+        const placed = fit(g, c.roomCells, set, blocked);
+        if (placed) {
+          c.furniture = placed;
+          break;
+        }
+      }
+      if (!c.furniture) {
+        const why = `would be too tight for a ${sets[0].map((id) => PIECES[id].label.toLowerCase()).join(" and ")}`;
+        reasons.set(why, (reasons.get(why) ?? 0) + 1);
+        failed = why;
+        return null;
+      }
+    }
     const tags = c.tag ? [c.tag, ...req.tags] : req.tags;
     const e = evaluate(c.doc, tags, dividers, null, c.tag);
     if (!e) return null;
@@ -518,28 +676,65 @@ export function* suggest(
   }
   const makesRoom = (c: Candidate) => c.kind === "split" || c.kind === "close";
   const firsts: { list: Candidate[]; rep: Scored }[] = [];
+  const rejected: Rejected[] = [];
   let looked = 0;
   for (const list of byZone.values()) {
+    let why: string | null = null;
+    let passed = false;
     for (const c of list) {
       // A new room has to be buildable: only marking it isn't an idea
       // worth showing (marking is still offered with the built ways).
-      if (c.kind === "split" && c.style === "mark") break;
+      if (
+        c.kind === "split" &&
+        c.style === "mark" &&
+        !goal.styles?.includes("mark")
+      ) {
+        break;
+      }
       const x = judge(c);
       if (x) {
         firsts.push({ list, rep: x });
+        passed = true;
         break;
       }
+      why ??= failed;
+    }
+    if (!passed && why && list[0].lines) {
+      rejected.push({ lines: list[0].lines, reason: why });
     }
     yield 0.05 + 0.45 * (++looked / byZone.size);
   }
   if (!firsts.length) {
-    const common = [...reasons].sort((a, b) => b[1] - a[1])[0]?.[0];
+    // Each reason, most common first, with how many spots it ruled out.
+    const counts = [...reasons.keys()]
+      .map((why) => ({
+        why,
+        n: rejected.filter((x) => x.reason === why).length,
+      }))
+      .filter((x) => x.n > 0)
+      .sort((a, b) => b.n - a.n);
+    const list = counts
+      .slice(0, 3)
+      .map((x) => `${x.n} spot${x.n > 1 ? "s" : ""} ${x.why}`)
+      .join("; ");
+    const where =
+      goal.id === "privacy"
+        ? "Try moving the room boundary."
+        : goal.space
+          ? `Try a smaller size${req.hack ? "" : ", or allow knocking down walls"}.`
+          : "Draw a room boundary where you'd like it, or pick another room.";
     return {
       ideas: [],
-      message:
-        goal.id === "privacy"
-          ? `We couldn’t find a wall that works here: the best spots ${common ?? "would block a door or the way through"}. Try moving the room boundary.`
-          : `Every way of fitting a ${label} here ${common ?? "breaks a rule"}. Try another room.`,
+      message: list
+        ? `Nothing we tried works here: ${list}. They're dashed on the plan. ${where}`
+        : `Nothing we tried works here. ${where}`,
+      rejected: rejected
+        .sort(
+          (a, b) =>
+            counts.findIndex((x) => x.why === a.reason) -
+            counts.findIndex((x) => x.why === b.reason),
+        )
+        .slice(0, MAX_REJECTED),
     };
   }
   firsts.sort((a, b) => b.rep.s - a.rep.s);
@@ -554,7 +749,97 @@ export function* suggest(
       overlap(b.roomCells, a.roomCells),
     ) > 0.7;
   const picked: typeof firsts = [];
-  for (const f of firsts) {
+  // For a space: up to three different options, each the best at something
+  // the user can check (the quietest, the one in view, the brightest, the
+  // fewest panels), rather than the top three of one score.
+  const badges = new Map<(typeof firsts)[number], string>();
+  /** How far a room's middle is from where the user clicked, m. */
+  const pointed = req.target && toFloor(doc, req.target);
+  const fromPoint = (cells: Uint8Array | undefined) => {
+    if (!pointed || !cells) return 0;
+    let [sx, sz, n] = [0, 0, 0];
+    cells.forEach((on, k) => {
+      if (!on) return;
+      const c = cellCentre(g0, k);
+      sx += c.x;
+      sz += c.z;
+      n++;
+    });
+    return n ? Math.hypot(sx / n - pointed.x, sz / n - pointed.y) : Infinity;
+  };
+  if (goal.space) {
+    const purpose = goal.space.purpose;
+    const facts = new Map(
+      firsts.map((f) => [
+        f,
+        {
+          ...spaceFacts(g0, maps, f.rep.c.roomCells ?? new Uint8Array(g0.n)),
+          lit: !!f.rep.c.roomLit,
+          panels: total(f.rep.c.doc) - total(doc),
+          near: fromPoint(f.rep.c.roomCells),
+        },
+      ]),
+    );
+    type Facts = {
+      passing: number;
+      seenFrom: string[];
+      lit: boolean;
+      panels: number;
+      near: number;
+    };
+    /**
+     * Add the option best at something, among those not like one already
+     * shown, if it really is good at it (`earns`): a "Brightest" option
+     * has a window, a "Fewest panels" one uses fewer than those shown.
+     */
+    const best = (
+      badge: string,
+      better: (a: Facts, b: Facts) => number,
+      earns: (f: Facts) => boolean = () => true,
+    ) => {
+      const pool = firsts.filter(
+        (f) =>
+          !picked.some((p) => similar(p.rep.c, f.rep.c)) &&
+          earns(facts.get(f)!),
+      );
+      if (!pool.length) return;
+      const top = pool.reduce((a, b) =>
+        better(facts.get(b)!, facts.get(a)!) < 0 ? b : a,
+      );
+      picked.push(top);
+      badges.set(top, badge);
+    };
+    const quieter = (a: Facts, b: Facts) => a.passing - b.passing;
+    const inView = (a: Facts, b: Facts) =>
+      b.seenFrom.length - a.seenFrom.length;
+    const cheaper = (a: Facts, b: Facts) => a.panels - b.panels;
+    const lit = (f: Facts) => f.lit;
+    // Where the user pointed comes first.
+    if (req.target) best("Where you pointed", (a, b) => a.near - b.near);
+    if (purpose === "kids") {
+      best("Most in view", inView, (f) => f.seenFrom.length > 0);
+    } else if (purpose === "exercise" || purpose === "chill") {
+      best("Brightest", quieter, lit);
+    } else {
+      best("Quietest", quieter);
+    }
+    if (purpose === "work" || purpose === "sleep" || purpose === "guests") {
+      best("Brightest", quieter, lit);
+    }
+    if (goal.space.kind !== "open") {
+      const fewest = Math.min(...picked.map((p) => facts.get(p)!.panels));
+      best("Fewest panels", cheaper, (f) => f.panels < fewest);
+    }
+    // At least one option, whatever it's best at.
+    if (!picked.length) best("Best fit", () => 0);
+    // More, when a bigger search asks for them (to combine spaces).
+    while (picked.length < (req.options ?? 0)) {
+      const before = picked.length;
+      best("Also fits", () => 0);
+      if (picked.length === before) break;
+    }
+  }
+  for (const f of goal.space ? [] : firsts) {
     if (!makesRoom(f.rep.c) && f.rep.s <= -0.05) continue;
     if (
       picked.some(
@@ -577,6 +862,7 @@ export function* suggest(
     };
   }
   // Every style of the chosen rooms; for each style, the better end.
+  const zoneBadge = picked.map((p) => badges.get(p));
   const shownZones: { styles: Map<Style, Scored> }[] = [];
   for (const [n, f] of picked.entries()) {
     const styles = new Map<Style, Scored>([[f.rep.c.style, f.rep]]);
@@ -593,9 +879,12 @@ export function* suggest(
 
   // ------------------------------------------------------- stage 2: air
   const given = req.baseAir;
-  const baseField =
-    given && given.nx === g0.nx && given.nz === g0.nz ? given : simulate(doc);
-  const baseAch = baseField.ach;
+  const baseField = req.skipAir
+    ? null
+    : given && given.nx === g0.nx && given.nz === g0.nz
+      ? given
+      : simulate(doc);
+  const baseAch = baseField?.ach ?? null;
   // Every style is compared with the plan as it is, with its air.
   const plan = evaluate(doc, req.tags, req.dividers, baseField, null)!;
   yield 0.7;
@@ -604,6 +893,7 @@ export function* suggest(
   let done = 0;
   for (const [n, z] of shownZones.entries()) {
     const variants: Variant[] = [];
+    const evaluated = new Map<Style, Evaluated>();
     let first: Candidate | null = null;
     for (const style of ["door", "screen", "mark", "change"] as const) {
       const x = z.styles.get(style);
@@ -613,8 +903,10 @@ export function* suggest(
       const tags = c.tag ? [c.tag, ...req.tags] : req.tags;
       const dividers = [...req.dividers, ...c.dividers];
       // Marking a room builds nothing, so its air is the plan's own.
-      const air = style === "mark" ? baseField : simulate(c.doc, baseField);
+      const air =
+        style === "mark" || !baseField ? baseField : simulate(c.doc, baseField);
       const e = evaluate(c.doc, tags, dividers, air, c.tag)!;
+      evaluated.set(style, e);
       const parts = {
         sight: sight(e) - sight(plan),
         air: airPart(e) - airPart(plan),
@@ -643,7 +935,11 @@ export function* suggest(
       yield 0.7 + 0.3 * (++done / steps);
     }
     if (!first || !variants.length) continue;
-    const top = variants.reduce((a, b) => (b.delta > a.delta ? b : a));
+    // A new room the user asked us to make is recommended built (a wall or
+    // a screen); just marking it stays on offer.
+    const built = variants.filter((v) => v.style !== "mark");
+    const pool = first.kind === "split" && built.length ? built : variants;
+    const top = pool.reduce((a, b) => (b.delta > a.delta ? b : a));
     if (!makesRoom(first) && top.delta < MIN_GAIN) continue;
     const at = first.tag ?? null;
     ideas.push({
@@ -667,12 +963,46 @@ export function* suggest(
           : null,
       styles: variants,
       recommended: top.style,
+      ...(goal.space && first.furniture && first.roomCells
+        ? (() => {
+            // How busy it is around it: the plan as it is (its own trips
+            // aren't passers-by). Who can see in: the plan with it built.
+            const f = spaceFacts(g0, maps, first.roomCells);
+            const e = evaluated.get(top.style);
+            const seenFrom =
+              e && e.newRoom >= 0
+                ? spaceFacts(
+                    e.g,
+                    dayMaps(e.g, top.doc, e.r, e.infos),
+                    Uint8Array.from(e.r.id, (id) => (id === e.newRoom ? 1 : 0)),
+                  ).seenFrom
+                : f.seenFrom;
+            const fits = first.furniture.map((p) => p.piece.label);
+            return {
+              furniture: first.furniture,
+              badge: zoneBadge[n],
+              facts: {
+                areaM2: first.roomArea ?? 0,
+                window: !!first.roomLit,
+                passing: f.passing,
+                seenFrom,
+                fits,
+                why: whyHere(goal.space, {
+                  window: !!first.roomLit,
+                  passing: f.passing,
+                  seenFrom,
+                }),
+              },
+            };
+          })()
+        : {}),
     });
   }
-  // Best first, by the recommended style's score with the air included.
+  // Best first, by the recommended style's score with the air included; a
+  // space's options stay in the order of what each is best at.
   const scoreOfIdea = (i: Idea) =>
     i.styles.find((v) => v.style === i.recommended)?.delta ?? 0;
-  ideas.sort((a, b) => scoreOfIdea(b) - scoreOfIdea(a));
+  if (!goal.space) ideas.sort((a, b) => scoreOfIdea(b) - scoreOfIdea(a));
   return {
     ideas,
     message: ideas.length
@@ -1009,7 +1339,9 @@ function* corners(
   // Every corner room the lines make, checked roughly on the plan as it is:
   // big enough, a plain shape, clear of where people walk and the space in
   // front of doors, with a window if it needs one. Then the likeliest first.
-  const ideal = goal.minNewRoomArea * 1.3;
+  const ideal = goal.maxNewRoomArea
+    ? (goal.minNewRoomArea + goal.maxNewRoomArea) / 2
+    : goal.minNewRoomArea * 1.3;
   const found: {
     X: number;
     Y: number;
@@ -1043,7 +1375,11 @@ function* corners(
           }
           if (blocked || !cells) continue;
           const area = cells * cellM2;
-          if (area < goal.minNewRoomArea || area > MAX_SHARE * roomArea) {
+          if (
+            area < goal.minNewRoomArea ||
+            area > MAX_SHARE * roomArea ||
+            (goal.maxNewRoomArea && area > 1.15 * goal.maxNewRoomArea)
+          ) {
             continue;
           }
           if (goal.needsWindow && !lit) continue;
@@ -1285,6 +1621,28 @@ function* splits(
       if (!lo2 || !hi2) continue;
       const point = (pos: number): Vec =>
         vertical ? { x: at.x, y: pos } : { x: pos, y: at.y };
+      // The walls it meets must be where the room's own floor ends, not past
+      // a gap into the next room.
+      const edgeAt = (dir: 1 | -1) => {
+        const step = m(g.cell / 2);
+        let pos = vertical ? at.y : at.x;
+        for (;;) {
+          const f = toFloor(doc, point(pos + dir * step));
+          const k = f ? g.at(f.x, f.y) : -1;
+          if (k < 0 || (!g.solid[k] && r.id[k] !== room)) return pos;
+          pos += dir * step;
+          if (Math.abs(pos - (vertical ? at.y : at.x)) > m(30)) return pos;
+          if (g.solid[k] && dir * (pos - (dir < 0 ? lo2.pos : hi2.pos)) >= 0) {
+            return pos;
+          }
+        }
+      };
+      if (
+        Math.abs(edgeAt(-1) - lo2.pos) > m(0.4) ||
+        Math.abs(edgeAt(1) - hi2.pos) > m(0.4)
+      ) {
+        continue;
+      }
       yield* styles(
         doc,
         [[point(lo2.pos), point(hi2.pos)]],
@@ -1302,6 +1660,43 @@ function* splits(
         false,
       );
     }
+  }
+}
+
+/**
+ * Why a spot suits a space, in plain words from its facts: how many trips a
+ * day pass by (quiet for sleep and work), who can see into it (handy for
+ * kids, not for a bedroom), and whether it has a window.
+ */
+export function whyHere(
+  space: Space,
+  f: { window: boolean; passing: number; seenFrom: string[] },
+) {
+  const trips =
+    f.passing <= 2
+      ? `Quiet: hardly anyone walks past (about ${f.passing} trips a day).`
+      : f.passing <= 6
+        ? `About ${f.passing} trips a day pass by.`
+        : `Busy: about ${f.passing} trips a day pass by, so expect noise.`;
+  const seen = f.seenFrom.length
+    ? `Seen from ${f.seenFrom.join(" and ")}.`
+    : "Out of view of the sofa, the table and the kitchen.";
+  const light = f.window
+    ? "By a window for daylight and breeze."
+    : "No window of its own.";
+  switch (space.purpose) {
+    case "kids":
+      return [
+        f.seenFrom.length
+          ? `You can keep an eye on it from ${f.seenFrom.join(" and ")}.`
+          : "Out of view of the sofa and the kitchen, so harder to keep an eye on.",
+        light,
+      ].join(" ");
+    case "exercise":
+    case "chill":
+      return [light, trips].join(" ");
+    default:
+      return [trips, seen, light].join(" ");
   }
 }
 
@@ -1341,6 +1736,8 @@ function explain(
       return `Names this space as ${the}${label}. Nothing is built, so it stays open to the living room.`;
     case "change":
       switch (c.kind) {
+        case "close":
+          return `Uses ${c.roomName} as it is: nothing to build, ${air}.`;
         case "slide":
           return `More space where it’s needed in ${c.roomName}, ${air}.`;
         case "delete":

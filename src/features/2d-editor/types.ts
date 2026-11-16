@@ -6,6 +6,7 @@ import type {
   FloorplanDraft,
   Node,
   Opening,
+  PlanLabel,
   Scale,
   Surface,
   Underlay,
@@ -27,6 +28,8 @@ export interface Doc {
   /** Finishes. Only the 3D view shows and edits them. */
   surfaces: Surface[];
   underlay?: Underlay;
+  /** Room names printed on the plan, as the reader found them. */
+  labels?: PlanLabel[];
   /** How the 3D view dresses the room. Defaults when absent. */
   floor?: Floor;
   wallPaint?: string;
