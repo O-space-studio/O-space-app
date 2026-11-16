@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+import type { CellField } from "../analysis";
 import {
   faceLength,
   facingVector,
@@ -24,6 +26,8 @@ import {
   type Origin,
   type Phase,
 } from "../types";
+import type { Isovist } from "../isovist";
+import { fromFloor } from "../walls3d";
 
 /**
  * Selection, hover and placement are drawn in blue: the theme's own colours
@@ -573,6 +577,106 @@ export function PartitionGhost({
       <Label at={label} k={k}>
         New wall
       </Label>
+    </g>
+  );
+}
+
+/**
+ * A per-cell result on the slice grid, as a heatmap under the walls: blue at
+ * `lo`, red at `hi` (the field's own range unless given).
+ */
+export function FieldOverlay({
+  doc,
+  field,
+  lo = field.min,
+  hi = field.max,
+}: {
+  doc: Doc;
+  field: CellField;
+  lo?: number;
+  hi?: number;
+}) {
+  const src = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = field.nx;
+    canvas.height = field.nz;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    const image = ctx.createImageData(field.nx, field.nz);
+    const span = hi - lo || 1;
+    for (let k = 0; k < field.values.length; k++) {
+      if (!field.inside[k]) continue;
+      const t = Math.min(1, Math.max(0, (field.values[k] - lo) / span));
+      const [r, g, b] = hsl(0.66 * (1 - t), 0.85, 0.5);
+      image.data.set([r, g, b, 150], k * 4);
+    }
+    ctx.putImageData(image, 0, 0);
+    return canvas.toDataURL();
+  }, [field, lo, hi]);
+  // The grid's rows run north to south, like the drawing's y.
+  const corner = fromFloor(doc, { x: field.x0, y: field.z0 });
+  const m = doc.scale?.metresPerUnit;
+  if (!src || !corner || !m) return null;
+  return (
+    <image
+      href={src}
+      x={corner.x}
+      y={corner.y}
+      width={(field.nx * field.cell) / m}
+      height={(field.nz * field.cell) / m}
+      preserveAspectRatio="none"
+      pointerEvents="none"
+    />
+  );
+}
+
+/** HSL (each 0–1) to 0–255 RGB. */
+function hsl(h: number, s: number, l: number): [number, number, number] {
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => {
+    const k = (n + h * 12) % 12;
+    return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
+  };
+  return [f(0), f(8), f(4)];
+}
+
+/** What can be seen from the eye, and the eye itself. */
+export function IsovistShape({
+  doc,
+  isovist,
+  eye,
+  k,
+}: {
+  doc: Doc;
+  isovist: Isovist | null;
+  eye: Vec;
+  k: number;
+}) {
+  const points = isovist?.polygon.flatMap((p) => {
+    const d = fromFloor(doc, { x: p.x, y: p.z });
+    return d ? [pt(d)] : [];
+  });
+  return (
+    <g pointerEvents="none">
+      {points && (
+        <polygon
+          points={points.join(" ")}
+          strokeWidth={1.5 / k}
+          className="fill-amber-400/25 stroke-amber-500"
+        />
+      )}
+      <circle
+        cx={eye.x}
+        cy={eye.y}
+        r={6 / k}
+        strokeWidth={2 / k}
+        className={
+          isovist
+            ? "fill-amber-500 stroke-background"
+            : "fill-none stroke-destructive"
+        }
+      />
     </g>
   );
 }

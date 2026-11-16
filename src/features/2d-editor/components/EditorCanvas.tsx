@@ -46,6 +46,8 @@ import {
   slideAxis,
   slideWall,
 } from "../ops";
+import type { CellField } from "../analysis";
+import type { Isovist } from "../isovist";
 import type { Placement } from "../partition";
 import type { Action, EditorState } from "../state";
 import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
@@ -53,6 +55,8 @@ import {
   DimensionLine,
   FaceDimensions,
   FaceHighlight,
+  FieldOverlay,
+  IsovistShape,
   NodeDots,
   OpeningShape,
   PartitionGhost,
@@ -78,8 +82,20 @@ export interface CanvasHandle {
   placeWall(lengthM: number): string | null;
 }
 
+/** The Analyse view's layers: a heatmap, and what can be seen from the eye. */
+export interface AnalysisLayer {
+  field: CellField | null;
+  /** The heatmap's colour range, when not the field's own. */
+  range?: [number, number];
+  eye: Vec | null;
+  isovist: Isovist | null;
+  /** A click or drag on open floor moves the eye there. */
+  onEye: (at: Vec) => void;
+}
+
 type Drag =
   | { kind: "pan"; x: number; y: number; view: View }
+  | { kind: "eye" }
   | { kind: "node"; id: string; started: boolean }
   | { kind: "opening"; id: string; started: boolean }
   | {
@@ -106,6 +122,7 @@ interface Props {
   /** Where a new wall would go from the current measurement, if anywhere. */
   partition: Placement | null;
   onNotice: (message: string | null) => void;
+  analysis?: AnalysisLayer;
   ref?: Ref<CanvasHandle>;
 }
 
@@ -132,6 +149,7 @@ export function EditorCanvas({
   onDrawFrom,
   partition,
   onNotice,
+  analysis,
   ref,
 }: Props) {
   const { doc, phase } = state;
@@ -301,7 +319,12 @@ export function EditorCanvas({
     if (tool === "select") {
       const hit = hitTest(doc, world, view.k, { nodes: true });
       onSelect(hit);
-      if (!hit) {
+      if (!hit && analysis) {
+        analysis.onEye(world);
+        drag.current = { kind: "eye" };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDragKind("eye");
+      } else if (!hit) {
         startPan(e);
       } else if (hit.kind === "node") {
         const frozen = doc.walls.some(
@@ -431,6 +454,8 @@ export function EditorCanvas({
         tx: d.view.tx + e.clientX - d.x,
         ty: d.view.ty + e.clientY - d.y,
       });
+    } else if (d.kind === "eye") {
+      analysis?.onEye(world);
     } else if (d.kind === "wall") {
       slide(d, world);
     } else if (d.kind === "node") {
@@ -642,6 +667,14 @@ export function EditorCanvas({
             pointerEvents="none"
           />
         )}
+        {analysis?.field && (
+          <FieldOverlay
+            doc={doc}
+            field={analysis.field}
+            lo={analysis.range?.[0]}
+            hi={analysis.range?.[1]}
+          />
+        )}
 
         {doc.walls.map((w) => (
           <WallShape
@@ -676,6 +709,14 @@ export function EditorCanvas({
             }
           />
         ))}
+        {analysis?.eye && (
+          <IsovistShape
+            doc={doc}
+            isovist={analysis.isovist}
+            eye={analysis.eye}
+            k={k}
+          />
+        )}
         <NodeDots
           doc={doc}
           k={k}
