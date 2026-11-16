@@ -680,3 +680,99 @@ export function IsovistShape({
     </g>
   );
 }
+
+/** A room's name on the plan, as a chip that selects the room when clicked. */
+export function RoomLabel({
+  at,
+  name,
+  status,
+  selected,
+  k,
+  onSelect,
+}: {
+  at: Vec;
+  name: string;
+  /** Whether the room is seen as much as wanted: "ok", or which way it's off. */
+  status: "ok" | "more" | "less" | null;
+  selected: boolean;
+  k: number;
+  onSelect: () => void;
+}) {
+  const mark =
+    status === "ok"
+      ? " ✓"
+      : status === "more"
+        ? " ↑"
+        : status === "less"
+          ? " ↓"
+          : "";
+  const text = name + mark;
+  const w = (text.length * 7 + 16) / k;
+  const h = 20 / k;
+  return (
+    <g
+      className="cursor-pointer"
+      onPointerDown={(e) => {
+        // Selecting a room, not moving the eye or panning underneath.
+        e.stopPropagation();
+        onSelect();
+      }}
+    >
+      <rect
+        x={at.x - w / 2}
+        y={at.y - h / 2}
+        width={w}
+        height={h}
+        rx={h / 2}
+        strokeWidth={1.5 / k}
+        className={
+          selected
+            ? "fill-blue-500 stroke-blue-500"
+            : "fill-background/90 stroke-foreground/20"
+        }
+      />
+      <text
+        x={at.x}
+        y={at.y}
+        fontSize={12 / k}
+        textAnchor="middle"
+        dominantBaseline="central"
+        className={selected ? "fill-white" : "fill-foreground"}
+      >
+        {text}
+      </text>
+    </g>
+  );
+}
+
+/** A room divider: splits a room for the analysis, not a wall. */
+export function DividerLine({
+  a,
+  b,
+  k,
+  ghost = false,
+}: {
+  a: Vec;
+  b: Vec;
+  k: number;
+  ghost?: boolean;
+}) {
+  return (
+    <g pointerEvents="none">
+      <line
+        x1={a.x}
+        y1={a.y}
+        x2={b.x}
+        y2={b.y}
+        strokeWidth={2.5 / k}
+        strokeDasharray={`${8 / k} ${5 / k}`}
+        strokeLinecap="round"
+        className={ghost ? "stroke-violet-500/60" : "stroke-violet-500"}
+      />
+      <circle cx={a.x} cy={a.y} r={3.5 / k} className="fill-violet-500" />
+      {!ghost && (
+        <circle cx={b.x} cy={b.y} r={3.5 / k} className="fill-violet-500" />
+      )}
+    </g>
+  );
+}

@@ -2,15 +2,10 @@
 // JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/isovist.test.ts
 import assert from "node:assert/strict";
 import { gridFor } from "./airflow";
-import {
-  fieldFromVis,
-  layoutScore,
-  roomScores,
-  rooms,
-  SCORE_WEIGHTS,
-} from "./analysis";
+import { fieldFromVis, layoutScore, roomScores, rooms } from "./analysis";
 import { AirSim } from "./fluid";
 import { isovist, visibilityField } from "./isovist";
+import { DEFAULT_PRIORITIES } from "./roomTypes";
 import { emptyDoc, type Doc, type EditorOpening } from "./types";
 
 /**
@@ -162,8 +157,8 @@ assert.ok(
 for (const s of [openScore, blockedScore, doorScore]) {
   assert.ok(s >= 0 && s <= 1, `score in range: ${s}`);
 }
-// Only openness counts without airflow.
-const visScore = layoutScore(visOnly, { ...SCORE_WEIGHTS, breeze: 5 });
+// Only sight counts without airflow.
+const visScore = layoutScore(visOnly, { ...DEFAULT_PRIORITIES, breeze: 5 });
 assert.equal(visScore, layoutScore(visOnly));
 
 // The whole-plan field stays cheap enough to recompute while dragging.

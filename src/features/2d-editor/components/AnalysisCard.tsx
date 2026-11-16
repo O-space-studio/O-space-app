@@ -10,24 +10,31 @@ import {
   CardTitle,
 } from "@/lib/ui/card";
 import { AIRCON_C, OUTDOOR_C, WINDS, type Wind } from "../airflow";
-import type { RoomScore } from "../analysis";
 import type { Isovist } from "../isovist";
+import { PRESETS, type PresetId } from "../roomTypes";
 
-export type Overlay = "visibility" | "breeze" | "temp" | "none";
+export type Overlay = "visibility" | "exposure" | "breeze" | "temp" | "none";
 
 const OVERLAYS: [Overlay, string][] = [
-  ["visibility", "Visibility"],
+  ["visibility", "Views"],
+  ["exposure", "Seen from living"],
   ["breeze", "Breeze"],
   ["temp", "Temperature"],
   ["none", "None"],
 ];
 
-const m2 = (x: number) => `${x.toFixed(1)} m²`;
+const LEGEND: Record<Overlay, string> = {
+  visibility: "Blue sees least of the home, red sees most.",
+  exposure:
+    "Red can be seen from the front door or the living room; blue can't.",
+  breeze: "Blue still to red fastest.",
+  temp: `Blue ${AIRCON_C} °C to red ${OUTDOOR_C} °C.`,
+  none: "No heatmap.",
+};
 
 /**
  * The Analyse step: what can be seen from the eye, a heatmap across the
- * plan, and how each room scores on sight and air, rolled into one number
- * for comparing layouts.
+ * plan, and the layout score for what the user wants.
  */
 export function AnalysisCard({
   overlay,
@@ -36,8 +43,8 @@ export function AnalysisCard({
   wind,
   onWind,
   isovist,
-  scores,
   score,
+  preset,
 }: {
   overlay: Overlay;
   onOverlay: (overlay: Overlay) => void;
@@ -45,16 +52,17 @@ export function AnalysisCard({
   wind: Wind;
   onWind: (wind: Wind) => void;
   isovist: Isovist | null;
-  scores: RoomScore[] | null;
   score: number | null;
+  preset: PresetId;
 }) {
   return (
     <Card size="sm">
       <CardHeader>
         <CardTitle>Analyse</CardTitle>
         <CardDescription>
-          Click the floor to see what can be seen from there. Drag your own
-          walls and watch the views and the air change.
+          Click the floor to see what can be seen from there. Click a
+          room&rsquo;s name to say what it&rsquo;s for. Drag your own walls and
+          watch the score change.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
@@ -75,15 +83,7 @@ export function AnalysisCard({
             ))}
           </div>
         </div>
-        <p className="text-xs text-muted-foreground">
-          {overlay === "visibility"
-            ? "Blue sees least of the home, red sees most."
-            : overlay === "breeze"
-              ? "Blue still to red fastest."
-              : overlay === "temp"
-                ? `Blue ${AIRCON_C} °C to red ${OUTDOOR_C} °C.`
-                : "No heatmap."}
-        </p>
+        <p className="text-xs text-muted-foreground">{LEGEND[overlay]}</p>
         <div className="flex items-center gap-2">
           <span className="text-muted-foreground">Wind from</span>
           <div className="flex rounded-lg border p-0.5">
@@ -105,7 +105,7 @@ export function AnalysisCard({
           <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
             <dt className="text-muted-foreground">Seen from the eye</dt>
             <dd className="text-right font-medium tabular-nums">
-              {m2(isovist.areaM2)}
+              {isovist.areaM2.toFixed(1)} m²
             </dd>
             <dt className="text-muted-foreground">Furthest view</dt>
             <dd className="text-right tabular-nums">
@@ -118,45 +118,18 @@ export function AnalysisCard({
           </dl>
         )}
 
-        {!scores ? (
+        {score == null ? (
           <p className="text-muted-foreground">Analysing…</p>
         ) : (
-          <>
-            <table className="w-full text-right tabular-nums">
-              <thead className="text-xs text-muted-foreground">
-                <tr>
-                  <th className="text-left font-normal">Room</th>
-                  <th className="font-normal">Floor</th>
-                  <th className="font-normal">Seen</th>
-                  <th className="font-normal">Breeze</th>
-                </tr>
-              </thead>
-              <tbody>
-                {scores.map((s) => (
-                  <tr key={s.room}>
-                    <td className="text-left">{s.room + 1}</td>
-                    <td>{m2(s.areaM2)}</td>
-                    <td>{m2(s.visibleAreaM2)}</td>
-                    <td>
-                      {s.breezeMs == null ? "…" : `${s.breezeMs.toFixed(2)}`}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {score != null && (
-              <dl className="grid grid-cols-[1fr_auto] gap-x-3">
-                <dt className="text-muted-foreground">Layout score</dt>
-                <dd className="text-right font-medium tabular-nums">
-                  {Math.round(score * 100)} / 100
-                </dd>
-              </dl>
-            )}
-            <p className="text-xs text-muted-foreground">
-              The score weighs how much of the home each room takes in, and how
-              well its air moves. Use it to compare one layout with another.
-            </p>
-          </>
+          <dl className="grid grid-cols-[1fr_auto] gap-x-3">
+            <dt className="text-muted-foreground">
+              Layout score{" "}
+              <span className="text-xs">for {PRESETS[preset].label}</span>
+            </dt>
+            <dd className="text-right font-medium tabular-nums">
+              {Math.round(score * 100)} / 100
+            </dd>
+          </dl>
         )}
         <Link href="/quiz" className={buttonVariants()}>
           Next: style quiz
