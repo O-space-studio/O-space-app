@@ -46,6 +46,7 @@ import {
   slideAxis,
   slideWall,
 } from "../ops";
+import type { AirField } from "../airflow";
 import type { CellField } from "../analysis";
 import type { Isovist } from "../isovist";
 import type { Placement } from "../partition";
@@ -57,8 +58,10 @@ import {
   FaceHighlight,
   DividerLine,
   FieldOverlay,
+  FlowArrows,
   IsovistShape,
   RoomLabel,
+  SuggestionPreview,
   NodeDots,
   OpeningShape,
   PartitionGhost,
@@ -87,8 +90,11 @@ export interface CanvasHandle {
 /** The Analyse view's layers: a heatmap, and what can be seen from the eye. */
 export interface AnalysisLayer {
   field: CellField | null;
-  /** The heatmap's colour range, when not the field's own. */
+  /** The heatmap's colour range, when not the field's own, and how it's spread. */
   range?: [number, number];
+  scale?: "linear" | "sqrt";
+  /** Wind arrows, when shown. */
+  arrows: AirField | null;
   eye: Vec | null;
   isovist: Isovist | null;
   /** A click or drag on open floor moves the eye there. */
@@ -106,6 +112,15 @@ export interface AnalysisLayer {
   /** While drawing a divider: where it starts, once the first click is in. */
   divider: { from: Vec | null } | null;
   onDividerPoint: (at: Vec) => void;
+  /** While picking a room for a suggestion: a click picks, the cursor highlights. */
+  pickRoom: ((at: Vec) => void) | null;
+  onHover: ((at: Vec) => void) | null;
+  /** A layout suggestion being looked at. */
+  preview: {
+    add: { a: Vec; b: Vec; thickness: number }[];
+    remove: { a: Vec; b: Vec }[];
+    dividers: { a: Vec; b: Vec }[];
+  } | null;
 }
 
 /** A divider runs straight across or down, like a wall: the cursor's longer axis wins. */
@@ -337,6 +352,10 @@ export function EditorCanvas({
     const world = nav.toWorld(e.clientX, e.clientY);
     onNotice(null);
 
+    if (analysis?.pickRoom) {
+      analysis.pickRoom(world);
+      return;
+    }
     if (analysis?.divider) {
       analysis.onDividerPoint(world);
       return;
@@ -471,6 +490,7 @@ export function EditorCanvas({
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const world = nav.toWorld(e.clientX, e.clientY);
     setHover(world);
+    analysis?.onHover?.(world);
     const d = drag.current;
     if (!d) return;
 
@@ -663,7 +683,7 @@ export function EditorCanvas({
   const cursor =
     dragKind === "pan"
       ? "cursor-grabbing"
-      : tool === "select" && !analysis?.divider
+      : tool === "select" && !analysis?.divider && !analysis?.pickRoom
         ? "cursor-default"
         : "cursor-crosshair";
 
@@ -699,6 +719,7 @@ export function EditorCanvas({
             field={analysis.field}
             lo={analysis.range?.[0]}
             hi={analysis.range?.[1]}
+            scale={analysis.scale}
           />
         )}
 
@@ -743,6 +764,19 @@ export function EditorCanvas({
             k={k}
           />
         )}
+        {analysis?.arrows && (
+          <FlowArrows doc={doc} field={analysis.arrows} k={k} />
+        )}
+        {analysis?.preview && (
+          <SuggestionPreview
+            add={analysis.preview.add}
+            remove={analysis.preview.remove}
+            k={k}
+          />
+        )}
+        {analysis?.preview?.dividers.map((d, i) => (
+          <DividerLine key={`p${i}`} a={d.a} b={d.b} k={k} ghost />
+        ))}
         {analysis?.dividers.map((d, i) => (
           <DividerLine key={i} a={d.a} b={d.b} k={k} />
         ))}

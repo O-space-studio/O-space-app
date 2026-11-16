@@ -109,6 +109,13 @@ export type Action =
   | { type: "delete-appliance"; id: string }
   | { type: "set-underlay"; underlay: Underlay | undefined }
   | { type: "set-underlay-opacity"; opacity: number }
+  | {
+      /** A layout suggestion's walls, as one undoable step; finishes and the rest stay. */
+      type: "apply-walls";
+      walls: Doc["walls"];
+      nodes: Doc["nodes"];
+      openings: Doc["openings"];
+    }
   | { type: "undo" }
   | { type: "redo" }
   | { type: "dismiss-error" };
@@ -373,6 +380,16 @@ export function reducer(state: EditorState, action: Action): EditorState {
           openings: doc.openings.map((o) =>
             o.id === action.id ? { ...o, open: action.open ?? undefined } : o,
           ),
+        },
+      });
+    case "apply-walls":
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          walls: action.walls,
+          nodes: action.nodes,
+          openings: action.openings,
         },
       });
     case "place-appliance": {

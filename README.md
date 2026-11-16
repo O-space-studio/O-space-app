@@ -249,14 +249,14 @@ An **isovist** is everything that can be seen from one spot on the floor. It is 
 - **Sight** passes through open indoor floor and stops at walls and at the outdoors. A window shows its own gap but not the street. Doorways are always see-through.
 - **From one spot**, 720 rays are walked cell by cell (Amanatides & Woo), so none can slip through a thin wall. The tips of the rays make the visible outline, which gives its area, perimeter, furthest and mean view, and compactness (4πA/P², which is 1 for a circle).
 - **Across the plan**, every second cell each way casts 64 rays, and its neighbours share the value. The visible area is ½ Σ d² Δθ.
-- **Rooms** are pieces of open indoor floor split at doors and windows. Pieces under 0.5 m² count as slivers, not rooms.
+- **Rooms** are pieces of open indoor floor split at doors and windows. Pieces under 1.5 m² count as slivers or ledges, not rooms.
 - **Each room's numbers:**
   - mean visible area
   - **openness**: visible area ÷ the room's area
   - **reach**: visible area ÷ the whole plan's floor area
   - mean breeze, still-air share and mean temperature, once airflow is known
-- **Room types.** Each room is a Living room, Bedroom, Study, Kitchen, Bathroom or Other.
-  - **Guessed** from the plan: the room with the front door (a door that opens onto the outdoors), or else the largest, is Living. Under 4.5 m² with one door is a Bathroom. 7–16 m² with one door and a window is a Bedroom.
+- **Room types.** Each room is a Living room, Bedroom, Study, Kitchen, Bathroom, Store, Hallway or Other.
+  - **Guessed** from the plan: the room with the front door (a door that opens onto the outdoors), or else the largest, is Living. A room narrower than 1.5 m (or over 3 : 1 long) with two or more doors is a Hallway. Under 4.5 m² with no door or window is a Store (like a household shelter); with a door or window, a Bathroom. 7–16 m² with one door and a window is a Bedroom. If the user tags the front-door room as something else, the largest untagged room becomes Living.
   - **Tagged** by the user in the Analyse step. A tag is a point on the plan with a type and, optionally, a visibility. It applies to whichever room the point falls in, so it survives walls moving and rooms being renumbered. Tags are kept in sessionStorage under `ospace:rooms`.
 - **Room dividers.** Where the plan finds two rooms as one (a kitchen open to the living room through a doorway with no door drawn), the user can draw a divider across the gap in the Rooms card. It splits the room for the analysis only: it isn't a wall, so sight and air still pass, and it never counts as a panel. Dividers are kept with the tags under `ospace:rooms`.
 - **Visibility target.** Each room has a wanted visibility from the front door and living room: Hidden, Private, Either, Open or In full view (0, 25, 50, 75 or 100 % of the room seen). It defaults from the type: a bedroom is Private, a bathroom Hidden, a study Either. The user can set it per room, for example keeping a study In full view so children can be watched from the living room.
@@ -274,7 +274,47 @@ An **isovist** is everything that can be seen from one spot on the floor. It is 
 | `analysis.ts`     | `CellField` adapters, `rooms`, `roomScores` and `layoutScore`: the shared layer for both analyses.     |
 | `roomTypes.ts`    | Room types, visibility levels, `NEEDS`, presets, guessing types, resolving tags to rooms.              |
 | `isovist.test.ts` | Checks: an empty room is seen whole, a partition hides half, a door shows more, score ordering.        |
+| `suggest.ts`      | Layout ideas: candidates, rules and ranking; `suggest.worker.ts` runs it a slice at a time.            |
+| `goalPresets.ts`  | The five goals and their rules and weights.                                                            |
+| `suggest.test.ts` | Checks: nursery splits with doors, too-small rooms, open-ended nooks, opening up, progress.            |
+| `sample.test.ts`  | The 2-room Flexi sample: wind through both north windows, stores, ideas around user boundaries.        |
 | `rooms.test.ts`   | Checks: type guessing, exposure, visibility targets deciding which plan wins, presets, tags, dividers. |
+
+### Layout ideas
+
+In the **Check & improve** step (route `/editor?view=analyse`), **Layout ideas** suggests changes to the user's own panel walls for a goal. It is rule-based and gives the same answer every time; no AI is involved. Imported walls are never moved or removed (a new wall may join one, splitting it in two at the joint).
+
+**Goals** (`goalPresets.ts`). Each has a plain label and a one-line benefit on its button.
+
+| Goal                | Door                            | Each part at least | New room                           |
+| ------------------- | ------------------------------- | ------------------ | ---------------------------------- |
+| Add a nursery       | 900 mm door                     | 6.5 m²             | Bedroom, Fully private             |
+| Add a home office   | door, solid, or open at one end | 4 m²               | Study, Mostly private              |
+| Add a guest room    | 900 mm door                     | 7.5 m²             | Bedroom, Fully private             |
+| Hide the kitchen    | door, solid, or open at one end | 2.5 m²             | Kitchen, Fully private             |
+| Make it feel bigger | n/a                             | n/a                | every room Open to the living room |
+
+**Where it looks.** By default the search tries every room big enough for the goal (twice the minimum area), skipping bathrooms, stores, hallways and kitchens. ("Hide the kitchen" works on kitchens and living rooms.) The user can instead click the room themselves.
+
+**How a search runs** (`suggest.ts`, in `suggest.worker.ts`):
+
+1. **Candidates.**
+   - **Boundary walls:** a panel wall along each room boundary the user drew, with a door near either end or stopping short of one end. The boundary already says where a room ends (a bedroom corner, a kitchen open to the living room). On Apply, the boundary is replaced by the wall.
+   - **Splits:** straight walls across a room, both ways, every 0.3 m (0.45 m when searching several rooms) from a fifth to four fifths of the way. Each runs from wall to wall, or stops at a user boundary, and is tried with a door near either end. Where the goal allows, it's also tried solid or stopping a door's width short of one side.
+   - **Slides:** the user's walls along that room, moved by up to 0.9 m.
+   - **Make it feel bigger:** taking out user walls, and widening user windows.
+2. **Rules.**
+   - **Nothing is cut off.** Every room that could be walked to from the front door (through floor and doorways, not windows) still can be.
+   - **No room is squeezed** narrower than 1.2 m, unless it already was.
+   - **Splits.** A split must leave the room in exactly two parts, each big enough for the goal and at least 1.8 m across, so a hallway arm is never boxed off. The new room is the part away from the front door, and no bigger than what's left. An open-ended wall's gap gets a room boundary, so the nook still counts as a room.
+3. **Sight.** Each candidate gets the layout score with the goal's weights averaged with the user's priorities. It is compared with the current plan judged as if it already had to hold the new room in that spot.
+4. **Air.** The best of each kind of idea (up to four) is run through the airflow, starting from the current plan's air. It scores breeze, still air in the new room, a window for a home office, and keeping at least 85 % of the fresh air when hiding the kitchen.
+5. **Results.**
+   - Up to three ideas, each with a plain reason, its points and panel change, a preview on the plan, and **Apply** (one undo step).
+   - Ideas that make a room are shown even when the score dips, since the user asked for that room; the reason says what it costs (e.g. "The living area will feel a little smaller").
+   - Other goals only show changes that gain at least 2 points.
+
+A search on a 6 × 5 m room, or on the 2-room Flexi sample, takes about 8–11 s in the tests (Node). In the app it's quicker, since it reuses the airflow already running for the current plan.
 
 ## Getting started
 

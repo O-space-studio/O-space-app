@@ -22,7 +22,7 @@ const STEPS: {
   {
     // Optional: the quiz opens with the plan, whether or not this was visited.
     id: "analyse",
-    label: "Analyse",
+    label: "Check & improve",
     href: "/editor?view=analyse",
     locked: (j) => (j.planReady ? null : "Finish your plan first."),
   },
