@@ -2,18 +2,16 @@ import { AIRCON_C, OUTDOOR_C, type AirField, type Grid } from "./airflow";
 import { STILL_MS } from "./fluid";
 import { castRay, seeThrough, type VisField } from "./isovist";
 import {
-  DEFAULT_PRIORITIES,
   NEEDS,
   VISIBILITY,
   cellCentre,
   frontDoorCells,
-  type Priorities,
   type RoomDivider,
   type RoomInfo,
   type RoomType,
 } from "./roomTypes";
-import type { Doc } from "./types";
-import { toFloor } from "./walls3d";
+import type { Doc, EditorOpening } from "./types";
+import { buildScene, toFloor } from "./walls3d";
 
 /**
  * One layer over the plan's analyses, for comparing layouts: any per-cell
@@ -182,6 +180,73 @@ export function fieldFromSeen(g: Grid, seen: Uint8Array): CellField {
   );
 }
 
+/**
+ * For each room, the windows it opens onto, and whether it has a door of its
+ * own: an inside door (not the front door) it can shut.
+ */
+export function roomOpenings(g: Grid, doc: Doc, r: Rooms) {
+  const byId = new Map(doc.openings.map((o) => [o.id, o]));
+  const inner = innerDoorGates(g, doc);
+  const out = Array.from({ length: r.count }, () => ({
+    windows: new Set<EditorOpening>(),
+    door: false,
+  }));
+  for (let k = 0; k < g.n; k++) {
+    const gate = g.gate[k];
+    if (gate < 0) continue;
+    const o = byId.get(g.gates[gate]);
+    if (!o) continue;
+    for (let e = k * 4; e < k * 4 + 4; e++) {
+      const m = g.nb[e];
+      if (m < 0 || r.id[m] < 0) continue;
+      if (o.type === "window") out[r.id[m]].windows.add(o);
+      else if (inner.has(gate)) out[r.id[m]].door = true;
+    }
+  }
+  return out.map((x) => ({ windows: [...x.windows], door: x.door }));
+}
+
+/** The gates (by index) of doors inside the home: every door but the front door. */
+function innerDoorGates(g: Grid, doc: Doc) {
+  const doors = new Set(
+    doc.openings.filter((o) => o.type === "door").map((o) => o.id),
+  );
+  const all = new Set<number>();
+  const front = new Set<number>();
+  for (let k = 0; k < g.n; k++) {
+    const gate = g.gate[k];
+    if (gate < 0 || !doors.has(g.gates[gate])) continue;
+    all.add(gate);
+    for (let e = k * 4; e < k * 4 + 4; e++) {
+      const m = g.nb[e];
+      if (m >= 0 && g.out[m] >= 0) front.add(gate);
+    }
+  }
+  return new Set([...all].filter((gate) => !front.has(gate)));
+}
+
+const shutGrids = new Map<string, Grid>();
+
+/**
+ * The grid with every inside door shut: a room behind a door can be hidden
+ * when wanted. The front door stays open, since that's where a visitor
+ * stands. The same grid when there's no inside door.
+ */
+export function doorsShut(g: Grid, doc: Doc): Grid {
+  const hit = shutGrids.get(g.key);
+  if (hit) return hit;
+  const inner = innerDoorGates(g, doc);
+  let shut = g;
+  if (inner.size) {
+    const solid = g.solid.slice();
+    for (let k = 0; k < g.n; k++) if (inner.has(g.gate[k])) solid[k] = 1;
+    shut = { ...g, solid };
+  }
+  shutGrids.set(g.key, shut);
+  if (shutGrids.size > 4) shutGrids.delete(shutGrids.keys().next().value!);
+  return shut;
+}
+
 export interface RoomScore {
   room: number;
   type: RoomType;
@@ -205,12 +270,22 @@ export interface RoomScore {
   stillShare: number | null;
   /** Mean temperature, when an aircon is on. */
   meanTempC: number | null;
+  /** Whether it has a door of its own it can shut (never the living room or a hallway). */
+  hasDoor: boolean;
+  /** Whether shutting its door is what makes it as private as wanted. */
+  shutHelps: boolean;
+  /** Whether it has a window, and one that is open. */
+  hasWindow: boolean;
+  openWindow: boolean;
 }
 
 /**
  * A score per room. Airflow is left out if it's missing or from a different
  * grid; exposure is left out without `seen`. Rooms without `infos` count as
- * "other".
+ * "other". With the plan (`doc`), rooms know their doors and windows; with
+ * `seenShut` too (exposure with the inside doors shut), a room with a door
+ * of its own counts as seen with the door open or shut, whichever is closer
+ * to what's wanted.
  */
 export function roomScores(
   g: Grid,
@@ -219,7 +294,10 @@ export function roomScores(
   air: AirField | null,
   infos: RoomInfo[] = [],
   seen: Uint8Array | null = null,
+  extra: { doc?: Doc; seenShut?: Uint8Array | null } = {},
 ): RoomScore[] {
+  const openings = extra.doc ? roomOpenings(g, extra.doc, r) : null;
+  const shut = extra.seenShut ?? null;
   const sameGrid = (f: { nx: number; nz: number }) =>
     f.nx === g.nx && f.nz === g.nz;
   const a = air && sameGrid(air) ? air : null;
@@ -228,6 +306,7 @@ export function roomScores(
     cells: 0,
     vis: 0,
     seen: 0,
+    shut: 0,
     speed: 0,
     still: 0,
     temp: 0,
@@ -239,6 +318,7 @@ export function roomScores(
     s.cells++;
     if (v) s.vis += v.area[k];
     if (seen) s.seen += seen[k];
+    if (shut) s.shut += shut[k];
     if (a) {
       s.speed += a.speed[k];
       if (a.speed[k] < STILL_MS) s.still++;
@@ -252,6 +332,19 @@ export function roomScores(
     const visibleAreaM2 = s.cells ? s.vis / s.cells : 0;
     const areaM2 = r.areaM2[room];
     const judged = !!seen && !!info && type !== "living" && s.cells > 0;
+    const own = openings?.[room];
+    // A door between the living room and a bedroom is the bedroom's to shut.
+    const hasDoor = !!own?.door && type !== "living" && type !== "corridor";
+    const target = judged ? VISIBILITY[info.visibility] : null;
+    let exposure = judged ? s.seen / s.cells : null;
+    let shutHelps = false;
+    if (exposure !== null && target !== null && shut && hasDoor) {
+      const closed = s.shut / s.cells;
+      if (Math.abs(closed - target) < Math.abs(exposure - target) - 1e-6) {
+        exposure = closed;
+        shutHelps = true;
+      }
+    }
     return {
       room,
       type,
@@ -260,11 +353,15 @@ export function roomScores(
       visibleAreaM2,
       openness: areaM2 ? visibleAreaM2 / areaM2 : 0,
       reach: floorM2 ? Math.min(1, visibleAreaM2 / floorM2) : 0,
-      exposure: judged ? s.seen / s.cells : null,
-      target: judged ? VISIBILITY[info.visibility] : null,
+      exposure,
+      target,
       breezeMs: a && s.cells ? s.speed / s.cells : null,
       stillShare: a && s.cells ? s.still / s.cells : null,
       meanTempC: a?.temp && s.cells ? s.temp / s.cells : null,
+      hasDoor,
+      shutHelps,
+      hasWindow: !!own?.windows.length,
+      openWindow: !!own?.windows.some((o) => (o.open ?? 1) > 0),
     };
   });
 }
@@ -280,10 +377,22 @@ export const visibilityFit = (s: RoomScore) =>
     ? null
     : 1 - Math.abs(s.exposure - s.target);
 
+/** How much sight, breeze and cool each count in `layoutScore`, 0–1. */
+export interface Weights {
+  visibility: number;
+  breeze: number;
+  cool: number;
+}
+export const DEFAULT_WEIGHTS: Weights = {
+  visibility: 0.6,
+  breeze: 0.5,
+  cool: 0.4,
+};
+
 /**
  * One number from 0 to 1 for the whole plan, so two layouts can be compared.
  * Each room's parts are scored 0–1 and weighted by what its type needs
- * (`NEEDS`) times how much the user cares (`priorities`), then averaged by
+ * (`NEEDS`) times how much each concern counts (`weights`), then averaged by
  * floor area:
  *
  * - **visibility**: how close the room is to being seen as much as the user
@@ -294,30 +403,30 @@ export const visibilityFit = (s: RoomScore) =>
  * - **breeze** and **moving air**, and **cool floor** with an aircon.
  *
  * Parts with no data (no airflow yet, no aircon) are left out rather than
- * counted as 0. This is the objective the layout suggestions maximise.
+ * counted as 0. Layout ideas use it to tell apart ones that meet the same
+ * room goals; people see the goals, not this number.
  */
 export function layoutScore(
   scores: RoomScore[],
-  priorities: Omit<Priorities, "preset"> = DEFAULT_PRIORITIES,
+  weights: Weights = DEFAULT_WEIGHTS,
 ) {
   let total = 0;
   let floor = 0;
   for (const s of scores) {
     const need = NEEDS[s.type];
     const parts: [number, number][] = [
-      [priorities.visibility * need.reach, s.reach],
+      [weights.visibility * need.reach, s.reach],
     ];
     const fit = visibilityFit(s);
-    if (fit !== null)
-      parts.push([priorities.visibility * need.visibility, fit]);
-    const air = priorities.breeze * need.breeze;
+    if (fit !== null) parts.push([weights.visibility * need.visibility, fit]);
+    const air = weights.breeze * need.breeze;
     if (s.breezeMs !== null) {
       parts.push([air, clamp01(s.breezeMs / GOOD_BREEZE_MS)]);
     }
     if (s.stillShare !== null) parts.push([air, 1 - s.stillShare]);
     if (s.meanTempC !== null) {
       const cool = (OUTDOOR_C - s.meanTempC) / (OUTDOOR_C - AIRCON_C);
-      parts.push([priorities.cool * need.cool, clamp01(cool)]);
+      parts.push([weights.cool * need.cool, clamp01(cool)]);
     }
     const w = parts.reduce((sum, [wt]) => sum + wt, 0);
     if (!w) continue;
@@ -328,54 +437,135 @@ export function layoutScore(
   return floor ? total / floor : 0;
 }
 
-/**
- * The score split by concern, each 0–1 and on its own: how well rooms are
- * as private or open as wanted (with how much of the home they take in),
- * how well the air moves, and how cool it stays. Null when there's nothing
- * to judge yet (no airflow, or no aircon for cool).
- */
-export function scoreParts(scores: RoomScore[]) {
-  const only = (p: Omit<Priorities, "preset">) => layoutScore(scores, p);
-  const hasAir = scores.some((s) => s.breezeMs !== null);
-  const hasCool = scores.some((s) => s.meanTempC !== null);
-  return {
-    privacy: scores.length ? only({ visibility: 1, breeze: 0, cool: 0 }) : null,
-    air: hasAir ? only({ visibility: 0, breeze: 1, cool: 0 }) : null,
-    cool: hasCool ? only({ visibility: 0, breeze: 0, cool: 1 }) : null,
-  };
+/** Which rooms touch a window: daylight and a view out. */
+export function windowRooms(g: Grid, doc: Doc, r: Rooms): boolean[] {
+  const windows = new Set(
+    doc.openings.filter((o) => o.type === "window").map((o) => o.id),
+  );
+  const lit = Array.from({ length: r.count }, () => false);
+  for (let k = 0; k < g.n; k++) {
+    if (g.gate[k] < 0 || !windows.has(g.gates[g.gate[k]])) continue;
+    for (let e = k * 4; e < k * 4 + 4; e++) {
+      const m = g.nb[e];
+      if (m >= 0 && r.id[m] >= 0) lit[r.id[m]] = true;
+    }
+  }
+  return lit;
 }
 
-/**
- * Which rooms can be walked to from the front door: through open floor and
- * doorways, not through windows or walls. Dividers don't block the way;
- * they aren't walls. With no front door, from the largest room instead.
- */
-export function reachableRooms(g: Grid, doc: Doc, r: Rooms): boolean[] {
-  const doors = new Set(
-    doc.openings.filter((o) => o.type === "door").map((o) => o.id),
-  );
-  const walk = (k: number) =>
-    seeThrough(g, k) && (g.gate[k] < 0 || doors.has(g.gates[g.gate[k]]));
-  let seeds = frontDoorCells(g, doc, r);
-  if (!seeds.length && r.count) {
-    const largest = r.areaM2.indexOf(Math.max(...r.areaM2));
-    const k = r.id.indexOf(largest);
-    seeds = k >= 0 ? [k] : [];
+/** For each cell, how many cells it is from the nearest wall or the outdoors. */
+export function clearance(g: Grid) {
+  const d = new Int32Array(g.n).fill(-1);
+  const queue: number[] = [];
+  for (let k = 0; k < g.n; k++) {
+    if (!seeThrough(g, k)) {
+      d[k] = 0;
+      queue.push(k);
+    }
   }
-  const seen = new Uint8Array(g.n);
-  const queue = [...seeds];
-  for (const s of seeds) seen[s] = 1;
   for (let h = 0; h < queue.length; h++) {
     const k = queue[h];
     for (let e = k * 4; e < k * 4 + 4; e++) {
       const m = g.nb[e];
-      if (m < 0 || seen[m] || !walk(m)) continue;
-      seen[m] = 1;
+      if (m < 0 || d[m] >= 0) continue;
+      d[m] = d[k] + 1;
       queue.push(m);
     }
   }
-  const reached = Array.from({ length: r.count }, () => false);
-  for (let k = 0; k < g.n; k++)
-    if (seen[k] && r.id[k] >= 0) reached[r.id[k]] = true;
-  return reached;
+  return d;
+}
+
+/** Room a door needs to open, each side, m. */
+const SWING_M = 0.9;
+
+/**
+ * The floor each door needs to open: its width, 0.9 m out on both sides.
+ * Per door id, as cells; new walls stay out, and a new door needs it clear.
+ */
+export function doorZones(g: Grid, doc: Doc) {
+  // Just inside the door's width, so the wall it sits next to doesn't count.
+  return doorBoxes(g, doc, SWING_M, -g.cell);
+}
+
+/** Clear floor in front of a door, each side, to step through it, m. */
+const APPROACH_M = 1.0;
+/** And this much past each side of the door, for the frame and a hand on the handle, m. */
+const APPROACH_SIDE_M = 0.15;
+
+/**
+ * The floor each door needs kept clear to walk up to it and through: 1 m
+ * out on both sides, and a little wider than the door. Per door id, as
+ * cells. No new wall may stand in it, and no new room may take it in.
+ */
+export function doorApproaches(g: Grid, doc: Doc) {
+  return doorBoxes(g, doc, APPROACH_M, APPROACH_SIDE_M);
+}
+
+/** Floor kept clear in front of a window, each side: no new wall stands right against the glass, m. */
+const WINDOW_CLEAR_M = 0.6;
+
+/**
+ * The floor in front of each window, 0.6 m out on both sides and as wide
+ * as the window. Per window id, as cells. No new wall may stand in it, so
+ * none runs across a window or right beside its glass.
+ */
+export function windowApproaches(g: Grid, doc: Doc) {
+  const scene = buildScene(doc);
+  return openingBoxes(
+    g,
+    (scene?.windows ?? []).map((w) => ({
+      id: w.id,
+      base: w.centre,
+      along: w.along,
+      width: w.width,
+      thickness: 2 * w.depth,
+    })),
+    WINDOW_CLEAR_M,
+    0,
+  );
+}
+
+/** Cells in a box each side of every door: `depth` out, the door's width plus `side` each end. */
+function doorBoxes(g: Grid, doc: Doc, depth: number, side: number) {
+  return openingBoxes(g, buildScene(doc)?.doors ?? [], depth, side);
+}
+
+/** Cells in a box each side of each opening: `depth` out, its width plus `side` each end. */
+function openingBoxes(
+  g: Grid,
+  openings: {
+    id: string;
+    base: [number, number, number];
+    along: [number, number, number];
+    width: number;
+    thickness: number;
+  }[],
+  depth: number,
+  side: number,
+) {
+  const zones = new Map<string, Set<number>>();
+  for (const d of openings) {
+    const [bx, , bz] = d.base;
+    const [ux, , uz] = d.along;
+    const cells = new Set<number>();
+    const step = g.cell / 2;
+    const half = d.width / 2 + side;
+    for (let t = -half; t <= half; t += step) {
+      for (const side of [1, -1]) {
+        for (
+          let s = d.thickness / 2 + g.cell;
+          s <= d.thickness / 2 + depth;
+          s += step
+        ) {
+          const k = g.at(
+            bx + ux * t - uz * s * side,
+            bz + uz * t + ux * s * side,
+          );
+          if (k >= 0) cells.add(k);
+        }
+      }
+    }
+    zones.set(d.id, cells);
+  }
+  return zones;
 }
