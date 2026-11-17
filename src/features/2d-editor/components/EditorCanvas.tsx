@@ -56,6 +56,7 @@ import {
 import type { AirField } from "../airflow";
 import type { CellField } from "../analysis";
 import type { Isovist } from "../isovist";
+import { dividerEnd } from "../roomTypes";
 import type { Placement } from "../partition";
 import type { Action, EditorState } from "../state";
 import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
@@ -148,12 +149,6 @@ export interface AnalysisLayer {
     dividers: { a: Vec; b: Vec }[];
   } | null;
 }
-
-/** A divider runs straight across or down, like a wall: the cursor's longer axis wins. */
-export const dividerEnd = (from: Vec, to: Vec): Vec =>
-  Math.abs(to.x - from.x) >= Math.abs(to.y - from.y)
-    ? { x: to.x, y: from.y }
-    : { x: from.x, y: to.y };
 
 type Drag =
   | { kind: "pan"; x: number; y: number; view: View }
