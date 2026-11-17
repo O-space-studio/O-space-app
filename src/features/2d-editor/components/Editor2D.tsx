@@ -23,26 +23,88 @@ import {
 import { updateJourney } from "@/lib/journey";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { TooltipProvider } from "@/lib/ui/tooltip";
-import { openness, type Wind } from "../airflow";
+import { AIRCON_C, OUTDOOR_C, gridFor, openness, type Wind } from "../airflow";
+import {
+  dividerCells,
+  doorsShut,
+  exposureField,
+  fieldFromAir,
+  fieldFromSeen,
+  roomScores,
+  rooms,
+  type CellField,
+} from "../analysis";
+import { roomGoals } from "../roomGoals";
+import {
+  describeRooms,
+  retag,
+  untag,
+  type RoomChange,
+  type RoomDivider,
+  type RoomTag,
+} from "../roomTypes";
 import { cn } from "@/lib/utils";
 import { computeFaces } from "../faces";
+import { wallEnds, type Vec } from "../geometry";
+import { GOALS, type GoalId } from "../goalPresets";
+import { spaceName, type Space } from "../spaces";
+import type { Idea, Style, Variant } from "../suggest";
+import { fixesFor, type Fix, type FixAction } from "../fixes";
+import { circulation, keepClear } from "../circulation";
+import { guestEyes, sightChecks } from "../sightChecks";
+import { dayMaps } from "../dayMaps";
+
+/** How many of the sit spots see each cell. */
+const seenCount = (seen: Uint8Array) =>
+  Float32Array.from(
+    seen,
+    (bits) => (bits & 1) + ((bits >> 1) & 1) + ((bits >> 2) & 1),
+  );
+import { isovist, seeThrough } from "../isovist";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
-import { loadPlan, savePlan, takeArrival } from "../persist";
+import {
+  loadPlan,
+  loadRooms,
+  saveRooms,
+  savePlan,
+  takeArrival,
+} from "../persist";
 import { parseEditorFile, type EditorFile } from "../schema";
 import { SAMPLES } from "../samples";
 import { docToLayout, initialState, reducer } from "../state";
 import {
   emptyDoc,
   type Anchor,
+  type Doc,
   type Picked,
   type Ruler,
   type Selection,
   type Settings,
   type Tool,
 } from "../types";
-import { EditorCanvas, type CanvasHandle } from "./EditorCanvas";
+import { fromFloor, toFloor } from "../walls3d";
+import {
+  EditorCanvas,
+  dividerEnd,
+  type AnalysisLayer,
+  type CanvasHandle,
+} from "./EditorCanvas";
+import { ColourKey } from "./check/ColourKey";
+import { CheckPanel } from "./check/CheckPanel";
+import { IdeaCard } from "./check/IdeaCard";
+import { ViewSwitcher, type Overlay } from "./check/ViewSwitcher";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/lib/ui/alert-dialog";
 import { AirflowCard } from "./AirflowCard";
 import { ApplianceCard, type Tuning } from "./ApplianceCard";
 import { LengthBox } from "./LengthBox";
@@ -56,6 +118,8 @@ import { SidePanel } from "./SidePanel";
 import { Toolbar, type View } from "./Toolbar";
 import { ToolPalette } from "./ToolPalette";
 import { useAirflow } from "./useAirflow";
+import { useVisibility } from "./useVisibility";
+import { useSuggestions } from "./useSuggestions";
 import type { Heat } from "./View3D";
 
 // three.js only loads once someone opens the 3D view.
@@ -68,6 +132,13 @@ const View3D = dynamic(() => import("./View3D"), {
 
 const HINT_3D =
   "Drag to turn the view, right-drag to pan, scroll to zoom. Click a face of a wall you drew to choose its finish, or a door or window to open it.";
+
+const HINT_ANALYSE =
+  "Click anywhere to see what you’d see standing there. Drag one of your own walls to try another layout.";
+
+/** The next free divider id: d1, d2, … */
+const nextDividerId = (ds: { id: string }[]) =>
+  `d${Math.max(0, ...ds.map((d) => Number(d.id.slice(1)) || 0)) + 1}`;
 
 const INITIAL_SETTINGS: Settings = {
   showDimensions: false,
@@ -141,6 +212,50 @@ export function Editor2D() {
   const [tuning, setTuning] = useState<Tuning | null>(null);
   // Showing the start options again (from the nav bar) over the current plan.
   const [choosing, setChoosing] = useState(false);
+  // The Analyse step: the 2D plan with isovists and airflow over it.
+  const [analysing, setAnalysing] = useState(false);
+  const [eye, setEye] = useState<Vec | null>(null);
+  const [overlay, setOverlay] = useState<Overlay>("footfall");
+  const [arrows, setArrows] = useState(true);
+  // The space the user is describing in the Check panel.
+  const [space, setSpace] = useState<Space>({
+    kind: "enclosed",
+    size: "M",
+    purpose: "sleep",
+  });
+  // Spaces already added, to fit together with the one being described,
+  // and whether non-structural walls may come down to make room.
+  const [otherSpaces, setOtherSpaces] = useState<Space[]>([]);
+  const [hack, setHack] = useState(false);
+  // What the user said about each room, kept as points so it survives edits.
+  const [tags, setTags] = useState<RoomTag[]>(() => loadRooms().tags);
+  // Lines splitting rooms the plan merged, for the analysis only.
+  const [dividers, setDividers] = useState<RoomDivider[]>(
+    () => loadRooms().dividers,
+  );
+  const [splitting, setSplitting] = useState(false);
+  const [dividerFrom, setDividerFrom] = useState<Vec | null>(null);
+  const [pickedRoom, setPickedRoom] = useState<number | null>(null);
+  // Layout ideas: the goal waiting for a room to be clicked, the cursor while
+  // choosing, and the idea being previewed.
+  const [goalPicking, setGoalPicking] = useState<GoalId | null>(null);
+  const [hoverAt, setHoverAt] = useState<Vec | null>(null);
+  // The idea shown on the plan, and the way to build it the user picked.
+  const [ideaIndex, setIdeaIndex] = useState(0);
+  const [ideaStyle, setIdeaStyle] = useState<Style | null>(null);
+  // A fix asked for a room boundary first: what to look for once it's drawn.
+  const [drawThen, setDrawThen] = useState<
+    (FixAction & { kind: "boundary" })["then"] | null
+  >(null);
+  // The room tags and boundaries before the last applied idea, so undoing
+  // its walls takes its room name away too.
+  const [lastApply, setLastApply] = useState<{
+    after: Doc;
+    tags: RoomTag[];
+    dividers: RoomDivider[];
+  } | null>(null);
+  // Asking before unfreezing the flat's own walls (step 1b).
+  const [askFixWalls, setAskFixWalls] = useState(false);
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
   const jsonInput = useRef<HTMLInputElement>(null);
@@ -157,6 +272,7 @@ export function Editor2D() {
         : null;
   // Undo can take the scale or height away again; then 2D is all there is.
   const in3d = view === "3d" && !no3d;
+  const inAnalyse = analysing && view === "2d" && !no3d;
   const shown = useMemo(
     () =>
       tuning
@@ -187,18 +303,446 @@ export function Editor2D() {
     () => (in3d ? openness(airDoc) : new Map<string, number>()),
     [in3d, airDoc],
   );
-  const airflow = useAirflow(airDoc, wind, in3d && showAir);
+  const airflow = useAirflow(airDoc, wind, (in3d && showAir) || inAnalyse);
+  const visibility = useVisibility(airDoc, inAnalyse);
+  const suggestions = useSuggestions(inAnalyse);
+  const ideas = suggestions.state;
+  // Ideas are for the plan they were worked out on; any wall change retires them.
+  const staleIdeas = ideas.status !== "idle" && ideas.req.doc !== airDoc;
+  const grid = useMemo(
+    () => (inAnalyse ? gridFor(airDoc) : null),
+    [inAnalyse, airDoc],
+  );
+  const eyeView = useMemo(() => {
+    const at = grid && eye && toFloor(airDoc, eye);
+    return grid && at ? isovist(grid, at.x, at.y) : null;
+  }, [grid, eye, airDoc]);
+  const roomMap = useMemo(
+    () => (grid ? rooms(grid, dividerCells(grid, airDoc, dividers)) : null),
+    [grid, airDoc, dividers],
+  );
+  const infos = useMemo(
+    () => (grid && roomMap ? describeRooms(grid, airDoc, roomMap, tags) : []),
+    [grid, roomMap, airDoc, tags],
+  );
+  // A day at home: how busy each spot is, and what's seen from where
+  // people sit.
+  const day = useMemo(
+    () =>
+      grid && roomMap && infos.length
+        ? dayMaps(grid, airDoc, roomMap, infos)
+        : null,
+    [grid, roomMap, airDoc, infos],
+  );
+  // How people walk through the home.
+  const circ = useMemo(
+    () => (grid && roomMap ? circulation(grid, airDoc, roomMap) : null),
+    [grid, roomMap, airDoc],
+  );
+  // Which open floor a guest can see, from the front door and walking to
+  // the shared rooms, with the inside doors open, and shut; and whether each
+  // room is out of sight (or in view) as wanted.
+  const sight = useMemo(() => {
+    if (!grid || !roomMap || !circ) return null;
+    const points = guestEyes(grid, airDoc, roomMap, infos, circ);
+    const shut = doorsShut(grid, airDoc);
+    return {
+      seen: exposureField(grid, points),
+      shut: shut === grid ? null : exposureField(shut, points),
+      checks: sightChecks(grid, airDoc, roomMap, infos, circ),
+    };
+  }, [grid, roomMap, airDoc, infos, circ]);
+  const seen = sight?.seen ?? null;
+  const air = airflow?.current ?? null;
+  const scores = useMemo(
+    () =>
+      grid && roomMap && visibility
+        ? roomScores(grid, roomMap, visibility, air, infos, seen, {
+            doc: airDoc,
+            seenShut: sight?.shut,
+          })
+        : null,
+    [grid, roomMap, visibility, air, infos, seen, sight, airDoc],
+  );
+  const checks = sight?.checks ?? null;
+  const goals = useMemo(
+    () => (scores && checks ? roomGoals(scores, infos, checks) : null),
+    [scores, infos, checks],
+  );
+  const fixes =
+    grid && roomMap && scores && goals
+      ? fixesFor(grid, airDoc, roomMap, infos, scores, goals, dividers)
+      : [];
+  // Walls moving can renumber the rooms; a stale pick is dropped.
+  const selectedRoom =
+    pickedRoom !== null && pickedRoom < infos.length ? pickedRoom : null;
+  // While choosing a room for an idea, the room under the cursor lights up.
+  const hoverField = useMemo((): CellField | null => {
+    if (!goalPicking || !grid || !roomMap || !hoverAt) return null;
+    const p = toFloor(airDoc, hoverAt);
+    const k = p ? grid.at(p.x, p.y) : -1;
+    const room = k >= 0 ? roomMap.id[k] : -1;
+    if (room < 0) return null;
+    const inside = new Uint8Array(grid.n);
+    for (let c = 0; c < grid.n; c++) inside[c] = roomMap.id[c] === room ? 1 : 0;
+    const { nx, nz, cell, minX, minZ } = grid;
+    return {
+      nx,
+      nz,
+      cell,
+      x0: minX,
+      z0: minZ,
+      inside,
+      values: new Float32Array(grid.n),
+      min: 0,
+      max: 1,
+    };
+  }, [goalPicking, grid, roomMap, hoverAt, airDoc]);
+  const shownIdeas: Idea[] =
+    ideas.status === "done" && !staleIdeas ? ideas.result.ideas : [];
+  const currentIdea = shownIdeas.length
+    ? shownIdeas[Math.min(ideaIndex, shownIdeas.length - 1)]
+    : null;
+  const currentVariant: Variant | null = currentIdea
+    ? (currentIdea.styles.find(
+        (v) => v.style === (ideaStyle ?? currentIdea.recommended),
+      ) ??
+      currentIdea.styles.find((v) => v.style === currentIdea.recommended) ??
+      null)
+    : null;
+  // When a search found nothing, the spots it tried, dashed by why they failed.
+  const rejected = useMemo(
+    () =>
+      ideas.status === "done" && !staleIdeas && !ideas.result.ideas.length
+        ? (ideas.result.rejected ?? []).flatMap((x) =>
+            x.lines.map(([a, b]) => ({ a, b, reason: x.reason })),
+          )
+        : [],
+    [ideas, staleIdeas],
+  );
+  const preview = useMemo(() => {
+    if (!currentVariant) return null;
+    const ends = (d: typeof doc, ids: string[]) =>
+      ids.flatMap((id) => {
+        const w = d.walls.find((x) => x.id === id);
+        const e = w && wallEnds(d, w);
+        return w && e ? [{ a: e[0], b: e[1], thickness: w.thickness }] : [];
+      });
+    return {
+      add: ends(currentVariant.doc, currentVariant.newWallIds),
+      remove: ends(doc, currentVariant.removedWallIds),
+      dividers: currentVariant.dividers,
+    };
+  }, [currentVariant, doc]);
+  const ideaRoom = useMemo(() => {
+    const room = currentIdea?.room;
+    if (!room) return null;
+    const field: CellField = {
+      nx: room.nx,
+      nz: room.nz,
+      cell: room.cell,
+      x0: room.x0,
+      z0: room.z0,
+      inside: room.cells,
+      values: new Float32Array(room.cells.length),
+      min: 0,
+      max: 1,
+    };
+    return {
+      field,
+      name: `${room.name} · ${room.areaM2.toFixed(1)} m²`,
+      at: room.labelAt,
+    };
+  }, [currentIdea]);
+  // The furniture proving the idea's space works, in drawing units.
+  const furniture = useMemo(
+    () =>
+      (currentIdea?.furniture ?? []).flatMap((p) => {
+        const corners = p.corners.map((c) =>
+          fromFloor(airDoc, { x: c.x, y: c.z }),
+        );
+        return corners.every(Boolean)
+          ? [{ label: p.piece.label, corners: corners as Vec[] }]
+          : [];
+      }),
+    [currentIdea, airDoc],
+  );
+  // Where people walk and step up to doors, which layout ideas keep clear:
+  // shown while looking at a room, marking one, or looking at an idea.
+  const showClear = selectedRoom !== null || splitting || !!currentIdea;
+  const clearField = useMemo((): CellField | null => {
+    if (!inAnalyse || !showClear || !grid || !circ) return null;
+    const mask = keepClear(grid, circ, null);
+    for (const cells of circ.approaches.values()) {
+      for (const k of cells) if (seeThrough(grid, k)) mask[k] = 1;
+    }
+    return {
+      nx: grid.nx,
+      nz: grid.nz,
+      cell: grid.cell,
+      x0: grid.minX,
+      z0: grid.minZ,
+      inside: mask,
+      values: new Float32Array(grid.n),
+      min: 0,
+      max: 1,
+    };
+  }, [inAnalyse, showClear, grid, circ]);
+
+  /**
+   * Work out ideas for a goal, in the room at `target` (or the whole plan),
+   * with the room boundaries given (by default, the current ones).
+   */
+  const startIdeas = (
+    goalId: GoalId,
+    target: Vec | null,
+    withDividers = dividers,
+  ) => {
+    setGoalPicking(null);
+    setHoverAt(null);
+    setIdeaIndex(0);
+    setIdeaStyle(null);
+    suggestions.run({
+      doc: airDoc,
+      wind,
+      goalId,
+      target,
+      space: goalId === "space" ? space : undefined,
+      spaces:
+        goalId === "space" && otherSpaces.length
+          ? [...otherSpaces, space]
+          : undefined,
+      hack,
+      tags,
+      dividers: withDividers,
+      thickness: settings.thickness,
+      baseAir: airflow && !airflow.settling ? airflow.current : null,
+    });
+  };
+  const chooseGoal = (goalId: GoalId | null) => {
+    setSplitting(false);
+    setDividerFrom(null);
+    if (!goalId) setGoalPicking(null);
+    else startIdeas(goalId, null);
+  };
+  const applyIdea = (_idea: Idea, variant: Variant) => {
+    // Just marking a room builds nothing.
+    setLastApply(
+      variant.style === "mark" ? null : { after: variant.doc, tags, dividers },
+    );
+    if (variant.style !== "mark") {
+      dispatch({
+        type: "apply-walls",
+        walls: variant.doc.walls,
+        nodes: variant.doc.nodes,
+        openings: variant.doc.openings,
+      });
+    }
+    const { tag, tags: many, dividers: added, replacesDividers } = variant;
+    const fresh = many ?? (tag ? [tag] : []);
+    if (fresh.length) setTags((t) => [...fresh, ...t]);
+    setDividers((ds) => {
+      // A real wall now stands where the user's boundary was.
+      let next = ds.filter((d) => !replacesDividers.includes(d.id));
+      for (const d of added)
+        next = [...next, { ...d, id: nextDividerId(next) }];
+      return next;
+    });
+    suggestions.clear();
+  };
+
+  /** Do what a "what to fix" item says. */
+  const runFix = (fix: Fix) => {
+    const action = fix.action;
+    if (!action) return;
+    if (action.kind === "ideas") startIdeas(action.goalId, action.target);
+    else if (action.kind === "boundary") {
+      setDrawThen(action.then ?? null);
+      setGoalPicking(null);
+      setSplitting(true);
+      setDividerFrom(null);
+    } else if (action.kind === "open-window") {
+      dispatch({ type: "set-opening-open", id: action.openingId, open: 1 });
+    } else {
+      switchView("3d");
+      setShowAir(true);
+    }
+  };
+
+  /** Step 1b: unfreeze the flat's own walls to correct them. */
+  const fixWalls = () => {
+    setAskFixWalls(false);
+    switchView("2d");
+    setTool("select");
+    suggestions.clear();
+    dispatch({ type: "reopen" });
+  };
+
+  const analysis = useMemo((): AnalysisLayer | undefined => {
+    if (!inAnalyse) return undefined;
+    const field =
+      overlay === "footfall"
+        ? grid && day && fieldFromSeen(grid, day.footfall)
+        : overlay === "seen"
+          ? grid && day && fieldFromSeen(grid, seenCount(day.seen))
+          : overlay === "airflow"
+            ? air && fieldFromAir(air, "speed")
+            : overlay === "coolness"
+              ? air && fieldFromAir(air, "temp")
+              : null;
+    return {
+      field: hoverField ?? field ?? null,
+      // Air speed on the same fixed scale as the 3D view, square-rooted so a
+      // gentle draught still shows next to the jet through the front door.
+      range: hoverField
+        ? [0, 1]
+        : overlay === "coolness"
+          ? [AIRCON_C, OUTDOOR_C]
+          : overlay === "airflow"
+            ? [0, 1.5]
+            : undefined,
+      scale: !hoverField && overlay === "airflow" ? "sqrt" : "linear",
+      arrows: !hoverField && overlay === "airflow" && arrows ? air : null,
+      eye,
+      isovist: eyeView,
+      onEye: setEye,
+      rooms: infos.flatMap((info) => {
+        const at = fromFloor(airDoc, { x: info.anchor.x, y: info.anchor.z });
+        const mine = goals?.filter((g) => g.room === info.room) ?? [];
+        return at
+          ? [
+              {
+                name: info.name,
+                at,
+                status: !mine.length
+                  ? null
+                  : mine.some((g) => g.met === false)
+                    ? ("fix" as const)
+                    : ("ok" as const),
+                selected: selectedRoom === info.room,
+              },
+            ]
+          : [];
+      }),
+      onRoom: setPickedRoom,
+      dividers,
+      divider: splitting ? { from: dividerFrom } : null,
+      onDividerPoint: () => {},
+      pickRoom: null,
+      clear: clearField,
+      rejected,
+      ideaRoom,
+      furniture,
+      onHover: goalPicking ? setHoverAt : null,
+      preview,
+    };
+  }, [
+    inAnalyse,
+    overlay,
+    day,
+    arrows,
+    grid,
+    air,
+    eye,
+    eyeView,
+    infos,
+    airDoc,
+    goals,
+    selectedRoom,
+    dividers,
+    splitting,
+    dividerFrom,
+    hoverField,
+    goalPicking,
+    preview,
+    rejected,
+    clearField,
+    ideaRoom,
+    furniture,
+  ]);
+  // Picking a room, or finishing a boundary a fix asked for, starts a search
+  // with the latest plan and settings, so they're attached each render
+  // rather than kept in the memo.
+  const canvasAnalysis: AnalysisLayer | undefined = analysis && {
+    ...analysis,
+    pickRoom: goalPicking ? (at) => startIdeas(goalPicking, at) : null,
+    onDividerPoint: (at: Vec) => {
+      if (!dividerFrom) {
+        setDividerFrom(at);
+        return;
+      }
+      const end = dividerEnd(dividerFrom, at);
+      if (end.x !== dividerFrom.x || end.y !== dividerFrom.y) {
+        const next = [
+          ...dividers,
+          { id: nextDividerId(dividers), a: dividerFrom, b: end },
+        ];
+        setDividers(next);
+        // A fix asked for this boundary: now look for its ideas.
+        if (drawThen) startIdeas(drawThen.goalId, drawThen.target, next);
+      }
+      setDrawThen(null);
+      setDividerFrom(null);
+      setSplitting(false);
+    },
+  };
+
+  /** Change a room's name, what it's for, how visible it should be, or what it needs. */
+  const changeRoom = (room: number, change: RoomChange) => {
+    const info = infos[room];
+    const at =
+      info && fromFloor(airDoc, { x: info.anchor.x, y: info.anchor.z });
+    if (!grid || !roomMap || !at) return;
+    setTags((t) => retag(grid, airDoc, roomMap, t, room, at, change, info));
+  };
+  /** Forget what the user said about a room. */
+  const resetRoom = (room: number) => {
+    if (!grid || !roomMap) return;
+    setTags((t) => untag(grid, airDoc, roomMap, t, room));
+  };
+  /**
+   * Undo, also taking back the room name and boundaries of an idea when it's
+   * the idea's walls being undone.
+   */
+  const undo = () => {
+    if (lastApply && lastApply.after.walls === doc.walls) {
+      setTags(lastApply.tags);
+      setDividers(lastApply.dividers);
+      setLastApply(null);
+    }
+    dispatch({ type: "undo" });
+  };
   // Temperature only exists with an aircon.
   const shownHeat = airflow?.current.temp ? heat : "speed";
-  // Where the plan is, as the parts of the Editor step in the nav bar.
-  const planAt = phase === "empty" ? 0 : phase === "review" ? 1 : no3d ? 2 : 3;
+  // Correcting the flat's walls after the plan was confirmed.
+  const fixing = phase === "review" && !!state.reopened;
+  // The parts of the Editor step in the nav bar, always the same three.
+  // Scale & height counts as done when the plan came with them. Fixing the
+  // flat's walls is going back to checking it.
+  const labels = ["Plan", "Check the plan", "Scale & height"];
+  const reached = phase === "empty" ? 0 : phase === "review" ? 1 : no3d ? 2 : 3;
   const editorParts = {
-    labels: ["Plan", "Check", "Scale & height"],
-    at: choosing ? 0 : planAt,
-    // Plan reopens the start options; from there, the plan's own part goes back to it.
-    canSelect: (i: number) =>
-      choosing ? i === Math.min(planAt, 2) : i === 0 && phase !== "empty",
-    onSelect: (i: number) => setChoosing(i === 0),
+    labels,
+    at: choosing ? 0 : reached,
+    // Every part already done can be gone back to: Plan shows the start
+    // options again, Check unfreezes the flat's walls to correct them, and
+    // Scale & height brings up its card.
+    canSelect: (i: number) => (choosing ? i > 0 && i <= reached : i < reached),
+    onSelect: (i: number) => {
+      if (i === 0) {
+        setChoosing(true);
+        return;
+      }
+      setChoosing(false);
+      if (choosing) return;
+      if (i === 1 && phase === "edit") setAskFixWalls(true);
+      if (i === 2) {
+        selectTool("calibrate");
+        document
+          .getElementById("scale-card")
+          ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    },
   };
 
   const updateRuler = (next: Ruler | null) => {
@@ -247,6 +791,11 @@ export function Editor2D() {
 
   const open = (file: EditorFile) => {
     setChoosing(false);
+    setTags([]);
+    setDividers([]);
+    setSplitting(false);
+    setDividerFrom(null);
+    setPickedRoom(null);
     dispatch(
       file.kind === "draft"
         ? { type: "load-draft", draft: file.draft }
@@ -270,16 +819,23 @@ export function Editor2D() {
   useEffect(() => {
     const arrival = takeArrival();
     const saved = loadPlan();
+    const step = arrival.view === "analyse" ? "Analyse" : "3D";
     if (!saved) {
-      if (arrival.view === "3d") {
-        setNotice("Draw and confirm your plan first, then come back for 3D.");
+      if (arrival.view === "3d" || arrival.view === "analyse") {
+        setNotice(
+          `Draw and confirm your plan first, then come back for ${step}.`,
+        );
       }
       return;
     }
     dispatch({ type: "load-layout", layout: saved });
-    if (arrival.view !== "3d") return;
+    if (arrival.view !== "3d" && arrival.view !== "analyse") return;
     if (!saved.scale || saved.ceilingHeightM === null) {
-      setNotice("Set the scale and ceiling height first, then open 3D.");
+      setNotice(`Set the scale and ceiling height first, then open ${step}.`);
+      return;
+    }
+    if (arrival.view === "analyse") {
+      setAnalysing(true);
       return;
     }
     if (arrival.look) dispatch({ type: "apply-look", lookId: arrival.look });
@@ -291,6 +847,7 @@ export function Editor2D() {
   useEffect(() => {
     if (phase === "edit") savePlan(doc);
   }, [doc, phase]);
+  useEffect(() => saveRooms({ tags, dividers }), [tags, dividers]);
 
   // Open the quiz in the nav bar once the plan is ready for it. Skipped until
   // the saved plan has had its chance to load, so it doesn't flicker shut.
@@ -302,11 +859,18 @@ export function Editor2D() {
 
   const switchView = (next: View) => {
     setView(next);
+    setAnalysing(false);
     setPicked(null);
     setPlacing(null);
     setSelection(null);
     setRuler(null);
     setDrawFrom(null);
+  };
+
+  const startAnalyse = () => {
+    switchView("2d");
+    setTool("select");
+    setAnalysing(true);
   };
 
   const loadSample = (id: string) => {
@@ -316,6 +880,11 @@ export function Editor2D() {
 
   const newBlank = () => {
     setChoosing(false);
+    setTags([]);
+    setDividers([]);
+    setSplitting(false);
+    setDividerFrom(null);
+    setPickedRoom(null);
     dispatch({ type: "new-blank" });
     setView("2d");
     setPicked(null);
@@ -439,7 +1008,8 @@ export function Editor2D() {
       const key = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && key === "z") {
         e.preventDefault();
-        dispatch({ type: e.shiftKey ? "redo" : "undo" });
+        if (e.shiftKey) dispatch({ type: "redo" });
+        else undo();
       } else if ((e.ctrlKey || e.metaKey) && key === "y") {
         e.preventDefault();
         dispatch({ type: "redo" });
@@ -451,6 +1021,10 @@ export function Editor2D() {
           setPlacing(null);
         }
       } else if (key === "escape") {
+        setGoalPicking(null);
+        setHoverAt(null);
+        setSplitting(false);
+        setDividerFrom(null);
         setNotice(null);
         dispatch({ type: "dismiss-error" });
         if (drawFrom) setDrawFrom(null);
@@ -467,7 +1041,7 @@ export function Editor2D() {
         setFlipped((f) => !f);
       } else if (key === "f") {
         canvas.current?.fit();
-      } else if (TOOL_KEYS[key]) {
+      } else if (TOOL_KEYS[key] && !inAnalyse) {
         selectTool(TOOL_KEYS[key]);
       }
     };
@@ -477,24 +1051,49 @@ export function Editor2D() {
 
   return (
     <TooltipProvider>
+      <AlertDialog open={askFixWalls} onOpenChange={setAskFixWalls}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Change the flat&rsquo;s own walls?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Only do this if the plan was read wrong. Your panel walls stay as
+              they are. Click Done when you&rsquo;ve finished.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={fixWalls}>Fix walls</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <div className="flex h-dvh flex-col bg-background">
         {in3d ? (
           <JourneyNav
             current="3d"
-            actions={{ editor: () => switchView("2d") }}
+            actions={{ editor: () => switchView("2d"), analyse: startAnalyse }}
+          />
+        ) : inAnalyse ? (
+          <JourneyNav
+            current="analyse"
+            actions={{
+              editor: () => setAnalysing(false),
+              "3d": () => switchView("3d"),
+            }}
           />
         ) : (
           <JourneyNav
             current="editor"
             parts={editorParts}
-            actions={{ "3d": () => switchView("3d") }}
+            actions={{ analyse: startAnalyse, "3d": () => switchView("3d") }}
           />
         )}
         <Toolbar
           phase={phase}
           canUndo={state.past.length > 0}
           canRedo={state.future.length > 0}
-          onUndo={() => dispatch({ type: "undo" })}
+          onUndo={undo}
           onRedo={() => dispatch({ type: "redo" })}
           onFit={() => canvas.current?.fit()}
           onZoomIn={() => canvas.current?.zoomIn()}
@@ -582,6 +1181,7 @@ export function Editor2D() {
                 onDrawFrom={setDrawFrom}
                 partition={placement}
                 onNotice={setNotice}
+                analysis={canvasAnalysis}
               />
             )}
 
@@ -653,7 +1253,7 @@ export function Editor2D() {
               </div>
             )}
 
-            {phase !== "empty" && !in3d && (
+            {phase !== "empty" && !in3d && !inAnalyse && (
               <ToolPalette
                 tool={tool}
                 scaleKnown={!!doc.scale}
@@ -661,7 +1261,26 @@ export function Editor2D() {
               />
             )}
 
-            {phase !== "empty" && !in3d && (
+            {inAnalyse && currentIdea && currentVariant && (
+              // The idea floats over the plan it's drawn on, beside the
+              // Check panel, and goes when it's applied or closed.
+              <div className="absolute top-3 right-3 z-20 w-[26rem] max-w-[calc(100%-1.5rem)]">
+                <IdeaCard
+                  ideas={shownIdeas}
+                  index={Math.min(ideaIndex, shownIdeas.length - 1)}
+                  onIndex={(i) => {
+                    setIdeaIndex(i);
+                    setIdeaStyle(null);
+                  }}
+                  style={currentVariant.style}
+                  onStyle={setIdeaStyle}
+                  onApply={applyIdea}
+                  onClose={() => suggestions.clear()}
+                />
+              </div>
+            )}
+
+            {phase !== "empty" && !in3d && !(inAnalyse && currentIdea) && (
               <div className="absolute top-3 right-3 w-72 max-w-[calc(100%-5.5rem)] empty:hidden">
                 <SelectionCard
                   doc={doc}
@@ -700,7 +1319,49 @@ export function Editor2D() {
               </div>
             )}
 
-            {phase !== "empty" && (
+            {inAnalyse && (
+              // What the colours mean and which to show, in the corner next
+              // to the Check panel, so everything is on one side.
+              <div className="absolute right-3 bottom-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2">
+                <ColourKey
+                  overlay={overlay}
+                  isovist={eyeView}
+                  homeM2={roomMap?.areaM2.reduce((a, b) => a + b, 0) ?? 0}
+                  hint={
+                    goalPicking
+                      ? `Click where${goalPicking === "space" ? ` the ${spaceName(space).toLowerCase()}` : GOALS[goalPicking].newRoomLabel ? ` the ${GOALS[goalPicking].newRoomLabel.toLowerCase()}` : ""} should go. Esc cancels.`
+                      : splitting
+                        ? "Click where the room starts, then where it ends. Esc cancels."
+                        : rejected.length
+                          ? "Dashed lines are spots we tried that don’t work: amber blocks the way through, purple is at a window, orange is at a door, grey is too small or an odd shape. Hover one to see why."
+                          : HINT_ANALYSE
+                  }
+                />
+                <ViewSwitcher
+                  overlay={overlay}
+                  onOverlay={setOverlay}
+                  hasCool={!!air?.temp}
+                  wind={wind}
+                  onWind={setWind}
+                  arrows={arrows}
+                  onArrows={setArrows}
+                />
+              </div>
+            )}
+
+            {fixing && (
+              <div className="absolute inset-x-3 top-3 z-10 mx-auto flex max-w-xl items-center gap-3 rounded-xl bg-amber-50 px-3 py-2 text-sm shadow-sm ring-1 ring-amber-300">
+                <span className="flex-1">
+                  You&rsquo;re correcting the flat&rsquo;s own walls. Click Done
+                  when they match your home.
+                </span>
+                <Button size="sm" onClick={() => dispatch({ type: "confirm" })}>
+                  Done
+                </Button>
+              </div>
+            )}
+
+            {phase !== "empty" && !inAnalyse && (
               <p
                 className={`pointer-events-none absolute bottom-3 left-3 rounded-md bg-background/85 px-2.5 py-1.5 text-xs text-muted-foreground ring-1 ring-foreground/10 ${bottomCard ? "max-w-[calc(100%-20rem)]" : "max-w-[70%]"}`}
               >
@@ -740,6 +1401,61 @@ export function Editor2D() {
                 <MaterialCard doc={doc} picked={picked} dispatch={dispatch} />
                 <PanelCard doc={doc} />
               </>
+            ) : inAnalyse ? (
+              <CheckPanel
+                ideasShown={shownIdeas.length}
+                fixes={fixes}
+                onFix={runFix}
+                infos={infos}
+                scores={scores}
+                goals={goals}
+                selected={selectedRoom}
+                onSelect={setPickedRoom}
+                onChange={changeRoom}
+                onReset={resetRoom}
+                picking={goalPicking}
+                onPickSpace={(on) => {
+                  setSplitting(false);
+                  setGoalPicking(on ? "space" : null);
+                }}
+                space={space}
+                onSpace={(change) => setSpace((s) => ({ ...s, ...change }))}
+                others={otherSpaces}
+                onAddSpace={() => setOtherSpaces((list) => [...list, space])}
+                onRemoveSpace={(i) =>
+                  setOtherSpaces((list) => list.filter((_, n) => n !== i))
+                }
+                hack={hack}
+                onHack={setHack}
+                onGoal={chooseGoal}
+                state={ideas}
+                stale={staleIdeas}
+                dividers={dividers.length}
+                drawing={splitting}
+                drawHint={
+                  drawThen
+                    ? `Draw a line across the opening between ${drawThen.room} and the living room: click where it starts, then where it ends. Then we’ll suggest a door or screen there.`
+                    : null
+                }
+                onSplit={() => {
+                  setSplitting((on) => !on);
+                  setDrawThen(null);
+                  setDividerFrom(null);
+                  setGoalPicking(null);
+                }}
+                onRemoveDivider={(i) =>
+                  setDividers((ds) => ds.filter((_, n) => n !== i))
+                }
+                onFixWalls={() => setAskFixWalls(true)}
+                onShowSight={(at) => {
+                  const p = fromFloor(airDoc, { x: at.x, y: at.z });
+                  if (p) {
+                    setEye(p);
+                    setOverlay("seen");
+                  }
+                }}
+                panels={<PanelCard doc={doc} />}
+              />
             ) : (
               <SidePanel
                 state={state}
