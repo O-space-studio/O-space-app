@@ -322,7 +322,8 @@ export function Visualiser({
                 setPlacingSocket(null);
               }}
               onFloor={(r) => {
-                if (r < 0) return;
+                // With the feng shui lens on, floor clicks pick its areas instead.
+                if (r < 0 || showFengShui) return;
                 setRoom(r);
                 setFloorRoom(r);
                 setTab("Floors");
