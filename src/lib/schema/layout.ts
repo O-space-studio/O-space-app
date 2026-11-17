@@ -135,6 +135,84 @@ export const Opening = z.object({
   offset: z.number().min(0), // drawing units along the wall, from its `from` node
   width: z.number().positive(), // drawing units
   origin: WallOrigin,
+  finish: z.string().min(1).optional(), // catalogue material id; doors only, painted white when absent
+  // How far open, 0 (shut) to 1. When absent: shut in a room with an aircon, else open.
+  open: z.number().min(0).max(1).optional(),
+});
+
+/**
+ * Something that moves or cools the air, at a point in drawing units. An
+ * aircon hangs on a wall and blows the way it faces, out of the wall; a floor
+ * fan blows the way it faces; a ceiling fan ignores `facing`.
+ */
+export const Appliance = z.object({
+  id: z.string().min(1),
+  type: z.enum(["aircon", "ceiling-fan", "floor-fan"]),
+  x: z.number(),
+  y: z.number(),
+  facing: Facing,
+  on: z.boolean().optional(), // on when absent
+  turnDeg: z.number().min(0).max(360).optional(), // floor fan: blows this way, 0 = north, clockwise; overrides `facing`
+  speed: z.number().min(0).max(1).optional(), // floor fan: 1 when absent
+});
+
+/**
+ * A socket the buyer places on a wall face in the 3D view. It sits on the face
+ * at (`x`, `y`) in drawing units, `heightM` above the floor, facing into the room.
+ */
+export const Socket = z.object({
+  id: z.string().min(1),
+  type: z.enum(["3-pin", "usb"]), // 3-pin 13A, or USB A+C 21W
+  x: z.number(),
+  y: z.number(),
+  facing: Facing,
+  heightM: z.number().min(0),
+});
+
+const Hex = z
+  .string()
+  .regex(/^#[0-9a-f]{6}$/i, "Expected a colour like #a1b2c3");
+
+/** The floor inside the plan: a colour and the joints drawn on it. */
+export const Floor = z.object({
+  color: Hex,
+  pattern: z.enum(["plank", "tile", "plain"]),
+});
+
+/** The kinds of furniture the 3D view can place. Sizes are fixed per kind. */
+export const FurnitureType = z.enum([
+  "sofa",
+  "rug",
+  "coffee-table",
+  "plant",
+  "double-bed",
+  "kids-bed",
+  "wardrobe",
+  "desk",
+]);
+
+/**
+ * A piece of furniture, for the 3D view. `x`, `y` is the middle of its
+ * footprint in drawing units. `turnDeg` turns it clockwise seen from above.
+ */
+export const Furniture = z.object({
+  id: z.string().min(1),
+  type: FurnitureType,
+  x: z.number(),
+  y: z.number(),
+  turnDeg: z.number().min(0).lt(360).default(0),
+  color: Hex,
+});
+
+/**
+ * The floor of one room, when it differs from the plan's `floor`. Rooms aren't
+ * stored, so a room is named by one point inside it (drawing units).
+ */
+export const RoomFloor = z.object({
+  id: z.string().min(1),
+  x: z.number(),
+  y: z.number(),
+  floor: Floor,
 });
 
 export const ScaleSource = z.enum([
@@ -182,6 +260,12 @@ export const Layout = z
     openings: z.array(Opening),
     surfaces: z.array(Surface).default([]),
     underlay: Underlay.optional(),
+    floor: Floor.optional(), // used by 3D; a default floor when absent
+    wallPaint: Hex.optional(), // used by 3D; white when absent
+    appliances: z.array(Appliance).default([]), // used by 3D airflow
+    sockets: z.array(Socket).default([]), // placed in 3D, priced in the buy step
+    furniture: z.array(Furniture).default([]), // placed in 3D
+    roomFloors: z.array(RoomFloor).default([]), // used by 3D; beat `floor` in their room
   })
   .superRefine((layout, ctx) => {
     const issue = (message: string, path: (string | number)[]) =>
@@ -250,4 +334,10 @@ export type ScaleReference = z.infer<typeof ScaleReference>;
 export type Opening = z.infer<typeof Opening>;
 export type Scale = z.infer<typeof Scale>;
 export type Underlay = z.infer<typeof Underlay>;
+export type Floor = z.infer<typeof Floor>;
+export type Appliance = z.infer<typeof Appliance>;
+export type Socket = z.infer<typeof Socket>;
+export type FurnitureType = z.infer<typeof FurnitureType>;
+export type Furniture = z.infer<typeof Furniture>;
+export type RoomFloor = z.infer<typeof RoomFloor>;
 export type Layout = z.infer<typeof Layout>;

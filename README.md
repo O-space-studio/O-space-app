@@ -189,6 +189,83 @@ Everyone writes server code here, so these apply to every PR:
 4. **No secrets in `NEXT_PUBLIC_` variables.** Anything with that prefix is shipped to the browser.
 5. **`lib/schema` is the contract between features.** Changing it needs a tech lead's review (enforced by CODEOWNERS), since it affects everyone.
 
+### Airflow and temperature model
+
+The 3D view's **Airflow** button simulates air moving through the plan, live. The model is an estimate for comparing layouts, not an engineering calculation.
+
+**Method: "stable fluids"** (Jos Stam, 1999), the standard light real-time fluid solver used in games and visual effects. It runs on a 2D slice through the plan at 1.2 m (below door and window heads), with 0.1 m cells. Each 0.05 s step:
+
+1. **Forces.** Air outside is pulled toward a fixed **2 m/s wind** from the chosen direction. Fans and aircons pull the air in front of them toward what they blow. Indoor air loses a little speed each second, standing in for the floor, ceiling and furniture the slice doesn't see.
+2. **Advection.** The air carries itself along: each cell looks back along the flow and takes the velocity it finds there, by bilinear sampling ("semi-Lagrangian"). This is unconditionally stable, so it can't blow up.
+3. **Projection.** A pressure field is solved so that as much air leaves every cell as enters it, then the air is pushed down that pressure. The solver is red-black over-relaxed Gauss–Seidel, 30 sweeps, starting from the last step's answer. This is what makes air go round walls and through doorways instead of through walls.
+
+**Boundaries.**
+
+- Walls are solid.
+- Doors and windows let air through in proportion to how far open they are (0–100 %), set per opening. In a room with an aircon that's on, they start shut.
+- The edge of the grid, 1 m outside the walls, is open, so the wind can enter and leave.
+
+**Appliances.**
+
+- A floor fan blows a 0.5 m wide stream at up to 3 m/s, at its set speed and direction.
+- An aircon blows 2 m/s out of its wall.
+- A ceiling fan's downdraft lands on the slice from above, so it's modelled as air arriving under its hub (spreading at 1 m/s) and rising again evenly across the rest of the indoors.
+
+**Temperature** (only while an aircon is on).
+
+- It is carried by the same flow and mixed by turbulence.
+- Each aircon holds the air at its outlet at **25 °C**, and the outdoors stays at **32 °C**.
+- Every indoor cell slowly warms toward 32 °C, standing in for heat through walls and roof, and from people.
+- Temperature changes slowly compared with the air, so it is stepped 4× faster to settle in seconds.
+
+**The numbers in the Airflow card**, averaged over the last 2 s so eddies don't make them flicker:
+
+- **Fresh air (air changes per hour).** How many times an hour outdoor air replaces the indoor air. It is the inflow across every indoor/outdoor boundary × a 1.2 m opening height × a 0.6 discharge coefficient, divided by the indoor volume. The original plan's value is simulated the same way for comparison.
+- **Average breeze.** Mean indoor air speed, in m/s.
+- **Still air.** Share of the indoor floor under 0.1 m/s.
+- **Mean temperature, and the share at or below 26 °C.** Shown with an aircon.
+
+**Limits.**
+
+- It's 2D: no flow over or under things, and no warm air rising (stack effect).
+- The wind is fixed at 2 m/s, and the opening height and discharge coefficient are typical values, not measured ones.
+- Treat the numbers as good for comparing one layout with another, not as absolutes.
+
+**Where the code lives** (all in `src/features/2d-editor/`):
+
+| File                                   | What it does                                                                                                                                                                  |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `airflow.ts`                           | The grid. It works out walls, indoors and outdoors, where each door and window is, how far open each one is (and the aircon default), and where each appliance acts.          |
+| `fluid.ts`                             | `AirSim`, the solver above.                                                                                                                                                   |
+| `airflow.worker.ts`                    | Runs `AirSim` in a Web Worker. It steps the current plan and the original one, posts about 15 frames a second while the air settles, and then sleeps until something changes. |
+| `components/useAirflow.ts`             | Feeds the worker from the editor.                                                                                                                                             |
+| `components/View3D.tsx` (`addAirflow`) | Draws the speed or temperature heatmap and the drifting streaks.                                                                                                              |
+| `airflow.test.ts`                      | Behaviour checks: cross-ventilation, partly open windows, doorways, fans, aircon cooling.                                                                                     |
+
+### Isovists and the layout score
+
+An **isovist** is everything that can be seen from one spot on the floor. It is computed on the same 1.2 m slice grid as the airflow, so the two line up cell for cell.
+
+- **Sight** passes through open indoor floor and stops at walls and at the outdoors. A window shows its own gap but not the street. Doorways are always see-through.
+- **From one spot**, 720 rays are walked cell by cell (Amanatides & Woo), so none can slip through a thin wall. The tips of the rays make the visible outline, which gives its area, perimeter, furthest and mean view, and compactness (4πA/P², which is 1 for a circle).
+- **Across the plan**, every second cell each way casts 64 rays, and its neighbours share the value. The visible area is ½ Σ d² Δθ.
+- **Rooms** are pieces of open indoor floor split at doors and windows. Pieces under 0.5 m² count as slivers, not rooms.
+- **Each room's numbers:**
+  - mean visible area
+  - **openness**: visible area ÷ the room's area
+  - **reach**: visible area ÷ the whole plan's floor area
+  - mean breeze, still-air share and mean temperature, once airflow is known
+- **`layoutScore`** gives one number from 0 to 1 for comparing layouts. Each room's reach, breeze, moving air and cool floor are scored 0–1, weighted by `SCORE_WEIGHTS`, and averaged by floor area. Parts with no data are left out.
+  - Reach is used instead of openness, so splitting a room never looks like opening it up.
+  - Privacy isn't scored yet, so for now fewer walls always score higher on sight.
+  - The layout suggestions will maximise this score.
+
+| File              | What it does                                                                                       |
+| ----------------- | -------------------------------------------------------------------------------------------------- |
+| `isovist.ts`      | `isovist` (one spot) and `visibilityField` (every cell).                                           |
+| `analysis.ts`     | `CellField` adapters, `rooms`, `roomScores` and `layoutScore`: the shared layer for both analyses. |
+| `isovist.test.ts` | Checks: an empty room is seen whole, a partition hides half, a door shows more, score ordering.    |
+
 ## Getting started
 
 **Prerequisites:** Git, Node 22+, and access to this repo (ask a tech lead).

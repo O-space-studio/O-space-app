@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { computeFaces, computeSurfaces } from "./faces";
 import { paintSurface, type Op } from "./ops";
 import { CATALOGUE } from "./schema";
-import { docToLayout } from "./state";
+import { docFromLayout, docToLayout, initialState, reducer } from "./state";
 import { emptyDoc, type Doc, type EditorOpening, type Origin } from "./types";
 import { buildScene, canFinish, surfaceAtHit } from "./walls3d";
 
@@ -115,6 +115,42 @@ const xs = (i: number) => scene.prisms[i].outline.map((p) => +p.x.toFixed(3));
 assert.deepEqual([Math.min(...xs(0)), Math.max(...xs(0))], [-1.5, -0.5]);
 assert.deepEqual([Math.min(...xs(2)), Math.max(...xs(2))], [-0.5, 0.4]);
 assert.equal(buildScene({ ...withDoor, ceilingHeightM: null }), null);
+
+// The door itself: centred in its gap, as tall as the head, finish passed through.
+const [door] = scene.doors;
+assert.equal(scene.doors.length, 1);
+assert.deepEqual(
+  [...door.base, door.width, door.height, door.thickness].map(
+    (v) => +v.toFixed(3) || 0,
+  ),
+  [-0.05, 0, 0, 0.9, 2.1, 0.1],
+);
+assert.equal(door.finish, undefined);
+assert.deepEqual(scene.size, [3, 0]);
+assert.equal(buildScene(withGlass)!.doors.length, 0);
+
+// Door finish: set, saved with the layout, and undone in one step.
+const editing = { ...initialState, phase: "edit" as const, doc: withDoor };
+const oak = reducer(editing, {
+  type: "set-door-finish",
+  id: "o0",
+  material: hue,
+});
+assert.equal(buildScene(oak.doc)!.doors[0].finish, hue);
+assert.equal(docToLayout(oak.doc).openings[0].finish, hue);
+assert.equal(reducer(oak, { type: "undo" }).doc.openings[0].finish, undefined);
+const dressed = reducer(
+  reducer(oak, {
+    type: "set-floor",
+    floor: { color: "#dcc9a6", pattern: "plank" },
+  }),
+  { type: "set-wall-paint", color: "#f3f1ec" },
+).doc;
+const reloaded = docFromLayout(docToLayout(dressed));
+assert.deepEqual(
+  [reloaded.floor, reloaded.wallPaint],
+  [{ color: "#dcc9a6", pattern: "plank" }, "#f3f1ec"],
+);
 
 // Windows light the scene: the user's glass is full height, plan windows
 // run from the sill to the door head. The 3 m wall is centred, door at 1.0..1.9.
