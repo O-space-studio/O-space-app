@@ -15,9 +15,13 @@ const SCRIPT = path.join(
 
 // POST /api/plans/vectorize, multipart with one `file`. Runs vectorize.py on it, so it needs a local
 // Python with OpenCV (see the script's docstring); PLAN_VECTORIZER_PYTHON picks the interpreter.
-// Dev-only: the 2D editor's upload until the reader runs somewhere other than a local Python.
+// In production it only runs where that variable is set, which the Dockerfile does: the image
+// carries its own Python. Anywhere else a production build has no Python to call.
 export async function POST(request: Request) {
-  if (process.env.NODE_ENV === "production") {
+  if (
+    process.env.NODE_ENV === "production" &&
+    !process.env.PLAN_VECTORIZER_PYTHON
+  ) {
     return new Response(null, { status: 404 });
   }
   const parsed = UploadInput.safeParse({
