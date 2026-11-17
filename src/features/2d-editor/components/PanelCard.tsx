@@ -3,16 +3,10 @@
 import { TriangleAlert } from "lucide-react";
 import { useMemo } from "react";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/lib/ui/card";
-import { OPENING_PANEL_MM } from "../geometry";
+import { OPENING_PANEL_MM, PANEL_STEP_MM } from "../geometry";
 import { PANEL_WIDTHS_MM, countPanels } from "../panels";
 import type { Doc } from "../types";
+import { Section } from "./Section";
 
 /** What it takes to build the walls the user drew: panels, openings and joints. */
 export function PanelCard({ doc }: { doc: Doc }) {
@@ -33,14 +27,11 @@ export function PanelCard({ doc }: { doc: Doc }) {
     : [];
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Panels for new walls</CardTitle>
-        <CardDescription>
-          Counted from the walls you drew, largest panels first.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2">
+    <Section
+      title="Panels for your partitions"
+      description="Counted from the walls you drew, largest panels first."
+    >
+      <div className="flex flex-col gap-2 text-sm">
         {!count ? (
           <p className="text-muted-foreground">
             Set the scale first to count panels.
@@ -62,7 +53,7 @@ export function PanelCard({ doc }: { doc: Doc }) {
                 <TriangleAlert />
                 <AlertDescription>
                   {count.gapMm} mm isn&apos;t covered by panels, where walls end
-                  off the 50 mm grid.
+                  off the {PANEL_STEP_MM} mm grid.
                 </AlertDescription>
               </Alert>
             )}
@@ -77,7 +68,7 @@ export function PanelCard({ doc }: { doc: Doc }) {
             )}
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </Section>
   );
 }

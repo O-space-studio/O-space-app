@@ -2,12 +2,12 @@
 
 import { ArrowLeftRight, PenLine, X } from "lucide-react";
 import { Button } from "@/lib/ui/button";
-import { Card, CardContent } from "@/lib/ui/card";
 import { Kbd } from "@/lib/ui/kbd";
 import { computeFaces, describeLine, lineThrough } from "../faces";
-import { dist, formatMetres, toMetres } from "../geometry";
+import { dist, formatMm, toMetres } from "../geometry";
 import type { Placement } from "../partition";
 import type { Doc, Ruler } from "../types";
+import { Section } from "./Section";
 
 /**
  * The result of a measurement. When it ran along a wall face, a new wall can
@@ -35,12 +35,12 @@ export function MeasureCard({
   const onFace = !!line && line.along !== "centre";
 
   return (
-    <Card className="w-72 gap-2 py-3 shadow-sm">
-      <CardContent className="flex flex-col gap-2">
+    <Section title="Measurement">
+      <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <span className="text-sm text-muted-foreground">Distance</span>
-          <span className="flex items-center gap-1 font-medium">
-            {formatMetres(toMetres(doc.scale, dist(a, b)))}
+          <span className="flex items-center gap-1 font-medium tabular-nums">
+            {formatMm(toMetres(doc.scale, dist(a, b)))}
             <Button
               variant="ghost"
               size="icon-xs"
@@ -84,7 +84,7 @@ export function MeasureCard({
             </p>
           )
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </Section>
   );
 }

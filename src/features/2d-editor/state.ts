@@ -31,6 +31,7 @@ import {
   removeStubs,
   slideWall,
   setOpeningWidth,
+  setWallLength,
   type Op,
 } from "./ops";
 import {
@@ -99,6 +100,7 @@ export type Action =
   | { type: "set-opening-width"; id: string; width: number }
   | { type: "move-node"; id: string; x: number; y: number }
   | { type: "slide-wall"; id: string; shift: number }
+  | { type: "set-wall-length"; id: string; length: number }
   | { type: "delete"; kind: "wall" | "opening" | "node"; id: string }
   | { type: "set-scale"; scale: Scale | null }
   | { type: "set-height"; metres: number | null }
@@ -276,6 +278,13 @@ function replace(state: EditorState, op: Op): EditorState {
 }
 
 function confirm(state: EditorState): EditorState {
+  // Sizes are only right once the scale is known, so it comes first.
+  if (!state.doc.scale) {
+    return {
+      ...state,
+      error: "Set the scale before confirming the floor plan.",
+    };
+  }
   const crooked = crookedWalls(state.doc).length;
   if (crooked > 0) return { ...state, error: crookedWarning(crooked) };
   if (state.reopened) {
@@ -401,6 +410,8 @@ export function reducer(state: EditorState, action: Action): EditorState {
       );
     case "slide-wall":
       return replace(state, slideWall(doc, phase, action.id, action.shift));
+    case "set-wall-length":
+      return commit(state, setWallLength(doc, phase, action.id, action.length));
     case "delete":
       return commit(
         state,
