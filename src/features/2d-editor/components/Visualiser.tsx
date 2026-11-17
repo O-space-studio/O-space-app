@@ -2,11 +2,12 @@
 
 import { Redo2, Undo2, Wind as WindIcon } from "lucide-react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type Dispatch } from "react";
 import type { Appliance, Socket } from "@/lib/schema";
 import { LOOKS } from "@/lib/looks";
 import { updateJourney, useJourney } from "@/lib/journey";
-import { Button } from "@/lib/ui/button";
+import { Button, buttonVariants } from "@/lib/ui/button";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { cn } from "@/lib/utils";
 import { openness, type Wind } from "../airflow";
@@ -460,6 +461,15 @@ export function Visualiser({
             )}
           </div>
           {tab === "Walls" && <PanelCard doc={doc} />}
+          <Link
+            href="/buy"
+            className={cn(
+              buttonVariants({ size: "lg" }),
+              "mt-auto h-11 w-full rounded-lg",
+            )}
+          >
+            See price breakdown
+          </Link>
         </aside>
       </div>
     </div>

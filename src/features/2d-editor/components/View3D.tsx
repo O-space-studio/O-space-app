@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
+import { packTracks, TRACK_M, type Track } from "@/lib/power-track";
 import type { Appliance, Floor, Furniture, Socket } from "@/lib/schema";
 import { AIRCON_C, OUTDOOR_C, blowDir, type AirField } from "../airflow";
 import { facingVector, matchSurface } from "../faces";
@@ -55,6 +56,11 @@ const WALL = {
   }),
   plastic: new THREE.MeshStandardMaterial({ color: "#fbfbf9", roughness: 0.4 }),
   dark: new THREE.MeshStandardMaterial({ color: "#3a3a3a", roughness: 0.5 }),
+  track: new THREE.MeshStandardMaterial({
+    color: "#5c6166",
+    roughness: 0.45,
+    metalness: 0.3,
+  }),
   // The outline round a socket on the Plugs tab: bright yellow, not dulled by tone mapping.
   outline: new THREE.MeshBasicMaterial({ color: "#ffe600", toneMapped: false }),
   highlight: new THREE.MeshBasicMaterial({
@@ -527,6 +533,16 @@ function roomFloorMesh(
   return mesh;
 }
 
+/** A 600 mm power track on a wall face, behind the sockets clipped into it. Not clickable. */
+function trackMesh(t: Track, at: { x: number; y: number }) {
+  const group = new THREE.Group();
+  group.position.set(at.x, t.heightM, at.y);
+  const d = facingVector(t.facing);
+  group.rotation.y = Math.atan2(d.x, d.y); // local +z into the room, x along the face
+  box([TRACK_M, 0.06, 0.008], [0, 0, 0.004], WALL.track, group);
+  return group;
+}
+
 /** A wall socket, flat on its face and facing into the room. Clickable, with its id. */
 function socketMesh(
   s: Socket,
@@ -550,14 +566,14 @@ function socketMesh(
     for (const sign of [-1, 1]) {
       box(
         [side, line, 0.006],
-        [0, sign * edge, 0.003],
+        [0, sign * edge, 0.011],
         WALL.outline,
         group,
         tag,
       );
       box(
         [line, side, 0.006],
-        [sign * edge, 0, 0.003],
+        [sign * edge, 0, 0.011],
         WALL.outline,
         group,
         tag,
@@ -1343,6 +1359,17 @@ export default function View3D({
       w.walls.add(
         ...applianceMesh(a, at, ceiling, isPicked("appliance", a.id)),
       );
+    }
+    const m = doc.scale?.metresPerUnit;
+    for (const t of m ? packTracks(doc.sockets ?? [], m) : []) {
+      const mid = (t.from + t.to) / 2;
+      const at = toFloor(
+        doc,
+        t.facing === "north" || t.facing === "south"
+          ? { x: mid, y: t.at }
+          : { x: t.at, y: mid },
+      );
+      if (at) w.walls.add(trackMesh(t, at));
     }
     for (const s of doc.sockets ?? []) {
       const at = toFloor(doc, s);
