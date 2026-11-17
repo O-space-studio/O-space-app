@@ -1,33 +1,30 @@
 "use client";
 
 import { ArrowRight, ChevronLeft, Pause, Play } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useTheme } from "next-themes";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
-import { CHAPTER_MS, CHAPTERS, LAYER_MS, LAYERS, videoUrl } from "../story";
+import { CHAPTERS, LAYERS } from "../story";
 import { Logo } from "@/lib/ui/logo";
+
+// three.js is large, so the scene loads after the headline is on screen.
+const RoomScene = dynamic(() => import("./RoomScene"), { ssr: false });
+
+/** How long each life stage, and each wall layer, stays on screen. */
+const CHAPTER_MS = 6000;
+const LAYER_MS = 2600;
 
 /** How the story card's text rises in when it changes (none for reduced motion). */
 const ENTER =
   "animate-in fade-in slide-in-from-bottom-1 duration-700 ease-out [animation-fill-mode:backwards] motion-reduce:animate-none";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
-const PORTRAIT = "(orientation: portrait)";
-const subscribeTo = (media: string) => (onChange: () => void) => {
-  const query = window.matchMedia(media);
+function subscribeToMotion(onChange: () => void) {
+  const query = window.matchMedia(REDUCED_MOTION);
   query.addEventListener("change", onChange);
   return () => query.removeEventListener("change", onChange);
-};
-const subscribeToMotion = subscribeTo(REDUCED_MOTION);
-const subscribeToShape = subscribeTo(PORTRAIT);
-
-/**
- * Where to seek for stage (or layer) `i` of a clip cut into `ms` slices:
- * its start, so its transition plays, or when paused its settled last frame.
- */
-const seekTo = (i: number, ms: number, playing: boolean) =>
-  playing ? (i * ms) / 1000 : ((i + 1) * ms) / 1000 - 0.1;
+}
 
 /** Fine paper grain over the page, tinted with the brand brown. */
 const GRAIN = `url("data:image/svg+xml,${encodeURIComponent(
@@ -61,33 +58,21 @@ export function LandingPage() {
   // Plays by default, unless the visitor prefers reduced motion.
   const [playChoice, setPlayChoice] = useState<boolean | null>(null);
   const playing = playChoice ?? !reducedMotion;
-  const portrait = useSyncExternalStore(
-    subscribeToShape,
-    () => window.matchMedia(PORTRAIT).matches,
-    () => false,
-  );
-  const shape = portrait ? "tall" : "wide";
-  const theme = useTheme().resolvedTheme === "dark" ? "dark" : "light";
 
-  // The flat is pre-recorded: one looping clip of
-  // the life stages, one of a wall's layers. The captions follow the video.
-  const overview = useRef<HTMLVideoElement>(null);
-  const layers = useRef<HTMLVideoElement>(null);
+  // Move on to the next stage (or layer), once the scene is on screen.
+  // Restarts whenever either changes, so a picked stage gets its full time.
   useEffect(() => {
-    const active = (inside ? layers : overview).current;
-    (inside ? overview : layers).current?.pause();
-    if (!active) return;
-    if (playing) active.play().catch(() => setPlayChoice(false));
-    else active.pause();
-  }, [inside, playing, theme, shape]);
-
-  const pick = (i: number) => {
-    const video = (inside ? layers : overview).current;
-    if (video)
-      video.currentTime = seekTo(i, inside ? LAYER_MS : CHAPTER_MS, playing);
-    if (inside) setLayer(i);
-    else setStep(i);
-  };
+    if (!playing || !sceneReady) return;
+    if (inside && layer >= LAYERS.length - 1) return;
+    const timer = setTimeout(
+      () => {
+        if (inside) setLayer(layer + 1);
+        else setStep((step + 1) % CHAPTERS.length);
+      },
+      inside ? LAYER_MS : CHAPTER_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [playing, sceneReady, inside, step, layer]);
 
   const items = inside ? LAYERS : CHAPTERS;
   const current = inside ? layer : step;
@@ -133,56 +118,16 @@ export function LandingPage() {
         role="img"
         aria-label={sceneLabel}
         className={cn(
-          "absolute inset-0 -z-20 transition-opacity duration-[1800ms] ease-out",
+          "absolute inset-0 transition-opacity duration-[1800ms] ease-out",
           sceneReady ? "opacity-100" : "opacity-0",
         )}
       >
-        <video
-          ref={overview}
-          key={`overview-${theme}-${shape}`}
-          src={videoUrl("overview", theme, shape, "mp4")}
-          poster={videoUrl("overview", theme, shape, "webp")}
-          muted
-          loop
-          playsInline
-          preload="auto"
-          onLoadedData={(e) => {
-            // Paused (or reduced motion): show the stage itself, not its transition.
-            if (!playing)
-              e.currentTarget.currentTime = seekTo(step, CHAPTER_MS, false);
-            setSceneReady(true);
-          }}
-          onError={() => setSceneReady(true)}
-          onTimeUpdate={(e) =>
-            setStep(
-              Math.min(
-                CHAPTERS.length - 1,
-                Math.floor((e.currentTarget.currentTime * 1000) / CHAPTER_MS),
-              ),
-            )
-          }
-          className="absolute inset-0 size-full object-cover"
-        />
-        <video
-          ref={layers}
-          key={`inside-${shape}`}
-          src={videoUrl("inside", theme, shape, "mp4")}
-          poster={videoUrl("inside", theme, shape, "webp")}
-          muted
-          playsInline
-          preload="none"
-          onTimeUpdate={(e) =>
-            setLayer(
-              Math.min(
-                LAYERS.length - 1,
-                Math.floor((e.currentTarget.currentTime * 1000) / LAYER_MS),
-              ),
-            )
-          }
-          className={cn(
-            "absolute inset-0 size-full object-cover transition-opacity duration-[1400ms]",
-            inside ? "opacity-100" : "opacity-0",
-          )}
+        <RoomScene
+          step={step}
+          view={inside ? "inside" : "overview"}
+          layer={layer}
+          instant={reducedMotion}
+          onReady={() => setSceneReady(true)}
         />
       </div>
 
@@ -279,7 +224,7 @@ export function LandingPage() {
               type="button"
               aria-label={item.title}
               aria-current={i === current ? "step" : undefined}
-              onClick={() => pick(i)}
+              onClick={() => (inside ? setLayer(i) : setStep(i))}
               className="flex h-8 w-10 items-center justify-center rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
             >
               {/* A progress line: done stages full, the current one filling
@@ -312,7 +257,6 @@ export function LandingPage() {
         <button
           type="button"
           onClick={() => {
-            if (!inside && layers.current) layers.current.currentTime = 0;
             setInside(!inside);
             setLayer(0);
           }}
