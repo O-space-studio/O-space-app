@@ -156,6 +156,19 @@ export const Appliance = z.object({
   speed: z.number().min(0).max(1).optional(), // floor fan: 1 when absent
 });
 
+/**
+ * A socket the buyer places on a wall face in the 3D view. It sits on the face
+ * at (`x`, `y`) in drawing units, `heightM` above the floor, facing into the room.
+ */
+export const Socket = z.object({
+  id: z.string().min(1),
+  type: z.enum(["3-pin", "usb"]), // 3-pin 13A, or USB A+C 21W
+  x: z.number(),
+  y: z.number(),
+  facing: Facing,
+  heightM: z.number().min(0),
+});
+
 const Hex = z
   .string()
   .regex(/^#[0-9a-f]{6}$/i, "Expected a colour like #a1b2c3");
@@ -164,6 +177,42 @@ const Hex = z
 export const Floor = z.object({
   color: Hex,
   pattern: z.enum(["plank", "tile", "plain"]),
+});
+
+/** The kinds of furniture the 3D view can place. Sizes are fixed per kind. */
+export const FurnitureType = z.enum([
+  "sofa",
+  "rug",
+  "coffee-table",
+  "plant",
+  "double-bed",
+  "kids-bed",
+  "wardrobe",
+  "desk",
+]);
+
+/**
+ * A piece of furniture, for the 3D view. `x`, `y` is the middle of its
+ * footprint in drawing units. `turnDeg` turns it clockwise seen from above.
+ */
+export const Furniture = z.object({
+  id: z.string().min(1),
+  type: FurnitureType,
+  x: z.number(),
+  y: z.number(),
+  turnDeg: z.number().min(0).lt(360).default(0),
+  color: Hex,
+});
+
+/**
+ * The floor of one room, when it differs from the plan's `floor`. Rooms aren't
+ * stored, so a room is named by one point inside it (drawing units).
+ */
+export const RoomFloor = z.object({
+  id: z.string().min(1),
+  x: z.number(),
+  y: z.number(),
+  floor: Floor,
 });
 
 export const ScaleSource = z.enum([
@@ -214,6 +263,9 @@ export const Layout = z
     floor: Floor.optional(), // used by 3D; a default floor when absent
     wallPaint: Hex.optional(), // used by 3D; white when absent
     appliances: z.array(Appliance).default([]), // used by 3D airflow
+    sockets: z.array(Socket).default([]), // placed in 3D, priced in the buy step
+    furniture: z.array(Furniture).default([]), // placed in 3D
+    roomFloors: z.array(RoomFloor).default([]), // used by 3D; beat `floor` in their room
     // Compass bearing of the top of the drawing, in degrees clockwise from
     // true north. Used by the feng shui lens; unknown when absent.
     northDeg: z.number().min(0).lt(360).optional(),
@@ -287,4 +339,8 @@ export type Scale = z.infer<typeof Scale>;
 export type Underlay = z.infer<typeof Underlay>;
 export type Floor = z.infer<typeof Floor>;
 export type Appliance = z.infer<typeof Appliance>;
+export type Socket = z.infer<typeof Socket>;
+export type FurnitureType = z.infer<typeof FurnitureType>;
+export type Furniture = z.infer<typeof Furniture>;
+export type RoomFloor = z.infer<typeof RoomFloor>;
 export type Layout = z.infer<typeof Layout>;

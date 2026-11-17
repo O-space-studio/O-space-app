@@ -4,9 +4,12 @@ import type {
   Appliance,
   Floor,
   FloorplanDraft,
+  Furniture,
   Node,
   Opening,
+  RoomFloor,
   Scale,
+  Socket,
   Surface,
   Underlay,
   Wall,
@@ -32,6 +35,11 @@ export interface Doc {
   wallPaint?: string;
   /** Aircons and fans, for the airflow. */
   appliances?: Appliance[];
+  /** Power track sockets. Placed in the 3D view only. */
+  sockets?: Socket[];
+  furniture?: Furniture[];
+  /** Floors that differ from `floor`, by room. */
+  roomFloors?: RoomFloor[];
   /** Compass bearing of the top of the drawing, for the feng shui lens. */
   northDeg?: number;
 }
@@ -57,11 +65,13 @@ export interface Anchor {
   nodeId?: string;
 }
 
-/** What was clicked in the 3D view: a wall face to finish, a door or window, or an appliance. */
+/** What was clicked in the 3D view: a wall face to finish, a door or window, an appliance, socket or piece of furniture. */
 export type Picked =
-  | { kind: "face"; surface: SurfaceGeo }
+  | { kind: "face"; surfaces: SurfaceGeo[] }
   | { kind: "opening"; id: string }
   | { kind: "appliance"; id: string }
+  | { kind: "socket"; id: string }
+  | { kind: "furniture"; id: string }
   | null;
 
 export type Selection = {

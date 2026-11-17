@@ -41,6 +41,11 @@ const sameFace = (a: SurfaceGeo, b: SurfaceGeo) =>
   Math.abs(a.at - b.at) < 0.01 &&
   Math.abs(a.from - b.from) < 0.01;
 
+/** The wall face picked last (shift-click picks several), or null. */
+export function lastFace(picked: Picked): SurfaceGeo | null {
+  return picked?.kind === "face" ? (picked.surfaces.at(-1) ?? null) : null;
+}
+
 /** The part of the grid a wall face lies in most. */
 export function sectorOfFace(chart: Chart, face: SurfaceGeo) {
   let best: Sector | null = null;
@@ -360,7 +365,7 @@ export function FengShuiCard({
   onSlot: (slot: number | null) => void;
   dispatch: Dispatch<Action>;
 }) {
-  const face = picked?.kind === "face" ? picked.surface : null;
+  const face = lastFace(picked);
   const known = doc.northDeg !== undefined;
   const sector = chart && slot !== null ? chart.sectors[slot] : null;
   const pickedHere =

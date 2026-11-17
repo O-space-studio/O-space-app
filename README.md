@@ -242,6 +242,30 @@ The 3D view's **Airflow** button simulates air moving through the plan, live. Th
 | `components/View3D.tsx` (`addAirflow`) | Draws the speed or temperature heatmap and the drifting streaks.                                                                                                              |
 | `airflow.test.ts`                      | Behaviour checks: cross-ventilation, partly open windows, doorways, fans, aircon cooling.                                                                                     |
 
+### Isovists and the layout score
+
+An **isovist** is everything that can be seen from one spot on the floor. It is computed on the same 1.2 m slice grid as the airflow, so the two line up cell for cell.
+
+- **Sight** passes through open indoor floor and stops at walls and at the outdoors. A window shows its own gap but not the street. Doorways are always see-through.
+- **From one spot**, 720 rays are walked cell by cell (Amanatides & Woo), so none can slip through a thin wall. The tips of the rays make the visible outline, which gives its area, perimeter, furthest and mean view, and compactness (4πA/P², which is 1 for a circle).
+- **Across the plan**, every second cell each way casts 64 rays, and its neighbours share the value. The visible area is ½ Σ d² Δθ.
+- **Rooms** are pieces of open indoor floor split at doors and windows. Pieces under 0.5 m² count as slivers, not rooms.
+- **Each room's numbers:**
+  - mean visible area
+  - **openness**: visible area ÷ the room's area
+  - **reach**: visible area ÷ the whole plan's floor area
+  - mean breeze, still-air share and mean temperature, once airflow is known
+- **`layoutScore`** gives one number from 0 to 1 for comparing layouts. Each room's reach, breeze, moving air and cool floor are scored 0–1, weighted by `SCORE_WEIGHTS`, and averaged by floor area. Parts with no data are left out.
+  - Reach is used instead of openness, so splitting a room never looks like opening it up.
+  - Privacy isn't scored yet, so for now fewer walls always score higher on sight.
+  - The layout suggestions will maximise this score.
+
+| File              | What it does                                                                                       |
+| ----------------- | -------------------------------------------------------------------------------------------------- |
+| `isovist.ts`      | `isovist` (one spot) and `visibilityField` (every cell).                                           |
+| `analysis.ts`     | `CellField` adapters, `rooms`, `roomScores` and `layoutScore`: the shared layer for both analyses. |
+| `isovist.test.ts` | Checks: an empty room is seen whole, a partition hides half, a door shows more, score ordering.    |
+
 ### Feng shui model
 
 The 3D view's **Feng shui** button lays the year's **annual flying stars** over the plan and suggests finishes for each part of it.
