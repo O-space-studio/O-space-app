@@ -1,20 +1,14 @@
 import {
   FloorplanDraft,
-  type Appliance,
   Layout,
   confirmDraft,
-  type Floor,
-  type Furniture,
   type Scale,
-  type Socket,
   type Surface,
   type Underlay,
 } from "@/lib/schema";
 import { LOOKS } from "@/lib/looks";
 import { computeFaces, computeSurfaces, surfaceNeedsRedo } from "./faces";
-import { FURNITURE } from "./furniture";
-import { detectRooms, roomAtPoint } from "./rooms";
-import { isAxisAligned, nodeMap, type Vec } from "./geometry";
+import { isAxisAligned, nodeMap } from "./geometry";
 import {
   addOpening,
   applyLook,
@@ -25,7 +19,6 @@ import {
   deleteWall,
   moveNode,
   moveOpening,
-  nextId,
   paintSurface,
   removeStubs,
   slideWall,
@@ -98,61 +91,12 @@ export type Action =
       place: Pick<Surface, "runs" | "facing" | "at" | "from" | "to">;
       material: string | null;
     }
-  /** The same finish on several faces at once. */
-  | {
-      type: "paint-surfaces";
-      places: Pick<Surface, "runs" | "facing" | "at" | "from" | "to">[];
-      material: string | null;
-    }
   | { type: "apply-look"; lookId: string }
-  | { type: "set-floor"; floor: Floor }
-  /** One room's floor: `point` is inside it. `null` goes back to the plan's floor. */
-  | { type: "set-room-floor"; point: Vec; floor: Floor | null }
-  /** The floor for every room: sets the plan's floor and clears the per-room ones. */
-  | { type: "set-all-floors"; floor: Floor }
-  | { type: "set-wall-paint"; color: string }
-  | { type: "set-door-finish"; id: string; material: string | null }
-  /** `null` goes back to the default: shut in a room with an aircon, else open. */
-  | { type: "set-opening-open"; id: string; open: number | null }
-  | { type: "place-appliance"; appliance: Omit<Appliance, "id"> }
-  | {
-      type: "set-appliance";
-      id: string;
-      change: Partial<Pick<Appliance, "on" | "turnDeg" | "speed">>;
-    }
-  | { type: "delete-appliance"; id: string }
-  | { type: "place-socket"; socket: Omit<Socket, "id"> }
-  | { type: "delete-socket"; id: string }
-  /** `live` changes it without an undo step, for drags; `checkpoint` first. */
-  | {
-      type: "set-socket";
-      id: string;
-      change: Partial<Pick<Socket, "x" | "y" | "facing" | "heightM">>;
-      live?: boolean;
-    }
-  | { type: "add-furniture"; id: string; kind: Furniture["type"]; at: Vec }
-  | {
-      type: "set-furniture";
-      id: string;
-      change: Partial<Pick<Furniture, "x" | "y" | "turnDeg" | "color">>;
-      /** Changes it without an undo step, for drags and sliders; `checkpoint` first. */
-      live?: boolean;
-    }
-  | { type: "delete-furniture"; id: string }
-  | { type: "clear-furniture" }
   | { type: "set-underlay"; underlay: Underlay | undefined }
   | { type: "set-underlay-opacity"; opacity: number }
   | { type: "undo" }
   | { type: "redo" }
   | { type: "dismiss-error" };
-
-/** An id for the next piece of furniture the editor places. */
-export function newFurnitureId(doc: Doc) {
-  return nextId(
-    "f",
-    (doc.furniture ?? []).map((f) => f.id),
-  );
-}
 
 export function docFromLayout(layout: Layout): Doc {
   return {
@@ -163,12 +107,6 @@ export function docFromLayout(layout: Layout): Doc {
     openings: layout.openings,
     surfaces: layout.surfaces,
     underlay: layout.underlay,
-    floor: layout.floor,
-    wallPaint: layout.wallPaint,
-    appliances: layout.appliances,
-    sockets: layout.sockets,
-    furniture: layout.furniture,
-    roomFloors: layout.roomFloors,
   };
 }
 
@@ -226,12 +164,6 @@ export function docToLayout(doc: Doc): Layout {
     })),
     openings: doc.openings,
     underlay: doc.underlay,
-    floor: doc.floor,
-    wallPaint: doc.wallPaint,
-    appliances: doc.appliances,
-    sockets: doc.sockets,
-    furniture: doc.furniture,
-    roomFloors: doc.roomFloors,
   });
 }
 
@@ -385,183 +317,12 @@ export function reducer(state: EditorState, action: Action): EditorState {
       });
     case "paint-surface":
       return commit(state, paintSurface(doc, action.place, action.material));
-    case "paint-surfaces": {
-      let next = doc;
-      let failed: string | null = null;
-      for (const place of action.places) {
-        const op = paintSurface(next, place, action.material);
-        if (op.ok) next = op.doc;
-        else failed = op.error;
-      }
-      // Some faces may have changed since they were picked; only say so if none took.
-      return commit(
-        state,
-        next === doc && failed
-          ? { ok: false, error: failed }
-          : { ok: true, doc: next },
-      );
-    }
     case "apply-look": {
       const look = LOOKS.find((l) => l.id === action.lookId);
       if (!look)
         return { ...state, error: "That look isn't in the catalogue." };
       return commit(state, applyLook(doc, look));
     }
-    case "set-floor":
-      return commit(state, { ok: true, doc: { ...doc, floor: action.floor } });
-    case "set-room-floor": {
-      const found = detectRooms(doc);
-      const room = found ? roomAtPoint(doc, found, action.point) : -1;
-      if (!found || room < 0) {
-        return { ...state, error: "That room has changed. Pick it again." };
-      }
-      // Replace whatever floor this room had.
-      const others = (doc.roomFloors ?? []).filter(
-        (rf) => roomAtPoint(doc, found, rf) !== room,
-      );
-      const id = nextId(
-        "rf",
-        (doc.roomFloors ?? []).map((rf) => rf.id),
-      );
-      return commit(state, {
-        ok: true,
-        doc: {
-          ...doc,
-          roomFloors: action.floor
-            ? [...others, { id, ...action.point, floor: action.floor }]
-            : others,
-        },
-      });
-    }
-    case "set-all-floors":
-      return commit(state, {
-        ok: true,
-        doc: { ...doc, floor: action.floor, roomFloors: [] },
-      });
-    case "set-wall-paint":
-      return commit(state, {
-        ok: true,
-        doc: { ...doc, wallPaint: action.color },
-      });
-    case "set-door-finish":
-      // Cosmetic only, so plan (frozen) doors can take a finish too.
-      return commit(state, {
-        ok: true,
-        doc: {
-          ...doc,
-          openings: doc.openings.map((o) =>
-            o.id === action.id
-              ? { ...o, finish: action.material ?? undefined }
-              : o,
-          ),
-        },
-      });
-    case "set-opening-open":
-      // Like a door finish, it doesn't change the plan, so plan openings can open too.
-      return commit(state, {
-        ok: true,
-        doc: {
-          ...doc,
-          openings: doc.openings.map((o) =>
-            o.id === action.id ? { ...o, open: action.open ?? undefined } : o,
-          ),
-        },
-      });
-    case "place-appliance": {
-      const appliances = doc.appliances ?? [];
-      const id = nextId(
-        "a",
-        appliances.map((a) => a.id),
-      );
-      return commit(state, {
-        ok: true,
-        doc: {
-          ...doc,
-          appliances: [...appliances, { ...action.appliance, id }],
-        },
-      });
-    }
-    case "set-appliance":
-      return commit(state, {
-        ok: true,
-        doc: {
-          ...doc,
-          appliances: doc.appliances?.map((a) =>
-            a.id === action.id ? { ...a, ...action.change } : a,
-          ),
-        },
-      });
-    case "delete-appliance":
-      return commit(state, {
-        ok: true,
-        doc: {
-          ...doc,
-          appliances: doc.appliances?.filter((a) => a.id !== action.id),
-        },
-      });
-    case "place-socket": {
-      const sockets = doc.sockets ?? [];
-      const id = nextId(
-        "s",
-        sockets.map((s) => s.id),
-      );
-      return commit(state, {
-        ok: true,
-        doc: { ...doc, sockets: [...sockets, { ...action.socket, id }] },
-      });
-    }
-    case "delete-socket":
-      return commit(state, {
-        ok: true,
-        doc: {
-          ...doc,
-          sockets: doc.sockets?.filter((s) => s.id !== action.id),
-        },
-      });
-    case "add-furniture": {
-      const furniture = doc.furniture ?? [];
-      const piece: Furniture = {
-        id: action.id,
-        type: action.kind,
-        ...action.at,
-        turnDeg: 0,
-        color: FURNITURE[action.kind].color,
-      };
-      return commit(state, {
-        ok: true,
-        doc: { ...doc, furniture: [...furniture, piece] },
-      });
-    }
-    case "set-furniture":
-      return (action.live ? replace : commit)(state, {
-        ok: true,
-        doc: {
-          ...doc,
-          furniture: doc.furniture?.map((f) =>
-            f.id === action.id ? { ...f, ...action.change } : f,
-          ),
-        },
-      });
-    case "set-socket":
-      return (action.live ? replace : commit)(state, {
-        ok: true,
-        doc: {
-          ...doc,
-          sockets: doc.sockets?.map((x) =>
-            x.id === action.id ? { ...x, ...action.change } : x,
-          ),
-        },
-      });
-    case "delete-furniture":
-      return commit(state, {
-        ok: true,
-        doc: {
-          ...doc,
-          furniture: doc.furniture?.filter((f) => f.id !== action.id),
-        },
-      });
-    case "clear-furniture":
-      return commit(state, { ok: true, doc: { ...doc, furniture: [] } });
     case "set-underlay":
       return commit(state, {
         ok: true,

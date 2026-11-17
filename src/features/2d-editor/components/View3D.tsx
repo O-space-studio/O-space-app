@@ -5,27 +5,18 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
-import type { Appliance, Floor, Furniture, Socket } from "@/lib/schema";
-import { AIRCON_C, OUTDOOR_C, blowDir, type AirField } from "../airflow";
-import { facingVector, matchSurface } from "../faces";
-import { FURNITURE, furnitureParts } from "../furniture";
+import type { AirField } from "../airflow";
+import type { SurfaceGeo } from "../faces";
 import { LIGHTINGS, type Lighting } from "../lighting";
-import { detectRooms, roomAtFloor, roomFloors, type Rooms } from "../rooms";
 import { CATALOGUE, materialById } from "../schema";
-import type { Doc, Picked } from "../types";
+import type { Doc } from "../types";
 import {
-  DEFAULT_FLOOR,
-  WHITE_PAINT,
   buildScene,
-  fromFloor,
-  toFloor,
   surfaceAtHit,
   wholeFace,
-  type Door,
   type Prism,
   type Quad,
   type Scene3D,
-  type Window,
 } from "../walls3d";
 
 // Window light is rectangular, which needs these lookup tables loaded once.
@@ -35,35 +26,18 @@ RectAreaLightUniformsLib.init();
 const CLICK_PX = 5;
 
 const WALL = {
-  // Its colour follows the plan's wall paint.
-  paint: new THREE.MeshStandardMaterial({
-    color: WHITE_PAINT,
-    roughness: 0.92,
-  }),
-  trim: new THREE.MeshStandardMaterial({ color: "#f7f6f2", roughness: 0.6 }),
-  door: new THREE.MeshStandardMaterial({ color: "#f5f4f0", roughness: 0.45 }),
-  handle: new THREE.MeshStandardMaterial({
-    color: "#b8b8b8",
-    roughness: 0.3,
-    metalness: 1,
-  }),
+  user: new THREE.MeshStandardMaterial({ color: "#ece8e1", roughness: 0.9 }),
+  imported: new THREE.MeshStandardMaterial({ color: "#b4b1ac", roughness: 1 }),
   glass: new THREE.MeshPhysicalMaterial({
     color: "#bfe3f2",
     roughness: 0.05,
     transparent: true,
     opacity: 0.35,
   }),
-  plastic: new THREE.MeshStandardMaterial({ color: "#fbfbf9", roughness: 0.4 }),
-  dark: new THREE.MeshStandardMaterial({ color: "#3a3a3a", roughness: 0.5 }),
-  // The outline round a socket on the Plugs tab: bright yellow, not dulled by tone mapping.
-  outline: new THREE.MeshBasicMaterial({ color: "#ffe600", toneMapped: false }),
   highlight: new THREE.MeshBasicMaterial({
-    // Bright yellow: no finish looks like it, so a selection can't be mistaken for one.
-    color: "#ffe600",
-    // Not dulled by the scene's tone mapping, so it stays bright yellow in any light.
-    toneMapped: false,
+    color: "#3b82f6",
     transparent: true,
-    opacity: 0.6,
+    opacity: 0.3,
     depthWrite: false,
   }),
 };
@@ -79,7 +53,7 @@ function finishMaterial(id: string) {
   if (cached) return cached;
   const m = materialById.get(id);
   const series = m && CATALOGUE.series[m.series];
-  if (!m || !series) return WALL.door;
+  if (!m || !series) return WALL.user;
   const tile = (path: string, color: boolean) => {
     // One image spans `repeatMeters` across, and as far up as its shape says:
     // the images aren't square, so a square tile would stretch them.
@@ -127,512 +101,13 @@ function prismMesh(p: Prism) {
   });
   geometry.rotateX(-Math.PI / 2);
   geometry.translate(0, p.bottom, 0);
-  const mesh = new THREE.Mesh(geometry, p.glass ? WALL.glass : WALL.paint);
+  const mesh = new THREE.Mesh(
+    geometry,
+    p.glass ? WALL.glass : p.origin === "user" ? WALL.user : WALL.imported,
+  );
   // Glass lets the sun through.
   mesh.castShadow = !p.glass;
   mesh.receiveShadow = true;
-  return mesh;
-}
-
-const FRAME_M = 0.05;
-const LEAF_M = 0.04;
-const HANDLE_HEIGHT_M = 1.0;
-
-/** A box whose big faces have UVs in metres, as catalogue textures tile. */
-function box(
-  size: [number, number, number],
-  at: [number, number, number],
-  material: THREE.Material,
-  parent: THREE.Object3D,
-  userData: Record<string, unknown> = {},
-) {
-  const geometry = new THREE.BoxGeometry(...size);
-  const uv = geometry.getAttribute("uv");
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, uv.getX(i) * size[0], uv.getY(i) * size[1]);
-  }
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.set(...at);
-  mesh.castShadow = material !== WALL.glass && material !== WALL.highlight;
-  mesh.receiveShadow = true;
-  mesh.userData = userData;
-  parent.add(mesh);
-  return mesh;
-}
-
-/** A group at `at` whose local x runs along `along` and whose local z runs across it. */
-function alongWall(
-  at: [number, number, number],
-  along: [number, number, number],
-) {
-  const group = new THREE.Group();
-  group.position.set(...at);
-  group.rotation.y = Math.atan2(-along[2], along[0]);
-  return group;
-}
-
-/** A frame lining an opening `width` × `height` from its foot, proud of the wall. */
-function lining(
-  group: THREE.Group,
-  width: number,
-  height: number,
-  depth: number,
-  sill: boolean,
-  userData: Record<string, unknown>,
-) {
-  const side = (width - FRAME_M) / 2;
-  box(
-    [FRAME_M, height, depth],
-    [-side, height / 2, 0],
-    WALL.trim,
-    group,
-    userData,
-  );
-  box(
-    [FRAME_M, height, depth],
-    [side, height / 2, 0],
-    WALL.trim,
-    group,
-    userData,
-  );
-  box(
-    [width, FRAME_M, depth],
-    [0, height - FRAME_M / 2, 0],
-    WALL.trim,
-    group,
-    userData,
-  );
-  if (sill)
-    box(
-      [width, FRAME_M, depth],
-      [0, FRAME_M / 2, 0],
-      WALL.trim,
-      group,
-      userData,
-    );
-}
-
-/**
- * A door: a frame lining the opening, and a leaf with its handle swung open
- * on its hinge by `open` (1 = a quarter turn). Every part is clickable and
- * carries the door's id.
- */
-function doorMesh(d: Door, open: number, highlight: boolean) {
-  const leafW = d.width - 2 * FRAME_M;
-  const leafH = d.height - FRAME_M;
-  const leaf = d.finish ? finishMaterial(d.finish) : WALL.door;
-  const tag = { pickable: true, openingId: d.id };
-  const frame = alongWall(d.base, d.along);
-  // proud of the wall, like a real lining
-  lining(frame, d.width, d.height, d.thickness + 0.01, false, tag);
-  const hinge = new THREE.Group();
-  hinge.position.x = -leafW / 2;
-  hinge.rotation.y = (-open * Math.PI) / 2;
-  frame.add(hinge);
-  box([leafW, leafH, LEAF_M], [leafW / 2, leafH / 2, 0], leaf, hinge, tag);
-  box(
-    [0.12, 0.02, LEAF_M + 0.12],
-    [leafW - 0.1, HANDLE_HEIGHT_M, 0],
-    WALL.handle,
-    hinge,
-    tag,
-  );
-  if (highlight) {
-    const glow = 0.01;
-    box(
-      [leafW + glow, leafH + glow, LEAF_M + glow],
-      [leafW / 2, leafH / 2, 0],
-      WALL.highlight,
-      hinge,
-    );
-  }
-  return frame;
-}
-
-const SASH_M = 0.03;
-
-/**
- * Catches clicks without being drawn: it still takes part in raycasts, but
- * writes neither colour nor depth.
- */
-const PICK_ONLY = new THREE.MeshBasicMaterial({
-  colorWrite: false,
-  depthWrite: false,
-});
-
-/**
- * A plan window: a frame lining it and two half-width glass sashes on two
- * tracks. The inner one slides over the outer one by `open` of its width, so
- * both always stay inside the frame. The whole opening is clickable.
- */
-function windowMesh(w: Window, open: number, highlight: boolean) {
-  const tag = { pickable: true, openingId: w.id };
-  const foot: [number, number, number] = [
-    w.centre[0],
-    w.centre[1] - w.height / 2,
-    w.centre[2],
-  ];
-  const group = alongWall(foot, w.along);
-  const depth = 2 * w.depth;
-  lining(group, w.width, w.height, depth + 0.01, true, tag);
-  const innerW = w.width - 2 * FRAME_M;
-  const innerH = w.height - 2 * FRAME_M;
-  const paneW = innerW / 2;
-  const bar = FRAME_M / 2;
-  const sash = (x: number, z: number) => {
-    const pane = new THREE.Group();
-    pane.position.set(x, w.height / 2, z);
-    group.add(pane);
-    box([paneW, innerH, SASH_M / 2], [0, 0, 0], WALL.glass, pane, tag);
-    for (const side of [-1, 1]) {
-      box(
-        [bar, innerH, SASH_M],
-        [(side * (paneW - bar)) / 2, 0, 0],
-        WALL.trim,
-        pane,
-        tag,
-      );
-      box(
-        [paneW, bar, SASH_M],
-        [0, (side * (innerH - bar)) / 2, 0],
-        WALL.trim,
-        pane,
-        tag,
-      );
-    }
-  };
-  sash(paneW / 2, -SASH_M / 2); // fixed, outer track
-  sash(-paneW / 2 + open * paneW, SASH_M / 2); // slides over it
-  box(
-    [innerW, innerH, depth],
-    [0, w.height / 2, 0],
-    PICK_ONLY,
-    group,
-    tag,
-  ).castShadow = false;
-  if (highlight) {
-    box(
-      [w.width, w.height, depth + 0.03],
-      [0, w.height / 2, 0],
-      WALL.highlight,
-      group,
-    );
-  }
-  return group;
-}
-
-/** An aircon, ceiling fan or floor fan, facing its way. Clickable, with its id. */
-function applianceMesh(
-  a: Appliance,
-  at: { x: number; y: number },
-  ceiling: number,
-  highlight: boolean,
-) {
-  const tag = { pickable: true, applianceId: a.id };
-  const group = new THREE.Group();
-  group.position.set(at.x, 0, at.y);
-  const d = blowDir(a);
-  group.rotation.y = Math.atan2(d.x, d.y); // local +z blows the way it faces
-  const cylinder = (
-    r: number,
-    h: number,
-    pos: [number, number, number],
-    material: THREE.Material,
-    tilt = 0,
-  ) => {
-    const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(r, r, h, 24),
-      material,
-    );
-    mesh.position.set(...pos);
-    mesh.rotation.x = tilt;
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.userData = tag;
-    group.add(mesh);
-  };
-  if (a.type === "aircon") {
-    const y = Math.min(2.2, ceiling - 0.25);
-    box([0.9, 0.3, 0.25], [0, y, 0.125], WALL.plastic, group, tag);
-    box([0.8, 0.03, 0.02], [0, y - 0.11, 0.25], WALL.dark, group, tag);
-  } else if (a.type === "ceiling-fan") {
-    const y = ceiling - 0.4;
-    cylinder(0.015, 0.4, [0, ceiling - 0.2, 0], WALL.dark);
-    cylinder(0.08, 0.08, [0, y, 0], WALL.plastic);
-    for (let i = 0; i < 3; i++) {
-      const blade = box(
-        [0.55, 0.01, 0.12],
-        [0, y, 0],
-        WALL.plastic,
-        group,
-        tag,
-      );
-      const turn = (i * 2 * Math.PI) / 3;
-      blade.rotation.y = turn;
-      blade.position.x = 0.35 * Math.cos(turn);
-      blade.position.z = -0.35 * Math.sin(turn);
-    }
-  } else {
-    cylinder(0.2, 0.04, [0, 0.02, 0], WALL.dark);
-    cylinder(0.02, 1.0, [0, 0.5, 0], WALL.dark);
-    cylinder(0.25, 0.1, [0, 1.1, 0], WALL.plastic, Math.PI / 2);
-    cylinder(0.08, 0.02, [0, 1.1, 0.06], WALL.dark, Math.PI / 2);
-  }
-  if (highlight) {
-    group.updateMatrixWorld(true);
-    const bounds = new THREE.Box3().setFromObject(group);
-    const size = bounds.getSize(new THREE.Vector3()).addScalar(0.04);
-    const centre = bounds.getCenter(new THREE.Vector3());
-    const glow = new THREE.Group();
-    box(size.toArray(), centre.toArray(), WALL.highlight, glow);
-    return [group, glow];
-  }
-  return [group];
-}
-
-/** A tiling texture of the floor's joints, and how many metres one tile covers. */
-function floorTexture(color: string, pattern: "plank" | "tile") {
-  // plank: five 0.18 m boards, 1.2 m long, joints staggered; tile: one 0.6 m tile.
-  const [w, h] = pattern === "plank" ? [1.2, 0.9] : [0.6, 0.6];
-  const px = 400; // per metre
-  const canvas = document.createElement("canvas");
-  canvas.width = w * px;
-  canvas.height = h * px;
-  const g = canvas.getContext("2d")!;
-  const base = new THREE.Color(color);
-  const shade = (k: number) =>
-    `#${base.clone().offsetHSL(0, 0, k).getHexString()}`;
-  if (pattern === "tile") {
-    g.fillStyle = shade(-0.08);
-    g.fillRect(0, 0, canvas.width, canvas.height);
-    g.fillStyle = color;
-    g.fillRect(2, 2, canvas.width - 4, canvas.height - 4);
-  } else {
-    const row = canvas.height / 5;
-    for (let r = 0; r < 5; r++) {
-      const joint = ((r * 0.4) % 1) * canvas.width;
-      // Two boards per row, each a touch lighter or darker. Fixed, not random,
-      // so the floor looks the same every time it's drawn.
-      for (const [x0, k] of [
-        [joint - canvas.width, 0],
-        [joint, 1],
-      ]) {
-        g.fillStyle = shade(Math.sin((r + 1) * (k + 3) * 12.9898) * 0.03);
-        g.fillRect(x0, r * row, canvas.width, row);
-      }
-      g.fillStyle = shade(-0.12);
-      g.fillRect(0, r * row, canvas.width, 1.5);
-      g.fillRect(joint - 1, r * row, 2, row);
-    }
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = anisotropy;
-  return { texture, w, h };
-}
-
-/**
- * The floor inside the plan. shortcut: covers the plan's bounding box, not the
- * room outline, so it shows outside L-shaped plans; trace rooms if that matters.
- */
-const floorCache = new Map<string, THREE.MeshStandardMaterial>();
-
-/** A floor's material, kept while the floor and plan size stay the same, so a rebuild doesn't redraw its texture. */
-function floorMaterial(
-  size: [number, number],
-  floor: { color: string; pattern: "plank" | "tile" | "plain" },
-) {
-  const key = `${floor.color}|${floor.pattern}|${size}`;
-  const kept = floorCache.get(key);
-  if (kept) return kept;
-  if (floorCache.size >= 12) {
-    const [oldKey, old] = floorCache.entries().next().value!;
-    old.map?.dispose();
-    old.dispose();
-    floorCache.delete(oldKey);
-  }
-  const material = new THREE.MeshStandardMaterial({ roughness: 0.75 });
-  if (floor.pattern === "plain") {
-    material.color.set(floor.color);
-  } else {
-    const { texture, w, h } = floorTexture(floor.color, floor.pattern);
-    texture.repeat.set(size[0] / w, size[1] / h);
-    material.map = texture;
-  }
-  floorCache.set(key, material);
-  return material;
-}
-
-/**
- * A room's own floor, laid over the plan's. Built from the grid cells the room
- * covers, with texture coordinates matching the plan-wide floor so the joints
- * of neighbouring rooms line up.
- */
-function roomFloorMesh(
-  found: Rooms,
-  room: number,
-  size: [number, number],
-  floor: Floor,
-) {
-  const { nx, minX, minZ, cell } = found.grid;
-  const { label } = found;
-  const cells = [...found.rooms[room].cells].sort((a, b) => a - b);
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const quad = (x0: number, x1: number, z0: number, z1: number) => {
-    for (const [x, z] of [
-      [x0, z0],
-      [x0, z1],
-      [x1, z0],
-      [x1, z0],
-      [x0, z1],
-      [x1, z1],
-    ]) {
-      positions.push(x, 0, z);
-      uvs.push(x / size[0] + 0.5, 0.5 - z / size[1]);
-    }
-  };
-  // Runs of neighbouring cells along a row, so there are far fewer quads.
-  for (let c = 0; c < cells.length;) {
-    const first = cells[c];
-    const row = Math.floor(first / nx);
-    let last = first;
-    c++;
-    while (
-      c < cells.length &&
-      cells[c] === last + 1 &&
-      Math.floor(cells[c] / nx) === row &&
-      label[cells[c]] === room
-    ) {
-      last = cells[c++];
-    }
-    quad(
-      minX + (first % nx) * cell,
-      minX + ((last % nx) + 1) * cell,
-      minZ + row * cell,
-      minZ + (row + 1) * cell,
-    );
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute(
-    "position",
-    new THREE.Float32BufferAttribute(positions, 3),
-  );
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, floorMaterial(size, floor));
-  mesh.position.y = 0.001; // over the plan's floor, under everything else
-  mesh.receiveShadow = true;
-  mesh.userData = { floor: true };
-  return mesh;
-}
-
-/** A wall socket, flat on its face and facing into the room. Clickable, with its id. */
-function socketMesh(
-  s: Socket,
-  at: { x: number; y: number },
-  highlight: boolean,
-  pad: boolean,
-) {
-  const tag = { pickable: true, socketId: s.id };
-  const group = new THREE.Group();
-  group.position.set(at.x, s.heightM, at.y);
-  const d = facingVector(s.facing);
-  group.rotation.y = Math.atan2(d.x, d.y); // local +z points into the room
-  if (pad) {
-    // While placing sockets (the Plugs tab): a yellow outline and a bigger area
-    // to grab, since real sockets are far too small to find or click from across
-    // a room. Hidden otherwise, so the room looks as it will.
-    const side = 0.28;
-    const line = 0.012;
-    const edge = side / 2 - line / 2;
-    box([side, side, 0.004], [0, 0, 0.002], PICK_ONLY, group, tag);
-    for (const sign of [-1, 1]) {
-      box(
-        [side, line, 0.006],
-        [0, sign * edge, 0.003],
-        WALL.outline,
-        group,
-        tag,
-      );
-      box(
-        [line, side, 0.006],
-        [sign * edge, 0, 0.003],
-        WALL.outline,
-        group,
-        tag,
-      );
-    }
-  }
-  box([0.09, 0.09, 0.012], [0, 0, 0.006], WALL.plastic, group, tag);
-  if (s.type === "usb") {
-    box([0.03, 0.012, 0.004], [0, 0.015, 0.013], WALL.dark, group, tag);
-    box([0.016, 0.012, 0.004], [0, -0.015, 0.013], WALL.dark, group, tag);
-  } else {
-    box([0.008, 0.02, 0.004], [-0.016, 0.012, 0.013], WALL.dark, group, tag);
-    box([0.008, 0.02, 0.004], [0.016, 0.012, 0.013], WALL.dark, group, tag);
-    box([0.01, 0.014, 0.004], [0, -0.016, 0.013], WALL.dark, group, tag);
-  }
-  if (highlight) box([0.12, 0.12, 0.03], [0, 0, 0.012], WALL.highlight, group);
-  return group;
-}
-
-const furnitureMaterials = new Map<string, THREE.MeshStandardMaterial>();
-function furnitureMaterial(color: string) {
-  let m = furnitureMaterials.get(color);
-  if (!m) {
-    m = new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
-    furnitureMaterials.set(color, m);
-  }
-  return m;
-}
-
-/** A piece of furniture on the floor, turned, in its colour. Clickable and draggable, with its id. */
-function furnitureMesh(
-  f: Furniture,
-  at: { x: number; y: number },
-  highlight: boolean,
-) {
-  const tag = { pickable: true, furnitureId: f.id };
-  const group = new THREE.Group();
-  group.position.set(at.x, 0, at.y);
-  group.rotation.y = (-f.turnDeg * Math.PI) / 180; // clockwise from above
-  for (const p of furnitureParts(f.type, f.color)) {
-    if (p.shape === "box") {
-      const mesh = box(p.size, p.at, furnitureMaterial(p.color), group, tag);
-      mesh.receiveShadow = f.type !== "rug";
-    } else {
-      const mesh = new THREE.Mesh(
-        new THREE.SphereGeometry(p.radius, 16, 12),
-        furnitureMaterial(p.color),
-      );
-      mesh.position.set(...p.at);
-      mesh.castShadow = true;
-      mesh.userData = tag;
-      group.add(mesh);
-    }
-  }
-  if (!highlight) return [group];
-  const { w, d } = FURNITURE[f.type];
-  const glow = new THREE.Group();
-  glow.position.copy(group.position);
-  glow.rotation.y = group.rotation.y;
-  box([w + 0.08, 0.04, d + 0.08], [0, 0.02, 0], WALL.highlight, glow);
-  return [group, glow];
-}
-
-function floorMesh(
-  size: [number, number],
-  floor: { color: string; pattern: "plank" | "tile" | "plain" },
-) {
-  const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(...size),
-    floorMaterial(size, floor),
-  );
-  mesh.rotateX(-Math.PI / 2);
-  mesh.position.y = 0.0005; // just above the ground, under everything else
-  mesh.receiveShadow = true;
-  mesh.userData = { floor: true };
   return mesh;
 }
 
@@ -699,50 +174,38 @@ function quadMesh(q: Quad, material: THREE.Material) {
 }
 
 const STREAKS = 1500;
-/** Air this fast or faster shows red. */
-const FAST_MS = 1.5;
+/** How fast streaks move in the fastest air, in metres per second. */
+const STREAK_SPEED = 1.5;
 const STREAK_Y = 0.06;
 const REDUCED_MOTION =
   typeof window !== "undefined" &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export type Heat = "speed" | "temp";
-
 /**
- * Speed (blue still, red fast) or temperature (blue at the aircon's set point,
- * red at the outdoor temperature) on the floor, with white streaks drifting
- * along the flow at its real speed. Returns `tick`, which moves the streaks
- * on, and `update`, which takes a new frame of the same grid in place so the
- * streaks carry on rather than starting over.
+ * Speed on the floor, blue (still) to red (fast), with white streaks drifting
+ * along the flow. Returns the per-frame update that moves the streaks.
  */
-function addAirflow(group: THREE.Group, first: AirField, heat: Heat) {
-  let f = first;
+function addAirflow(group: THREE.Group, f: AirField) {
+  let top = 0;
+  for (let k = 0; k < f.speed.length; k++) top = Math.max(top, f.speed[k]);
   // Square root, so slow air near the edges still shows some colour.
-  const level = (k: number) => Math.sqrt(Math.min(1, f.speed[k] / FAST_MS));
+  const level = (k: number) => (top ? Math.sqrt(f.speed[k] / top) : 0);
 
   const pixels = new Uint8Array(f.nx * f.nz * 4);
   const colour = new THREE.Color();
+  for (let j = 0; j < f.nz; j++) {
+    for (let i = 0; i < f.nx; i++) {
+      const k = j * f.nx + i;
+      if (!f.inside[k]) continue;
+      colour.setHSL(0.66 * (1 - level(k)), 0.85, 0.5, THREE.SRGBColorSpace);
+      // Texture rows run south to north once the plane is laid flat.
+      const px = ((f.nz - 1 - j) * f.nx + i) * 4;
+      pixels.set([colour.r * 255, colour.g * 255, colour.b * 255, 170], px);
+    }
+  }
   const map = new THREE.DataTexture(pixels, f.nx, f.nz);
   map.magFilter = THREE.LinearFilter;
-  const paint = () => {
-    pixels.fill(0);
-    for (let j = 0; j < f.nz; j++) {
-      for (let i = 0; i < f.nx; i++) {
-        const k = j * f.nx + i;
-        if (!f.inside[k]) continue;
-        const warm =
-          heat === "temp" && f.temp
-            ? (f.temp[k] - AIRCON_C) / (OUTDOOR_C - AIRCON_C)
-            : level(k);
-        colour.setHSL(0.66 * (1 - warm), 0.85, 0.5, THREE.SRGBColorSpace);
-        // Texture rows run south to north once the plane is laid flat.
-        const px = ((f.nz - 1 - j) * f.nx + i) * 4;
-        pixels.set([colour.r * 255, colour.g * 255, colour.b * 255, 170], px);
-      }
-    }
-    map.needsUpdate = true;
-  };
-  paint();
+  map.needsUpdate = true;
   const plane = new THREE.Mesh(
     new THREE.PlaneGeometry(f.nx * f.cell, f.nz * f.cell),
     new THREE.MeshBasicMaterial({
@@ -761,12 +224,8 @@ function addAirflow(group: THREE.Group, first: AirField, heat: Heat) {
   plane.userData.owned = true;
   group.add(plane);
 
-  let indoor: number[] = [];
-  const findIndoor = () => {
-    indoor = [];
-    for (let k = 0; k < f.inside.length; k++) if (f.inside[k]) indoor.push(k);
-  };
-  findIndoor();
+  const indoor: number[] = [];
+  for (let k = 0; k < f.inside.length; k++) if (f.inside[k]) indoor.push(k);
   const count = Math.min(STREAKS, indoor.length);
   const cellAt = (x: number, z: number) => {
     const i = Math.floor((x - f.x0) / f.cell);
@@ -779,7 +238,6 @@ function addAirflow(group: THREE.Group, first: AirField, heat: Heat) {
   const age = new Float32Array(count);
   const life = new Float32Array(count);
   const spawn = (n: number) => {
-    if (!indoor.length) return;
     const k = indoor[Math.floor(Math.random() * indoor.length)];
     const i = k % f.nx;
     at[n * 2] = f.x0 + (i + Math.random()) * f.cell;
@@ -831,7 +289,7 @@ function addAirflow(group: THREE.Group, first: AirField, heat: Heat) {
   };
   draw();
 
-  const tick = (dt: number) => {
+  return (dt: number) => {
     if (REDUCED_MOTION) return;
     for (let n = 0; n < count; n++) {
       const k = cellAt(at[n * 2], at[n * 2 + 1]);
@@ -840,25 +298,17 @@ function addAirflow(group: THREE.Group, first: AirField, heat: Heat) {
         spawn(n);
         continue;
       }
-      // Along the flow, at its real speed.
-      at[n * 2] += f.vx[k] * dt;
-      at[n * 2 + 1] += f.vz[k] * dt;
+      // Along the flow, at a pace that follows the heatmap's colour.
+      const step = (level(k) * STREAK_SPEED * dt) / (f.speed[k] || 1);
+      at[n * 2] += f.vx[k] * step;
+      at[n * 2 + 1] += f.vz[k] * step;
     }
     draw();
   };
-  const update = (next: AirField) => {
-    f = next;
-    paint();
-    findIndoor();
-    draw();
-  };
-  return { tick, update };
 }
 
 function clear(group: THREE.Group) {
-  // Doors, windows and appliances are groups, so go all the way down.
-  group.traverse((child) => {
-    if (child === group) return;
+  for (const child of group.children) {
     if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) {
       child.geometry.dispose();
     }
@@ -869,71 +319,29 @@ function clear(group: THREE.Group) {
       material.dispose();
     }
     if (child instanceof THREE.Light) child.dispose();
-  });
+  }
   group.clear();
 }
 
 /**
  * The layout in 3D. Starts looking straight down; drag to orbit, right-drag
- * to pan, scroll to zoom. Clicking a wall face, door, window or appliance
- * picks it; while `placing`, a click on the floor (fans) or a wall (aircon)
- * places one instead.
+ * to pan, scroll to zoom. Clicking a wall face picks it.
  */
 export default function View3D({
   doc,
-  open,
   picked,
   onPick,
-  placing,
-  onPlace,
-  placingSocket,
-  onPlaceSocket,
-  onFloor,
-  onMoveFurniture,
-  onMoveSocket,
-  focus,
   lowPlan,
-  socketPads,
   lighting,
   airflow,
-  heat,
 }: {
   doc: Doc;
-  /** How far open each door and window is, 0 to 1. */
-  open: Map<string, number>;
   /** Drawn on the floor when given. */
   airflow: AirField | null;
-  heat: Heat;
-  picked: Picked;
-  placing: Appliance["type"] | null;
-  onPlace: (appliance: Omit<Appliance, "id">) => void;
-  /** The kind of socket the next click on a wall face places. */
-  placingSocket: Socket["type"] | null;
-  onPlaceSocket: (socket: Omit<Socket, "id">) => void;
-  /** The floor was clicked: which room, or -1 outside the rooms. */
-  onFloor: (room: number) => void;
-  /** A piece of furniture was dragged: where it is now (drawing units), and whether it was let go. */
-  onMoveFurniture: (
-    id: string,
-    at: { x: number; y: number },
-    done: boolean,
-  ) => void;
-  /** A socket was dragged along the walls: where it is now, and whether it was let go. */
-  onMoveSocket: (
-    id: string,
-    to: Pick<Socket, "x" | "y" | "facing" | "heightM">,
-    done: boolean,
-  ) => void;
-  /** Fly the camera to a room (its middle and size on the 3D floor), or back out to the whole plan when `room` is null. */
-  focus: {
-    key: number;
-    room: { centre: { x: number; y: number }; radius: number } | null;
-  } | null;
+  picked: SurfaceGeo | null;
   lowPlan: boolean;
-  /** Draw the grab pad behind each socket. */
-  socketPads: boolean;
   lighting: Lighting;
-  onPick: (picked: Picked) => void;
+  onPick: (surface: SurfaceGeo | null) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<{
@@ -943,57 +351,23 @@ export default function View3D({
     walls: THREE.Group;
     lights: THREE.Group;
     air: THREE.Group;
-    /** The airflow on the floor, while shown. */
-    flow: ReturnType<typeof addAirflow> | null;
-    /** What it was drawn for: grid size and colouring. */
-    airKey: string;
+    /** Moves the airflow streaks on by `dt` seconds. */
+    tick: ((dt: number) => void) | null;
     framed: boolean;
-    /** The plan's extent and half-size on the 3D floor, for dragging and framing. */
-    size: [number, number];
-    radius: number;
-    rooms: Rooms | null;
   } | null>(null);
   // The click handler is set up once, so it reads these through refs.
-  const latest = useRef({
-    doc,
-    picked,
-    onPick,
-    placing,
-    onPlace,
-    placingSocket,
-    onPlaceSocket,
-    onFloor,
-    onMoveFurniture,
-    onMoveSocket,
-  });
+  const latest = useRef({ doc, onPick });
   useEffect(() => {
-    latest.current = {
-      doc,
-      picked,
-      onPick,
-      placing,
-      onPlace,
-      placingSocket,
-      onPlaceSocket,
-      onFloor,
-      onMoveFurniture,
-      onMoveSocket,
-    };
+    latest.current = { doc, onPick };
   });
 
   useEffect(() => {
     const el = host.current!;
-    // Log depth keeps the floor (1.5 mm over the ground) and finishes (1 mm off
-    // their walls) from flickering into what's under them when seen from afar.
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      logarithmicDepthBuffer: true,
-    });
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(window.devicePixelRatio);
     // Neutral tone mapping keeps the catalogue colours true while taming highlights.
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     anisotropy = renderer.capabilities.getMaxAnisotropy();
     el.appendChild(renderer.domElement);
 
@@ -1005,7 +379,7 @@ export default function View3D({
     room.dispose();
     pmrem.dispose();
     const floorMaterial = new THREE.MeshStandardMaterial({
-      color: "#dedad3",
+      color: "#c9c3b9",
       roughness: 1,
     });
     const floor = new THREE.Mesh(
@@ -1032,12 +406,8 @@ export default function View3D({
       walls,
       lights,
       air,
-      flow: null,
-      airKey: "",
+      tick: null,
       framed: false,
-      size: [1, 1],
-      radius: 5,
-      rooms: null,
     };
 
     const resize = () => {
@@ -1052,29 +422,19 @@ export default function View3D({
     let last = performance.now();
     renderer.setAnimationLoop((now) => {
       // Capped, so a backgrounded tab doesn't fling the streaks on return.
-      world.current?.flow?.tick(Math.min((now - last) / 1000, 0.05));
+      world.current?.tick?.(Math.min((now - last) / 1000, 0.05));
       last = now;
       controls.update();
       renderer.render(scene, camera);
     });
 
     let down: { x: number; y: number } | null = null;
-    /** A piece of furniture or a socket being dragged. */
-    let drag:
-      | {
-          kind: "furniture";
-          id: string;
-          /** Where on the piece it was grabbed. */
-          grab: { x: number; y: number };
-          to: { x: number; y: number } | null;
-        }
-      | {
-          kind: "socket";
-          id: string;
-          to: Pick<Socket, "x" | "y" | "facing" | "heightM"> | null;
-        }
-      | null = null;
-    const rayAt = (e: PointerEvent) => {
+    const onDown = (e: PointerEvent) => (down = { x: e.clientX, y: e.clientY });
+    const onUp = (e: PointerEvent) => {
+      if (!down || e.button !== 0) return;
+      const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+      down = null;
+      if (moved > CLICK_PX) return;
       const rect = renderer.domElement.getBoundingClientRect();
       const ray = new THREE.Raycaster();
       ray.setFromCamera(
@@ -1084,202 +444,17 @@ export default function View3D({
         ),
         camera,
       );
-      return ray;
-    };
-    /** The point on the ground under the pointer, on the 3D floor. */
-    const groundAt = (e: PointerEvent) => {
-      const p = rayAt(e).ray.intersectPlane(
-        new THREE.Plane(new THREE.Vector3(0, 1, 0), 0),
-        new THREE.Vector3(),
-      );
-      return p && { x: p.x, y: p.z };
-    };
-    /** The wall face under the pointer as a socket position, ignoring the socket `except`. */
-    const wallSpot = (e: PointerEvent, except?: string) => {
-      const { doc } = latest.current;
-      const hit = rayAt(e)
+      const hit = ray
         .intersectObjects(walls.children)
-        .find(
-          (h) =>
-            (h.object.userData.pickable || h.object.userData.floor) &&
-            // Not the socket being moved; when none is, any socket counts.
-            !(except && h.object.userData.socketId === except),
-        );
-      const tag = hit?.object.userData ?? {};
-      if (
-        !hit?.face ||
-        tag.floor ||
-        tag.openingId ||
-        tag.applianceId ||
-        tag.socketId ||
-        tag.furnitureId
-      ) {
-        return null;
-      }
+        .find((h) => h.object.userData.pickable);
+      const { doc, onPick } = latest.current;
+      if (!hit?.face) return onPick(null);
       const n = hit.face.normal
         .clone()
         .transformDirection(hit.object.matrixWorld);
-      const surface = surfaceAtHit(doc, hit.point.toArray(), n.toArray());
-      const at = fromFloor(doc, { x: hit.point.x, y: hit.point.z });
-      if (!surface || !at) return null;
-      // On the face itself, at the height that was pointed at.
-      if (surface.runs === "east-west") at.y = surface.at;
-      else at.x = surface.at;
-      const top = (doc.ceilingHeightM ?? 2.4) - 0.1;
-      const heightM =
-        Math.round(Math.min(top, Math.max(0.1, hit.point.y)) * 100) / 100;
-      return { ...at, facing: surface.facing, heightM };
+      onPick(surfaceAtHit(doc, hit.point.toArray(), n.toArray()));
     };
-    const onDown = (e: PointerEvent) => {
-      down = { x: e.clientX, y: e.clientY };
-      if (e.button !== 0) return;
-      const { doc, placing, placingSocket } = latest.current;
-      if (placing || placingSocket) return;
-      const grabbed = rayAt(e)
-        .intersectObjects(walls.children)
-        .find(
-          (h) => h.object.userData.furnitureId || h.object.userData.socketId,
-        );
-      const socketId = grabbed?.object.userData.socketId;
-      if (socketId) {
-        // Grabbing a socket moves it along the walls; it doesn't turn the camera.
-        controls.enabled = false;
-        renderer.domElement.setPointerCapture(e.pointerId);
-        drag = { kind: "socket", id: socketId, to: null };
-        return;
-      }
-      const piece = grabbed;
-      const ground = groundAt(e);
-      const furniture = doc.furniture?.find(
-        (f) => f.id === piece?.object.userData.furnitureId,
-      );
-      const at = furniture && toFloor(doc, furniture);
-      if (!furniture || !at || !ground) return;
-      // Grabbing a piece moves it; it doesn't turn the camera.
-      controls.enabled = false;
-      renderer.domElement.setPointerCapture(e.pointerId);
-      drag = {
-        kind: "furniture",
-        id: furniture.id,
-        grab: { x: at.x - ground.x, y: at.y - ground.y },
-        to: null,
-      };
-    };
-    const onMove = (e: PointerEvent) => {
-      if (!drag || !down) return;
-      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) <= CLICK_PX)
-        return;
-      if (drag.kind === "socket") {
-        const to = wallSpot(e, drag.id);
-        if (!to) return;
-        drag.to = to;
-        latest.current.onMoveSocket(drag.id, to, false);
-        return;
-      }
-      const ground = groundAt(e);
-      const w = world.current;
-      if (!ground || !w) return;
-      // In steps of 5 cm, and not off the plan.
-      const snap = (v: number, half: number) =>
-        Math.max(-half, Math.min(half, Math.round(v / 0.05) * 0.05));
-      const to = fromFloor(latest.current.doc, {
-        x: snap(ground.x + drag.grab.x, w.size[0] / 2),
-        y: snap(ground.y + drag.grab.y, w.size[1] / 2),
-      });
-      if (!to) return;
-      drag.to = to;
-      latest.current.onMoveFurniture(drag.id, to, false);
-    };
-    const onUp = (e: PointerEvent) => {
-      const dragged = drag;
-      drag = null;
-      controls.enabled = true;
-      if (dragged?.to) {
-        down = null;
-        if (dragged.kind === "socket" && dragged.to) {
-          latest.current.onMoveSocket(dragged.id, dragged.to, true);
-        } else if (dragged.kind === "furniture" && dragged.to) {
-          latest.current.onMoveFurniture(dragged.id, dragged.to, true);
-        }
-        return;
-      }
-      if (!down || e.button !== 0) return;
-      const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-      down = null;
-      if (moved > CLICK_PX) return;
-      const ray = rayAt(e);
-      const { doc, picked, onPick, placing, onPlace } = latest.current;
-      const { placingSocket, onPlaceSocket, onFloor } = latest.current;
-      const hit = ray
-        .intersectObjects(walls.children)
-        .find((h) => h.object.userData.pickable || h.object.userData.floor);
-      const { openingId, applianceId, socketId, furnitureId, floor } =
-        hit?.object.userData ?? {};
-      const n =
-        hit?.face &&
-        hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
-      const surface =
-        hit &&
-        n &&
-        !openingId &&
-        !applianceId &&
-        !socketId &&
-        !furnitureId &&
-        !floor
-          ? surfaceAtHit(doc, hit.point.toArray(), n.toArray())
-          : null;
-      if (placingSocket) {
-        const spot = wallSpot(e);
-        if (spot) onPlaceSocket({ type: placingSocket, ...spot });
-        return;
-      }
-      if (placing) {
-        if (!hit) return;
-        if (placing !== "aircon" && floor) {
-          const at = fromFloor(doc, { x: hit.point.x, y: hit.point.z });
-          if (at) {
-            onPlace({
-              type: placing,
-              ...at,
-              facing: "south",
-              ...(placing === "floor-fan" && { turnDeg: 180 }),
-            });
-          }
-        } else if (placing === "aircon" && surface) {
-          // On the face itself, blowing out of it.
-          const at = fromFloor(doc, { x: hit.point.x, y: hit.point.z })!;
-          if (surface.runs === "east-west") at.y = surface.at;
-          else at.x = surface.at;
-          onPlace({ type: "aircon", ...at, facing: surface.facing });
-        }
-        return;
-      }
-      if (openingId) return onPick({ kind: "opening", id: openingId });
-      if (applianceId) return onPick({ kind: "appliance", id: applianceId });
-      if (socketId) return onPick({ kind: "socket", id: socketId });
-      if (furnitureId) return onPick({ kind: "furniture", id: furnitureId });
-      if (floor && hit) {
-        const found = world.current?.rooms;
-        onFloor(
-          found ? roomAtFloor(found, { x: hit.point.x, y: hit.point.z }) : -1,
-        );
-        return;
-      }
-      if (!surface) return onPick(null);
-      // Shift or ctrl adds the face to the ones picked, or takes it off again.
-      const more = e.shiftKey || e.ctrlKey || e.metaKey;
-      const kept = picked?.kind === "face" && more ? picked.surfaces : [];
-      const there = kept.some((s) => matchSurface(s, [surface]));
-      onPick({
-        kind: "face",
-        surfaces: there
-          ? kept.filter((s) => !matchSurface(s, [surface]))
-          : [...kept, surface],
-      });
-    };
-    // Captured, so a grabbed piece of furniture is seen before the orbit controls.
-    renderer.domElement.addEventListener("pointerdown", onDown, true);
-    renderer.domElement.addEventListener("pointermove", onMove);
+    renderer.domElement.addEventListener("pointerdown", onDown);
     renderer.domElement.addEventListener("pointerup", onUp);
 
     return () => {
@@ -1303,56 +478,14 @@ export default function View3D({
     if (!w) return;
     clear(w.walls);
     clear(w.lights);
+    clear(w.air);
+    w.tick = airflow && addAirflow(w.air, airflow);
     const built = buildScene(doc, lowPlan);
     if (!built) return;
     const preset = LIGHTINGS[lighting];
     w.scene.background = new THREE.Color(preset.sky);
     w.scene.environmentIntensity = preset.reflections;
     addLights(w.lights, built, lighting);
-    WALL.paint.color.set(doc.wallPaint ?? WHITE_PAINT);
-    const base = doc.floor ?? DEFAULT_FLOOR;
-    w.walls.add(floorMesh(built.size, base));
-    // Rooms with a floor of their own are laid over the plan's.
-    const found = detectRooms(doc);
-    if (found) {
-      roomFloors(doc, found).forEach((f, i) => {
-        if (f.color !== base.color || f.pattern !== base.pattern) {
-          w.walls.add(roomFloorMesh(found, i, built.size, f));
-        }
-      });
-    }
-    w.size = built.size;
-    w.radius = built.radius;
-    w.rooms = found;
-    const isPicked = (
-      kind: "opening" | "appliance" | "socket" | "furniture",
-      id: string,
-    ) => picked?.kind === kind && picked.id === id;
-    for (const d of built.doors) {
-      w.walls.add(doorMesh(d, open.get(d.id) ?? 1, isPicked("opening", d.id)));
-    }
-    for (const pane of built.windows) {
-      if (!pane.openable) continue;
-      const on = isPicked("opening", pane.id);
-      w.walls.add(windowMesh(pane, open.get(pane.id) ?? 1, on));
-    }
-    for (const a of doc.appliances ?? []) {
-      const at = toFloor(doc, a);
-      if (!at) continue;
-      const ceiling = doc.ceilingHeightM!;
-      w.walls.add(
-        ...applianceMesh(a, at, ceiling, isPicked("appliance", a.id)),
-      );
-    }
-    for (const s of doc.sockets ?? []) {
-      const at = toFloor(doc, s);
-      if (at)
-        w.walls.add(socketMesh(s, at, isPicked("socket", s.id), socketPads));
-    }
-    for (const f of doc.furniture ?? []) {
-      const at = toFloor(doc, f);
-      if (at) w.walls.add(...furnitureMesh(f, at, isPicked("furniture", f.id)));
-    }
     for (const p of built.prisms) {
       const mesh = prismMesh(p);
       mesh.userData.pickable = !p.glass;
@@ -1363,12 +496,8 @@ export default function View3D({
       mesh.userData.pickable = true;
       w.walls.add(mesh);
     }
-    if (picked?.kind === "face") {
-      for (const surface of picked.surfaces) {
-        const face = wholeFace(doc, surface);
-        if (face) w.walls.add(quadMesh(face, WALL.highlight));
-      }
-    }
+    const face = picked && wholeFace(doc, picked);
+    if (face) w.walls.add(quadMesh(face, WALL.highlight));
 
     if (!w.framed) {
       // Straight down over the middle, far enough to see everything.
@@ -1377,55 +506,7 @@ export default function View3D({
       w.controls.target.set(0, 0, 0);
       w.framed = true;
     }
-  }, [doc, open, picked, lowPlan, lighting, socketPads]);
+  }, [doc, picked, lowPlan, lighting, airflow]);
 
-  // Fly the camera to a room, or back out to the whole plan.
-  useEffect(() => {
-    const w = world.current;
-    if (!focus || !w) return;
-    const { camera, controls } = w;
-    const rise = new THREE.Vector3(0, 0.85, 0.75).normalize();
-    const radius = focus.room ? focus.room.radius : w.radius;
-    const target = focus.room
-      ? new THREE.Vector3(focus.room.centre.x, 0.8, focus.room.centre.y)
-      : new THREE.Vector3(0, 0, 0);
-    const reach = (radius / Math.tan((camera.fov * Math.PI) / 360)) * 1.15 + 1;
-    const goal = target.clone().addScaledVector(rise, reach);
-    const [p0, t0] = [camera.position.clone(), controls.target.clone()];
-    const begun = performance.now();
-    const quick = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let frame = 0;
-    const step = (now: number) => {
-      const k = quick ? 1 : Math.min(1, (now - begun) / 500);
-      const e = 1 - Math.pow(1 - k, 3);
-      camera.position.lerpVectors(p0, goal, e);
-      controls.target.lerpVectors(t0, target, e);
-      if (k < 1) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [focus]);
-
-  // Apart from the walls, so a new airflow (each step of a fan's slider)
-  // only redraws the air.
-  useEffect(() => {
-    const w = world.current;
-    if (!w) return;
-    // A new frame of the same grid updates in place, so the streaks carry on.
-    const key = airflow ? `${airflow.nx}x${airflow.nz}|${heat}` : "";
-    if (airflow && w.flow && key === w.airKey) {
-      w.flow.update(airflow);
-      return;
-    }
-    clear(w.air);
-    w.flow = airflow && addAirflow(w.air, airflow, heat);
-    w.airKey = key;
-  }, [airflow, heat]);
-
-  return (
-    <div
-      ref={host}
-      className={`absolute inset-0 ${placing || placingSocket ? "cursor-crosshair" : ""}`}
-    />
-  );
+  return <div ref={host} className="absolute inset-0" />;
 }

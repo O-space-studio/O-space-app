@@ -15,11 +15,7 @@ export const DraftWall = Wall.omit({ origin: true }).extend({
   confidence: Confidence,
 });
 
-export const DraftOpening = Opening.omit({
-  origin: true,
-  finish: true,
-  open: true,
-}).extend({
+export const DraftOpening = Opening.omit({ origin: true }).extend({
   confidence: Confidence,
 });
 
