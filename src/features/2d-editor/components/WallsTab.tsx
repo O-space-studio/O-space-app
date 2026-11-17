@@ -1,0 +1,318 @@
+"use client";
+
+import { TriangleAlert } from "lucide-react";
+import Image from "next/image";
+import { useMemo, useState, type Dispatch } from "react";
+import { LOOKS } from "@/lib/looks";
+import { useJourney } from "@/lib/journey";
+import { Alert, AlertDescription } from "@/lib/ui/alert";
+import { Button } from "@/lib/ui/button";
+import { cn } from "@/lib/utils";
+import { computeFaces, computeSurfaces, matchSurface } from "../faces";
+import { formatMetres, toMetres } from "../geometry";
+import { CATALOGUE, materialById } from "../schema";
+import type { Action } from "../state";
+import type { Doc, Picked } from "../types";
+import { buildScene, canFinish, WHITE_PAINT } from "../walls3d";
+import { ColourInput, PAINTS, Swatch } from "./pickers";
+
+const price = (from: number | null) =>
+  from === null ? "On request" : `from SGD ${from}/sqm`;
+
+function Finish({
+  id,
+  on,
+  onPick,
+}: {
+  id: string;
+  on: boolean;
+  onPick: (id: string) => void;
+}) {
+  const m = materialById.get(id)!;
+  const from = CATALOGUE.series[m.series]?.priceFrom ?? null;
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={() => onPick(id)}
+      className={cn(
+        "relative flex flex-col overflow-hidden rounded-xl border bg-card pb-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+        on ? "border-2 border-ring" : "hover:border-foreground/40",
+      )}
+    >
+      <span
+        className="m-1.5 mb-2 block h-[74px] overflow-hidden rounded-lg ring-1 ring-foreground/5"
+        style={{ backgroundColor: m.color }}
+      >
+        <Image
+          src={`/${m.swatch}`}
+          alt=""
+          width={160}
+          height={74}
+          className="size-full object-cover"
+        />
+      </span>
+      <b className="px-2.5 text-[13px] font-medium">{m.name}</b>
+      <small className="px-2.5 text-xs text-muted-foreground">
+        {price(from)}
+      </small>
+      {on && (
+        <span className="absolute top-2.5 right-2.5 flex size-5 items-center justify-center rounded-full bg-ring text-xs text-primary-foreground">
+          ✓
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** A group of finishes that opens and closes, with a few colours showing while shut. */
+function Group({
+  title,
+  note,
+  ids,
+  current,
+  onPick,
+  open,
+}: {
+  title: string;
+  note: string;
+  ids: string[];
+  current: string | null;
+  onPick: (id: string) => void;
+  open?: boolean;
+}) {
+  const preview = ids.slice(0, 4).map((id) => materialById.get(id)!.color);
+  return (
+    <details open={open} className="group border-b">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2.5 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+        <span className="flex flex-col">
+          {title}
+          <small className="text-xs font-normal text-muted-foreground">
+            {ids.length} finishes · {note}
+          </small>
+        </span>
+        <span className="flex items-center gap-1 group-open:[&>u]:hidden">
+          {preview.map((c, i) => (
+            <u
+              key={i}
+              className="block size-[18px] rounded-full border no-underline"
+              style={{ backgroundColor: c }}
+            />
+          ))}
+          <span className="ml-2 text-xl leading-none text-muted-foreground transition-transform group-open:rotate-90">
+            ›
+          </span>
+        </span>
+      </summary>
+      <div className="grid grid-cols-2 gap-2.5 pb-3.5">
+        {ids.map((id) => (
+          <Finish key={id} id={id} on={id === current} onPick={onPick} />
+        ))}
+      </div>
+    </details>
+  );
+}
+
+/**
+ * Wall finishes. They go on the faces picked in the 3D view (shift-click adds
+ * more), or on every wall you drew when none is picked. A door picked in the
+ * view takes a finish too.
+ */
+export function WallsTab({
+  doc,
+  picked,
+  onPick,
+  dispatch,
+}: {
+  doc: Doc;
+  picked: Picked;
+  onPick: (picked: Picked) => void;
+  dispatch: Dispatch<Action>;
+}) {
+  const journey = useJourney();
+  const [query, setQuery] = useState("");
+  const stale = useMemo(() => buildScene(doc)?.stale ?? 0, [doc]);
+  const all = useMemo(
+    () => computeSurfaces(doc, computeFaces(doc)).filter(canFinish),
+    [doc],
+  );
+  const chosen =
+    picked?.kind === "face" ? picked.surfaces.filter(canFinish) : [];
+  const blocked = picked?.kind === "face" && chosen.length === 0;
+  const door =
+    picked?.kind === "opening"
+      ? doc.openings.find((o) => o.id === picked.id && o.type === "door")
+      : undefined;
+  const targets = chosen.length ? chosen : all;
+
+  const used = door
+    ? [door.finish ?? null]
+    : targets.map(
+        (t) =>
+          doc.surfaces.find((s) => matchSurface(s, [t]))?.finishes[0]
+            ?.material ?? null,
+      );
+  const current =
+    used.length > 0 && used.every((u) => u === used[0]) ? used[0] : null;
+
+  const apply = (material: string | null) =>
+    door
+      ? dispatch({ type: "set-door-finish", id: door.id, material })
+      : dispatch({ type: "paint-surfaces", places: targets, material });
+
+  const look = LOOKS.find((l) => l.id === journey.look);
+  const picks = look ? [look.main, look.highlight, look.accent] : [];
+  const q = query.trim().toLowerCase();
+  const match = (id: string) =>
+    !q || materialById.get(id)!.name.toLowerCase().includes(q);
+  const groups = [
+    ...(picks.length
+      ? [
+          {
+            id: "picks",
+            title: "Your picks",
+            note: `Picked for ${look!.name}`,
+            ids: picks,
+          },
+        ]
+      : []),
+    ...Object.entries(CATALOGUE.series).map(([id, s]) => ({
+      id,
+      title: s.label,
+      note: price(s.priceFrom),
+      ids: CATALOGUE.materials.filter((m) => m.series === id).map((m) => m.id),
+    })),
+  ]
+    .map((g) => ({ ...g, ids: g.ids.filter(match) }))
+    .filter((g) => g.ids.length > 0);
+
+  const paint = doc.wallPaint ?? WHITE_PAINT;
+  const applying = door
+    ? `Door, ${formatMetres(toMetres(doc.scale!, door.width))} wide`
+    : chosen.length
+      ? chosen.length === 1
+        ? "1 wall face"
+        : `${chosen.length} wall faces`
+      : "All walls you drew";
+
+  return (
+    <>
+      <h3 className="mb-2.5 text-[17px] font-semibold">Wall finishes</h3>
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search all finishes"
+        aria-label="Search finishes"
+        className="w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-[15px] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+      />
+      <div className="mt-2 mb-0.5 flex items-center justify-between text-[13px] text-muted-foreground">
+        <span>
+          Applying to: <b className="text-foreground">{applying}</b>
+        </span>
+        <span className="flex gap-3">
+          {all.length > 0 && chosen.length < all.length && !door && (
+            <button
+              type="button"
+              className="underline"
+              onClick={() => onPick({ kind: "face", surfaces: all })}
+            >
+              Select all
+            </button>
+          )}
+          {picked && (
+            <button
+              type="button"
+              className="underline"
+              onClick={() => onPick(null)}
+            >
+              Clear
+            </button>
+          )}
+        </span>
+      </div>
+      {!door && all.length === 0 && (
+        <p className="py-2 text-[13px] text-muted-foreground">
+          Walls from your plan can&apos;t take a finish. Draw a wall in the
+          editor, then come back to finish it.
+        </p>
+      )}
+      {blocked && (
+        <p className="py-2 text-[13px] text-muted-foreground">
+          That wall is part of your plan, so it can&apos;t take a finish. Pick a
+          wall you drew.
+        </p>
+      )}
+      <div className="min-h-0 flex-1 overflow-y-auto pr-2">
+        {door && (
+          <Button
+            variant={current ? "outline" : "secondary"}
+            size="sm"
+            className="mt-2"
+            aria-pressed={!current}
+            onClick={() => apply(null)}
+          >
+            Painted white
+          </Button>
+        )}
+        {(door || all.length > 0) &&
+          groups.map((g) => (
+            <Group
+              key={g.id}
+              title={g.title}
+              note={g.note}
+              ids={g.ids}
+              current={current}
+              onPick={apply}
+              open={g.id === "picks" || !!q}
+            />
+          ))}
+        {!door && all.length > 0 && current && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-3"
+            onClick={() => apply(null)}
+          >
+            Remove finish
+          </Button>
+        )}
+        <div className="mt-4 flex flex-col gap-1.5 pb-4">
+          <p className="text-xs font-medium text-muted-foreground">
+            Paint on bare walls
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {PAINTS.map((p) => (
+              <Swatch
+                key={p.color}
+                name={p.name}
+                color={p.color}
+                on={paint === p.color}
+                onClick={() =>
+                  dispatch({ type: "set-wall-paint", color: p.color })
+                }
+              />
+            ))}
+            <ColourInput
+              key={paint}
+              value={paint}
+              label="Wall paint colour"
+              onPick={(color) => dispatch({ type: "set-wall-paint", color })}
+            />
+          </div>
+        </div>
+        {stale > 0 && (
+          <Alert>
+            <TriangleAlert />
+            <AlertDescription>
+              {stale} finished face{stale > 1 ? "s have" : " has"} changed since{" "}
+              {stale > 1 ? "they were" : "it was"} finished, so{" "}
+              {stale > 1 ? "they aren't" : "it isn't"} shown. Pick{" "}
+              {stale > 1 ? "them" : "it"} again.
+            </AlertDescription>
+          </Alert>
+        )}
+      </div>
+    </>
+  );
+}

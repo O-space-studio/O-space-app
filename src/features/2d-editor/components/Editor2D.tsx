@@ -1,16 +1,8 @@
 "use client";
 
-import { FilePlus, Layers, Upload, Wind as WindIcon, X } from "lucide-react";
-import dynamic from "next/dynamic";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-} from "react";
-import { FloorplanDraft, Layout, type Appliance } from "@/lib/schema";
+import { FilePlus, Layers, Upload, X } from "lucide-react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { FloorplanDraft, Layout } from "@/lib/schema";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { Button } from "@/lib/ui/button";
 import {
@@ -43,9 +35,7 @@ import { parseEditorFile, type EditorFile } from "../schema";
 import { SAMPLES } from "../samples";
 import { docToLayout, initialState, reducer } from "../state";
 import {
-  emptyDoc,
   type Anchor,
-  type Picked,
   type Ruler,
   type Selection,
   type Settings,
@@ -61,11 +51,7 @@ import { AnalysisCard, type Overlay } from "./AnalysisCard";
 import { AirflowCard } from "./AirflowCard";
 import { ApplianceCard, type Tuning } from "./ApplianceCard";
 import { LengthBox } from "./LengthBox";
-import { MaterialCard } from "./MaterialCard";
 import { MeasureCard } from "./MeasureCard";
-import { OpeningCard } from "./OpeningCard";
-import { PanelCard } from "./PanelCard";
-import { RoomCard } from "./RoomCard";
 import { SelectionCard } from "./SelectionCard";
 import { SidePanel } from "./SidePanel";
 import { Toolbar, type View } from "./Toolbar";
@@ -84,6 +70,7 @@ const View3D = dynamic(() => import("./View3D"), {
 
 const HINT_3D =
   "Drag to turn the view, right-drag to pan, scroll to zoom. Click a face of a wall you drew to choose its finish, or a door or window to open it.";
+import { Visualiser } from "./Visualiser";
 
 const HINT_ANALYSE =
   "Click or drag on the floor to see what can be seen from there. Drag a wall you drew to try another layout.";
@@ -149,15 +136,6 @@ export function Editor2D() {
   // Which side of a measured mark a new wall goes; reset with each measurement.
   const [flipped, setFlipped] = useState(false);
   const [view, setView] = useState<View>("2d");
-  const [picked, setPicked] = useState<Picked>(null);
-  const [lowPlan, setLowPlan] = useState(false);
-  const [lighting, setLighting] = useState<Lighting>("day");
-  const [showAir, setShowAir] = useState(false);
-  const [wind, setWind] = useState<Wind>("N");
-  const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
-  const [heat, setHeat] = useState<Heat>("speed");
-  // A floor fan's slider mid-drag: shown and simulated, not yet kept.
-  const [tuning, setTuning] = useState<Tuning | null>(null);
   // Showing the start options again (from the nav bar) over the current plan.
   const [choosing, setChoosing] = useState(false);
   // The Analyse step: the 2D plan with isovists and airflow over it.
@@ -316,7 +294,6 @@ export function Editor2D() {
     setDrawFrom(null);
     setNotice(null);
     setView("2d");
-    setPicked(null);
     setSettings((s) => ({ ...s, showUnderlay: true }));
   };
 
@@ -390,7 +367,6 @@ export function Editor2D() {
     setChoosing(false);
     dispatch({ type: "new-blank" });
     setView("2d");
-    setPicked(null);
     setSelection(null);
     setTool("select");
     setRuler(null);
@@ -519,8 +495,6 @@ export function Editor2D() {
         return;
       } else if (in3d) {
         if (key === "escape") {
-          setPicked(null);
-          setPlacing(null);
         }
       } else if (key === "escape") {
         setNotice(null);
@@ -546,6 +520,18 @@ export function Editor2D() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  if (in3d) {
+    return (
+      <Visualiser
+        doc={doc}
+        dispatch={dispatch}
+        canUndo={state.past.length > 0}
+        canRedo={state.future.length > 0}
+        onBack={() => switchView("2d")}
+      />
+    );
+  }
 
   return (
     <TooltipProvider>
@@ -584,7 +570,7 @@ export function Editor2D() {
           onAddUnderlay={() => imageInput.current?.click()}
           onNewBlank={newBlank}
           onExport={exportLayout}
-          view={in3d ? "3d" : "2d"}
+          view="2d"
           no3d={no3d}
           onView={switchView}
         />
@@ -742,7 +728,7 @@ export function Editor2D() {
               />
             )}
 
-            {phase !== "empty" && !in3d && (
+            {phase !== "empty" && (
               <div className="absolute top-3 right-3 w-72 max-w-[calc(100%-5.5rem)] empty:hidden">
                 <SelectionCard
                   doc={doc}
@@ -754,7 +740,7 @@ export function Editor2D() {
               </div>
             )}
 
-            {!in3d && tool === "measure" && ruler?.b && (
+            {tool === "measure" && ruler?.b && (
               <div className="absolute right-3 bottom-3">
                 <MeasureCard
                   doc={doc}
@@ -767,7 +753,7 @@ export function Editor2D() {
               </div>
             )}
 
-            {!in3d && tool === "wall" && drawFrom && doc.scale && (
+            {tool === "wall" && drawFrom && doc.scale && (
               <div className="absolute right-3 bottom-3">
                 <LengthBox
                   inputRef={lengthInput}
