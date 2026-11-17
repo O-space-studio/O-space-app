@@ -215,16 +215,48 @@ def measure(thin, dark, x0, y0, x1, y1):
     return (centre(left[-1], -1) if left else xa), (centre(right[0], 1) if right else xb), y
 
 
+ROOM_WORDS = re.compile(r"BED|MASTER|STUDY|LIVING|DINING|KITCHEN|BATH|\bWC\b|SHELTER|STORE|YARD|LEDGE|BALCONY|FOYER|UTILITY", re.I)
+
+
+def room_labels(boxes):
+    """Room names printed on the plan, like "MASTER BEDROOM" or "BATH / WC", as [{text, x, y}] at their middle.
+    Words stacked on lines just above each other ("HOUSE-" / "HOLD" / "SHELTER") are read as one label."""
+    words = []
+    for box, text, score in boxes:
+        text = text.strip()
+        if score < 0.6 or dim_metres(text) is not None or not re.search(r"[A-Za-z]{2}", text):
+            continue
+        (x0, y0), (x1, y1) = box.min(0), box.max(0)
+        words.append(dict(text=text, x0=float(x0), y0=float(y0), x1=float(x1), y1=float(y1)))
+    words.sort(key=lambda w: w["y0"])
+    merged = []
+    for w in words:
+        h = w["y1"] - w["y0"]
+        above = next((m for m in reversed(merged) if -0.5 * h <= w["y0"] - m["y1"] <= 0.8 * h
+                      and min(m["x1"], w["x1"]) - max(m["x0"], w["x0"]) > 0), None)
+        if above:
+            joint = "" if above["text"].endswith("-") else " "
+            above.update(text=above["text"].rstrip("-") + joint + w["text"], x0=min(above["x0"], w["x0"]),
+                         x1=max(above["x1"], w["x1"]), y1=w["y1"])
+        else:
+            merged.append(dict(w))
+    return [dict(text=" ".join(m["text"].split())[:60], x=(m["x0"] + m["x1"]) / 2, y=(m["y0"] + m["y1"]) / 2)
+            for m in merged if ROOM_WORDS.search(m["text"])]
+
+
 def detect_scale(im, thin):
-    """Metres per pixel from the plan's own dimension strings: (scale, None) or (None, why not)."""
+    """Metres per pixel from the plan's own dimension strings, and the room names printed on it:
+    (scale, None, labels) or (None, why not, labels)."""
     dark = (cv2.cvtColor(im, cv2.COLOR_BGR2GRAY) < 128).astype(np.uint8)
     try:
         from rapidocr import RapidOCR
     except ImportError:
-        return None, "OCR not installed (pip install rapidocr onnxruntime), so no scale was read from the plan"
+        return None, "OCR not installed (pip install rapidocr onnxruntime), so no scale was read from the plan", []
     r = RapidOCR()(im)
+    boxes = list(zip(*(() if r.boxes is None else (r.boxes, r.txts, r.scores))))
+    labels = room_labels(boxes)
     samples = []
-    for box, text, score in zip(*(() if r.boxes is None else (r.boxes, r.txts, r.scores))):
+    for box, text, score in boxes:
         metres = dim_metres(text)
         if metres is None or score < 0.8:
             continue
@@ -238,14 +270,14 @@ def detect_scale(im, thin):
         if seg and seg[1] - seg[0] >= 20:
             samples.append(dict(text=text, metres=metres, a=a, b=b, mpp=metres / (seg[1] - seg[0])))
     if not samples:
-        return None, "no dimension strings found on the plan"
+        return None, "no dimension strings found on the plan", labels
     agree = max(([s for s in samples if abs(s["mpp"] / t["mpp"] - 1) < 0.03] for t in samples), key=len)
     if len(samples) > 1 and len(agree) < 2:
-        return None, f"{len(samples)} dimension strings found but their scales disagree"
+        return None, f"{len(samples)} dimension strings found but their scales disagree", labels
     mpps = sorted(s.pop("mpp") for s in agree)
     for s in samples:
         s.pop("mpp", None)
-    return dict(metresPerPx=mpps[len(mpps) // 2], confidence="high" if len(agree) > 1 else "low", samples=agree), None
+    return dict(metresPerPx=mpps[len(mpps) // 2], confidence="high" if len(agree) > 1 else "low", samples=agree), None, labels
 
 
 def polygons(mask):
@@ -369,6 +401,7 @@ def to_draft(labels, t, plan, note):
         # simplified plans draw every wall solid, so their kind isn't known
         walls=[{k: w[k] for k in ("id", "from", "to", "thickness", *(("kind",) if plan["style"] == "realistic" else ()))} | dict(confidence=0.9) for w in walls],
         openings=openings,
+        labels=plan.get("labels", []),
         warnings=warnings,
     )
 
@@ -412,8 +445,8 @@ def vectorize(path):
     # a doorway's threshold strip looks just like a window: drop any "window" with a door in it
     mids = [((d["hinge"][0] + d["closed"][0]) / 2, (d["hinge"][1] + d["closed"][1]) / 2) for d in ds]
     wins = [w for w in wins if not any(w[0] - 3 <= x <= w[2] + 3 and w[1] - 3 <= y <= w[3] + 3 for x, y in mids)]
-    scale, note = detect_scale(im, thin)
-    plan = dict(style=style, walls=polygons(wall), windows=wins, doors=ds, scale=scale)
+    scale, note, names = detect_scale(im, thin)
+    plan = dict(style=style, walls=polygons(wall), windows=wins, doors=ds, scale=scale, labels=names)
     return im, plan, to_draft(labels, t, plan, note)
 
 

@@ -6,7 +6,7 @@ import { useJourney, type Journey } from "@/lib/journey";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
 
-export type JourneyStep = "editor" | "quiz" | "3d" | "buy";
+export type JourneyStep = "editor" | "analyse" | "quiz" | "3d" | "buy";
 
 /**
  * The steps of a project, in order. Each opens once the one before is done;
@@ -19,6 +19,13 @@ const STEPS: {
   locked: (j: Journey) => string | null;
 }[] = [
   { id: "editor", label: "Editor", href: "/editor", locked: () => null },
+  {
+    // Optional: the quiz opens with the plan, whether or not this was visited.
+    id: "analyse",
+    label: "Check & improve",
+    href: "/editor?view=analyse",
+    locked: (j) => (j.planReady ? null : "Finish your plan first."),
+  },
   {
     id: "quiz",
     label: "Quiz",
@@ -75,12 +82,13 @@ function PartBars({ parts }: { parts: StepParts }) {
           />
         );
         const open = parts.onSelect && i !== parts.at && !!parts.canSelect?.(i);
+        const done = i < parts.at;
         return open ? (
           <button
             key={label}
             type="button"
-            title={label}
-            aria-label={`Go to ${label}`}
+            title={done ? `${label} ✓ (go back to it)` : label}
+            aria-label={done ? `Go back to ${label}` : `Go to ${label}`}
             onClick={() => parts.onSelect?.(i)}
             // A taller hit area than the thin bar it shows.
             className={cn(
@@ -91,7 +99,11 @@ function PartBars({ parts }: { parts: StepParts }) {
             {bar}
           </button>
         ) : (
-          <span key={label} className="flex-1" title={label}>
+          <span
+            key={label}
+            className="flex-1"
+            title={done ? `${label} ✓` : label}
+          >
             {bar}
           </span>
         );
@@ -128,7 +140,7 @@ export function JourneyNav({
         <Logo className="h-7 w-auto" />
       </Link>
       <nav aria-label="Your project" className="min-w-0">
-        <ol className="grid grid-cols-4 gap-2 sm:gap-3">
+        <ol className="grid grid-cols-5 gap-2 sm:gap-3">
           {STEPS.map((step, i) => {
             const now = i === at;
             const locked = now ? null : step.locked(journey);
