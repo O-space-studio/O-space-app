@@ -48,3 +48,6 @@ uploads/
 
 # ---- Miscellaneous ----
 .claude/launch.json
+
+# ---- Landing video frames (dev recorder output) ----
+.landing-frames/
