@@ -1,8 +1,16 @@
 "use client";
 
-import { FilePlus, Layers, Upload, X } from "lucide-react";
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { FloorplanDraft, Layout } from "@/lib/schema";
+import { FilePlus, Layers, Upload, Wind as WindIcon, X } from "lucide-react";
+import dynamic from "next/dynamic";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
+import { FloorplanDraft, Layout, type Appliance } from "@/lib/schema";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { Button } from "@/lib/ui/button";
 import {
@@ -15,8 +23,10 @@ import {
 import { updateJourney } from "@/lib/journey";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { TooltipProvider } from "@/lib/ui/tooltip";
+import { openness, type Wind } from "../airflow";
 import { cn } from "@/lib/utils";
 import { computeFaces } from "../faces";
+import { LIGHTINGS, type Lighting } from "../lighting";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
 import { loadPlan, savePlan, takeArrival } from "../persist";
@@ -24,20 +34,40 @@ import { parseEditorFile, type EditorFile } from "../schema";
 import { SAMPLES } from "../samples";
 import { docToLayout, initialState, reducer } from "../state";
 import {
+  emptyDoc,
   type Anchor,
+  type Picked,
   type Ruler,
   type Selection,
   type Settings,
   type Tool,
 } from "../types";
 import { EditorCanvas, type CanvasHandle } from "./EditorCanvas";
+import { AirflowCard } from "./AirflowCard";
+import { ApplianceCard, type Tuning } from "./ApplianceCard";
 import { LengthBox } from "./LengthBox";
+import { MaterialCard } from "./MaterialCard";
 import { MeasureCard } from "./MeasureCard";
+import { OpeningCard } from "./OpeningCard";
+import { PanelCard } from "./PanelCard";
+import { RoomCard } from "./RoomCard";
 import { SelectionCard } from "./SelectionCard";
 import { SidePanel } from "./SidePanel";
 import { Toolbar, type View } from "./Toolbar";
 import { ToolPalette } from "./ToolPalette";
-import { Visualiser } from "./Visualiser";
+import { useAirflow } from "./useAirflow";
+import type { Heat } from "./View3D";
+
+// three.js only loads once someone opens the 3D view.
+const View3D = dynamic(() => import("./View3D"), {
+  ssr: false,
+  loading: () => (
+    <p className="p-4 text-sm text-muted-foreground">Loading 3D view…</p>
+  ),
+});
+
+const HINT_3D =
+  "Drag to turn the view, right-drag to pan, scroll to zoom. Click a face of a wall you drew to choose its finish, or a door or window to open it.";
 
 const INITIAL_SETTINGS: Settings = {
   showDimensions: false,
@@ -100,6 +130,15 @@ export function Editor2D() {
   // Which side of a measured mark a new wall goes; reset with each measurement.
   const [flipped, setFlipped] = useState(false);
   const [view, setView] = useState<View>("2d");
+  const [picked, setPicked] = useState<Picked>(null);
+  const [lowPlan, setLowPlan] = useState(false);
+  const [lighting, setLighting] = useState<Lighting>("day");
+  const [showAir, setShowAir] = useState(false);
+  const [wind, setWind] = useState<Wind>("N");
+  const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
+  const [heat, setHeat] = useState<Heat>("speed");
+  // A floor fan's slider mid-drag: shown and simulated, not yet kept.
+  const [tuning, setTuning] = useState<Tuning | null>(null);
   // Showing the start options again (from the nav bar) over the current plan.
   const [choosing, setChoosing] = useState(false);
   const canvas = useRef<CanvasHandle>(null);
@@ -118,6 +157,39 @@ export function Editor2D() {
         : null;
   // Undo can take the scale or height away again; then 2D is all there is.
   const in3d = view === "3d" && !no3d;
+  const shown = useMemo(
+    () =>
+      tuning
+        ? {
+            ...doc,
+            appliances: doc.appliances?.map((a) =>
+              a.id === tuning.id ? { ...a, ...tuning } : a,
+            ),
+          }
+        : doc,
+    [doc, tuning],
+  );
+  const { walls, openings, nodes, scale, ceilingHeightM, appliances } = shown;
+  // Only the geometry matters, so painting finishes doesn't re-run these.
+  const airDoc = useMemo(
+    () => ({
+      ...emptyDoc,
+      walls,
+      openings,
+      nodes,
+      scale,
+      ceilingHeightM,
+      appliances,
+    }),
+    [walls, openings, nodes, scale, ceilingHeightM, appliances],
+  );
+  const opened = useMemo(
+    () => (in3d ? openness(airDoc) : new Map<string, number>()),
+    [in3d, airDoc],
+  );
+  const airflow = useAirflow(airDoc, wind, in3d && showAir);
+  // Temperature only exists with an aircon.
+  const shownHeat = airflow?.current.temp ? heat : "speed";
   // Where the plan is, as the parts of the Editor step in the nav bar.
   const planAt = phase === "empty" ? 0 : phase === "review" ? 1 : no3d ? 2 : 3;
   const editorParts = {
@@ -186,6 +258,7 @@ export function Editor2D() {
     setDrawFrom(null);
     setNotice(null);
     setView("2d");
+    setPicked(null);
     setSettings((s) => ({ ...s, showUnderlay: true }));
   };
 
@@ -229,6 +302,8 @@ export function Editor2D() {
 
   const switchView = (next: View) => {
     setView(next);
+    setPicked(null);
+    setPlacing(null);
     setSelection(null);
     setRuler(null);
     setDrawFrom(null);
@@ -243,6 +318,7 @@ export function Editor2D() {
     setChoosing(false);
     dispatch({ type: "new-blank" });
     setView("2d");
+    setPicked(null);
     setSelection(null);
     setTool("select");
     setRuler(null);
@@ -371,6 +447,8 @@ export function Editor2D() {
         return;
       } else if (in3d) {
         if (key === "escape") {
+          setPicked(null);
+          setPlacing(null);
         }
       } else if (key === "escape") {
         setNotice(null);
@@ -397,26 +475,21 @@ export function Editor2D() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  if (in3d) {
-    return (
-      <Visualiser
-        doc={doc}
-        dispatch={dispatch}
-        canUndo={state.past.length > 0}
-        canRedo={state.future.length > 0}
-        onBack={() => switchView("2d")}
-      />
-    );
-  }
-
   return (
     <TooltipProvider>
       <div className="flex h-dvh flex-col bg-background">
-        <JourneyNav
-          current="editor"
-          parts={editorParts}
-          actions={{ "3d": () => switchView("3d") }}
-        />
+        {in3d ? (
+          <JourneyNav
+            current="3d"
+            actions={{ editor: () => switchView("2d") }}
+          />
+        ) : (
+          <JourneyNav
+            current="editor"
+            parts={editorParts}
+            actions={{ "3d": () => switchView("3d") }}
+          />
+        )}
         <Toolbar
           phase={phase}
           canUndo={state.past.length > 0}
@@ -431,29 +504,86 @@ export function Editor2D() {
           onAddUnderlay={() => imageInput.current?.click()}
           onNewBlank={newBlank}
           onExport={exportLayout}
-          view="2d"
+          view={in3d ? "3d" : "2d"}
           no3d={no3d}
           onView={switchView}
         />
 
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
           <main className="relative min-h-64 min-w-0 flex-1">
-            <EditorCanvas
-              key={state.loadId}
-              ref={canvas}
-              state={state}
-              dispatch={dispatch}
-              tool={tool}
-              settings={settings}
-              selection={selection}
-              onSelect={setSelection}
-              ruler={ruler}
-              onRuler={updateRuler}
-              drawFrom={drawFrom}
-              onDrawFrom={setDrawFrom}
-              partition={placement}
-              onNotice={setNotice}
-            />
+            {in3d ? (
+              <>
+                <View3D
+                  doc={shown}
+                  open={opened}
+                  picked={picked}
+                  onPick={setPicked}
+                  placing={placing}
+                  onPlace={(appliance) => {
+                    dispatch({ type: "place-appliance", appliance });
+                    setPlacing(null);
+                  }}
+                  lowPlan={lowPlan}
+                  lighting={lighting}
+                  airflow={airflow?.current ?? null}
+                  heat={shownHeat}
+                />
+                <div className="absolute top-3 right-3 flex flex-wrap justify-end gap-2">
+                  <div className="flex items-center rounded-lg border bg-background p-0.5 shadow-sm">
+                    {Object.entries(LIGHTINGS).map(([id, preset]) => (
+                      <Button
+                        key={id}
+                        variant={lighting === id ? "secondary" : "ghost"}
+                        size="sm"
+                        aria-pressed={lighting === id}
+                        onClick={() => setLighting(id as Lighting)}
+                      >
+                        {preset.label}
+                      </Button>
+                    ))}
+                  </div>
+                  <Button
+                    variant={lowPlan ? "secondary" : "outline"}
+                    size="sm"
+                    aria-pressed={lowPlan}
+                    className="shadow-sm"
+                    onClick={() => setLowPlan((on) => !on)}
+                  >
+                    {lowPlan ? "Full-height plan walls" : "Lower plan walls"}
+                  </Button>
+                  <Button
+                    variant={showAir ? "secondary" : "outline"}
+                    size="sm"
+                    aria-pressed={showAir}
+                    className="shadow-sm"
+                    onClick={() => {
+                      setShowAir((on) => !on);
+                      setPlacing(null);
+                    }}
+                  >
+                    <WindIcon className="size-4" />
+                    Airflow
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <EditorCanvas
+                key={state.loadId}
+                ref={canvas}
+                state={state}
+                dispatch={dispatch}
+                tool={tool}
+                settings={settings}
+                selection={selection}
+                onSelect={setSelection}
+                ruler={ruler}
+                onRuler={updateRuler}
+                drawFrom={drawFrom}
+                onDrawFrom={setDrawFrom}
+                partition={placement}
+                onNotice={setNotice}
+              />
+            )}
 
             {(phase === "empty" || choosing) && (
               <div
@@ -523,7 +653,7 @@ export function Editor2D() {
               </div>
             )}
 
-            {phase !== "empty" && (
+            {phase !== "empty" && !in3d && (
               <ToolPalette
                 tool={tool}
                 scaleKnown={!!doc.scale}
@@ -531,7 +661,7 @@ export function Editor2D() {
               />
             )}
 
-            {phase !== "empty" && (
+            {phase !== "empty" && !in3d && (
               <div className="absolute top-3 right-3 w-72 max-w-[calc(100%-5.5rem)] empty:hidden">
                 <SelectionCard
                   doc={doc}
@@ -543,7 +673,7 @@ export function Editor2D() {
               </div>
             )}
 
-            {tool === "measure" && ruler?.b && (
+            {!in3d && tool === "measure" && ruler?.b && (
               <div className="absolute right-3 bottom-3">
                 <MeasureCard
                   doc={doc}
@@ -556,7 +686,7 @@ export function Editor2D() {
               </div>
             )}
 
-            {tool === "wall" && drawFrom && doc.scale && (
+            {!in3d && tool === "wall" && drawFrom && doc.scale && (
               <div className="absolute right-3 bottom-3">
                 <LengthBox
                   inputRef={lengthInput}
@@ -574,24 +704,58 @@ export function Editor2D() {
               <p
                 className={`pointer-events-none absolute bottom-3 left-3 rounded-md bg-background/85 px-2.5 py-1.5 text-xs text-muted-foreground ring-1 ring-foreground/10 ${bottomCard ? "max-w-[calc(100%-20rem)]" : "max-w-[70%]"}`}
               >
-                {hintFor(tool, !!drawFrom, !!doc.scale)}
+                {in3d ? HINT_3D : hintFor(tool, !!drawFrom, !!doc.scale)}
               </p>
             )}
           </main>
 
           <aside className="flex max-h-[45vh] w-full shrink-0 flex-col gap-3 overflow-y-auto border-t bg-sidebar p-3 [&>*]:shrink-0 md:max-h-none md:w-80 md:border-t-0 md:border-l">
-            <SidePanel
-              state={state}
-              dispatch={dispatch}
-              tool={tool}
-              settings={settings}
-              selection={selection}
-              ruler={ruler}
-              onTool={selectTool}
-              onSettings={(change) => setSettings((s) => ({ ...s, ...change }))}
-              onSelect={setSelection}
-              onRuler={updateRuler}
-            />
+            {in3d ? (
+              <>
+                {showAir && (
+                  <AirflowCard
+                    airflow={airflow}
+                    wind={wind}
+                    onWind={setWind}
+                    placing={placing}
+                    onPlacing={setPlacing}
+                    heat={shownHeat}
+                    onHeat={setHeat}
+                  />
+                )}
+                <OpeningCard
+                  doc={doc}
+                  open={opened}
+                  picked={picked}
+                  dispatch={dispatch}
+                />
+                <ApplianceCard
+                  doc={shown}
+                  picked={picked}
+                  dispatch={dispatch}
+                  onTune={setTuning}
+                  onRemoved={() => setPicked(null)}
+                />
+                <RoomCard doc={doc} dispatch={dispatch} />
+                <MaterialCard doc={doc} picked={picked} dispatch={dispatch} />
+                <PanelCard doc={doc} />
+              </>
+            ) : (
+              <SidePanel
+                state={state}
+                dispatch={dispatch}
+                tool={tool}
+                settings={settings}
+                selection={selection}
+                ruler={ruler}
+                onTool={selectTool}
+                onSettings={(change) =>
+                  setSettings((s) => ({ ...s, ...change }))
+                }
+                onSelect={setSelection}
+                onRuler={updateRuler}
+              />
+            )}
           </aside>
         </div>
 
