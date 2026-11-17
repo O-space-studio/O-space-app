@@ -21,6 +21,7 @@ const subscribeTo = (media: string) => (onChange: () => void) => {
 };
 const subscribeToMotion = subscribeTo(REDUCED_MOTION);
 const subscribeToShape = subscribeTo(PORTRAIT);
+const subscribeToNothing = () => () => {};
 
 /**
  * Where to seek for stage (or layer) `i` of a clip cut into `ms` slices:
@@ -67,7 +68,16 @@ export function LandingPage() {
     () => false,
   );
   const shape = portrait ? "tall" : "wide";
-  const theme = useTheme().resolvedTheme === "dark" ? "dark" : "light";
+  // The server can't know the theme, so the first render uses light like the
+  // server did, then switches after hydration. Otherwise dark mode hydrates
+  // with the light clip's src and React never patches it.
+  const hydrated = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false,
+  );
+  const resolvedTheme = useTheme().resolvedTheme;
+  const theme = hydrated && resolvedTheme === "dark" ? "dark" : "light";
 
   // The flat is pre-recorded: one looping clip of
   // the life stages, one of a wall's layers. The captions follow the video.
@@ -80,6 +90,26 @@ export function LandingPage() {
     if (playing) active.play().catch(() => setPlayChoice(false));
     else active.pause();
   }, [inside, playing, theme, shape]);
+
+  /** The overview clip has its first frame: show the scene. */
+  const overviewLoaded = (video: HTMLVideoElement) => {
+    // Paused (or reduced motion): show the stage itself, not its transition.
+    if (!playing) video.currentTime = seekTo(step, CHAPTER_MS, false);
+    setSceneReady(true);
+  };
+  // The server-rendered <video> starts loading before React hydrates. Firefox
+  // can finish first, so onLoadedData never reaches React and the scene stays
+  // hidden. Catch up here when the clip is already loaded.
+  const overviewLoadedRef = useRef(overviewLoaded);
+  useEffect(() => {
+    overviewLoadedRef.current = overviewLoaded;
+  });
+  useEffect(() => {
+    const video = overview.current;
+    if (video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      overviewLoadedRef.current(video);
+    }
+  }, [theme, shape]);
 
   const pick = (i: number) => {
     const video = (inside ? layers : overview).current;
@@ -146,12 +176,7 @@ export function LandingPage() {
           loop
           playsInline
           preload="auto"
-          onLoadedData={(e) => {
-            // Paused (or reduced motion): show the stage itself, not its transition.
-            if (!playing)
-              e.currentTarget.currentTime = seekTo(step, CHAPTER_MS, false);
-            setSceneReady(true);
-          }}
+          onLoadedData={(e) => overviewLoaded(e.currentTarget)}
           onError={() => setSceneReady(true)}
           onTimeUpdate={(e) =>
             setStep(
