@@ -76,7 +76,7 @@ const LOCKED_OPENING =
 export const originFor = (phase: Phase): Origin =>
   phase === "review" ? "imported" : "user";
 
-function nextId(prefix: string, ids: string[]) {
+export function nextId(prefix: string, ids: string[]) {
   const taken = new Set(ids);
   let i = taken.size + 1;
   while (taken.has(`${prefix}${i}`)) i++;

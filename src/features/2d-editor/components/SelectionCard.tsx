@@ -13,6 +13,8 @@ import { cn } from "cn";
 import type { WallKind } from "@/lib/schema";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
+import { canHack } from "../homeRules";
 import { SIDES, computeFaces, faceLength, facingOf } from "../faces";
 import {
   DOOR_HEIGHT_M,
@@ -53,6 +55,7 @@ const KIND_LABEL: Record<WallKind, string> = {
   "non-structural": "Non-structural",
   "gable-end": "Gable end",
 };
+const WALL_KINDS = Object.keys(KIND_LABEL) as WallKind[];
 
 const DOOR_SIZES_MM = [700, 800, 900];
 
@@ -328,7 +331,36 @@ export function SelectionCard({
         badge={<Badge variant="secondary">From your plan</Badge>}
         description={description}
       >
-        {wall.kind && <Row label="Type">{KIND_LABEL[wall.kind]}</Row>}
+        {phase === "review" ? (
+          <Group label="Built as" note="Non-structural walls can be hacked.">
+            <ToggleGroup
+              value={wall.kind ? [wall.kind] : []}
+              onValueChange={(v) =>
+                v[0] &&
+                dispatch({
+                  type: "set-wall-kind",
+                  id: wall.id,
+                  kind: v[0] as WallKind,
+                })
+              }
+              aria-label="What the wall is built as"
+              className="flex-wrap"
+            >
+              {WALL_KINDS.map((k) => (
+                <ToggleGroupItem key={k} value={k} size="sm">
+                  {KIND_LABEL[k]}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </Group>
+        ) : (
+          wall.kind && (
+            <Row label="Type">
+              {KIND_LABEL[wall.kind]}
+              {canHack(wall) ? " (can be hacked)" : ""}
+            </Row>
+          )
+        )}
         {!scale ? (
           <div className="flex flex-col gap-3 rounded-lg bg-muted p-4">
             <p className="text-sm">Lengths show once the plan has a scale.</p>

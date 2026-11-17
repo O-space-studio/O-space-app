@@ -105,6 +105,9 @@ export function ScaleCard({
 
   return (
     <Section
+      // Scrolled to from the editor's journey nav ("Set scale").
+      id="scale-card"
+      className="scroll-mt-3"
       title="Set the scale"
       description={
         doc.scale

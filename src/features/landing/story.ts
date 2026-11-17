@@ -42,6 +42,21 @@ export const LAYERS: Caption[] = [
   { title: "Skeleton", desc: "The structure inside, in six module sizes." },
 ];
 
+/** How long each life stage, and each wall layer, stays on screen. The videos are cut to these. */
+export const CHAPTER_MS = 6000;
+export const LAYER_MS = 2600;
+
+/** Pre-recorded clips of the 3D flat, rendered from RoomScene. */
+export const videoUrl = (
+  clip: "overview" | "inside",
+  theme: "light" | "dark",
+  shape: "wide" | "tall",
+  ext: "mp4" | "webp",
+) =>
+  clip === "inside"
+    ? `/landing/inside-${shape}.${ext}`
+    : `/landing/overview-${theme}-${shape}.${ext}`;
+
 export const FLOOR = { w: 600, d: 400 };
 /** Wall thickness and height. */
 export const T = 14;

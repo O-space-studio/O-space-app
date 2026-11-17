@@ -53,25 +53,40 @@ import {
   slideAxis,
   slideWall,
 } from "../ops";
+import type { AirField } from "../airflow";
+import type { CellField } from "../analysis";
+import type { Isovist } from "../isovist";
 import type { Placement } from "../partition";
 import type { Action, EditorState } from "../state";
 import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
 import {
   DimensionLine,
+  DividerLine,
   DoorSlots,
   EndHandles,
   FaceDimensions,
   FaceHighlight,
+  FieldOverlay,
+  FlowArrows,
+  FurniturePiece,
+  IsovistShape,
   NodeDots,
   OpeningDimensions,
   OpeningShape,
   PartitionGhost,
+  RejectedLine,
+  RoomLabel,
   SnapMarker,
+  SuggestionPreview,
   SurfaceDimensions,
   WallGhost,
   WallShape,
 } from "./CanvasLayers";
 import { fitView, useCanvasView, type View } from "./useCanvasView";
+
+/** A layout idea's room in blue; the floor kept clear (walking routes, in front of doors) in grey. */
+const IDEA_TINT: [number, number, number, number] = [59, 130, 246, 110];
+const CLEAR_TINT: [number, number, number, number] = [100, 100, 100, 70];
 
 /** How close, in screen pixels, the cursor must be to snap to something. */
 const SNAP_PX = 10;
@@ -90,8 +105,59 @@ export interface CanvasHandle {
   placeWall(lengthM: number): string | null;
 }
 
+/** The Analyse view's layers: a heatmap, and what can be seen from the eye. */
+export interface AnalysisLayer {
+  field: CellField | null;
+  /** The heatmap's colour range, when not the field's own, and how it's spread. */
+  range?: [number, number];
+  scale?: "linear" | "sqrt";
+  /** Wind arrows, when shown. */
+  arrows: AirField | null;
+  /** The floor layout ideas keep clear (walking routes, in front of doors), drawn faintly. */
+  clear: CellField | null;
+  /** The room a layout idea proposes, shaded, with its name. */
+  ideaRoom: { field: CellField; name: string; at: Vec } | null;
+  /** Furniture placed in the idea's space, drawing units. */
+  furniture: { label: string; corners: Vec[] }[];
+  eye: Vec | null;
+  isovist: Isovist | null;
+  /** A click or drag on open floor moves the eye there. */
+  onEye: (at: Vec) => void;
+  /** Each room's name chip, in drawing units. */
+  rooms: {
+    name: string;
+    at: Vec;
+    status: "ok" | "fix" | null;
+    selected: boolean;
+  }[];
+  onRoom: (index: number) => void;
+  /** The user's room dividers, in drawing units. */
+  dividers: { a: Vec; b: Vec }[];
+  /** While drawing a divider: where it starts, once the first click is in. */
+  divider: { from: Vec | null } | null;
+  onDividerPoint: (at: Vec) => void;
+  /** While picking a room for a suggestion: a click picks, the cursor highlights. */
+  pickRoom: ((at: Vec) => void) | null;
+  onHover: ((at: Vec) => void) | null;
+  /** When a search found nothing: the spots it tried, and why each failed. */
+  rejected: { a: Vec; b: Vec; reason: string }[];
+  /** A layout suggestion being looked at. */
+  preview: {
+    add: { a: Vec; b: Vec; thickness: number }[];
+    remove: { a: Vec; b: Vec }[];
+    dividers: { a: Vec; b: Vec }[];
+  } | null;
+}
+
+/** A divider runs straight across or down, like a wall: the cursor's longer axis wins. */
+export const dividerEnd = (from: Vec, to: Vec): Vec =>
+  Math.abs(to.x - from.x) >= Math.abs(to.y - from.y)
+    ? { x: to.x, y: from.y }
+    : { x: from.x, y: to.y };
+
 type Drag =
   | { kind: "pan"; x: number; y: number; view: View }
+  | { kind: "eye" }
   | { kind: "node"; id: string; started: boolean }
   | { kind: "opening"; id: string; started: boolean }
   | {
@@ -120,6 +186,7 @@ interface Props {
   /** Where a new wall would go from the current measurement, if anywhere. */
   partition: Placement | null;
   onNotice: (message: string | null) => void;
+  analysis?: AnalysisLayer;
   /** The editing tools, shown centred along the bottom, beside the zoom controls. */
   toolbar?: ReactNode;
   ref?: Ref<CanvasHandle>;
@@ -148,6 +215,7 @@ export function EditorCanvas({
   onDrawFrom,
   partition,
   onNotice,
+  analysis,
   toolbar,
   ref,
 }: Props) {
@@ -360,6 +428,15 @@ export function EditorCanvas({
     const world = nav.toWorld(e.clientX, e.clientY);
     onNotice(null);
 
+    if (analysis?.pickRoom) {
+      analysis.pickRoom(world);
+      return;
+    }
+    if (analysis?.divider) {
+      analysis.onDividerPoint(world);
+      return;
+    }
+
     if (tool === "move") {
       startPan(e);
       return;
@@ -368,7 +445,12 @@ export function EditorCanvas({
     if (tool === "select") {
       const hit = hitTest(doc, world, view.k, { nodes: true });
       onSelect(hit);
-      if (!hit) {
+      if (!hit && analysis) {
+        analysis.onEye(world);
+        drag.current = { kind: "eye" };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDragKind("eye");
+      } else if (!hit) {
         startPan(e);
       } else if (hit.kind === "node") {
         const locked = doc.walls.some(
@@ -481,6 +563,7 @@ export function EditorCanvas({
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const world = nav.toWorld(e.clientX, e.clientY);
     setHover(world);
+    analysis?.onHover?.(world);
     const d = drag.current;
     if (!d) return;
 
@@ -490,6 +573,8 @@ export function EditorCanvas({
         tx: d.view.tx + e.clientX - d.x,
         ty: d.view.ty + e.clientY - d.y,
       });
+    } else if (d.kind === "eye") {
+      analysis?.onEye(world);
     } else if (d.kind === "draw") {
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) >= DRAG_PX) {
         d.started = true;
@@ -688,7 +773,7 @@ export function EditorCanvas({
       ? "cursor-grabbing"
       : tool === "move"
         ? "cursor-grab"
-        : tool === "select"
+        : tool === "select" && !analysis?.divider && !analysis?.pickRoom
           ? "cursor-default"
           : "cursor-crosshair";
 
@@ -723,6 +808,15 @@ export function EditorCanvas({
               pointerEvents="none"
             />
           )}
+          {analysis?.field && (
+            <FieldOverlay
+              doc={doc}
+              field={analysis.field}
+              lo={analysis.range?.[0]}
+              hi={analysis.range?.[1]}
+              scale={analysis.scale}
+            />
+          )}
 
           {doc.walls.map((w) => (
             <WallShape
@@ -755,6 +849,78 @@ export function EditorCanvas({
                     ? "hover"
                     : null
               }
+            />
+          ))}
+          {analysis?.eye && (
+            <IsovistShape
+              doc={doc}
+              isovist={analysis.isovist}
+              eye={analysis.eye}
+              k={k}
+            />
+          )}
+          {analysis?.clear && (
+            <FieldOverlay doc={doc} field={analysis.clear} tint={CLEAR_TINT} />
+          )}
+          {analysis?.ideaRoom && (
+            <FieldOverlay
+              doc={doc}
+              field={analysis.ideaRoom.field}
+              tint={IDEA_TINT}
+            />
+          )}
+          {analysis?.arrows && (
+            <FlowArrows doc={doc} field={analysis.arrows} k={k} />
+          )}
+          {analysis?.preview && (
+            <SuggestionPreview
+              add={analysis.preview.add}
+              remove={analysis.preview.remove}
+              k={k}
+            />
+          )}
+          {analysis?.furniture.map((f, i) => (
+            <FurniturePiece key={`f${i}`} {...f} k={k} />
+          ))}
+          {analysis?.rejected.map((d, i) => (
+            <RejectedLine
+              key={`r${i}`}
+              a={d.a}
+              b={d.b}
+              reason={d.reason}
+              k={k}
+            />
+          ))}
+          {analysis?.preview?.dividers.map((d, i) => (
+            <DividerLine key={`p${i}`} a={d.a} b={d.b} k={k} ghost />
+          ))}
+          {analysis?.dividers.map((d, i) => (
+            <DividerLine key={i} a={d.a} b={d.b} k={k} />
+          ))}
+          {analysis?.divider?.from && hover && (
+            <DividerLine
+              a={analysis.divider.from}
+              b={dividerEnd(analysis.divider.from, hover)}
+              k={k}
+              ghost
+            />
+          )}
+          {analysis?.ideaRoom && (
+            <RoomLabel
+              at={analysis.ideaRoom.at}
+              name={analysis.ideaRoom.name}
+              status={null}
+              selected
+              k={k}
+              onSelect={() => {}}
+            />
+          )}
+          {analysis?.rooms.map((r, i) => (
+            <RoomLabel
+              key={i}
+              {...r}
+              k={k}
+              onSelect={() => analysis.onRoom(i)}
             />
           ))}
           <NodeDots

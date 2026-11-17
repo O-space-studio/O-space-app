@@ -8,12 +8,14 @@ import { Input } from "@/lib/ui/input";
 
 /** A titled part of the inspector, with an optional badge beside the title. */
 export function Section({
+  id,
   title,
   badge,
   description,
   children,
   className,
 }: {
+  id?: string;
   title?: string;
   badge?: ReactNode;
   description?: ReactNode;
@@ -21,7 +23,7 @@ export function Section({
   className?: string;
 }) {
   return (
-    <section className={cn("flex flex-col gap-5", className)}>
+    <section id={id} className={cn("flex flex-col gap-5", className)}>
       {(title || description) && (
         <header className="flex flex-col gap-1">
           {title && (

@@ -1,0 +1,291 @@
+import type { Grid } from "./airflow";
+import { seeThrough } from "./isovist";
+
+/**
+ * Real furniture, placed on the plan to prove a space works: "fits a queen
+ * bed and a wardrobe", drawn where it would go. Each piece is a box with a
+ * clear zone in front of it (to get into bed, open the wardrobe, pull out
+ * the chair). Pieces sit with their back against a wall or the edge of
+ * the space, never on a walking route or in front of a door or window.
+ */
+
+export type PieceId =
+  | "single-bed"
+  | "super-single"
+  | "queen-bed"
+  | "cot"
+  | "wardrobe"
+  | "desk"
+  | "nursing-chair"
+  | "shelf"
+  | "play-mat"
+  | "toy-shelf"
+  | "yoga-mat"
+  | "bench"
+  | "armchair"
+  | "weights-rack";
+
+export interface Piece {
+  id: PieceId;
+  label: string;
+  /** Width along its back (the wall it stands against) and depth out from it, m. */
+  width: number;
+  depth: number;
+  /** Clear floor in front of it, m. */
+  front: number;
+  /** Must stand against a solid wall (a bed's head), not just the edge of an open space. */
+  wall?: boolean;
+}
+
+/** Typical sizes in Singapore homes. */
+export const PIECES: Record<PieceId, Piece> = {
+  "single-bed": {
+    id: "single-bed",
+    label: "Single bed",
+    width: 0.95,
+    depth: 1.95,
+    front: 0.5,
+    wall: true,
+  },
+  "super-single": {
+    id: "super-single",
+    label: "Super single bed",
+    width: 1.1,
+    depth: 1.95,
+    front: 0.5,
+    wall: true,
+  },
+  "queen-bed": {
+    id: "queen-bed",
+    label: "Queen bed",
+    width: 1.55,
+    depth: 1.95,
+    front: 0.5,
+    wall: true,
+  },
+  cot: {
+    id: "cot",
+    label: "Cot",
+    width: 1.3,
+    depth: 0.7,
+    front: 0.5,
+    wall: true,
+  },
+  wardrobe: {
+    id: "wardrobe",
+    label: "Wardrobe",
+    width: 1.2,
+    depth: 0.6,
+    front: 0.7,
+    wall: true,
+  },
+  desk: {
+    id: "desk",
+    label: "Desk and chair",
+    width: 1.2,
+    depth: 0.6,
+    front: 0.7,
+  },
+  "nursing-chair": {
+    id: "nursing-chair",
+    label: "Nursing chair",
+    width: 0.7,
+    depth: 0.7,
+    front: 0.3,
+  },
+  shelf: {
+    id: "shelf",
+    label: "Shelf",
+    width: 0.8,
+    depth: 0.3,
+    front: 0.5,
+    wall: true,
+  },
+  "play-mat": {
+    id: "play-mat",
+    label: "Play mat",
+    width: 1.5,
+    depth: 1.5,
+    front: 0.3,
+  },
+  "toy-shelf": {
+    id: "toy-shelf",
+    label: "Toy shelf",
+    width: 0.9,
+    depth: 0.35,
+    front: 0.5,
+  },
+  "yoga-mat": {
+    id: "yoga-mat",
+    label: "Yoga mat",
+    width: 0.7,
+    depth: 1.8,
+    front: 0.4,
+  },
+  bench: {
+    id: "bench",
+    label: "Workout bench",
+    width: 0.5,
+    depth: 1.2,
+    front: 0.6,
+  },
+  armchair: {
+    id: "armchair",
+    label: "Armchair",
+    width: 0.8,
+    depth: 0.8,
+    front: 0.4,
+  },
+  "weights-rack": {
+    id: "weights-rack",
+    label: "Weights rack",
+    width: 1,
+    depth: 0.45,
+    front: 0.6,
+    wall: true,
+  },
+};
+
+/** A piece where it goes: its box's corners, floor coordinates (m), and where its front faces. */
+export interface Placed {
+  piece: Piece;
+  /** Box corners, in order around it. */
+  corners: { x: number; z: number }[];
+}
+
+/** The four ways a piece can face, as the step away from its back wall. */
+const FACINGS = [
+  [0, 1],
+  [0, -1],
+  [1, 0],
+  [-1, 0],
+] as const;
+
+/**
+ * Place a set of furniture in a space: the biggest pieces first, each
+ * where it touches the most wall (snug in a corner), with its box and its
+ * clear zone inside the space, its box clear of every other piece's box
+ * and clear zone, and none of it on `blocked` floor (walking routes, in
+ * front of doors and windows). Null when the set doesn't fit.
+ */
+export function fit(
+  g: Grid,
+  space: Uint8Array,
+  set: PieceId[],
+  blocked: Uint8Array | null = null,
+): Placed[] | null {
+  const taken = new Uint8Array(g.n); // boxes
+  const zones = new Uint8Array(g.n); // clear zones
+  const placed: Placed[] = [];
+  const cells = (m: number) => Math.max(1, Math.round(m / g.cell));
+  const inside = (i: number, j: number) =>
+    i >= 0 && j >= 0 && i < g.nx && j < g.nz;
+  const order = [...set].sort(
+    (a, b) =>
+      PIECES[b].width * PIECES[b].depth - PIECES[a].width * PIECES[a].depth,
+  );
+  for (const id of order) {
+    const piece = PIECES[id];
+    let best: {
+      score: number;
+      box: number[];
+      zone: number[];
+      i0: number;
+      j0: number;
+      w: number;
+      h: number;
+    } | null = null;
+    for (const [fi, fj] of FACINGS) {
+      // Box size in cells, as laid on the grid for this facing.
+      const along = cells(piece.width);
+      const out = cells(piece.depth);
+      const ahead = cells(piece.front);
+      const w = fi === 0 ? along : out;
+      const h = fi === 0 ? out : along;
+      for (let j0 = 0; j0 + h <= g.nz; j0++) {
+        for (let i0 = 0; i0 + w <= g.nx; i0++) {
+          const box: number[] = [];
+          let ok = true;
+          for (let j = j0; j < j0 + h && ok; j++) {
+            for (let i = i0; i < i0 + w; i++) {
+              const k = j * g.nx + i;
+              if (!space[k] || taken[k] || zones[k] || blocked?.[k]) {
+                ok = false;
+                break;
+              }
+              box.push(k);
+            }
+          }
+          if (!ok) continue;
+          // The back: the row or column just behind the box must be wall
+          // (or, for a free-standing piece, the space's edge).
+          let back = 0;
+          let solid = 0;
+          for (let s = 0; s < (fi === 0 ? w : h); s++) {
+            const i = fi === 0 ? i0 + s : fi > 0 ? i0 - 1 : i0 + w;
+            const j = fi === 0 ? (fj > 0 ? j0 - 1 : j0 + h) : j0 + s;
+            if (!inside(i, j)) continue;
+            const k = j * g.nx + i;
+            if (!seeThrough(g, k)) solid++;
+            if (!space[k]) back++;
+          }
+          const length = fi === 0 ? w : h;
+          if (piece.wall ? solid < 0.8 * length : back < 0.8 * length) {
+            continue;
+          }
+          // The clear zone in front: inside the space, off other boxes.
+          const zone: number[] = [];
+          for (let s = 1; s <= ahead && ok; s++) {
+            for (let t = 0; t < length; t++) {
+              const i = fi === 0 ? i0 + t : fi > 0 ? i0 + w - 1 + s : i0 - s;
+              const j = fi === 0 ? (fj > 0 ? j0 + h - 1 + s : j0 - s) : j0 + t;
+              if (!inside(i, j)) {
+                ok = false;
+                break;
+              }
+              const k = j * g.nx + i;
+              if (!space[k] || taken[k] || !seeThrough(g, k)) {
+                ok = false;
+                break;
+              }
+              zone.push(k);
+            }
+          }
+          if (!ok) continue;
+          // Snug: count wall touching its sides too, so corners win.
+          let snug = solid;
+          for (let j = j0; j < j0 + h; j++) {
+            for (const i of [i0 - 1, i0 + w]) {
+              if (inside(i, j) && !space[j * g.nx + i]) snug++;
+            }
+          }
+          for (let i = i0; i < i0 + w; i++) {
+            for (const j of [j0 - 1, j0 + h]) {
+              if (inside(i, j) && !space[j * g.nx + i]) snug++;
+            }
+          }
+          if (!best || snug > best.score) {
+            best = { score: snug, box, zone, i0, j0, w, h };
+          }
+        }
+      }
+    }
+    if (!best) return null;
+    for (const k of best.box) taken[k] = 1;
+    for (const k of best.zone) zones[k] = 1;
+    const x0 = g.minX + best.i0 * g.cell;
+    const z0 = g.minZ + best.j0 * g.cell;
+    const x1 = x0 + best.w * g.cell;
+    const z1 = z0 + best.h * g.cell;
+    placed.push({
+      piece,
+      corners: [
+        { x: x0, z: z0 },
+        { x: x1, z: z0 },
+        { x: x1, z: z1 },
+        { x: x0, z: z1 },
+      ],
+    });
+  }
+  return placed;
+}

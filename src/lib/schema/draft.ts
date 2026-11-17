@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { Layout, Node, Opening, Scale, Underlay, Wall } from "./layout";
+import {
+  Layout,
+  Node,
+  Opening,
+  PlanLabel,
+  Scale,
+  Underlay,
+  Wall,
+} from "./layout";
 
 /**
  * What a floorplan reader (OpenCV, vector, AI…) emits for the editor's review
@@ -15,7 +23,11 @@ export const DraftWall = Wall.omit({ origin: true }).extend({
   confidence: Confidence,
 });
 
-export const DraftOpening = Opening.omit({ origin: true }).extend({
+export const DraftOpening = Opening.omit({
+  origin: true,
+  finish: true,
+  open: true,
+}).extend({
   confidence: Confidence,
 });
 
@@ -29,6 +41,7 @@ export const FloorplanDraft = z.object({
   walls: z.array(DraftWall),
   openings: z.array(DraftOpening),
   underlay: Underlay.optional(),
+  labels: z.array(PlanLabel).default([]), // room names the reader found
   warnings: z.array(z.string()).default([]),
 });
 
@@ -57,5 +70,6 @@ export function confirmDraft(draft: FloorplanDraft): Layout {
     walls: draft.walls.map((w) => ({ ...w, origin: "imported" })),
     openings: draft.openings.map((o) => ({ ...o, origin: "imported" })),
     underlay: draft.underlay,
+    labels: draft.labels,
   });
 }
