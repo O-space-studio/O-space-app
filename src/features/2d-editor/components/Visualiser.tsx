@@ -2,11 +2,12 @@
 
 import { Compass, Redo2, Undo2, Wind as WindIcon } from "lucide-react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type Dispatch } from "react";
 import type { Appliance, Socket } from "@/lib/schema";
 import { LOOKS } from "@/lib/looks";
 import { updateJourney, useJourney } from "@/lib/journey";
-import { Button } from "@/lib/ui/button";
+import { Button, buttonVariants } from "@/lib/ui/button";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { cn } from "@/lib/utils";
 import { openness, type Wind } from "../airflow";
@@ -49,6 +50,8 @@ export function Visualiser({
   canUndo,
   canRedo,
   onBack,
+  onAnalyse,
+  startWithAir = false,
 }: {
   doc: Doc;
   dispatch: Dispatch<Action>;
@@ -56,13 +59,17 @@ export function Visualiser({
   canRedo: boolean;
   /** Back to the 2D editor. */
   onBack: () => void;
+  /** On to the Analyse step. */
+  onAnalyse: () => void;
+  /** Open with the airflow showing (from the Check panel's fan fix). */
+  startWithAir?: boolean;
 }) {
   const journey = useJourney();
   const [tab, setTab] = useState<Tab>("Walls");
   const [picked, setPicked] = useState<Picked>(null);
   const [lowPlan, setLowPlan] = useState(false);
   const [lighting, setLighting] = useState<Lighting>("day");
-  const [showAir, setShowAir] = useState(false);
+  const [showAir, setShowAir] = useState(startWithAir);
   const [wind, setWind] = useState<Wind>("N");
   const [heat, setHeat] = useState<Heat>("speed");
   const [showFengShui, setShowFengShui] = useState(false);
@@ -244,7 +251,7 @@ export function Visualiser({
           canSelect: () => true,
           onSelect: (i) => choose(TABS[i]),
         }}
-        actions={{ editor: onBack }}
+        actions={{ editor: onBack, analyse: onAnalyse }}
       />
       <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 lg:flex-row">
         <section className="flex min-h-96 min-w-0 flex-1 flex-col gap-3">
@@ -532,6 +539,15 @@ export function Visualiser({
             )}
           </div>
           {tab === "Walls" && <PanelCard doc={doc} />}
+          <Link
+            href="/buy"
+            className={cn(
+              buttonVariants({ size: "lg" }),
+              "mt-auto h-11 w-full rounded-lg",
+            )}
+          >
+            See price breakdown
+          </Link>
         </aside>
       </div>
     </div>

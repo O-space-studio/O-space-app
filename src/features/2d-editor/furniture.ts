@@ -1,191 +1,291 @@
-import type { Furniture, FurnitureType } from "@/lib/schema";
+import type { Grid } from "./airflow";
+import { seeThrough } from "./isovist";
 
 /**
- * The furniture the 3D view can place: a size, a starting colour, and a model
- * built from boxes and balls. A model sits on the floor with its middle at the
- * origin; its back is at -z and its front at +z. Sizes are in metres.
+ * Real furniture, placed on the plan to prove a space works: "fits a queen
+ * bed and a wardrobe", drawn where it would go. Each piece is a box with a
+ * clear zone in front of it (to get into bed, open the wardrobe, pull out
+ * the chair). Pieces sit with their back against a wall or the edge of
+ * the space, never on a walking route or in front of a door or window.
  */
 
-export interface FurnitureKind {
-  name: string;
-  /** Footprint across (x) and deep (z), metres. */
-  w: number;
-  d: number;
-  color: string;
+export type PieceId =
+  | "single-bed"
+  | "super-single"
+  | "queen-bed"
+  | "cot"
+  | "wardrobe"
+  | "desk"
+  | "nursing-chair"
+  | "shelf"
+  | "play-mat"
+  | "toy-shelf"
+  | "yoga-mat"
+  | "bench"
+  | "armchair"
+  | "weights-rack";
+
+export interface Piece {
+  id: PieceId;
+  label: string;
+  /** Width along its back (the wall it stands against) and depth out from it, m. */
+  width: number;
+  depth: number;
+  /** Clear floor in front of it, m. */
+  front: number;
+  /** Must stand against a solid wall (a bed's head), not just the edge of an open space. */
+  wall?: boolean;
 }
 
-export const FURNITURE: Record<FurnitureType, FurnitureKind> = {
-  sofa: { name: "Sofa", w: 2.2, d: 0.9, color: "#8a9a6a" },
-  rug: { name: "Rug", w: 2.6, d: 1.5, color: "#d9cdb8" },
-  "coffee-table": { name: "Coffee table", w: 1.2, d: 0.6, color: "#8a5a47" },
-  plant: { name: "Plant", w: 0.4, d: 0.4, color: "#6f8a55" },
-  "double-bed": { name: "Double bed", w: 1.6, d: 2.0, color: "#b9c2cf" },
-  "kids-bed": { name: "Kid's bed", w: 1.0, d: 1.8, color: "#e2c7a4" },
-  wardrobe: { name: "Wardrobe", w: 1.5, d: 0.6, color: "#b8aa98" },
-  desk: { name: "Desk", w: 1.6, d: 0.7, color: "#b8a98d" },
+/** Typical sizes in Singapore homes. */
+export const PIECES: Record<PieceId, Piece> = {
+  "single-bed": {
+    id: "single-bed",
+    label: "Single bed",
+    width: 0.95,
+    depth: 1.95,
+    front: 0.5,
+    wall: true,
+  },
+  "super-single": {
+    id: "super-single",
+    label: "Super single bed",
+    width: 1.1,
+    depth: 1.95,
+    front: 0.5,
+    wall: true,
+  },
+  "queen-bed": {
+    id: "queen-bed",
+    label: "Queen bed",
+    width: 1.55,
+    depth: 1.95,
+    front: 0.5,
+    wall: true,
+  },
+  cot: {
+    id: "cot",
+    label: "Cot",
+    width: 1.3,
+    depth: 0.7,
+    front: 0.5,
+    wall: true,
+  },
+  wardrobe: {
+    id: "wardrobe",
+    label: "Wardrobe",
+    width: 1.2,
+    depth: 0.6,
+    front: 0.7,
+    wall: true,
+  },
+  desk: {
+    id: "desk",
+    label: "Desk and chair",
+    width: 1.2,
+    depth: 0.6,
+    front: 0.7,
+  },
+  "nursing-chair": {
+    id: "nursing-chair",
+    label: "Nursing chair",
+    width: 0.7,
+    depth: 0.7,
+    front: 0.3,
+  },
+  shelf: {
+    id: "shelf",
+    label: "Shelf",
+    width: 0.8,
+    depth: 0.3,
+    front: 0.5,
+    wall: true,
+  },
+  "play-mat": {
+    id: "play-mat",
+    label: "Play mat",
+    width: 1.5,
+    depth: 1.5,
+    front: 0.3,
+  },
+  "toy-shelf": {
+    id: "toy-shelf",
+    label: "Toy shelf",
+    width: 0.9,
+    depth: 0.35,
+    front: 0.5,
+  },
+  "yoga-mat": {
+    id: "yoga-mat",
+    label: "Yoga mat",
+    width: 0.7,
+    depth: 1.8,
+    front: 0.4,
+  },
+  bench: {
+    id: "bench",
+    label: "Workout bench",
+    width: 0.5,
+    depth: 1.2,
+    front: 0.6,
+  },
+  armchair: {
+    id: "armchair",
+    label: "Armchair",
+    width: 0.8,
+    depth: 0.8,
+    front: 0.4,
+  },
+  "weights-rack": {
+    id: "weights-rack",
+    label: "Weights rack",
+    width: 1,
+    depth: 0.45,
+    front: 0.6,
+    wall: true,
+  },
 };
 
-export const FURNITURE_TYPES = Object.keys(FURNITURE) as FurnitureType[];
+/** A piece where it goes: its box's corners, floor coordinates (m), and where its front faces. */
+export interface Placed {
+  piece: Piece;
+  /** Box corners, in order around it. */
+  corners: { x: number; z: number }[];
+}
 
-/** Colours a piece can be changed to. */
-export const FURNITURE_COLOURS = [
-  "#8a9a6a",
-  "#c9b79c",
-  "#8a5a47",
-  "#4f5b68",
-  "#b8a98d",
-  "#d9d4cc",
-  "#2f2f2d",
-  "#a65f4a",
-];
+/** The four ways a piece can face, as the step away from its back wall. */
+const FACINGS = [
+  [0, 1],
+  [0, -1],
+  [1, 0],
+  [-1, 0],
+] as const;
 
-export type Part =
-  | {
-      shape: "box";
-      size: [number, number, number];
-      at: [number, number, number];
-      color: string;
-    }
-  | {
-      shape: "ball";
-      radius: number;
-      at: [number, number, number];
-      color: string;
-    };
-
-/** A hex colour made lighter (f > 1) or darker (f < 1). */
-export function shade(hex: string, f: number) {
-  const n = parseInt(hex.slice(1), 16);
-  return (
-    "#" +
-    [16, 8, 0]
-      .map((s) =>
-        Math.max(0, Math.min(255, Math.round(((n >> s) & 255) * f)))
-          .toString(16)
-          .padStart(2, "0"),
-      )
-      .join("")
+/**
+ * Place a set of furniture in a space: the biggest pieces first, each
+ * where it touches the most wall (snug in a corner), with its box and its
+ * clear zone inside the space, its box clear of every other piece's box
+ * and clear zone, and none of it on `blocked` floor (walking routes, in
+ * front of doors and windows). Null when the set doesn't fit.
+ */
+export function fit(
+  g: Grid,
+  space: Uint8Array,
+  set: PieceId[],
+  blocked: Uint8Array | null = null,
+): Placed[] | null {
+  const taken = new Uint8Array(g.n); // boxes
+  const zones = new Uint8Array(g.n); // clear zones
+  const placed: Placed[] = [];
+  const cells = (m: number) => Math.max(1, Math.round(m / g.cell));
+  const inside = (i: number, j: number) =>
+    i >= 0 && j >= 0 && i < g.nx && j < g.nz;
+  const order = [...set].sort(
+    (a, b) =>
+      PIECES[b].width * PIECES[b].depth - PIECES[a].width * PIECES[a].depth,
   );
-}
-
-type Box = [number, number, number, number, number, number, string];
-
-/** A box from its size and where its bottom middle sits. */
-const b = (
-  w: number,
-  h: number,
-  d: number,
-  x: number,
-  y: number,
-  z: number,
-  color: string,
-): Box => [w, h, d, x, y, z, color];
-
-function boxes(list: Box[]): Part[] {
-  return list.map(([w, h, d, x, y, z, color]) => ({
-    shape: "box",
-    size: [w, h, d],
-    at: [x, y + h / 2, z],
-    color,
-  }));
-}
-
-/** What a piece is built from, in the colour it was given. */
-export function furnitureParts(type: FurnitureType, c: string): Part[] {
-  const { w, d } = FURNITURE[type];
-  const hw = w / 2;
-  const hd = d / 2;
-  switch (type) {
-    case "sofa": {
-      const cush = (w - 0.4) / 2 - 0.01;
-      return boxes([
-        b(w, 0.2, d, 0, 0.05, 0, shade(c, 0.8)),
-        b(w, 0.4, 0.24, 0, 0.25, -hd + 0.12, c),
-        b(0.2, 0.25, d - 0.24, -hw + 0.1, 0.25, 0.12, shade(c, 0.95)),
-        b(0.2, 0.25, d - 0.24, hw - 0.1, 0.25, 0.12, shade(c, 0.95)),
-        b(cush, 0.13, d - 0.24, -cush / 2 - 0.005, 0.25, 0.12, shade(c, 1.08)),
-        b(cush, 0.13, d - 0.24, cush / 2 + 0.005, 0.25, 0.12, shade(c, 1.08)),
-      ]);
+  for (const id of order) {
+    const piece = PIECES[id];
+    let best: {
+      score: number;
+      box: number[];
+      zone: number[];
+      i0: number;
+      j0: number;
+      w: number;
+      h: number;
+    } | null = null;
+    for (const [fi, fj] of FACINGS) {
+      // Box size in cells, as laid on the grid for this facing.
+      const along = cells(piece.width);
+      const out = cells(piece.depth);
+      const ahead = cells(piece.front);
+      const w = fi === 0 ? along : out;
+      const h = fi === 0 ? out : along;
+      for (let j0 = 0; j0 + h <= g.nz; j0++) {
+        for (let i0 = 0; i0 + w <= g.nx; i0++) {
+          const box: number[] = [];
+          let ok = true;
+          for (let j = j0; j < j0 + h && ok; j++) {
+            for (let i = i0; i < i0 + w; i++) {
+              const k = j * g.nx + i;
+              if (!space[k] || taken[k] || zones[k] || blocked?.[k]) {
+                ok = false;
+                break;
+              }
+              box.push(k);
+            }
+          }
+          if (!ok) continue;
+          // The back: the row or column just behind the box must be wall
+          // (or, for a free-standing piece, the space's edge).
+          let back = 0;
+          let solid = 0;
+          for (let s = 0; s < (fi === 0 ? w : h); s++) {
+            const i = fi === 0 ? i0 + s : fi > 0 ? i0 - 1 : i0 + w;
+            const j = fi === 0 ? (fj > 0 ? j0 - 1 : j0 + h) : j0 + s;
+            if (!inside(i, j)) continue;
+            const k = j * g.nx + i;
+            if (!seeThrough(g, k)) solid++;
+            if (!space[k]) back++;
+          }
+          const length = fi === 0 ? w : h;
+          if (piece.wall ? solid < 0.8 * length : back < 0.8 * length) {
+            continue;
+          }
+          // The clear zone in front: inside the space, off other boxes.
+          const zone: number[] = [];
+          for (let s = 1; s <= ahead && ok; s++) {
+            for (let t = 0; t < length; t++) {
+              const i = fi === 0 ? i0 + t : fi > 0 ? i0 + w - 1 + s : i0 - s;
+              const j = fi === 0 ? (fj > 0 ? j0 + h - 1 + s : j0 - s) : j0 + t;
+              if (!inside(i, j)) {
+                ok = false;
+                break;
+              }
+              const k = j * g.nx + i;
+              if (!space[k] || taken[k] || !seeThrough(g, k)) {
+                ok = false;
+                break;
+              }
+              zone.push(k);
+            }
+          }
+          if (!ok) continue;
+          // Snug: count wall touching its sides too, so corners win.
+          let snug = solid;
+          for (let j = j0; j < j0 + h; j++) {
+            for (const i of [i0 - 1, i0 + w]) {
+              if (inside(i, j) && !space[j * g.nx + i]) snug++;
+            }
+          }
+          for (let i = i0; i < i0 + w; i++) {
+            for (const j of [j0 - 1, j0 + h]) {
+              if (inside(i, j) && !space[j * g.nx + i]) snug++;
+            }
+          }
+          if (!best || snug > best.score) {
+            best = { score: snug, box, zone, i0, j0, w, h };
+          }
+        }
+      }
     }
-    case "rug":
-      return boxes([
-        b(w, 0.02, d, 0, 0, 0, c),
-        b(w - 0.24, 0.005, d - 0.24, 0, 0.02, 0, shade(c, 0.93)),
-      ]);
-    case "coffee-table": {
-      const leg = (x: number, z: number) =>
-        b(0.07, 0.24, 0.07, x, 0, z, shade(c, 0.6));
-      return boxes([
-        leg(-hw + 0.04, -hd + 0.04),
-        leg(hw - 0.04, -hd + 0.04),
-        leg(-hw + 0.04, hd - 0.04),
-        leg(hw - 0.04, hd - 0.04),
-        b(w, 0.06, d, 0, 0.24, 0, c),
-      ]);
-    }
-    case "plant":
-      return [
-        ...boxes([b(0.3, 0.3, 0.3, 0, 0, 0, "#b5a38c")]),
-        { shape: "ball", radius: 0.17, at: [0, 0.62, 0], color: c },
-        {
-          shape: "ball",
-          radius: 0.11,
-          at: [-0.08, 0.5, 0.05],
-          color: shade(c, 0.85),
-        },
-        {
-          shape: "ball",
-          radius: 0.12,
-          at: [0.09, 0.52, 0.04],
-          color: shade(c, 1.12),
-        },
-      ];
-    case "double-bed":
-    case "kids-bed": {
-      const frame = type === "double-bed" ? "#8a6a4f" : "#c9a77c";
-      const pillow = (w - 0.38) / 2;
-      return boxes([
-        b(w, 0.15, d, 0, 0, 0, frame),
-        b(w, 0.55, 0.1, 0, 0.15, -hd + 0.05, shade(frame, 0.9)),
-        b(w - 0.1, 0.17, d - 0.15, 0, 0.15, 0.025, "#f1ece4"),
-        b(pillow, 0.09, 0.3, -pillow / 2 - 0.02, 0.32, -hd + 0.35, "#faf7f2"),
-        b(pillow, 0.09, 0.3, pillow / 2 + 0.02, 0.32, -hd + 0.35, "#faf7f2"),
-        b(w - 0.1, 0.06, d - 0.75, 0, 0.32, 0.3, c),
-      ]);
-    }
-    case "wardrobe":
-      return boxes([
-        b(w, 2.1, d, 0, 0, 0, c),
-        b(0.012, 1.9, 0.01, 0, 0.1, hd + 0.005, shade(c, 0.7)),
-        b(0.025, 0.4, 0.03, -0.05, 0.9, hd + 0.02, "#6b5a45"),
-        b(0.025, 0.4, 0.03, 0.05, 0.9, hd + 0.02, "#6b5a45"),
-      ]);
-    case "desk":
-      return boxes([
-        b(0.4, 0.72, d, -hw + 0.2, 0, 0, shade(c, 0.9)),
-        b(0.05, 0.72, d, hw - 0.025, 0, 0, shade(c, 0.7)),
-        b(w, 0.05, d, 0, 0.72, 0, c),
-        b(0.5, 0.3, 0.04, 0.1, 0.77, -0.15, "#2c2c2a"),
-        b(0.14, 0.05, 0.14, 0.1, 0.77, -0.12, "#444444"),
-        // The chair, pulled up to the front of the desk.
-        b(0.42, 0.05, 0.42, 0.1, 0.45, hd + 0.3, "#4a4a46"),
-        b(0.42, 0.3, 0.05, 0.1, 0.5, hd + 0.5, "#4a4a46"),
-        b(0.05, 0.45, 0.05, 0.1, 0, hd + 0.3, "#333333"),
-      ]);
+    if (!best) return null;
+    for (const k of best.box) taken[k] = 1;
+    for (const k of best.zone) zones[k] = 1;
+    const x0 = g.minX + best.i0 * g.cell;
+    const z0 = g.minZ + best.j0 * g.cell;
+    const x1 = x0 + best.w * g.cell;
+    const z1 = z0 + best.h * g.cell;
+    placed.push({
+      piece,
+      corners: [
+        { x: x0, z: z0 },
+        { x: x1, z: z0 },
+        { x: x1, z: z1 },
+        { x: x0, z: z1 },
+      ],
+    });
   }
-}
-
-/** The corners of a piece's footprint on the floor, metres, after it's turned. */
-export function footprint(f: Pick<Furniture, "type" | "turnDeg">) {
-  const { w, d } = FURNITURE[f.type];
-  const t = (-f.turnDeg * Math.PI) / 180;
-  return [
-    [-w / 2, -d / 2],
-    [w / 2, -d / 2],
-    [w / 2, d / 2],
-    [-w / 2, d / 2],
-  ].map(([x, z]) => ({
-    x: x * Math.cos(t) + z * Math.sin(t),
-    y: -x * Math.sin(t) + z * Math.cos(t),
-  }));
+  return placed;
 }

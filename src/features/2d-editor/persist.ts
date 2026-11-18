@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Layout } from "@/lib/schema";
+import { ROOM_TYPES, VISIBILITY, type Visibility } from "./roomTypes";
 import { parseEditorFile } from "./schema";
 import { docToLayout } from "./state";
 import type { Doc } from "./types";
@@ -27,6 +28,57 @@ export function savePlan(doc: Doc) {
   }
 }
 
+/** What the user said about each room, kept beside the plan in this tab. */
+const ROOMS_KEY = "ospace:rooms";
+
+const Point = z.object({ x: z.number().finite(), y: z.number().finite() });
+
+const RoomTagList = z.array(
+  Point.extend({
+    type: z.enum(ROOM_TYPES),
+    visibility: z
+      .enum(Object.keys(VISIBILITY) as [Visibility, ...Visibility[]])
+      .optional(),
+    name: z.string().max(40).optional(),
+    wants: z
+      .object({ daylight: z.boolean().optional(), air: z.boolean().optional() })
+      .optional(),
+  }),
+);
+
+const SavedRooms = z.object({
+  tags: RoomTagList.catch([]),
+  dividers: z.array(z.object({ id: z.string(), a: Point, b: Point })).catch([]),
+});
+export type SavedRooms = z.infer<typeof SavedRooms>;
+
+const NO_ROOMS: SavedRooms = { tags: [], dividers: [] };
+
+export function saveRooms(rooms: SavedRooms) {
+  try {
+    sessionStorage.setItem(ROOMS_KEY, JSON.stringify(rooms));
+  } catch {
+    // Storage blocked: the tags last until the tab closes.
+  }
+}
+
+/**
+ * The saved room tags and dividers; none if there are none or they no
+ * longer parse. A plain list is tags saved before dividers existed.
+ */
+export function loadRooms(): SavedRooms {
+  try {
+    const text = sessionStorage.getItem(ROOMS_KEY);
+    if (!text) return NO_ROOMS;
+    const data: unknown = JSON.parse(text);
+    return Array.isArray(data)
+      ? { tags: RoomTagList.parse(data), dividers: [] }
+      : SavedRooms.parse(data);
+  } catch {
+    return NO_ROOMS;
+  }
+}
+
 /** The saved plan, or null when there is none or it no longer parses. */
 export function loadPlan(): Layout | null {
   try {
@@ -41,7 +93,7 @@ export function loadPlan(): Layout | null {
 
 /** What another step can ask for in the editor's URL. */
 const Arrival = z.object({
-  view: z.enum(["2d", "3d"]).optional().catch(undefined),
+  view: z.enum(["2d", "analyse", "3d"]).optional().catch(undefined),
   look: z
     .string()
     .regex(/^[a-z0-9-]{1,40}$/)
@@ -50,7 +102,7 @@ const Arrival = z.object({
 });
 export type Arrival = z.infer<typeof Arrival>;
 
-/** Read `?view=3d&look=<id>` and take it off the URL, so a refresh doesn't repeat it. */
+/** Read `?view=3d|analyse&look=<id>` and take it off the URL, so a refresh doesn't repeat it. */
 export function takeArrival(): Arrival {
   const params = new URLSearchParams(window.location.search);
   const arrival = Arrival.parse({

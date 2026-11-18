@@ -2,20 +2,18 @@
 
 import type { Dispatch } from "react";
 import type { Scale } from "@/lib/schema";
-import { Card, CardContent, CardHeader, CardTitle } from "@/lib/ui/card";
 import {
   Field,
-  FieldContent,
   FieldDescription,
   FieldGroup,
   FieldLabel,
 } from "@/lib/ui/field";
 import { Input } from "@/lib/ui/input";
 import { Slider } from "@/lib/ui/slider";
-import { Switch } from "@/lib/ui/switch";
 import { fromMetres, toMetres } from "../geometry";
 import type { Action } from "../state";
 import type { Doc, Settings } from "../types";
+import { Section } from "./Section";
 
 const first = (v: number | readonly number[]) =>
   typeof v === "number" ? v : v[0];
@@ -89,28 +87,10 @@ function ThicknessField({
   );
 }
 
-function Setting({
-  id,
-  label,
-  hint,
-  children,
-}: {
-  id: string;
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <Field orientation="horizontal">
-      <FieldContent>
-        <FieldLabel htmlFor={id}>{label}</FieldLabel>
-        {hint && <FieldDescription>{hint}</FieldDescription>}
-      </FieldContent>
-      {children}
-    </Field>
-  );
-}
-
+/**
+ * Settings for the plan as a whole. Showing lengths and the floor plan image
+ * are switches along the top of the canvas instead.
+ */
 export function SettingsCard({
   doc,
   settings,
@@ -125,92 +105,60 @@ export function SettingsCard({
   const { scale } = doc;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Settings</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <FieldGroup className="gap-4">
-          <Setting
-            id="dims"
-            label="Show lengths"
-            hint={scale ? "Label every wall surface" : "Needs the scale"}
-          >
-            <Switch
-              id="dims"
-              checked={settings.showDimensions && !!scale}
-              disabled={!scale}
-              onCheckedChange={(showDimensions) =>
-                onSettings({ showDimensions })
+    <Section title="Plan settings">
+      <FieldGroup className="gap-5">
+        <ThicknessField
+          scale={scale}
+          thickness={settings.thickness}
+          onChange={(thickness) => onSettings({ thickness })}
+        />
+
+        <Field>
+          <FieldLabel htmlFor="ceiling">Ceiling height (m)</FieldLabel>
+          <Input
+            key={doc.ceilingHeightM ?? "none"}
+            id="ceiling"
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="0.05"
+            placeholder="e.g. 2.6"
+            defaultValue={doc.ceilingHeightM ?? ""}
+            onBlur={(e) => {
+              const text = e.target.value.trim();
+              const metres = text === "" ? null : Number(text);
+              if (metres !== null && !(Number.isFinite(metres) && metres > 0))
+                return;
+              if (metres !== doc.ceilingHeightM)
+                dispatch({ type: "set-height", metres });
+            }}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+          />
+          <FieldDescription>
+            Needed for the 3D view and the style quiz.
+          </FieldDescription>
+        </Field>
+
+        {doc.underlay && (
+          <Field>
+            <FieldLabel htmlFor="opacity">Floor plan image opacity</FieldLabel>
+            <Slider
+              id="opacity"
+              min={0.05}
+              max={1}
+              step={0.05}
+              value={[doc.underlay.opacity]}
+              disabled={!settings.showUnderlay}
+              onValueChange={(v) =>
+                dispatch({
+                  type: "set-underlay-opacity",
+                  opacity: first(v),
+                })
               }
             />
-          </Setting>
-
-          <ThicknessField
-            scale={scale}
-            thickness={settings.thickness}
-            onChange={(thickness) => onSettings({ thickness })}
-          />
-
-          <Field>
-            <FieldLabel htmlFor="ceiling">Ceiling height (m)</FieldLabel>
-            <Input
-              key={doc.ceilingHeightM ?? "none"}
-              id="ceiling"
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="0.05"
-              placeholder="Used by the 3D view"
-              defaultValue={doc.ceilingHeightM ?? ""}
-              onBlur={(e) => {
-                const text = e.target.value.trim();
-                const metres = text === "" ? null : Number(text);
-                if (metres !== null && !(Number.isFinite(metres) && metres > 0))
-                  return;
-                if (metres !== doc.ceilingHeightM)
-                  dispatch({ type: "set-height", metres });
-              }}
-              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-            />
           </Field>
-
-          {doc.underlay && (
-            <>
-              <Setting
-                id="underlay"
-                label="Original image"
-                hint="Shown behind the walls"
-              >
-                <Switch
-                  id="underlay"
-                  checked={settings.showUnderlay}
-                  onCheckedChange={(showUnderlay) =>
-                    onSettings({ showUnderlay })
-                  }
-                />
-              </Setting>
-              <Field>
-                <FieldLabel htmlFor="opacity">Image opacity</FieldLabel>
-                <Slider
-                  id="opacity"
-                  min={0.05}
-                  max={1}
-                  step={0.05}
-                  value={[doc.underlay.opacity]}
-                  disabled={!settings.showUnderlay}
-                  onValueChange={(v) =>
-                    dispatch({
-                      type: "set-underlay-opacity",
-                      opacity: first(v),
-                    })
-                  }
-                />
-              </Field>
-            </>
-          )}
-        </FieldGroup>
-      </CardContent>
-    </Card>
+        )}
+      </FieldGroup>
+    </Section>
   );
 }

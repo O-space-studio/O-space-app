@@ -2,6 +2,7 @@
 
 import { Trash2 } from "lucide-react";
 import type { Dispatch } from "react";
+import { packTracks } from "@/lib/power-track";
 import type { Socket } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { cn } from "@/lib/utils";
@@ -34,6 +35,9 @@ export function PlugsTab({
   dispatch: Dispatch<Action>;
 }) {
   const sockets = doc.sockets ?? [];
+  const tracks = doc.scale
+    ? packTracks(sockets, doc.scale.metresPerUnit).length
+    : 0;
   const remove = (id: string) => {
     dispatch({ type: "delete-socket", id });
     if (picked?.kind === "socket" && picked.id === id) onPick(null);
@@ -118,8 +122,8 @@ export function PlugsTab({
       <p className="mt-3 text-[13px] text-muted-foreground">
         Drag a placed socket in the 3D view to move it along the walls.
         {sockets.length
-          ? " Sockets share one 600mm power track, which is added to your price."
-          : " Sockets need a 600mm power track, which is added to your price when you place the first one."}
+          ? ` Sockets clip into 600mm power tracks: ${tracks} ${tracks === 1 ? "track" : "tracks"} so far. Sockets on the same wall, at about the same height and within 600mm of each other share one.`
+          : " Sockets clip into a 600mm power track, which is added when you place the first one."}
       </p>
     </>
   );

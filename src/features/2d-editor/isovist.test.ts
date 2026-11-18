@@ -3,11 +3,11 @@
 import assert from "node:assert/strict";
 import { gridFor } from "./airflow";
 import {
+  DEFAULT_WEIGHTS,
   fieldFromVis,
   layoutScore,
   roomScores,
   rooms,
-  SCORE_WEIGHTS,
 } from "./analysis";
 import { AirSim } from "./fluid";
 import { isovist, visibilityField } from "./isovist";
@@ -162,8 +162,8 @@ assert.ok(
 for (const s of [openScore, blockedScore, doorScore]) {
   assert.ok(s >= 0 && s <= 1, `score in range: ${s}`);
 }
-// Only openness counts without airflow.
-const visScore = layoutScore(visOnly, { ...SCORE_WEIGHTS, breeze: 5 });
+// Only sight counts without airflow.
+const visScore = layoutScore(visOnly, { ...DEFAULT_WEIGHTS, breeze: 5 });
 assert.equal(visScore, layoutScore(visOnly));
 
 // The whole-plan field stays cheap enough to recompute while dragging.

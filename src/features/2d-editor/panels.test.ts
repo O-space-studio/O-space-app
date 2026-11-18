@@ -6,12 +6,12 @@ import { addOpening, setOpeningWidth, type Op } from "./ops";
 import { countPanels, fillSpan } from "./panels";
 import { emptyDoc, type Doc, type EditorOpening, type Origin } from "./types";
 
-assert.deepEqual(fillSpan(50), { panels: { 50: 1 }, gapMm: 0 });
-assert.deepEqual(fillSpan(950), { panels: { 900: 1, 50: 1 }, gapMm: 0 });
+assert.deepEqual(fillSpan(50), { panels: {}, gapMm: 50 });
+assert.deepEqual(fillSpan(950), { panels: { 900: 1 }, gapMm: 50 });
 assert.deepEqual(fillSpan(1200), { panels: { 900: 1, 300: 1 }, gapMm: 0 });
 assert.deepEqual(fillSpan(2450), {
-  panels: { 900: 2, 600: 1, 50: 1 },
-  gapMm: 0,
+  panels: { 900: 2, 600: 1 },
+  gapMm: 50,
 });
 assert.deepEqual(fillSpan(4350), {
   panels: { 900: 4, 600: 1, 150: 1 },
@@ -139,7 +139,8 @@ const cross = countPanels(
 )!;
 assert.deepEqual([cross.tJoints, cross.crosses, cross.adaptors], [0, 1, 0]);
 
-// Starting on a 200 mm building wall's centreline: 100 mm of it is inside, so 2450 is built.
+// Starting on a 200 mm building wall's centreline: 100 mm of it is inside, so
+// 2450 is built, which leaves 50 mm off the 150 mm grid.
 const onBuilding = doc(
   { n: [0, -1000], s: [0, 1000], a: [0, 0], b: [2550, 0] },
   [
@@ -150,9 +151,10 @@ const onBuilding = doc(
 onBuilding.walls[0].thickness = 200;
 assert.deepEqual(countPanels(onBuilding), {
   ...none,
-  panels: { 900: 2, 600: 1, 50: 1 },
+  panels: { 900: 2, 600: 1 },
   doors: 0,
   glass: 0,
+  gapMm: 50,
 });
 
 // 1237 mm leaves 37 mm uncovered.
@@ -196,8 +198,9 @@ const planWidth = (w: number) =>
   ).openings[0].width;
 assert.equal(planWidth(1300), 1300);
 
-// Openings on user walls land on the 50 mm grid, counted from the building
-// wall's face, so the panels either side leave no gap.
+// Openings on user walls land on the 150 mm grid, counted from the building
+// wall's face, so the panels either side leave no gap. A door also keeps a
+// 150 mm return of wall either side.
 const fromBuilding = doc(
   { p: [0, -1000], q: [0, 1000], a: [0, 0], b: [3250, 0] },
   [
@@ -214,9 +217,9 @@ const clicked = docOf(
     width: 900,
   }),
 );
-assert.equal(clicked.openings[0].offset, 900); // 100 + 800, not 887
+assert.equal(clicked.openings[0].offset, 850); // 100 + 750, not 887
 assert.equal(countPanels(clicked)?.gapMm, 0);
-// Pushed against the building wall, it stops at its face.
+// Pushed against the building wall, it stops a return away from its face.
 const pushed = docOf(
   addOpening(fromBuilding, "edit", {
     wallId: "w1",
@@ -225,7 +228,7 @@ const pushed = docOf(
     width: 900,
   }),
 );
-assert.equal(pushed.openings[0].offset, 100);
+assert.equal(pushed.openings[0].offset, 250);
 
 // Drawn walls: a free end lands on the 50 mm grid, past any building wall.
 const ortho = (cursor: [number, number], offset = 0, d = doc({}, [])) =>

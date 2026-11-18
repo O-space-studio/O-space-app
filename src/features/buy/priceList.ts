@@ -1,0 +1,50 @@
+import catalogue from "@/lib/materials.json";
+import type { PriceList } from "./pricing";
+
+/**
+ * Skin prices come from the catalogue: SGD per sqm for the finish's series.
+ * A series with no price ("on request") is quoted.
+ */
+function skinPrices(): PriceList["skinPerSqm"] {
+  const bySeries = new Map<string, number | null>(
+    Object.entries(catalogue.series).map(([id, s]) => [id, s.priceFrom]),
+  );
+  return Object.fromEntries(
+    catalogue.materials.map((m) => [m.id, bySeries.get(m.series) ?? null]),
+  );
+}
+
+/**
+ * The O.space price list, in SGD before GST. `null` means it isn't on the
+ * list, so the part is quoted separately.
+ */
+export const PRICE_LIST: PriceList = {
+  coreMm: {
+    900: 780,
+    // TODO: 600mm and 300mm cores are both SGD 580 on the price list.
+    // Confirm with Aaron that this isn't a typo.
+    600: 580,
+    300: 580,
+    150: 380,
+    // Starter core, 50–100mm.
+    100: 140,
+    50: 140,
+  },
+  // No middle core for the starter widths on the list, so those are quoted.
+  middleCoreMm: {
+    300: { 900: 110, 600: 85, 300: 60, 150: 45 },
+    600: { 900: 135, 600: 110, 300: 85, 150: 70 },
+  },
+  adaptor: 95,
+  tJoint: null,
+  door: 980,
+  powerTrack: 180,
+  threePinSocket: 40,
+  usbSocket: 60,
+  skinPerSqm: skinPrices(),
+};
+
+/** The name shown for a finish on the price page. */
+export function materialName(id: string) {
+  return catalogue.materials.find((m) => m.id === id)?.name ?? id;
+}

@@ -5,7 +5,7 @@ import { useRef, type Dispatch } from "react";
 import { Button } from "@/lib/ui/button";
 import { Slider } from "@/lib/ui/slider";
 import { cn } from "@/lib/utils";
-import { FURNITURE, FURNITURE_COLOURS, FURNITURE_TYPES } from "../furniture";
+import { FURNITURE, FURNITURE_COLOURS, FURNITURE_TYPES } from "../furniture3d";
 import { roomAtPoint, type Rooms } from "../rooms";
 import { newFurnitureId, type Action } from "../state";
 import type { Doc, Picked } from "../types";

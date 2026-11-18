@@ -7,6 +7,7 @@ import type {
   Furniture,
   Node,
   Opening,
+  PlanLabel,
   RoomFloor,
   Scale,
   Socket,
@@ -30,6 +31,8 @@ export interface Doc {
   /** Finishes. Only the 3D view shows and edits them. */
   surfaces: Surface[];
   underlay?: Underlay;
+  /** Room names printed on the plan, as the reader found them. */
+  labels?: PlanLabel[];
   /** How the 3D view dresses the room. Defaults when absent. */
   floor?: Floor;
   wallPaint?: string;
@@ -52,7 +55,14 @@ export interface Doc {
 export type Phase = "empty" | "review" | "edit";
 
 export type Tool =
-  "select" | "wall" | "node" | "door" | "window" | "measure" | "calibrate";
+  | "select"
+  | "move"
+  | "wall"
+  | "node"
+  | "door"
+  | "window"
+  | "measure"
+  | "calibrate";
 
 export type OpeningType = Opening["type"];
 export type Origin = Wall["origin"];
