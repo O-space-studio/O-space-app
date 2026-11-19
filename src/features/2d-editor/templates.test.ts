@@ -53,27 +53,8 @@ for (const [name, json] of Object.entries(layouts)) {
       `${name}: ${opening.id} fits`,
     );
   }
-  // Only partition walls take finishes, so the quiz waits for one.
-  assert.equal(
-    quizBlocker(state),
-    "Add at least one partition wall first.",
-    name,
-  );
-}
-
-// Once a partition is drawn, the way to the quiz opens.
-{
-  const layout = Layout.parse({ ...default4, underlay });
-  const loaded = reducer(initialState, { type: "load-layout", layout });
-  const drawn = reducer(loaded, {
-    type: "add-wall",
-    from: { x: 1050, y: 250 },
-    to: { x: 1050, y: 400 },
-    thickness: 11,
-  });
-  assert.equal(drawn.error, null);
-  assert.ok(drawn.doc.walls.some((w) => w.origin === "user"));
-  assert.equal(quizBlocker(drawn), null);
+  // Nothing blocks the quiz; without a partition the editor only asks first.
+  assert.equal(quizBlocker(state), null, name);
 }
 
 console.log("templates: all passed");

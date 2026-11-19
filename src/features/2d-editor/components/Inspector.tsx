@@ -27,6 +27,7 @@ export function Inspector({
   onSelect,
   onSetScale,
   onBlocked,
+  onContinue,
 }: {
   state: EditorState;
   dispatch: Dispatch<Action>;
@@ -39,6 +40,8 @@ export function Inspector({
   onSetScale: () => void;
   /** "Continue" was pressed before the plan was ready; says why. */
   onBlocked: (reason: string) => void;
+  /** When set, "Continue" asks first instead of going straight to the quiz. */
+  onContinue?: () => void;
 }) {
   const { doc, phase } = state;
   const blocker = quizBlocker(state);
@@ -97,6 +100,10 @@ export function Inspector({
               className="h-11 bg-muted text-muted-foreground hover:bg-muted"
               onClick={() => onBlocked(blocker)}
             >
+              Continue to style quiz <ArrowRight />
+            </Button>
+          ) : onContinue ? (
+            <Button size="lg" className="h-11" onClick={onContinue}>
               Continue to style quiz <ArrowRight />
             </Button>
           ) : (

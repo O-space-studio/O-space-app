@@ -686,9 +686,5 @@ export function quizBlocker(state: EditorState) {
   if (state.doc.ceilingHeightM === null) {
     return "Add the ceiling height in Plan settings first.";
   }
-  // Finishes go on the partitions the user adds, never on the flat's own walls.
-  if (!state.doc.walls.some((w) => w.origin === "user")) {
-    return "Add at least one partition wall first.";
-  }
   return null;
 }

@@ -11,8 +11,6 @@ const KEY = "ospace:journey";
 
 const Journey = z.object({
   planReady: z.boolean().catch(false),
-  /** Whether the plan has a partition wall; the quiz finishes those. */
-  hasPartitions: z.boolean().catch(false),
   quiz: z
     .object({
       /** The quiz screen the user is on, and the furthest one reached. */

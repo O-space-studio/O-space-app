@@ -1,6 +1,7 @@
 "use client";
 
 import { FilePlus, LayoutTemplate, Upload } from "lucide-react";
+import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -108,6 +109,7 @@ import { MeasureCard } from "./MeasureCard";
 import { PanelCard } from "./PanelCard";
 import { ReplaceDialog } from "./ReplaceDialog";
 import { ScaleCard } from "./ScaleCard";
+import { NoWallDialog } from "./NoWallDialog";
 import { NothingSelected, SelectionCard } from "./SelectionCard";
 import { TemplatePicker } from "./TemplatePicker";
 import { Toast, type ToastMessage } from "./Toast";
@@ -200,6 +202,9 @@ export function Editor2D() {
   const [picking, setPicking] = useState(false);
   // What will replace the plan once the user says that's all right.
   const [pending, setPending] = useState<(() => void) | null>(null);
+  // Asking whether to go on to the style quiz without a partition wall.
+  const [askQuiz, setAskQuiz] = useState(false);
+  const router = useRouter();
   // The Analyse step: the 2D plan with isovists and airflow over it.
   const [analysing, setAnalysing] = useState(false);
   const [eye, setEye] = useState<Vec | null>(null);
@@ -251,7 +256,7 @@ export function Editor2D() {
   const undoKeys = useUndoKeys();
 
   const { doc, phase } = state;
-  // The style quiz finishes partition walls, so it waits for one.
+  // Without a partition, going on to the style quiz asks first.
   const hasPartitions = doc.walls.some((w) => w.origin === "user");
   // A plan read without a scale gets one before anything else, so its sizes
   // are right before it's confirmed. Until then, setting it is the only tool.
@@ -868,12 +873,12 @@ export function Editor2D() {
   const planReady = !no3d;
   useEffect(() => {
     if (state.loadId === 0) return;
-    updateJourney((j) =>
-      j.planReady === planReady && j.hasPartitions === hasPartitions
-        ? j
-        : { ...j, planReady, hasPartitions },
-    );
-  }, [planReady, hasPartitions, state.loadId]);
+    updateJourney((j) => (j.planReady === planReady ? j : { ...j, planReady }));
+  }, [planReady, state.loadId]);
+
+  // The way on to the quiz, from the nav bar or the Inspector: straight there
+  // with a partition, or asking first without one.
+  const confirmQuiz = hasPartitions ? undefined : () => setAskQuiz(true);
 
   const switchView = (next: View) => {
     setView(next);
@@ -994,16 +999,13 @@ export function Editor2D() {
   const blocked = (reason: string) => {
     notify(reason);
     if (!doc.scale) selectTool("calibrate");
-    else if (phase !== "edit") return;
-    else if (doc.ceilingHeightM === null) {
-      document.getElementById("ceiling")?.focus();
-    } else if (!hasPartitions) selectTool("wall");
+    else if (phase === "edit") document.getElementById("ceiling")?.focus();
   };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // The replace question has the keyboard until it's answered.
-      if (pending) return;
+      // An open question has the keyboard until it's answered.
+      if (pending || askQuiz) return;
       const target = e.target;
       if (
         target instanceof HTMLElement &&
@@ -1152,6 +1154,7 @@ export function Editor2D() {
             current="analyse"
             actions={{
               editor: () => setAnalysing(false),
+              quiz: confirmQuiz,
               "3d": () => switchView("3d"),
             }}
           />
@@ -1159,7 +1162,11 @@ export function Editor2D() {
           <JourneyNav
             current="editor"
             parts={editorParts}
-            actions={{ analyse: startAnalyse, "3d": () => switchView("3d") }}
+            actions={{
+              analyse: startAnalyse,
+              quiz: confirmQuiz,
+              "3d": () => switchView("3d"),
+            }}
           />
         )}
         <Toolbar
@@ -1437,6 +1444,7 @@ export function Editor2D() {
               onSelect={setSelection}
               onSetScale={() => selectTool("calibrate")}
               onBlocked={blocked}
+              onContinue={confirmQuiz}
             />
           )}
         </div>
@@ -1461,6 +1469,18 @@ export function Editor2D() {
             const file = e.target.files?.[0];
             if (file) void readPlan(file);
             e.target.value = "";
+          }}
+        />
+        <NoWallDialog
+          open={askQuiz}
+          onAddWall={() => {
+            setAskQuiz(false);
+            setAnalysing(false);
+            selectTool("wall");
+          }}
+          onContinue={() => {
+            setAskQuiz(false);
+            router.push("/quiz");
           }}
         />
         <ReplaceDialog
