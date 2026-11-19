@@ -64,6 +64,18 @@ const AVERAGE_S = 2;
 const SETTLED = 2e-3;
 /** And it stops checking after this long since the last change, in seconds, for flow that keeps swirling. */
 const MAX_SETTLE_S = 30;
+/**
+ * Once the air has settled, an aircon's room keeps cooling for minutes. The
+ * temperature then steps on its own over the still flow, as far per step as
+ * the flow phase's temperature already does (this many cells at the top
+ * speed), up to this many seconds.
+ */
+const COOL_CELLS = 4;
+const COOL_MAX_STEP_S = 1;
+/** The temperature has settled once no cell changes faster than this, °C/s. */
+const COOL_SETTLED = 2e-4;
+/** And cooling stops after this long, in simulated seconds. */
+const MAX_COOL_S = 60 * 60;
 
 /** Bilinear sample of `f` at a point in cell units (cell centres on whole numbers). */
 function sample(f: Float32Array, nx: number, nz: number, x: number, y: number) {
@@ -109,6 +121,8 @@ export class AirSim {
   private solve: Int32Array[] = [];
   private pushes: Push[] = [];
   private outlets = new Int32Array(0);
+  /** 1 on the outlet cells. */
+  private held = new Uint8Array(0);
   /**
    * Air arriving in (+) or leaving (−) each cell from above or below the
    * slice, in m/s: a ceiling fan's downdraft lands under its hub and rises
@@ -116,9 +130,15 @@ export class AirSim {
    */
   private source = new Float32Array(0);
   private sinceChange = 0;
+  /** Simulated seconds the temperature has run since the last change. */
+  private coolS = 0;
+  /** The step for cooling, set once the air has settled. */
+  private coolStep = COOL_MAX_STEP_S;
   private stats = { ach: 0, breeze: 0, still: 1, temp: OUTDOOR_C, cool: 0 };
   private fresh = true;
   settled = false;
+  /** The air has stopped changing; with an aircon, the temperature may still be. */
+  flowSettled = false;
 
   constructor(doc: Doc, wind: Wind) {
     const g = gridFor(doc);
@@ -235,12 +255,20 @@ export class AirSim {
       });
     }
     this.outlets = Int32Array.from(outlets);
+    this.held = new Uint8Array(n);
+    for (const k of outlets) this.held[k] = 1;
     if (!outlets.length) this.t.fill(OUTDOOR_C);
     this.settled = false;
+    this.flowSettled = false;
     this.sinceChange = 0;
+    this.coolS = 0;
   }
 
   step(dt = STEP_S) {
+    if (this.flowSettled) {
+      this.cool();
+      return;
+    }
     const { g, u, v, w, fluid, inside } = this;
     const { n, cell, nb, out } = g;
     const [wx, wz] = WINDS[this.wind];
@@ -316,12 +344,56 @@ export class AirSim {
       v[k] -= (side(e + 3) - side(e + 2)) / (2 * cell);
     }
 
-    // 4. Temperature, with an aircon on: carried by the air, mixed, warmed
-    // through the walls, held at the set point at each outlet.
-    const { t } = this;
+    // 4. Temperature, with an aircon on.
+    const change = this.heat(dt * TEMP_SPEEDUP);
+    // 5. The numbers, smoothed.
+    this.measure(dt);
+
+    // 6. Settled? Compare against the last step's velocities.
+    let moved = 0;
+    for (let k = 0; k < n; k++) {
+      const d = Math.abs(u[k] - this.lastU[k]) + Math.abs(v[k] - this.lastV[k]);
+      if (d > moved) moved = d;
+    }
+    this.lastU.set(u);
+    this.lastV.set(v);
+    this.sinceChange += dt;
+    this.flowSettled = moved < SETTLED || this.sinceChange > MAX_SETTLE_S;
+    if (!this.outlets.length) {
+      this.settled = this.flowSettled;
+      return;
+    }
+    if (!this.flowSettled) return;
+    let top = 0;
+    for (let k = 0; k < n; k++) {
+      if (inside[k]) top = Math.max(top, Math.abs(u[k]), Math.abs(v[k]));
+    }
+    this.coolStep = Math.max(
+      dt * TEMP_SPEEDUP,
+      Math.min(COOL_MAX_STEP_S, (COOL_CELLS * cell) / (top || 1)),
+    );
+    this.settled = change < COOL_SETTLED * dt * TEMP_SPEEDUP;
+  }
+
+  /** With the air settled: only the temperature moves on, over the still flow. */
+  private cool() {
+    const tdt = this.coolStep;
+    const change = this.heat(tdt);
+    this.measure(tdt);
+    this.settled = change < COOL_SETTLED * tdt || this.coolS > MAX_COOL_S;
+  }
+
+  /**
+   * Temperature, with an aircon on: carried by the air, mixed, warmed
+   * through the walls, held at the set point at each outlet. Runs `tdt`
+   * seconds; returns the largest change in any cell.
+   */
+  private heat(tdt: number) {
+    const { g, w, t, inside, held } = this;
+    const { n, cell, nb, out } = g;
     let change = 0;
     if (this.outlets.length) {
-      const tdt = dt * TEMP_SPEEDUP;
+      this.coolS += tdt;
       this.advect(t, -1, tdt);
       const mix = Math.min(0.2, (tdt * MIX) / (cell * cell));
       const leak = Math.min(1, tdt * LEAK);
@@ -338,12 +410,18 @@ export class AirSim {
           next += mix * m + (OUTDOOR_C - next) * leak;
         }
         t[k] = next;
-        change = Math.max(change, Math.abs(next - before));
+        // Outlets are reset to the set point below, so don't count them.
+        if (!held[k]) change = Math.max(change, Math.abs(next - before));
       }
       for (const k of this.outlets) t[k] = AIRCON_C;
     }
+    return change;
+  }
 
-    // 5. The numbers, smoothed.
+  /** The numbers, smoothed over `dt` seconds. */
+  private measure(dt: number) {
+    const { g, u, v, w, t, inside } = this;
+    const { n, cell, nb, out } = g;
     let inflow = 0;
     let indoor = 0;
     let breeze = 0;
@@ -382,18 +460,6 @@ export class AirSim {
         this.stats[key] += (now[key] - this.stats[key]) * a;
       }
     }
-
-    // 6. Settled? Compare against the last step's velocities.
-    let moved = 0;
-    for (let k = 0; k < n; k++) {
-      const d = Math.abs(u[k] - this.lastU[k]) + Math.abs(v[k] - this.lastV[k]);
-      if (d > moved) moved = d;
-    }
-    this.lastU.set(u);
-    this.lastV.set(v);
-    this.sinceChange += dt;
-    this.settled =
-      (moved < SETTLED && change < SETTLED) || this.sinceChange > MAX_SETTLE_S;
   }
 
   /**
@@ -442,6 +508,8 @@ export class AirSim {
       stillShare: this.stats.still,
       meanTempC: cooled ? this.stats.temp : null,
       coolShare: cooled ? this.stats.cool : null,
+      elapsedMin: cooled ? this.coolS / 60 : null,
+      tempSettled: cooled && this.settled,
     };
   }
 
@@ -461,7 +529,7 @@ export class AirSim {
   }
 
   /** Step until settled, or `maxSteps`; for tests and the original plan's numbers. */
-  settle(maxSteps = 2000) {
+  settle(maxSteps = 50_000) {
     for (let s = 0; s < maxSteps && !this.settled; s++) this.step();
     return this.field();
   }

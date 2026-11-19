@@ -13,6 +13,8 @@ import type { Doc } from "./types";
 const BUDGET_MS = 8;
 const TICK_MS = 16;
 const FRAME_MS = 66;
+/** Once only the temperature is changing, a few frames a second is plenty for the clock. */
+const COOL_FRAME_MS = 250;
 
 let current: AirSim | null = null;
 let currentKey = "";
@@ -35,7 +37,8 @@ function post() {
   const frame: Airflow = {
     current: current.field(),
     baseAch,
-    settling: !current.settled || baseAch === null,
+    // The air itself; an aircon's room can keep cooling after (see `elapsedMin`).
+    settling: !current.flowSettled || baseAch === null,
   };
   const { inside, vx, vz, speed, temp } = frame.current;
   const buffers = [inside, vx, vz, speed, temp].flatMap((a) =>
@@ -60,7 +63,8 @@ function tick() {
       busy = true;
     }
   }
-  if (!busy || performance.now() - lastFrame > FRAME_MS) post();
+  const every = current?.flowSettled ? COOL_FRAME_MS : FRAME_MS;
+  if (!busy || performance.now() - lastFrame > every) post();
   if (busy) setTimeout(tick, TICK_MS);
   else running = false;
 }

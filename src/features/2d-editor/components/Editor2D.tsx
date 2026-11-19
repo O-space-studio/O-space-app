@@ -4,6 +4,7 @@ import { FilePlus, Layers, LoaderCircle, Upload } from "lucide-react";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -221,7 +222,7 @@ export function Editor2D() {
   // Layout ideas: the goal waiting for a room to be clicked, the cursor while
   // choosing, and the idea being previewed.
   const [goalPicking, setGoalPicking] = useState<GoalId | null>(null);
-  const [hoverAt, setHoverAt] = useState<Vec | null>(null);
+  const [hoverRoom, setHoverRoom] = useState(-1);
   // The idea shown on the plan, and the way to build it the user picked.
   const [ideaIndex, setIdeaIndex] = useState(0);
   const [ideaStyle, setIdeaStyle] = useState<Style | null>(null);
@@ -364,19 +365,30 @@ export function Editor2D() {
     () => (scores && checks ? roomGoals(scores, infos, checks) : null),
     [scores, infos, checks],
   );
-  const fixes =
-    grid && roomMap && scores && goals
-      ? fixesFor(grid, airDoc, roomMap, infos, scores, goals, dividers)
-      : [];
+  const fixes = useMemo(
+    () =>
+      grid && roomMap && scores && goals
+        ? fixesFor(grid, airDoc, roomMap, infos, scores, goals, dividers)
+        : [],
+    [grid, airDoc, roomMap, infos, scores, goals, dividers],
+  );
   // Walls moving can renumber the rooms; a stale pick is dropped.
   const selectedRoom =
     pickedRoom !== null && pickedRoom < infos.length ? pickedRoom : null;
   // While choosing a room for an idea, the room under the cursor lights up.
+  // Only the room under the cursor is kept, so moving within a room doesn't
+  // redraw the highlight.
+  const onHoverRoom = useCallback(
+    (at: Vec) => {
+      const p = grid && toFloor(airDoc, at);
+      const k = grid && p ? grid.at(p.x, p.y) : -1;
+      setHoverRoom(k >= 0 && roomMap ? roomMap.id[k] : -1);
+    },
+    [grid, roomMap, airDoc],
+  );
   const hoverField = useMemo((): CellField | null => {
-    if (!goalPicking || !grid || !roomMap || !hoverAt) return null;
-    const p = toFloor(airDoc, hoverAt);
-    const k = p ? grid.at(p.x, p.y) : -1;
-    const room = k >= 0 ? roomMap.id[k] : -1;
+    if (!goalPicking || !grid || !roomMap) return null;
+    const room = hoverRoom;
     if (room < 0) return null;
     const inside = new Uint8Array(grid.n);
     for (let c = 0; c < grid.n; c++) inside[c] = roomMap.id[c] === room ? 1 : 0;
@@ -392,7 +404,7 @@ export function Editor2D() {
       min: 0,
       max: 1,
     };
-  }, [goalPicking, grid, roomMap, hoverAt, airDoc]);
+  }, [goalPicking, grid, roomMap, hoverRoom]);
   const shownIdeas: Idea[] =
     ideas.status === "done" && !staleIdeas ? ideas.result.ideas : [];
   const currentIdea = shownIdeas.length
@@ -494,7 +506,7 @@ export function Editor2D() {
     withDividers = dividers,
   ) => {
     setGoalPicking(null);
-    setHoverAt(null);
+    setHoverRoom(-1);
     setIdeaIndex(0);
     setIdeaStyle(null);
     suggestions.run({
@@ -628,7 +640,7 @@ export function Editor2D() {
       rejected,
       ideaRoom,
       furniture,
-      onHover: goalPicking ? setHoverAt : null,
+      onHover: goalPicking ? onHoverRoom : null,
       preview,
     };
   }, [
@@ -649,6 +661,7 @@ export function Editor2D() {
     dividerFrom,
     hoverField,
     goalPicking,
+    onHoverRoom,
     preview,
     rejected,
     clearField,
@@ -820,10 +833,13 @@ export function Editor2D() {
 
   // Pick up the plan saved before visiting another step (the style quiz),
   // and open what that step asked for: 3D, with its look on the walls.
-  // The tab's storage and URL can only be read after hydration, so this
-  // effect sets state once on mount; that's what the rule below warns about.
+  // The tab's storage and URL can only be read after hydration. A layout
+  // effect, so the restored plan (or 3D) is what first paints, not an empty
+  // editor; `arrived` keeps the editor hidden until then.
+  const [arrived, setArrived] = useState(false);
   /* eslint-disable react-hooks/set-state-in-effect */
-  useEffect(() => {
+  useLayoutEffect(() => {
+    setArrived(true);
     const arrival = takeArrival();
     const saved = loadPlan();
     const step = arrival.view === "analyse" ? "Analyse" : "3D";
@@ -833,6 +849,8 @@ export function Editor2D() {
       }
       return;
     }
+    // Start fetching the 3D view now; it's likely next.
+    void import("./View3D");
     dispatch({ type: "load-layout", layout: saved });
     if (arrival.view !== "3d" && arrival.view !== "analyse") return;
     if (!saved.scale || saved.ceilingHeightM === null) {
@@ -849,9 +867,25 @@ export function Editor2D() {
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Keep the confirmed plan in this tab, so it survives the other steps.
+  // Debounced: a drag changes the doc on every pointer move, and each save
+  // serialises the whole plan, traced image included.
+  const unsaved = useRef<Doc | null>(null);
   useEffect(() => {
-    if (phase === "edit") savePlan(doc);
+    if (phase !== "edit") return;
+    unsaved.current = doc;
+    const t = setTimeout(() => {
+      savePlan(doc);
+      unsaved.current = null;
+    }, 300);
+    return () => clearTimeout(t);
   }, [doc, phase]);
+  // Leaving the editor mid-wait still saves the last change.
+  useEffect(
+    () => () => {
+      if (unsaved.current) savePlan(unsaved.current);
+    },
+    [],
+  );
   useEffect(() => saveRooms({ tags, dividers }), [tags, dividers]);
 
   // Open the quiz in the nav bar once the plan is ready for it. Skipped until
@@ -1080,7 +1114,7 @@ export function Editor2D() {
         return;
       } else if (key === "escape") {
         setGoalPicking(null);
-        setHoverAt(null);
+        setHoverRoom(-1);
         setSplitting(false);
         setDividerFrom(null);
         dismiss();
@@ -1106,6 +1140,9 @@ export function Editor2D() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  // Before the saved plan is read: just the page, not an empty editor.
+  if (!arrived) return <div className="h-dvh bg-background" />;
 
   if (in3d) {
     return (

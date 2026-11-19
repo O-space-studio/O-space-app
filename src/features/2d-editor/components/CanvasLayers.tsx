@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
+// Wall, opening, node and dimension layers are memo()ed: panning and hovering
+// re-render the canvas but leave their props unchanged.
 import type { AirField } from "../airflow";
 import type { CellField } from "../analysis";
 import {
@@ -99,7 +101,7 @@ function Label({ at, k, children }: { at: Vec; k: number; children: string }) {
  * A wall's filled shape, from its computed faces, so corners meet cleanly.
  * Doors and windows cut gaps straight across it.
  */
-export function WallShape({
+export const WallShape = memo(function WallShape({
   doc,
   wall,
   faces,
@@ -202,9 +204,9 @@ export function WallShape({
       )}
     </g>
   );
-}
+});
 
-export function OpeningShape({
+export const OpeningShape = memo(function OpeningShape({
   doc,
   opening,
   phase,
@@ -303,14 +305,14 @@ export function OpeningShape({
       )}
     </g>
   );
-}
+});
 
 /**
  * The length of every wall surface, written just off it on the side it faces.
  * These are the lengths of the walls as built: what a room measures inside.
  * Surfaces too short to label at this zoom are skipped.
  */
-export function SurfaceDimensions({
+export const SurfaceDimensions = memo(function SurfaceDimensions({
   doc,
   surfaces,
   k,
@@ -342,9 +344,9 @@ export function SurfaceDimensions({
         })}
     </>
   );
-}
+});
 
-export function NodeDots({
+export const NodeDots = memo(function NodeDots({
   doc,
   k,
   selectedId,
@@ -371,7 +373,7 @@ export function NodeDots({
       ))}
     </>
   );
-}
+});
 
 export function SnapMarker({
   at,
@@ -948,18 +950,8 @@ export function FlowArrows({
   field: AirField;
   k: number;
 }) {
-  const [phase, setPhase] = useState(0);
-  useEffect(() => {
-    if (reducedMotion()) return;
-    let frame = 0;
-    const start = performance.now();
-    const tick = (now: number) => {
-      setPhase(((now - start) / 1000) % 1);
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, []);
+  // The drift is an SVG animation, so React doesn't re-render every arrow each frame.
+  const [still] = useState(reducedMotion);
 
   const arrows = useMemo(() => {
     const step = Math.max(1, Math.round(ARROW_SPACING_M / field.cell));
@@ -989,9 +981,7 @@ export function FlowArrows({
     <g pointerEvents="none">
       {arrows.map(({ at, dir, t, inside }, n) => {
         const len = (8 + 14 * t) / k;
-        // Each arrow drifts its own length along the flow, then starts again.
-        const shift = len * (((phase + (n % 7) / 7) % 1) - 0.5);
-        const tail = { x: at.x + dir.x * shift, y: at.y + dir.y * shift };
+        const tail = at;
         const tip = { x: tail.x + dir.x * len, y: tail.y + dir.y * len };
         const side = { x: -dir.y, y: dir.x };
         const head = 4 / k;
@@ -1001,8 +991,21 @@ export function FlowArrows({
         }));
         const d = `M${tail.x},${tail.y} L${tip.x},${tip.y} M${barbs[0].x},${barbs[0].y} L${tip.x},${tip.y} L${barbs[1].x},${barbs[1].y}`;
         const opacity = (inside ? 0.45 + 0.55 * t : 0.35) * 1;
+        // Each arrow drifts its own length along the flow, then starts again.
+        const half = { x: (dir.x * len) / 2, y: (dir.y * len) / 2 };
         return (
           <g key={n} opacity={opacity}>
+            {!still && (
+              <animateTransform
+                attributeName="transform"
+                type="translate"
+                from={`${-half.x} ${-half.y}`}
+                to={`${half.x} ${half.y}`}
+                dur="1s"
+                begin={`${-(n % 7) / 7}s`}
+                repeatCount="indefinite"
+              />
+            )}
             <path
               d={d}
               strokeWidth={3 / k}

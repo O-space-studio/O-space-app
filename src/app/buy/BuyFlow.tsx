@@ -4,7 +4,7 @@
  * Connects the 2D editor's saved plan to the buy step. The two features can't
  * import each other, so this is the one place that knows about both.
  */
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { countPanels } from "@/features/2d-editor/panels";
 import { loadPlan } from "@/features/2d-editor/persist";
 import { docFromLayout } from "@/features/2d-editor/state";
@@ -46,7 +46,8 @@ export function BuyFlow() {
   // after the page has loaded in the browser.
   const [input, setInput] = useState<PriceInput | null | undefined>(undefined);
   /* eslint-disable react-hooks/set-state-in-effect */
-  useEffect(() => setInput(readPlan()), []);
+  // A layout effect, so the page paints with the plan rather than blank first.
+  useLayoutEffect(() => setInput(readPlan()), []);
   /* eslint-enable react-hooks/set-state-in-effect */
   if (input === undefined) return null;
   return <BuyPage input={input} />;

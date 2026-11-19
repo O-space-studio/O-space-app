@@ -89,6 +89,8 @@ const WALL = {
 const textures = new THREE.TextureLoader();
 /** Sharpest texture filtering the GPU offers; set once the renderer exists. */
 let anisotropy = 1;
+/** Bumped when a texture arrives, so an idle view redraws to show it. */
+let texturesLoaded = 0;
 
 /** One three.js material per catalogue entry, with textures tiled every `repeatMeters`. */
 const finishMaterials = new Map<string, THREE.Material>();
@@ -108,6 +110,7 @@ function finishMaterial(id: string) {
         height: number;
       };
       loaded.repeat.set(1 / across, width / (across * height));
+      texturesLoaded++;
     });
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.setScalar(1 / across);
@@ -1242,6 +1245,8 @@ export default function View3D({
     radius: number;
     rooms: Rooms | null;
   } | null>(null);
+  /** Set when the scene changed, so the render loop draws the next frame. */
+  const dirty = useRef(true);
   // The click handler is set up once, so it reads these through refs.
   const latest = useRef({
     doc,
@@ -1274,6 +1279,8 @@ export default function View3D({
       drawing,
       onFloorPoint,
     };
+    // Any render may have changed the scene: draw the next frame.
+    dirty.current = true;
   });
 
   useEffect(() => {
@@ -1284,7 +1291,8 @@ export default function View3D({
       antialias: true,
       logarithmicDepthBuffer: true,
     });
-    renderer.setPixelRatio(window.devicePixelRatio);
+    // Capped: past 1.5 the extra pixels cost far more than they show.
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     // Neutral tone mapping keeps the catalogue colours true while taming highlights.
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.shadowMap.enabled = true;
@@ -1342,16 +1350,25 @@ export default function View3D({
       renderer.setSize(w, h);
       camera.aspect = w / Math.max(h, 1);
       camera.updateProjectionMatrix();
+      dirty.current = true;
     };
     const observer = new ResizeObserver(resize);
     observer.observe(el);
     resize();
     let last = performance.now();
+    let seenTextures = -1;
+    // Only draws when something changed: the camera moved (damping and fly-to
+    // included), React updated the scene, a texture arrived, or air is flowing.
     renderer.setAnimationLoop((now) => {
+      const flow = world.current?.flow;
       // Capped, so a backgrounded tab doesn't fling the streaks on return.
-      world.current?.flow?.tick(Math.min((now - last) / 1000, 0.05));
+      flow?.tick(Math.min((now - last) / 1000, 0.05));
       last = now;
-      controls.update();
+      const moved = controls.update();
+      if (!moved && !flow && !dirty.current && seenTextures === texturesLoaded)
+        return;
+      dirty.current = false;
+      seenTextures = texturesLoaded;
       renderer.render(scene, camera);
     });
 
