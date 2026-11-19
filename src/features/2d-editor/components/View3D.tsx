@@ -56,10 +56,19 @@ const WALL = {
   }),
   plastic: new THREE.MeshStandardMaterial({ color: "#fbfbf9", roughness: 0.4 }),
   dark: new THREE.MeshStandardMaterial({ color: "#3a3a3a", roughness: 0.5 }),
+  outlet: new THREE.MeshStandardMaterial({
+    color: "#8a9095",
+    roughness: 0.5,
+    metalness: 0.1,
+  }),
+  outletFace: new THREE.MeshStandardMaterial({
+    color: "#9ba1a6",
+    roughness: 0.55,
+  }),
   track: new THREE.MeshStandardMaterial({
-    color: "#5c6166",
+    color: "#6c7176",
     roughness: 0.45,
-    metalness: 0.3,
+    metalness: 0.1,
   }),
   // The outline round a socket on the Plugs tab: bright yellow, not dulled by tone mapping.
   outline: new THREE.MeshBasicMaterial({ color: "#ffe600", toneMapped: false }),
@@ -533,6 +542,27 @@ function roomFloorMesh(
   return mesh;
 }
 
+/** A flat round shape facing into the room (local +z), `depth` thick and centred `z` off the face. */
+function disc(
+  radius: number,
+  depth: number,
+  z: number,
+  material: THREE.Material,
+  parent: THREE.Object3D,
+  userData: Record<string, unknown> = {},
+) {
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius, radius, depth, 40),
+    material,
+  );
+  mesh.rotation.x = Math.PI / 2; // the cylinder's axis, from up to into the room
+  mesh.position.z = z;
+  mesh.castShadow = material !== WALL.highlight;
+  mesh.userData = userData;
+  parent.add(mesh);
+  return mesh;
+}
+
 /** A 600 mm power track on a wall face, behind the sockets clipped into it. Not clickable. */
 function trackMesh(t: Track, at: { x: number; y: number }) {
   const group = new THREE.Group();
@@ -580,16 +610,23 @@ function socketMesh(
       );
     }
   }
-  box([0.09, 0.09, 0.012], [0, 0, 0.006], WALL.plastic, group, tag);
+  // An O.space power track outlet: a round grey puck clipped onto the track,
+  // with a slightly lighter face.
+  disc(0.038, 0.016, 0.012, WALL.outlet, group, tag);
+  disc(0.033, 0.002, 0.021, WALL.outletFace, group, tag);
+  const slot = (w: number, h: number, x: number, y: number) =>
+    box([w, h, 0.002], [x, y, 0.0225], WALL.dark, group, tag);
   if (s.type === "usb") {
-    box([0.03, 0.012, 0.004], [0, 0.015, 0.013], WALL.dark, group, tag);
-    box([0.016, 0.012, 0.004], [0, -0.015, 0.013], WALL.dark, group, tag);
+    // USB-A above, USB-C below.
+    slot(0.014, 0.006, 0, 0.008);
+    slot(0.01, 0.0035, 0, -0.009);
   } else {
-    box([0.008, 0.02, 0.004], [-0.016, 0.012, 0.013], WALL.dark, group, tag);
-    box([0.008, 0.02, 0.004], [0.016, 0.012, 0.013], WALL.dark, group, tag);
-    box([0.01, 0.014, 0.004], [0, -0.016, 0.013], WALL.dark, group, tag);
+    // UK 3-pin: earth on top, live and neutral below.
+    slot(0.005, 0.011, 0, 0.012);
+    slot(0.009, 0.005, -0.012, -0.01);
+    slot(0.009, 0.005, 0.012, -0.01);
   }
-  if (highlight) box([0.12, 0.12, 0.03], [0, 0, 0.012], WALL.highlight, group);
+  if (highlight) disc(0.05, 0.03, 0.012, WALL.highlight, group);
   return group;
 }
 
