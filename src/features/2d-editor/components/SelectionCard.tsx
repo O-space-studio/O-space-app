@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useMemo, type Dispatch } from "react";
 import { cn } from "cn";
-import type { WallKind } from "@/lib/schema";
+import type { Facing, WallKind } from "@/lib/schema";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
@@ -49,6 +49,14 @@ import type {
   Tool,
 } from "../types";
 import { Group, MmField, Row, Section } from "./Section";
+
+/** Which side of the plan a face looks towards, without compass words. */
+const PLAN_SIDE: Record<Facing, string> = {
+  north: "Top",
+  south: "Bottom",
+  east: "Right",
+  west: "Left",
+};
 
 const KIND_LABEL: Record<WallKind, string> = {
   structural: "Structural",
@@ -386,10 +394,7 @@ export function SelectionCard({
               SIDES.map((side) => {
                 const facing = facingOf(doc, wall, side);
                 return (
-                  <Row
-                    key={side}
-                    label={`${facing[0].toUpperCase()}${facing.slice(1)} face`}
-                  >
+                  <Row key={side} label={`${PLAN_SIDE[facing]} face`}>
                     {formatMm(
                       toMetres(scale, faceLength(doc, wall, faces[side])),
                     )}

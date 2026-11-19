@@ -160,6 +160,7 @@ export type Action =
     }
   | { type: "delete-furniture"; id: string }
   | { type: "clear-furniture" }
+  | { type: "set-north"; northDeg: number }
   | { type: "set-underlay"; underlay: Underlay | undefined }
   | { type: "set-underlay-opacity"; opacity: number }
   | {
@@ -197,6 +198,7 @@ export function docFromLayout(layout: Layout): Doc {
     sockets: layout.sockets,
     furniture: layout.furniture,
     roomFloors: layout.roomFloors,
+    northDeg: layout.northDeg,
   };
 }
 
@@ -262,6 +264,7 @@ export function docToLayout(doc: Doc): Layout {
     sockets: doc.sockets,
     furniture: doc.furniture,
     roomFloors: doc.roomFloors,
+    northDeg: doc.northDeg,
   });
 }
 
@@ -646,6 +649,12 @@ export function reducer(state: EditorState, action: Action): EditorState {
       });
     case "clear-furniture":
       return commit(state, { ok: true, doc: { ...doc, furniture: [] } });
+    case "set-north":
+      // Where the plan sits on the compass; it doesn't change the plan itself.
+      return commit(state, {
+        ok: true,
+        doc: { ...doc, northDeg: action.northDeg },
+      });
     case "set-underlay":
       return commit(state, {
         ok: true,

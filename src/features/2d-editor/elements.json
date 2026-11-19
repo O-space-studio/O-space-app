@@ -1,0 +1,11 @@
+{
+  "note": "The five elements. Each one produces the next in this order, and the last produces the first: Wood feeds Fire, Fire makes Earth, Earth holds Metal, Metal carries Water, Water feeds Wood.",
+  "cycle": ["Wood", "Fire", "Earth", "Metal", "Water"],
+  "looks": {
+    "Wood": "timber, green",
+    "Fire": "red, pink, purple",
+    "Earth": "stone, yellow, brown, beige",
+    "Metal": "metallic, white, light grey",
+    "Water": "glossy, black, dark grey, blue"
+  }
+}

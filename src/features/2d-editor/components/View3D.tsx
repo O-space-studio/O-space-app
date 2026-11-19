@@ -8,7 +8,8 @@ import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLigh
 import { packTracks, TRACK_M, type Track } from "@/lib/power-track";
 import type { Appliance, Floor, Furniture, Socket } from "@/lib/schema";
 import { AIRCON_C, OUTDOOR_C, blowDir, type AirField } from "../airflow";
-import { facingVector, matchSurface } from "../faces";
+import { facingVector, matchSurface, type SurfaceGeo } from "../faces";
+import { starInfo, type Chart } from "../fengshui";
 import { FURNITURE, furnitureParts } from "../furniture3d";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { detectRooms, roomAtFloor, roomFloors, type Rooms } from "../rooms";
@@ -958,6 +959,175 @@ function addAirflow(group: THREE.Group, first: AirField, heat: Heat) {
   return { tick, update };
 }
 
+/** The feng shui grid as drawn: the chart, whether north is known, and the chosen part. */
+export interface FengShuiView {
+  chart: Chart;
+  known: boolean;
+  selected: number | null;
+}
+
+const AMBER = new THREE.MeshBasicMaterial({
+  color: "#f59e0b",
+  transparent: true,
+  opacity: 0.35,
+  depthWrite: false,
+});
+const ARROW = new THREE.MeshBasicMaterial({
+  color: "#2563eb",
+  toneMapped: false,
+});
+
+/** A flat arrow on the floor, `length` m long from `from` along `dir` (x, z). */
+function floorArrow(
+  from: { x: number; y: number },
+  dir: { x: number; y: number },
+  length: number,
+) {
+  const w = 0.06;
+  const head = 0.3;
+  const shape = new THREE.Shape([
+    new THREE.Vector2(-w, 0),
+    new THREE.Vector2(w, 0),
+    new THREE.Vector2(w, length - head),
+    new THREE.Vector2(0.18, length - head),
+    new THREE.Vector2(0, length),
+    new THREE.Vector2(-0.18, length - head),
+    new THREE.Vector2(-w, length - head),
+  ]);
+  const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), ARROW);
+  // The shape points along +y; lay it flat (+y to -z), then turn it to `dir`.
+  mesh.rotation.x = -Math.PI / 2;
+  const holder = new THREE.Group();
+  holder.add(mesh);
+  holder.rotation.y = Math.atan2(-dir.x, -dir.y);
+  holder.position.set(from.x, 0.03, from.y);
+  return holder;
+}
+
+/**
+ * The 3 × 3 grid on the floor, as one texture: each part tinted good or bad
+ * with its direction and star, missing parts hatched, and the North arrow.
+ */
+function fengShuiMesh({ chart, known, selected }: FengShuiView) {
+  const { box } = chart;
+  const w = box.x1 - box.x0;
+  const h = box.z1 - box.z0;
+  const px = 1024 / Math.max(w, h); // per metre
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(w * px);
+  canvas.height = Math.ceil(h * px);
+  const g = canvas.getContext("2d")!;
+  const cw = canvas.width / 3;
+  const ch = canvas.height / 3;
+  const unit = Math.min(cw, ch);
+  for (const s of chart.sectors) {
+    const x = (s.slot % 3) * cw;
+    const y = Math.floor(s.slot / 3) * ch;
+    const star = starInfo(s.star);
+    if (s.missing) {
+      g.save();
+      g.beginPath();
+      g.rect(x, y, cw, ch);
+      g.clip();
+      g.strokeStyle = "rgba(100, 100, 100, 0.35)";
+      g.lineWidth = 3;
+      for (let d = -ch; d < cw; d += unit / 8) {
+        g.beginPath();
+        g.moveTo(x + d, y + ch);
+        g.lineTo(x + d + ch, y);
+        g.stroke();
+      }
+      g.restore();
+    } else if (known) {
+      g.fillStyle = star.good
+        ? "rgba(16, 185, 129, 0.22)"
+        : "rgba(244, 63, 94, 0.22)";
+      g.fillRect(x, y, cw, ch);
+    }
+    if (!known) continue;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillStyle = s.missing
+      ? "rgba(60, 60, 60, 0.6)"
+      : star.good
+        ? "#065f46"
+        : "#9f1239";
+    g.font = `600 ${unit * 0.13}px sans-serif`;
+    g.fillText(
+      s.palace === "C" ? "CENTRE" : s.palace,
+      x + cw / 2,
+      y + ch / 2 - unit * 0.17,
+    );
+    g.font = `700 ${unit * 0.3}px sans-serif`;
+    g.fillText(String(s.star), x + cw / 2, y + ch / 2 + unit * 0.06);
+  }
+  g.strokeStyle = "rgba(40, 40, 40, 0.55)";
+  g.lineWidth = 3;
+  g.setLineDash([14, 10]);
+  for (let i = 1; i < 3; i++) {
+    g.beginPath();
+    g.moveTo(i * cw, 0);
+    g.lineTo(i * cw, canvas.height);
+    g.moveTo(0, i * ch);
+    g.lineTo(canvas.width, i * ch);
+    g.stroke();
+  }
+  g.setLineDash([]);
+  g.strokeRect(1.5, 1.5, canvas.width - 3, canvas.height - 3);
+  if (selected !== null) {
+    g.strokeStyle = "#2563eb";
+    g.lineWidth = 8;
+    g.strokeRect(
+      (selected % 3) * cw + 4,
+      Math.floor(selected / 3) * ch + 4,
+      cw - 8,
+      ch - 8,
+    );
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = anisotropy;
+  const plane = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, h),
+    new THREE.MeshBasicMaterial({
+      map: texture,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  plane.rotateX(-Math.PI / 2);
+  plane.position.set((box.x0 + box.x1) / 2, 0.025, (box.z0 + box.z1) / 2);
+  plane.renderOrder = 1;
+  plane.userData.owned = true;
+  return plane;
+}
+
+/** The arrow out of the wall face being read, at its middle. */
+function aimArrow(doc: Doc, face: SurfaceGeo) {
+  const mid = (face.from + face.to) / 2;
+  const at = toFloor(
+    doc,
+    face.runs === "east-west" ? { x: mid, y: face.at } : { x: face.at, y: mid },
+  );
+  if (!at) return null;
+  return floorArrow(at, facingVector(face.facing), 1.4);
+}
+
+/** True north from the middle of the grid to just past its edge. */
+function northArrow(chart: Chart, northDeg: number) {
+  const { box } = chart;
+  const t = (-northDeg * Math.PI) / 180;
+  const dir = { x: Math.sin(t), y: -Math.cos(t) };
+  const centre = { x: (box.x0 + box.x1) / 2, y: (box.z0 + box.z1) / 2 };
+  // Distance to the edge along `dir`, then a little beyond it.
+  const reach = Math.min(
+    dir.x ? (box.x1 - box.x0) / 2 / Math.abs(dir.x) : Infinity,
+    dir.y ? (box.z1 - box.z0) / 2 / Math.abs(dir.y) : Infinity,
+  );
+  return floorArrow(centre, dir, reach + 0.6);
+}
+
 function clear(group: THREE.Group) {
   // Doors, windows and appliances are groups, so go all the way down.
   group.traverse((child) => {
@@ -1003,8 +1173,17 @@ export default function View3D({
   lighting,
   airflow,
   heat,
+  fengShui = null,
+  aim = null,
+  onSectionSelect,
 }: {
   doc: Doc;
+  /** The feng shui grid on the floor, when shown. */
+  fengShui?: FengShuiView | null;
+  /** A wall face to draw an arrow out of, while north is being set. */
+  aim?: SurfaceGeo | null;
+  /** Lens on: a floor click selects the feng shui section under it (x, z in m). */
+  onSectionSelect?: (at: { x: number; y: number }) => void;
   /** How far open each door and window is, 0 to 1. */
   open: Map<string, number>;
   /** Drawn on the floor when given. */
@@ -1055,6 +1234,7 @@ export default function View3D({
     walls: THREE.Group;
     lights: THREE.Group;
     air: THREE.Group;
+    lens: THREE.Group;
     /** The airflow on the floor, while shown. */
     flow: ReturnType<typeof addAirflow> | null;
     /** What it was drawn for: grid size and colouring. */
@@ -1077,6 +1257,7 @@ export default function View3D({
     placingSocket,
     onPlaceSocket,
     onFloor,
+    onSectionSelect,
     onMoveFurniture,
     onMoveSocket,
     drawing,
@@ -1092,6 +1273,7 @@ export default function View3D({
       placingSocket,
       onPlaceSocket,
       onFloor,
+      onSectionSelect,
       onMoveFurniture,
       onMoveSocket,
       drawing,
@@ -1140,7 +1322,8 @@ export default function View3D({
     const walls = new THREE.Group();
     const lights = new THREE.Group();
     const air = new THREE.Group();
-    scene.add(walls, lights, air);
+    const lens = new THREE.Group();
+    scene.add(walls, lights, air, lens);
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 1000);
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -1153,6 +1336,7 @@ export default function View3D({
       walls,
       lights,
       air,
+      lens,
       flow: null,
       airKey: "",
       framed: false,
@@ -1346,7 +1530,8 @@ export default function View3D({
       }
       const ray = rayAt(e);
       const { doc, picked, onPick, placing, onPlace } = latest.current;
-      const { placingSocket, onPlaceSocket, onFloor } = latest.current;
+      const { placingSocket, onPlaceSocket, onFloor, onSectionSelect } =
+        latest.current;
       const hit = ray
         .intersectObjects(walls.children)
         .find((h) => h.object.userData.pickable || h.object.userData.floor);
@@ -1396,6 +1581,7 @@ export default function View3D({
       if (socketId) return onPick({ kind: "socket", id: socketId });
       if (furnitureId) return onPick({ kind: "furniture", id: furnitureId });
       if (floor && hit) {
+        onSectionSelect?.({ x: hit.point.x, y: hit.point.z });
         const found = world.current?.rooms;
         onFloor(
           found ? roomAtFloor(found, { x: hit.point.x, y: hit.point.z }) : -1,
@@ -1426,6 +1612,7 @@ export default function View3D({
       clear(walls);
       clear(lights);
       clear(air);
+      clear(lens);
       scene.environment?.dispose();
       floor.geometry.dispose();
       floorMaterial.dispose();
@@ -1576,6 +1763,29 @@ export default function View3D({
     w.flow = airflow && addAirflow(w.air, airflow, heat);
     w.airKey = key;
   }, [airflow, heat]);
+
+  // The feng shui grid, the walls of the chosen part, and the arrows.
+  useEffect(() => {
+    const w = world.current;
+    if (!w) return;
+    clear(w.lens);
+    if (fengShui) {
+      w.lens.add(fengShuiMesh(fengShui));
+      const { chart, known, selected } = fengShui;
+      if (known && doc.northDeg !== undefined) {
+        w.lens.add(northArrow(chart, doc.northDeg));
+      }
+      const sector = selected !== null ? chart.sectors[selected] : null;
+      if (sector && !sector.missing && sector.roomy) {
+        for (const { surface } of sector.walls) {
+          const face = wholeFace(doc, surface);
+          if (face) w.lens.add(quadMesh(face, AMBER));
+        }
+      }
+    }
+    const arrow = aim && aimArrow(doc, aim);
+    if (arrow) w.lens.add(arrow);
+  }, [doc, fengShui, aim]);
 
   return (
     <div

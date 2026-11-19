@@ -1,5 +1,5 @@
 // Run from the repo root:
-// JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/panels.test.ts
+// npm test -- panels
 import assert from "node:assert/strict";
 import { snapPoint } from "./geometry";
 import { addOpening, setOpeningWidth, type Op } from "./ops";

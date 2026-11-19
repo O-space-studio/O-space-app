@@ -1,0 +1,86 @@
+{
+  "period": 9,
+  "periodYears": [2024, 2043],
+  "note": "Good and bad are as read in Period 9 (2024 to 2043). Add an aspect to a star's list to have the lens suggest it there.",
+  "stars": [
+    {
+      "star": 1,
+      "name": "1 White",
+      "element": "Water",
+      "good": true,
+      "theme": "Drive and achievement",
+      "aspects": ["Career"]
+    },
+    {
+      "star": 2,
+      "name": "2 Black",
+      "element": "Earth",
+      "good": false,
+      "theme": "Illness",
+      "aspects": []
+    },
+    {
+      "star": 3,
+      "name": "3 Jade",
+      "element": "Wood",
+      "good": false,
+      "theme": "Quarrels and disputes",
+      "aspects": []
+    },
+    {
+      "star": 4,
+      "name": "4 Green",
+      "element": "Wood",
+      "good": true,
+      "theme": "Study and romance",
+      "aspects": ["Academics", "Relationship"]
+    },
+    {
+      "star": 5,
+      "name": "5 Yellow",
+      "element": "Earth",
+      "good": false,
+      "theme": "Misfortune and setbacks",
+      "aspects": []
+    },
+    {
+      "star": 6,
+      "name": "6 White",
+      "element": "Metal",
+      "good": true,
+      "theme": "Mentors and authority",
+      "aspects": ["Career"]
+    },
+    {
+      "star": 7,
+      "name": "7 Red",
+      "element": "Metal",
+      "good": false,
+      "theme": "Loss, theft and gossip",
+      "aspects": []
+    },
+    {
+      "star": 8,
+      "name": "8 White",
+      "element": "Earth",
+      "good": true,
+      "theme": "Steady wealth",
+      "aspects": ["Wealth"]
+    },
+    {
+      "star": 9,
+      "name": "9 Purple",
+      "element": "Fire",
+      "good": true,
+      "theme": "Celebration and recognition",
+      "aspects": ["Relationship", "Wealth"]
+    }
+  ],
+  "aspects": {
+    "Academics": "a study desk or reading corner",
+    "Career": "a home office or work desk",
+    "Relationship": "a living or dining area where people gather",
+    "Wealth": "the living room or a work area you use every day",
+    "Health": "a bedroom or a quiet corner to rest"
+  }
+}

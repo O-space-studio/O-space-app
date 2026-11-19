@@ -1,6 +1,6 @@
 "use client";
 
-import { Redo2, Undo2, Wind as WindIcon } from "lucide-react";
+import { Compass, Redo2, Undo2, Wind as WindIcon } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type Dispatch } from "react";
@@ -11,6 +11,7 @@ import { Button, buttonVariants } from "@/lib/ui/button";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { cn } from "@/lib/utils";
 import { openness, placed, type Wind } from "../airflow";
+import { chartFor, fengShuiYear, remedy } from "../fengshui";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { describeFound, detectRooms, nameRooms } from "../rooms";
 import {
@@ -27,6 +28,7 @@ import { type Action } from "../state";
 import type { Doc, Picked } from "../types";
 import { AirflowCard, type RoomTemp } from "./AirflowCard";
 import { ApplianceCard, type Tuning } from "./ApplianceCard";
+import { FengShuiCard, lastFace, sectorOfFace } from "./FengShuiCard";
 import { FloorsTab, type FloorRoom } from "./FloorsTab";
 import { FurnitureTab } from "./FurnitureTab";
 import { OpeningCard } from "./OpeningCard";
@@ -35,7 +37,7 @@ import { PlugsTab } from "./PlugsTab";
 import { RoomMinimap } from "./RoomMinimap";
 import { RoomsTab } from "./RoomsTab";
 import { useAirflow } from "./useAirflow";
-import type { Heat } from "./View3D";
+import type { FengShuiView, Heat } from "./View3D";
 import { WallsTab } from "./WallsTab";
 
 // three.js only loads once someone opens the 3D view.
@@ -91,6 +93,11 @@ export function Visualiser({
   const [showAir, setShowAir] = useState(startWithAir);
   const [wind, setWind] = useState<Wind>("N");
   const [heat, setHeat] = useState<Heat>("speed");
+  const [showFengShui, setShowFengShui] = useState(false);
+  // Only read in the 3D view, which never renders on the server.
+  const [fsYear, setFsYear] = useState(() => fengShuiYear(new Date()));
+  const [fsSlot, setFsSlot] = useState<number | null>(null);
+  const [changingNorth, setChangingNorth] = useState(false);
   const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
   const [placingSocket, setPlacingSocket] = useState<Socket["type"] | null>(
     null,
@@ -179,6 +186,38 @@ export function Visualiser({
       .filter((_, i) => count[i] > 0)
       .sort((a, b) => Number(b.aircon) - Number(a.aircon));
   }, [airflow, found, geometry]);
+  const { northDeg } = doc;
+  const chart = useMemo(
+    () => (showFengShui ? chartFor(geometry, northDeg ?? 0, fsYear) : null),
+    [showFengShui, geometry, northDeg, fsYear],
+  );
+  const known = northDeg !== undefined;
+  const aimingNorth = showFengShui && (changingNorth || !known);
+  const fengShui = useMemo<FengShuiView | null>(
+    () => chart && { chart, known, selected: known ? fsSlot : null },
+    [chart, known, fsSlot],
+  );
+  const pickedFace = lastFace(picked);
+  // Finishes that suit the part of the grid the clicked wall face is in.
+  const suggest = useMemo(() => {
+    if (!chart || !known || !pickedFace) return null;
+    const sector = sectorOfFace(chart, pickedFace);
+    if (!sector || sector.missing || !sector.roomy) return null;
+    return { palace: sector.palace, ...remedy(sector.star) };
+  }, [chart, known, pickedFace]);
+  /** With the feng shui lens on, a click on the floor picks the part of the grid under it. */
+  const pickZone =
+    chart && known && !aimingNorth
+      ? (at: { x: number; y: number }) => {
+          const zone = chart.sectors.find(
+            ({ rect: r }) =>
+              at.x >= r.x0 && at.x < r.x1 && at.y >= r.z0 && at.y < r.z1,
+          );
+          setFsSlot((slot) =>
+            !zone ? slot : zone.slot === slot ? null : zone.slot,
+          );
+        }
+      : undefined;
   const roomCount = found?.rooms.length ?? 0;
   // Rooms can come and go as walls change, so a stale choice falls back.
   const room = roomAt < roomCount ? roomAt : 0;
@@ -377,6 +416,12 @@ export function Visualiser({
               picked={picked}
               onPick={(p) => {
                 setPicked(p);
+                // With the feng shui lens on, a wall face also picks its part of the grid.
+                const face = lastFace(p);
+                if (chart && known && !aimingNorth && face) {
+                  const sector = sectorOfFace(chart, face);
+                  if (sector) setFsSlot(sector.slot);
+                }
                 if (p?.kind === "furniture") choose("Furniture");
                 else if (p?.kind === "socket") choose("Plugs");
               }}
@@ -391,7 +436,8 @@ export function Visualiser({
                 setPlacingSocket(null);
               }}
               onFloor={(r) => {
-                if (r < 0) return;
+                // With the feng shui lens on, floor clicks pick its areas instead.
+                if (r < 0 || showFengShui) return;
                 setRoom(r);
                 // On the Rooms tab, a floor click opens that room's name and type.
                 if (tab === "Rooms") return setOpenRoom(r);
@@ -424,6 +470,9 @@ export function Visualiser({
               lighting={lighting}
               airflow={airflow?.current ?? null}
               heat={shownHeat}
+              fengShui={fengShui}
+              aim={aimingNorth ? pickedFace : null}
+              onSectionSelect={pickZone}
             />
             <div className="absolute top-3 right-3 flex flex-wrap justify-end gap-2">
               <div className="flex items-center rounded-lg border bg-background p-0.5 shadow-sm">
@@ -460,6 +509,20 @@ export function Visualiser({
               >
                 <WindIcon className="size-4" />
                 Airflow
+              </Button>
+              <Button
+                variant={showFengShui ? "secondary" : "outline"}
+                size="sm"
+                aria-pressed={showFengShui}
+                className="shadow-sm"
+                onClick={() => {
+                  setShowFengShui((on) => !on);
+                  setChangingNorth(false);
+                  setPlacing(null);
+                }}
+              >
+                <Compass className="size-4" />
+                Feng shui
               </Button>
               <Button
                 variant="outline"
@@ -503,6 +566,20 @@ export function Visualiser({
               </button>
             ))}
           </div>
+          {showFengShui && (
+            <FengShuiCard
+              doc={doc}
+              picked={picked}
+              chart={chart}
+              aiming={aimingNorth}
+              onAim={setChangingNorth}
+              year={fsYear}
+              onYear={setFsYear}
+              slot={fsSlot}
+              onSlot={setFsSlot}
+              dispatch={dispatch}
+            />
+          )}
           {showAir && (
             <AirflowCard
               airflow={airflow}
@@ -535,6 +612,7 @@ export function Visualiser({
                 picked={picked}
                 onPick={setPicked}
                 dispatch={dispatch}
+                suggest={suggest}
               />
             )}
             {tab === "Rooms" && (
