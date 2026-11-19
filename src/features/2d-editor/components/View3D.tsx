@@ -13,6 +13,8 @@ import { starInfo, type Chart } from "../fengshui";
 import { FURNITURE, furnitureParts } from "../furniture3d";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { detectRooms, roomAtFloor, roomFloors, type Rooms } from "../rooms";
+import type { Vec } from "../geometry";
+import type { RoomDivider } from "../roomTypes";
 import { CATALOGUE, materialById } from "../schema";
 import type { Doc, Picked } from "../types";
 import {
@@ -57,10 +59,19 @@ const WALL = {
   }),
   plastic: new THREE.MeshStandardMaterial({ color: "#fbfbf9", roughness: 0.4 }),
   dark: new THREE.MeshStandardMaterial({ color: "#3a3a3a", roughness: 0.5 }),
+  outlet: new THREE.MeshStandardMaterial({
+    color: "#8a9095",
+    roughness: 0.5,
+    metalness: 0.1,
+  }),
+  outletFace: new THREE.MeshStandardMaterial({
+    color: "#9ba1a6",
+    roughness: 0.55,
+  }),
   track: new THREE.MeshStandardMaterial({
-    color: "#5c6166",
+    color: "#6c7176",
     roughness: 0.45,
-    metalness: 0.3,
+    metalness: 0.1,
   }),
   // The outline round a socket on the Plugs tab: bright yellow, not dulled by tone mapping.
   outline: new THREE.MeshBasicMaterial({ color: "#ffe600", toneMapped: false }),
@@ -534,6 +545,27 @@ function roomFloorMesh(
   return mesh;
 }
 
+/** A flat round shape facing into the room (local +z), `depth` thick and centred `z` off the face. */
+function disc(
+  radius: number,
+  depth: number,
+  z: number,
+  material: THREE.Material,
+  parent: THREE.Object3D,
+  userData: Record<string, unknown> = {},
+) {
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius, radius, depth, 40),
+    material,
+  );
+  mesh.rotation.x = Math.PI / 2; // the cylinder's axis, from up to into the room
+  mesh.position.z = z;
+  mesh.castShadow = material !== WALL.highlight;
+  mesh.userData = userData;
+  parent.add(mesh);
+  return mesh;
+}
+
 /** A 600 mm power track on a wall face, behind the sockets clipped into it. Not clickable. */
 function trackMesh(t: Track, at: { x: number; y: number }) {
   const group = new THREE.Group();
@@ -581,16 +613,23 @@ function socketMesh(
       );
     }
   }
-  box([0.09, 0.09, 0.012], [0, 0, 0.006], WALL.plastic, group, tag);
+  // An O.space power track outlet: a round grey puck clipped onto the track,
+  // with a slightly lighter face.
+  disc(0.038, 0.016, 0.012, WALL.outlet, group, tag);
+  disc(0.033, 0.002, 0.021, WALL.outletFace, group, tag);
+  const slot = (w: number, h: number, x: number, y: number) =>
+    box([w, h, 0.002], [x, y, 0.0225], WALL.dark, group, tag);
   if (s.type === "usb") {
-    box([0.03, 0.012, 0.004], [0, 0.015, 0.013], WALL.dark, group, tag);
-    box([0.016, 0.012, 0.004], [0, -0.015, 0.013], WALL.dark, group, tag);
+    // USB-A above, USB-C below.
+    slot(0.014, 0.006, 0, 0.008);
+    slot(0.01, 0.0035, 0, -0.009);
   } else {
-    box([0.008, 0.02, 0.004], [-0.016, 0.012, 0.013], WALL.dark, group, tag);
-    box([0.008, 0.02, 0.004], [0.016, 0.012, 0.013], WALL.dark, group, tag);
-    box([0.01, 0.014, 0.004], [0, -0.016, 0.013], WALL.dark, group, tag);
+    // UK 3-pin: earth on top, live and neutral below.
+    slot(0.005, 0.011, 0, 0.012);
+    slot(0.009, 0.005, -0.012, -0.01);
+    slot(0.009, 0.005, 0.012, -0.01);
   }
-  if (highlight) box([0.12, 0.12, 0.03], [0, 0, 0.012], WALL.highlight, group);
+  if (highlight) disc(0.05, 0.03, 0.012, WALL.highlight, group);
   return group;
 }
 
@@ -636,6 +675,51 @@ function furnitureMesh(
   glow.rotation.y = group.rotation.y;
   box([w + 0.08, 0.04, d + 0.08], [0, 0.02, 0], WALL.highlight, glow);
   return [group, glow];
+}
+
+/** Room boundaries are violet dashes on the floor, as in Check & improve. */
+const BOUNDARY = new THREE.MeshBasicMaterial({
+  color: "#8b5cf6",
+  toneMapped: false,
+});
+
+/** A dot where a room boundary starts or ends, just above the floor. */
+function boundaryEnd(at: { x: number; y: number }) {
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.06, 0.06, 0.008, 24),
+    BOUNDARY,
+  );
+  mesh.position.set(at.x, 0.012, at.y);
+  return mesh;
+}
+
+/** A room boundary: a dashed line on the floor from `a` to `b` (3D floor, metres). */
+function boundaryMesh(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+) {
+  const group = new THREE.Group();
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  const angle = Math.atan2(b.y - a.y, b.x - a.x);
+  const DASH = 0.18;
+  const GAP = 0.12;
+  for (let t = 0; t < length; t += DASH + GAP) {
+    const l = Math.min(DASH, length - t);
+    const mid = t + l / 2;
+    const dash = new THREE.Mesh(
+      new THREE.BoxGeometry(l, 0.008, 0.04),
+      BOUNDARY,
+    );
+    dash.position.set(
+      a.x + Math.cos(angle) * mid,
+      0.012,
+      a.y + Math.sin(angle) * mid,
+    );
+    dash.rotation.y = -angle;
+    group.add(dash);
+  }
+  group.add(boundaryEnd(a), boundaryEnd(b));
+  return group;
 }
 
 function floorMesh(
@@ -1080,20 +1164,23 @@ export default function View3D({
   focus,
   lowPlan,
   socketPads,
+  dividers,
+  drawing,
+  onFloorPoint,
   lighting,
   airflow,
   heat,
   fengShui = null,
   aim = null,
-  onFloorPoint,
+  onSectionSelect,
 }: {
   doc: Doc;
   /** The feng shui grid on the floor, when shown. */
   fengShui?: FengShuiView | null;
   /** A wall face to draw an arrow out of, while north is being set. */
   aim?: SurfaceGeo | null;
-  /** A click on the floor, at its 3D floor point (x, z) in metres. */
-  onFloorPoint?: (at: { x: number; y: number }) => void;
+  /** Lens on: a floor click selects the feng shui section under it (x, z in m). */
+  onSectionSelect?: (at: { x: number; y: number }) => void;
   /** How far open each door and window is, 0 to 1. */
   open: Map<string, number>;
   /** Drawn on the floor when given. */
@@ -1127,6 +1214,12 @@ export default function View3D({
   lowPlan: boolean;
   /** Draw the grab pad behind each socket. */
   socketPads: boolean;
+  /** The user's room boundaries: drawn on the floor, and rooms split along them. */
+  dividers: readonly RoomDivider[];
+  /** Drawing a room boundary: where it starts once the first point is down. */
+  drawing: { from: Vec | null } | null;
+  /** While `drawing`, the floor was clicked here (drawing units). */
+  onFloorPoint: (at: Vec) => void;
   lighting: Lighting;
   onPick: (picked: Picked) => void;
 }) {
@@ -1159,9 +1252,11 @@ export default function View3D({
     placingSocket,
     onPlaceSocket,
     onFloor,
-    onFloorPoint,
+    onSectionSelect,
     onMoveFurniture,
     onMoveSocket,
+    drawing,
+    onFloorPoint,
   });
   useEffect(() => {
     latest.current = {
@@ -1173,9 +1268,11 @@ export default function View3D({
       placingSocket,
       onPlaceSocket,
       onFloor,
-      onFloorPoint,
+      onSectionSelect,
       onMoveFurniture,
       onMoveSocket,
+      drawing,
+      onFloorPoint,
     };
   });
 
@@ -1333,8 +1430,8 @@ export default function View3D({
     const onDown = (e: PointerEvent) => {
       down = { x: e.clientX, y: e.clientY };
       if (e.button !== 0) return;
-      const { doc, placing, placingSocket } = latest.current;
-      if (placing || placingSocket) return;
+      const { doc, placing, placingSocket, drawing } = latest.current;
+      if (placing || placingSocket || drawing) return;
       const grabbed = rayAt(e)
         .intersectObjects(walls.children)
         .find(
@@ -1407,9 +1504,16 @@ export default function View3D({
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
       down = null;
       if (moved > CLICK_PX) return;
+      if (latest.current.drawing) {
+        // Drawing a room boundary: every click is a point on the floor.
+        const ground = groundAt(e);
+        const at = ground && fromFloor(latest.current.doc, ground);
+        if (at) latest.current.onFloorPoint(at);
+        return;
+      }
       const ray = rayAt(e);
       const { doc, picked, onPick, placing, onPlace } = latest.current;
-      const { placingSocket, onPlaceSocket, onFloor, onFloorPoint } =
+      const { placingSocket, onPlaceSocket, onFloor, onSectionSelect } =
         latest.current;
       const hit = ray
         .intersectObjects(walls.children)
@@ -1460,7 +1564,7 @@ export default function View3D({
       if (socketId) return onPick({ kind: "socket", id: socketId });
       if (furnitureId) return onPick({ kind: "furniture", id: furnitureId });
       if (floor && hit) {
-        onFloorPoint?.({ x: hit.point.x, y: hit.point.z });
+        onSectionSelect?.({ x: hit.point.x, y: hit.point.z });
         const found = world.current?.rooms;
         onFloor(
           found ? roomAtFloor(found, { x: hit.point.x, y: hit.point.z }) : -1,
@@ -1516,7 +1620,7 @@ export default function View3D({
     const base = doc.floor ?? DEFAULT_FLOOR;
     w.walls.add(floorMesh(built.size, base));
     // Rooms with a floor of their own are laid over the plan's.
-    const found = detectRooms(doc);
+    const found = detectRooms(doc, dividers);
     if (found) {
       roomFloors(doc, found).forEach((f, i) => {
         if (f.color !== base.color || f.pattern !== base.pattern) {
@@ -1591,7 +1695,14 @@ export default function View3D({
       w.controls.target.set(0, 0, 0);
       w.framed = true;
     }
-  }, [doc, open, picked, lowPlan, lighting, socketPads]);
+    for (const d of dividers) {
+      const a = toFloor(doc, d.a);
+      const b = toFloor(doc, d.b);
+      if (a && b) w.walls.add(boundaryMesh(a, b));
+    }
+    const start = drawing?.from && toFloor(doc, drawing.from);
+    if (start) w.walls.add(boundaryEnd(start));
+  }, [doc, open, picked, lowPlan, lighting, socketPads, dividers, drawing]);
 
   // Fly the camera to a room, or back out to the whole plan.
   useEffect(() => {
@@ -1662,7 +1773,7 @@ export default function View3D({
   return (
     <div
       ref={host}
-      className={`absolute inset-0 ${placing || placingSocket ? "cursor-crosshair" : ""}`}
+      className={`absolute inset-0 ${placing || placingSocket || drawing ? "cursor-crosshair" : ""}`}
     />
   );
 }

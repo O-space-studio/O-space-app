@@ -35,6 +35,7 @@ import {
 import { roomGoals } from "../roomGoals";
 import {
   describeRooms,
+  dividerEnd,
   retag,
   untag,
   type RoomChange,
@@ -84,7 +85,6 @@ import { CanvasChips } from "./CanvasChips";
 import { fromFloor, toFloor } from "../walls3d";
 import {
   EditorCanvas,
-  dividerEnd,
   type AnalysisLayer,
   type CanvasHandle,
 } from "./EditorCanvas";
@@ -1077,6 +1077,10 @@ export function Editor2D() {
         onBack={() => switchView("2d")}
         onAnalyse={startAnalyse}
         startWithAir={airIn3d}
+        tags={tags}
+        onTags={setTags}
+        dividers={dividers}
+        onDividers={setDividers}
       />
     );
   }

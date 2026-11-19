@@ -13,7 +13,17 @@ import { cn } from "@/lib/utils";
 import { openness, type Wind } from "../airflow";
 import { chartFor, fengShuiYear, remedy } from "../fengshui";
 import { LIGHTINGS, type Lighting } from "../lighting";
-import { detectRooms } from "../rooms";
+import { describeFound, detectRooms, nameRooms } from "../rooms";
+import {
+  dividerEnd,
+  retag,
+  untag,
+  type RoomChange,
+  type RoomDivider,
+  type RoomTag,
+} from "../roomTypes";
+import type { Vec } from "../geometry";
+import { fromFloor } from "../walls3d";
 import { type Action } from "../state";
 import type { Doc, Picked } from "../types";
 import { AirflowCard } from "./AirflowCard";
@@ -25,6 +35,7 @@ import { OpeningCard } from "./OpeningCard";
 import { PanelCard } from "./PanelCard";
 import { PlugsTab } from "./PlugsTab";
 import { RoomMinimap } from "./RoomMinimap";
+import { RoomsTab } from "./RoomsTab";
 import { useAirflow } from "./useAirflow";
 import type { FengShuiView, Heat } from "./View3D";
 import { WallsTab } from "./WallsTab";
@@ -37,7 +48,7 @@ const View3D = dynamic(() => import("./View3D"), {
   ),
 });
 
-const TABS = ["Walls", "Floors", "Plugs", "Furniture"] as const;
+const TABS = ["Walls", "Rooms", "Floors", "Plugs", "Furniture"] as const;
 type Tab = (typeof TABS)[number];
 
 /**
@@ -52,6 +63,10 @@ export function Visualiser({
   onBack,
   onAnalyse,
   startWithAir = false,
+  tags,
+  onTags,
+  dividers,
+  onDividers,
 }: {
   doc: Doc;
   dispatch: Dispatch<Action>;
@@ -63,6 +78,12 @@ export function Visualiser({
   onAnalyse: () => void;
   /** Open with the airflow showing (from the Check panel's fan fix). */
   startWithAir?: boolean;
+  /** Room names and types, shared with Check & improve. */
+  tags: RoomTag[];
+  onTags: (change: (tags: RoomTag[]) => RoomTag[]) => void;
+  /** Room boundaries, shared with Check & improve. */
+  dividers: RoomDivider[];
+  onDividers: (change: (dividers: RoomDivider[]) => RoomDivider[]) => void;
 }) {
   const journey = useJourney();
   const [tab, setTab] = useState<Tab>("Walls");
@@ -87,6 +108,9 @@ export function Visualiser({
   // The room the Floors tab edits ("all" or one), and the one furniture goes in.
   const [floorAt, setFloorRoom] = useState<FloorRoom>("all");
   const [roomAt, setRoom] = useState(0);
+  // The room opened in the Rooms tab, and a boundary being drawn.
+  const [openRoom, setOpenRoom] = useState<number | null>(null);
+  const [drawing, setDrawing] = useState<{ from: Vec | null } | null>(null);
   const [focus, setFocus] = useState<{
     key: number;
     room: { centre: { x: number; y: number }; radius: number } | null;
@@ -119,7 +143,19 @@ export function Visualiser({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [walls, openings, nodes, scale, ceilingHeightM, appliances],
   );
-  const found = useMemo(() => detectRooms(geometry), [geometry]);
+  const unnamed = useMemo(
+    () => detectRooms(geometry, dividers),
+    [geometry, dividers],
+  );
+  // What Check & improve calls each room, from the user's tags or a guess.
+  const described = useMemo(
+    () => unnamed && describeFound(geometry, unnamed, tags, dividers),
+    [geometry, unnamed, tags, dividers],
+  );
+  const found = useMemo(
+    () => unnamed && described && nameRooms(unnamed, described.of),
+    [unnamed, described],
+  );
   const opened = useMemo(() => openness(geometry), [geometry]);
   const airflow = useAirflow(geometry, wind, showAir);
   const shownHeat = airflow?.current.temp ? heat : "speed";
@@ -201,8 +237,51 @@ export function Visualiser({
     });
   };
 
+  /** Change a room's name or type: a tag at the room, as in Check & improve. */
+  const changeRoom = (i: number, change: RoomChange) => {
+    const info = described?.of[i];
+    const at =
+      info && fromFloor(geometry, { x: info.anchor.x, y: info.anchor.z });
+    if (!unnamed || !described || !info || !at) return;
+    onTags((t) =>
+      retag(
+        unnamed.grid,
+        geometry,
+        described.analysis,
+        t,
+        info.room,
+        at,
+        change,
+        info,
+      ),
+    );
+  };
+  const resetRoom = (i: number) => {
+    const info = described?.of[i];
+    if (!unnamed || !described || !info) return;
+    onTags((t) =>
+      untag(unnamed.grid, geometry, described.analysis, t, info.room),
+    );
+  };
+  /** A floor click while drawing a boundary: its start, then its end. */
+  const boundaryPoint = (at: Vec) => {
+    const from = drawing?.from;
+    if (!from) return setDrawing({ from: at });
+    const end = dividerEnd(from, at);
+    if (end.x !== from.x || end.y !== from.y) {
+      onDividers((ds) => {
+        const used = new Set(ds.map((d) => d.id));
+        let n = 1;
+        while (used.has(`d${n}`)) n++;
+        return [...ds, { id: `d${n}`, a: from, b: end }];
+      });
+    }
+    setDrawing(null);
+  };
+
   const choose = (next: Tab) => {
     setTab(next);
+    setDrawing(null);
     setPicked(null);
     setPlacing(null);
     setPlacingSocket(null);
@@ -225,6 +304,7 @@ export function Visualiser({
         return;
       }
       if (e.key === "Escape") {
+        setDrawing(null);
         setPicked(null);
         setPlacing(null);
         setPlacingSocket(null);
@@ -332,6 +412,8 @@ export function Visualiser({
                 // With the feng shui lens on, floor clicks pick its areas instead.
                 if (r < 0 || showFengShui) return;
                 setRoom(r);
+                // On the Rooms tab, a floor click opens that room's name and type.
+                if (tab === "Rooms") return setOpenRoom(r);
                 setFloorRoom(r);
                 setTab("Floors");
               }}
@@ -355,12 +437,15 @@ export function Visualiser({
               focus={focus}
               lowPlan={lowPlan}
               socketPads={tab === "Plugs"}
+              dividers={dividers}
+              drawing={drawing}
+              onFloorPoint={boundaryPoint}
               lighting={lighting}
               airflow={airflow?.current ?? null}
               heat={shownHeat}
               fengShui={fengShui}
               aim={aimingNorth ? pickedFace : null}
-              onFloorPoint={pickZone}
+              onSectionSelect={pickZone}
             />
             <div className="absolute top-3 right-3 flex flex-wrap justify-end gap-2">
               <div className="flex items-center rounded-lg border bg-background p-0.5 shadow-sm">
@@ -502,10 +587,35 @@ export function Visualiser({
                 suggest={suggest}
               />
             )}
+            {tab === "Rooms" && (
+              <RoomsTab
+                found={found}
+                infoOf={described?.of ?? []}
+                room={
+                  openRoom !== null && openRoom < roomCount ? openRoom : null
+                }
+                onRoom={(r) => {
+                  setOpenRoom(r);
+                  if (r !== null) goTo(r);
+                }}
+                onChange={changeRoom}
+                onReset={resetRoom}
+                dividers={dividers.length}
+                drawing={drawing && { started: !!drawing.from }}
+                onDraw={() => {
+                  setDrawing((d) => (d ? null : { from: null }));
+                  setPicked(null);
+                }}
+                onRemoveDivider={(i) =>
+                  onDividers((ds) => ds.filter((_, n) => n !== i))
+                }
+              />
+            )}
             {tab === "Floors" && (
               <FloorsTab
                 doc={doc}
                 found={found}
+                dividers={dividers}
                 room={floorRoom}
                 onRoom={(r) => {
                   setFloorRoom(r);

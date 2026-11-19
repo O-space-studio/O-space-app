@@ -4,7 +4,6 @@ import { Check, CircleDashed, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Button, buttonVariants } from "@/lib/ui/button";
-import { Input } from "@/lib/ui/input";
 import { Progress } from "@/lib/ui/progress";
 import { Separator } from "@/lib/ui/separator";
 import { Switch } from "@/lib/ui/switch";
@@ -16,14 +15,13 @@ import type { Space } from "../../spaces";
 import { SpaceCard } from "./SpaceCard";
 import { goalsMet, wanted, type RoomGoal } from "../../roomGoals";
 import {
-  ROOM_LABEL,
-  ROOM_TYPES,
   VISIBILITY_CHOICES,
   VISIBILITY_LABEL,
   visibilityChoice,
   type RoomChange,
   type RoomInfo,
 } from "../../roomTypes";
+import { RoomFields } from "../RoomFields";
 import type { SuggestState } from "../useSuggestions";
 
 /** A goal met, not met, or still being worked out. */
@@ -377,29 +375,9 @@ function RoomDetails({
   onReset: () => void;
 }) {
   const wants = wanted(info);
-  const rename = (value: string) => {
-    if (value.trim() !== info.name) onChange({ name: value });
-  };
   return (
     <div className="mt-1 mb-2 flex flex-col gap-2 rounded-lg border p-2">
-      <label className="flex flex-col gap-1">
-        <span className="text-muted-foreground">Name</span>
-        <Input
-          // A fresh field when the name changes from elsewhere (type, reset).
-          key={info.name}
-          defaultValue={info.name}
-          maxLength={40}
-          onBlur={(e) => rename(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-          }}
-        />
-      </label>
-      {info.fromPlan && (
-        <p className="text-xs text-muted-foreground">
-          Named from the label on your plan.
-        </p>
-      )}
+      <RoomFields info={info} onChange={onChange} />
       {info.planMerged && info.alsoMarked ? (
         <p className="rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-950 ring-1 ring-amber-300 dark:bg-amber-950 dark:text-amber-50">
           Your plan shows {info.alsoMarked.join(", ").toLowerCase()} all in this
@@ -415,20 +393,6 @@ function RoomDetails({
           </p>
         )
       )}
-      <span className="text-muted-foreground">What is this room?</span>
-      <div className="flex flex-wrap gap-1">
-        {ROOM_TYPES.map((t) => (
-          <Button
-            key={t}
-            size="sm"
-            variant={info.type === t ? "secondary" : "outline"}
-            aria-pressed={info.type === t}
-            onClick={() => onChange({ type: t })}
-          >
-            {t === "other" ? "Other" : ROOM_LABEL[t]}
-          </Button>
-        ))}
-      </div>
       {!["living", "storage", "corridor"].includes(info.type) && (
         <>
           <span className="text-muted-foreground">
