@@ -9,6 +9,12 @@ import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { Button } from "@/lib/ui/button";
 import { cn } from "@/lib/utils";
 import { computeFaces, computeSurfaces, matchSurface } from "../faces";
+import {
+  DIRECTION_NAMES,
+  finishElement,
+  type Element,
+  type Palace,
+} from "../fengshui";
 import { formatMetres, toMetres } from "../geometry";
 import { CATALOGUE, materialById } from "../schema";
 import type { Action } from "../state";
@@ -23,10 +29,13 @@ function Finish({
   id,
   on,
   onPick,
+  suits,
 }: {
   id: string;
   on: boolean;
   onPick: (id: string) => void;
+  /** Suits where the picked face is, by the feng shui lens. */
+  suits: boolean;
 }) {
   const m = materialById.get(id)!;
   const from = CATALOGUE.series[m.series]?.priceFrom ?? null;
@@ -56,6 +65,12 @@ function Finish({
       <small className="px-2.5 text-xs text-muted-foreground">
         {price(from)}
       </small>
+      {suits && (
+        <span
+          aria-label="Suits this area"
+          className="absolute top-2.5 left-2.5 size-2.5 rounded-full bg-emerald-500 ring-2 ring-white"
+        />
+      )}
       {on && (
         <span className="absolute top-2.5 right-2.5 flex size-5 items-center justify-center rounded-full bg-ring text-xs text-primary-foreground">
           ✓
@@ -73,6 +88,7 @@ function Group({
   current,
   onPick,
   open,
+  marked,
 }: {
   title: string;
   note: string;
@@ -80,6 +96,8 @@ function Group({
   current: string | null;
   onPick: (id: string) => void;
   open?: boolean;
+  /** Finishes in these elements get a dot. */
+  marked: Element[];
 }) {
   const preview = ids.slice(0, 4).map((id) => materialById.get(id)!.color);
   return (
@@ -106,7 +124,13 @@ function Group({
       </summary>
       <div className="grid grid-cols-2 gap-2.5 pb-3.5">
         {ids.map((id) => (
-          <Finish key={id} id={id} on={id === current} onPick={onPick} />
+          <Finish
+            key={id}
+            id={id}
+            on={id === current}
+            onPick={onPick}
+            suits={marked.includes(finishElement(id))}
+          />
         ))}
       </div>
     </details>
@@ -123,11 +147,14 @@ export function WallsTab({
   picked,
   onPick,
   dispatch,
+  suggest = null,
 }: {
   doc: Doc;
   picked: Picked;
   onPick: (picked: Picked) => void;
   dispatch: Dispatch<Action>;
+  /** From the feng shui lens: the elements that suit where the picked face is. */
+  suggest?: { palace: Palace; elements: Element[]; reason: string } | null;
 }) {
   const journey = useJourney();
   const [query, setQuery] = useState("");
@@ -237,6 +264,14 @@ export function WallsTab({
           editor, then come back to finish it.
         </p>
       )}
+      {suggest && !door && chosen.length > 0 && (
+        <p className="py-2 text-[13px] text-muted-foreground">
+          <span className="mr-1 inline-block size-2 rounded-full bg-emerald-500" />
+          Dotted finishes suit the{" "}
+          {DIRECTION_NAMES[suggest.palace].toLowerCase()} area this year.{" "}
+          {suggest.reason}
+        </p>
+      )}
       {blocked && (
         <p className="py-2 text-[13px] text-muted-foreground">
           That wall is part of your plan, so it can&apos;t take a finish. Pick a
@@ -265,6 +300,9 @@ export function WallsTab({
               current={current}
               onPick={apply}
               open={g.id === "picks" || !!q}
+              marked={
+                !door && chosen.length > 0 ? (suggest?.elements ?? []) : []
+              }
             />
           ))}
         {!door && all.length > 0 && current && (
