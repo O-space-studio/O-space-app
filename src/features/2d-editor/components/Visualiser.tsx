@@ -10,7 +10,7 @@ import { updateJourney, useJourney } from "@/lib/journey";
 import { Button, buttonVariants } from "@/lib/ui/button";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { cn } from "@/lib/utils";
-import { openness, type Wind } from "../airflow";
+import { openness, placed, type Wind } from "../airflow";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { describeFound, detectRooms, nameRooms } from "../rooms";
 import {
@@ -25,7 +25,7 @@ import type { Vec } from "../geometry";
 import { fromFloor } from "../walls3d";
 import { type Action } from "../state";
 import type { Doc, Picked } from "../types";
-import { AirflowCard } from "./AirflowCard";
+import { AirflowCard, type RoomTemp } from "./AirflowCard";
 import { ApplianceCard, type Tuning } from "./ApplianceCard";
 import { FloorsTab, type FloorRoom } from "./FloorsTab";
 import { FurnitureTab } from "./FurnitureTab";
@@ -152,6 +152,33 @@ export function Visualiser({
   const opened = useMemo(() => openness(geometry), [geometry]);
   const airflow = useAirflow(geometry, wind, showAir);
   const shownHeat = airflow?.current.temp ? heat : "speed";
+  // Each room's mean temperature, so an aircon's shut room isn't lost in the
+  // whole-home average.
+  const roomTemps = useMemo((): RoomTemp[] | null => {
+    const temp = airflow?.current.temp;
+    if (!temp || !found || found.label.length !== temp.length) return null;
+    const sum = new Float64Array(found.rooms.length);
+    const count = new Uint32Array(found.rooms.length);
+    for (let k = 0; k < temp.length; k++) {
+      const r = found.label[k];
+      if (r < 0) continue;
+      sum[r] += temp[k];
+      count[r]++;
+    }
+    const cooled = new Set(
+      placed(geometry, found.grid)
+        .filter((p) => p.a.type === "aircon")
+        .map((p) => found.label[p.k]),
+    );
+    return found.rooms
+      .map((r, i) => ({
+        name: r.name,
+        tempC: count[i] ? sum[i] / count[i] : 0,
+        aircon: cooled.has(i),
+      }))
+      .filter((_, i) => count[i] > 0)
+      .sort((a, b) => Number(b.aircon) - Number(a.aircon));
+  }, [airflow, found, geometry]);
   const roomCount = found?.rooms.length ?? 0;
   // Rooms can come and go as walls change, so a stale choice falls back.
   const room = roomAt < roomCount ? roomAt : 0;
@@ -485,6 +512,7 @@ export function Visualiser({
               onPlacing={setPlacing}
               heat={shownHeat}
               onHeat={setHeat}
+              roomTemps={roomTemps}
             />
           )}
           <OpeningCard

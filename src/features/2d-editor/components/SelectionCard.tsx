@@ -8,7 +8,7 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
-import type { Dispatch } from "react";
+import { useMemo, type Dispatch } from "react";
 import { cn } from "cn";
 import type { WallKind } from "@/lib/schema";
 import { Badge } from "@/lib/ui/badge";
@@ -207,6 +207,11 @@ export function SelectionCard({
     selection?.kind === "node"
       ? doc.nodes.find((n) => n.id === selection.id)
       : undefined;
+  // Every face of the plan is worked out to find this wall's; only redone when the plan changes.
+  const wallFaces = useMemo(
+    () => (wall ? computeFaces(doc).get(wall.id) : undefined),
+    [doc, wall],
+  );
 
   if (!wall && !opening && !node) return <NothingSelected />;
 
@@ -316,7 +321,7 @@ export function SelectionCard({
       );
     }
 
-    const faces = computeFaces(doc).get(wall.id);
+    const faces = wallFaces;
     const description =
       phase === "review"
         ? "Found by our AI. If it's off, slide it or drag its ends before you confirm the plan."

@@ -23,6 +23,13 @@ import type { Heat } from "./View3D";
 
 const pct = (share: number) => `${Math.round(share * 100)} %`;
 
+/** One room's mean air temperature, and whether an aircon is in it. */
+export interface RoomTemp {
+  name: string;
+  tempC: number;
+  aircon: boolean;
+}
+
 /**
  * Wind direction, aircons and fans, and how the walls the user drew change
  * the airflow and, with an aircon, the temperature.
@@ -35,6 +42,7 @@ export function AirflowCard({
   onPlacing,
   heat,
   onHeat,
+  roomTemps,
 }: {
   airflow: Airflow | null;
   wind: Wind;
@@ -43,12 +51,16 @@ export function AirflowCard({
   onPlacing: (type: Appliance["type"] | null) => void;
   heat: Heat;
   onHeat: (heat: Heat) => void;
+  /** Per room, aircon rooms first; null without an aircon. */
+  roomTemps: RoomTemp[] | null;
 }) {
   const ach = airflow?.current.ach;
   const baseAch = airflow?.baseAch;
   const change = ach != null && baseAch ? (ach / baseAch - 1) * 100 : null;
   const temp = airflow?.current.meanTempC;
   const cool = airflow?.current.coolShare;
+  const minutes = airflow?.current.elapsedMin;
+  const cooled = airflow?.current.tempSettled;
   return (
     <Card size="sm">
       <CardHeader>
@@ -56,8 +68,8 @@ export function AirflowCard({
         <CardDescription>
           Air simulated as a fluid at 1.2 m height, with a {WIND_MS} m/s wind.
           Click a door or window to open or shut it; ones in a room with an
-          aircon start shut. Aircons are set to {AIRCON_C} °C, with {OUTDOOR_C}{" "}
-          °C outside.
+          aircon start shut, to keep the cool in. Aircons are set to {AIRCON_C}{" "}
+          °C, with {OUTDOOR_C} °C outside.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
@@ -151,7 +163,18 @@ export function AirflowCard({
             </dd>
             {temp != null && cool != null && (
               <>
-                <dt className="text-muted-foreground">Mean temperature</dt>
+                <dt className="text-muted-foreground">
+                  {cooled ? "Settled after" : "Cooling for"}
+                </dt>
+                <dd className="text-right tabular-nums">
+                  {cooled ? "~" : ""}
+                  {Math.max(1, Math.round(minutes ?? 0))} min
+                  {cooled ? "" : "…"}
+                </dd>
+                {roomTemps?.map((r, i) => (
+                  <RoomTempRow key={i} room={r} />
+                ))}
+                <dt className="text-muted-foreground">Whole-home average</dt>
                 <dd className="text-right tabular-nums">
                   {temp.toFixed(1)} °C
                 </dd>
@@ -172,5 +195,25 @@ export function AirflowCard({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function RoomTempRow({ room }: { room: RoomTemp }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">
+        {room.name}
+        {room.aircon && " (aircon)"}
+      </dt>
+      <dd
+        className={
+          room.aircon
+            ? "text-right font-medium tabular-nums"
+            : "text-right tabular-nums"
+        }
+      >
+        {room.tempC.toFixed(1)} °C
+      </dd>
+    </>
   );
 }
