@@ -5,13 +5,21 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { FloorplanDraft } from "@/lib/schema";
+import {
+  inPlanVectorizerQueue,
+  PYTHON_TIMEOUT_MS,
+  RETRY_AFTER_SECONDS,
+} from "./PlanVectorizerQueue";
 import { UploadInput } from "../schema";
 
-const run = promisify(execFile);
+const exec = promisify(execFile);
 const SCRIPT = path.join(
   process.cwd(),
   "src/features/plan-vectorizer/vectorize.py",
 );
+
+// Uploads wait in line so only a few are read at once. The limits are tuned in
+// PlanVectorizerQueue.ts; a "busy" answer is a 503 that the editor quietly retries.
 
 // POST /api/plans/vectorize, multipart with one `file`. Runs vectorize.py on it, so it needs a local
 // Python with OpenCV (see the script's docstring); PLAN_VECTORIZER_PYTHON picks the interpreter.
@@ -24,6 +32,23 @@ export async function POST(request: Request) {
   ) {
     return new Response(null, { status: 404 });
   }
+  // The upload is read only once its turn comes, so uploads waiting in line don't fill memory.
+  const result = await inPlanVectorizerQueue(request.signal, () =>
+    vectorize(request),
+  );
+  if (result === "busy") {
+    return Response.json(
+      {
+        error:
+          "Lots of floor plans are being read right now. Try again in a few seconds.",
+      },
+      { status: 503, headers: { "Retry-After": String(RETRY_AFTER_SECONDS) } },
+    );
+  }
+  return result;
+}
+
+async function vectorize(request: Request) {
   const parsed = UploadInput.safeParse({
     file: (await request.formData()).get("file"),
   });
@@ -42,10 +67,15 @@ export async function POST(request: Request) {
     );
     const out = path.join(dir, "out.json");
     await writeFile(image, Buffer.from(await file.arrayBuffer()));
-    await run(
+    // signal: if the visitor leaves or cancels, stop Python and free the slot for the next in line.
+    await exec(
       process.env.PLAN_VECTORIZER_PYTHON ?? "python",
       [SCRIPT, "--image", image, "--out", out],
-      { timeout: 120_000, maxBuffer: 16 * 1024 * 1024 },
+      {
+        timeout: PYTHON_TIMEOUT_MS,
+        maxBuffer: 16 * 1024 * 1024,
+        signal: request.signal,
+      },
     );
     return Response.json(
       FloorplanDraft.parse(JSON.parse(await readFile(out, "utf8"))),

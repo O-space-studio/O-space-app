@@ -1,6 +1,13 @@
 "use client";
 
-import { FilePlus, Layers, Upload, Wind as WindIcon, X } from "lucide-react";
+import {
+  FilePlus,
+  Layers,
+  LoaderCircle,
+  Upload,
+  Wind as WindIcon,
+  X,
+} from "lucide-react";
 import dynamic from "next/dynamic";
 import {
   useCallback,
@@ -146,6 +153,7 @@ export function Editor2D() {
   const jsonInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const planInput = useRef<HTMLInputElement>(null);
+  const readAbort = useRef<AbortController | null>(null);
 
   const { doc, phase } = state;
   const message = state.error ?? notice;
@@ -334,14 +342,51 @@ export function Editor2D() {
     }
   };
 
-  /** Send an image to the floor plan reader and open its draft for review. */
+  /**
+   * Send an image to the floor plan reader and open its draft for review. The server queues
+   * uploads when it's busy; if even the queue is full it answers 503, and we quietly try again
+   * so the user just sees one wait. The server's queue limits are in
+   * src/features/plan-vectorizer/server/PlanVectorizerQueue.ts.
+   */
   const readPlan = async (file: File) => {
+    const abort = new AbortController();
+    readAbort.current = abort;
     setReading(true);
     setNotice(null);
+    const giveUpAt = Date.now() + 3 * 60_000;
     try {
       const body = new FormData();
       body.append("file", file);
-      const res = await fetch("/api/plans/vectorize", { method: "POST", body });
+      let res = await fetch("/api/plans/vectorize", {
+        method: "POST",
+        body,
+        signal: abort.signal,
+      });
+      while (res.status === 503 && Date.now() < giveUpAt) {
+        const after = Number(res.headers.get("Retry-After"));
+        const seconds = Number.isFinite(after) ? after : 5;
+        // Wait before retrying, but stop waiting at once if the user cancels.
+        await new Promise<void>((done) => {
+          const timer = setTimeout(
+            done,
+            Math.min(Math.max(seconds, 2), 15) * 1000,
+          );
+          abort.signal.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(timer);
+              done();
+            },
+            { once: true },
+          );
+        });
+        if (abort.signal.aborted) return;
+        res = await fetch("/api/plans/vectorize", {
+          method: "POST",
+          body,
+          signal: abort.signal,
+        });
+      }
       const json: unknown = await res.json().catch(() => null);
       if (!res.ok) {
         const error = (json as { error?: unknown } | null)?.error;
@@ -354,8 +399,10 @@ export function Editor2D() {
       }
       open({ kind: "draft", draft: FloorplanDraft.parse(json) });
     } catch {
-      setNotice("Couldn't read that floor plan.");
+      // Cancelling is the user's choice, not an error worth a notice.
+      if (!abort.signal.aborted) setNotice("Couldn't read that floor plan.");
     } finally {
+      if (readAbort.current === abort) readAbort.current = null;
       setReading(false);
     }
   };
@@ -626,6 +673,33 @@ export function Editor2D() {
                         Keep my current plan
                       </Button>
                     )}
+                  </CardContent>
+                </Card>
+              </div>
+            )}
+
+            {reading && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="absolute inset-0 z-20 flex items-center justify-center bg-background/70 p-6 backdrop-blur-sm"
+              >
+                <Card className="w-full max-w-xs">
+                  <CardContent className="flex flex-col items-center gap-3 text-center">
+                    <LoaderCircle className="size-8 animate-spin text-muted-foreground" />
+                    <div>
+                      <p className="font-medium">Reading your floor plan…</p>
+                      <p className="text-sm text-muted-foreground">
+                        This can take up to a minute.
+                      </p>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => readAbort.current?.abort()}
+                    >
+                      Cancel
+                    </Button>
                   </CardContent>
                 </Card>
               </div>
