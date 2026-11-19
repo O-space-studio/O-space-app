@@ -1,5 +1,5 @@
 // Run from the repo root:
-// JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/airflow.test.ts
+// npm test -- airflow
 import assert from "node:assert/strict";
 import type { Appliance } from "@/lib/schema";
 import {

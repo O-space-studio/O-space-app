@@ -278,6 +278,9 @@ export const Layout = z
     sockets: z.array(Socket).default([]), // placed in 3D, priced in the buy step
     furniture: z.array(Furniture).default([]), // placed in 3D
     roomFloors: z.array(RoomFloor).default([]), // used by 3D; beat `floor` in their room
+    // Compass bearing of the top of the drawing, in degrees clockwise from
+    // true north. Used by the feng shui lens; unknown when absent.
+    northDeg: z.number().min(0).lt(360).optional(),
   })
   .superRefine((layout, ctx) => {
     const issue = (message: string, path: (string | number)[]) =>
