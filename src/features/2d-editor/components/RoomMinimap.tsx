@@ -53,7 +53,7 @@ export function RoomMinimap({
             height: (r.bounds.maxY - r.bounds.minY) * k - 2,
           }}
         >
-          {r.name.replace("Room ", "")}
+          <span className="truncate">{r.name.replace("Room ", "")}</span>
         </button>
       ))}
     </div>

@@ -4,6 +4,7 @@ import type { Dispatch } from "react";
 import type { Floor } from "@/lib/schema";
 import { cn } from "@/lib/utils";
 import { roomFloors, roomSeed, type Rooms } from "../rooms";
+import type { RoomDivider } from "../roomTypes";
 import type { Action } from "../state";
 import type { Doc } from "../types";
 import { ColourInput, FLOOR_PRESETS } from "./pickers";
@@ -14,12 +15,15 @@ export type FloorRoom = number | "all";
 export function FloorsTab({
   doc,
   found,
+  dividers,
   room,
   onRoom,
   dispatch,
 }: {
   doc: Doc;
   found: Rooms | null;
+  /** The user's room boundaries, so a floor goes in the right half. */
+  dividers: RoomDivider[];
   room: FloorRoom;
   onRoom: (room: FloorRoom) => void;
   dispatch: Dispatch<Action>;
@@ -34,7 +38,7 @@ export function FloorsTab({
     if (room === "all" || !found)
       return dispatch({ type: "set-all-floors", floor });
     const point = roomSeed(doc, found, room);
-    if (point) dispatch({ type: "set-room-floor", point, floor });
+    if (point) dispatch({ type: "set-room-floor", point, floor, dividers });
   };
   const own =
     room !== "all" &&
@@ -128,7 +132,12 @@ export function FloorsTab({
               onClick={() => {
                 const point = found && roomSeed(doc, found, room as number);
                 if (point)
-                  dispatch({ type: "set-room-floor", point, floor: null });
+                  dispatch({
+                    type: "set-room-floor",
+                    point,
+                    floor: null,
+                    dividers,
+                  });
               }}
             >
               Use the plan&apos;s floor

@@ -124,6 +124,12 @@ export interface RoomDivider {
   b: Vec;
 }
 
+/** A divider runs straight across or down, like a wall: the cursor's longer axis wins. */
+export const dividerEnd = (from: Vec, to: Vec): Vec =>
+  Math.abs(to.x - from.x) >= Math.abs(to.y - from.y)
+    ? { x: to.x, y: from.y }
+    : { x: from.x, y: to.y };
+
 /** A room as the analysis sees it: what it's for, and what's wanted of it. */
 export interface RoomInfo {
   room: number;
