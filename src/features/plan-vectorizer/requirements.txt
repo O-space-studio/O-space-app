@@ -1,0 +1,6 @@
+# What vectorize.py needs in production (installed by the Dockerfile). rapidocr and onnxruntime
+# read the plan's dimensions; without them every upload comes back unscaled.
+numpy==2.3.1
+opencv-python-headless==5.0.0.93
+rapidocr==3.10.0
+onnxruntime==1.31.1
