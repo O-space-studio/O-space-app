@@ -31,9 +31,11 @@ const STEPS: {
     label: "Quiz",
     href: "/quiz",
     locked: (j) =>
-      j.planReady
-        ? null
-        : "Finish your plan first: confirm it, then set the scale and ceiling height.",
+      !j.planReady
+        ? "Finish your plan first: confirm it, then set the scale and ceiling height."
+        : !j.hasPartitions
+          ? "Add at least one partition wall first."
+          : null,
   },
   {
     id: "3d",

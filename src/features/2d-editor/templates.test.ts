@@ -1,0 +1,79 @@
+// Run from the repo root:
+// JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/templates.test.ts
+//
+// The layouts are read straight from their JSON: templates.ts also imports
+// the plan images, which only the Next.js bundler can load.
+import assert from "node:assert/strict";
+import { Layout } from "@/lib/schema";
+import { isWallLocked } from "./ops";
+import { initialState, quizBlocker, reducer } from "./state";
+import default2 from "./templates/default-2room.json";
+import default3 from "./templates/default-3room.json";
+import default4 from "./templates/default-4room.json";
+import default5 from "./templates/default-5room.json";
+import white3 from "./templates/white-3room.json";
+import white4 from "./templates/white-4room.json";
+
+const underlay = { src: "/plan.png", width: 1000, height: 1000, opacity: 0.4 };
+const layouts = { default2, default3, default4, default5, white3, white4 };
+
+for (const [name, json] of Object.entries(layouts)) {
+  const layout = Layout.parse({ ...json, underlay });
+  const state = reducer(initialState, { type: "load-layout", layout });
+
+  // Opens straight into editing: confirmed, to scale, with a ceiling height.
+  assert.equal(state.phase, "edit", name);
+  assert.ok(state.doc.scale, `${name}: scale`);
+  assert.equal(state.doc.ceilingHeightM, 2.6, name);
+  // Nothing is lost tidying the walls on the way in.
+  assert.equal(state.doc.walls.length, layout.walls.length, `${name}: walls`);
+  assert.equal(
+    state.doc.openings.length,
+    layout.openings.length,
+    `${name}: openings`,
+  );
+  // Every wall is the flat's own; the structural ones are locked.
+  for (const wall of state.doc.walls) {
+    assert.equal(wall.origin, "imported", `${name}: ${wall.id}`);
+    if (wall.kind === "structural") {
+      assert.ok(isWallLocked(state.phase, wall), `${name}: ${wall.id} locked`);
+    }
+  }
+  // Every opening sits inside its wall.
+  const nodes = new Map(state.doc.nodes.map((n) => [n.id, n]));
+  for (const opening of state.doc.openings) {
+    const wall = state.doc.walls.find((w) => w.id === opening.wallId);
+    assert.ok(wall, `${name}: ${opening.id} has a wall`);
+    const a = nodes.get(wall.from)!;
+    const b = nodes.get(wall.to)!;
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    assert.ok(opening.offset >= 0, `${name}: ${opening.id} offset`);
+    assert.ok(
+      opening.offset + opening.width <= length + 1e-6,
+      `${name}: ${opening.id} fits`,
+    );
+  }
+  // Only partition walls take finishes, so the quiz waits for one.
+  assert.equal(
+    quizBlocker(state),
+    "Add at least one partition wall first.",
+    name,
+  );
+}
+
+// Once a partition is drawn, the way to the quiz opens.
+{
+  const layout = Layout.parse({ ...default4, underlay });
+  const loaded = reducer(initialState, { type: "load-layout", layout });
+  const drawn = reducer(loaded, {
+    type: "add-wall",
+    from: { x: 1050, y: 250 },
+    to: { x: 1050, y: 400 },
+    thickness: 11,
+  });
+  assert.equal(drawn.error, null);
+  assert.ok(drawn.doc.walls.some((w) => w.origin === "user"));
+  assert.equal(quizBlocker(drawn), null);
+}
+
+console.log("templates: all passed");

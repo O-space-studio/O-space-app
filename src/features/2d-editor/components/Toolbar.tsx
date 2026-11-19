@@ -5,29 +5,27 @@ import {
   Download,
   FilePlus,
   FolderOpen,
-  ImagePlus,
+  LayoutTemplate,
+  Upload,
 } from "lucide-react";
 import { Button } from "@/lib/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/lib/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/lib/ui/tooltip";
-import { SAMPLES } from "../samples";
 import type { Phase } from "../types";
 
 export type View = "2d" | "3d";
 
 interface Props {
   phase: Phase;
-  onLoadSample: (id: string) => void;
+  onChangeTemplate: () => void;
+  onUpload: () => void;
   onOpenFile: () => void;
-  onAddUnderlay: () => void;
   onNewBlank: () => void;
   onExport: () => void;
   view: View;
@@ -47,23 +45,15 @@ export function Toolbar(props: Props) {
           File
           <ChevronDown />
         </DropdownMenuTrigger>
-        <DropdownMenuContent className="w-72">
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>Try a sample</DropdownMenuLabel>
-            {SAMPLES.map((s) => (
-              <DropdownMenuItem
-                key={s.id}
-                onClick={() => props.onLoadSample(s.id)}
-                className="flex-col items-start gap-0"
-              >
-                <span>{s.label}</span>
-                <span className="text-xs text-muted-foreground">
-                  {s.description}
-                </span>
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuGroup>
-          <DropdownMenuSeparator />
+        <DropdownMenuContent className="w-64">
+          <DropdownMenuItem onClick={props.onChangeTemplate}>
+            <LayoutTemplate />
+            Change template…
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={props.onUpload}>
+            <Upload />
+            Upload another floor plan…
+          </DropdownMenuItem>
           <DropdownMenuItem onClick={props.onOpenFile}>
             <FolderOpen />
             Open floor plan JSON…
@@ -71,10 +61,6 @@ export function Toolbar(props: Props) {
           <DropdownMenuItem onClick={props.onNewBlank}>
             <FilePlus />
             Start blank
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={props.onAddUnderlay}>
-            <ImagePlus />
-            Add image to trace over…
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem

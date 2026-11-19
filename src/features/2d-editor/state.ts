@@ -677,3 +677,18 @@ export function reducer(state: EditorState, action: Action): EditorState {
       return { ...state, error: null };
   }
 }
+
+/** What still stands between the plan and the style quiz, or null when nothing does. */
+export function quizBlocker(state: EditorState) {
+  if (state.phase === "empty") return "Open a floor plan first.";
+  if (!state.doc.scale) return "Set the scale first.";
+  if (state.phase === "review") return "Confirm the floor plan first.";
+  if (state.doc.ceilingHeightM === null) {
+    return "Add the ceiling height in Plan settings first.";
+  }
+  // Finishes go on the partitions the user adds, never on the flat's own walls.
+  if (!state.doc.walls.some((w) => w.origin === "user")) {
+    return "Add at least one partition wall first.";
+  }
+  return null;
+}
