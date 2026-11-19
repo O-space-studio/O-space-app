@@ -65,6 +65,17 @@ export function formatMetres(m: number) {
   return `${m.toFixed(2)} m`;
 }
 
+/** Whole millimetres with spaced thousands, like a plan's dimensions: "3 200". */
+export function formatMmNumber(mm: number) {
+  // A narrow no-break space, so a length never wraps across lines.
+  return String(Math.round(mm)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+}
+
+/** A length in metres, written in millimetres: "3 200 mm". */
+export function formatMm(m: number) {
+  return `${formatMmNumber(m * 1000)} mm`;
+}
+
 /** Openings on a wall, ordered along it. */
 export function openingsOn(doc: Doc, wallId: string): EditorOpening[] {
   return doc.openings
@@ -355,6 +366,12 @@ export function wallsOverlap(a1: Vec, a2: Vec, b1: Vec, b2: Vec) {
 
 /** Width of one door or glass panel, in mm. Openings on user walls come in whole panels. */
 export const OPENING_PANEL_MM = 900;
+
+/** Walls the user draws are built from panels in steps of this many mm. */
+export const PANEL_STEP_MM = 150;
+
+/** Solid wall a door panel needs on each side, in mm, so it has something to hang from. */
+export const DOOR_RETURN_MM = 150;
 
 /** Height of a door panel. Above it the wall carries on up to the ceiling. */
 export const DOOR_HEIGHT_M = 2.1;

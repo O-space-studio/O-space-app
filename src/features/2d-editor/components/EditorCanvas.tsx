@@ -1,5 +1,6 @@
 "use client";
 
+import { Maximize, Minus, Plus } from "lucide-react";
 import {
   useEffect,
   useImperativeHandle,
@@ -7,14 +8,17 @@ import {
   useRef,
   useState,
   type Dispatch,
+  type ReactNode,
   type Ref,
 } from "react";
 import {
   EPS,
+  OPENING_PANEL_MM,
+  PANEL_STEP_MM,
   boundingBox,
   defaultOpeningWidth,
   dist,
-  formatMetres,
+  formatMm,
   fromMetres,
   hitTest,
   minWallLength,
@@ -41,30 +45,54 @@ import {
   addNode,
   addOpening,
   addWall,
-  isLocked,
+  builtSpan,
+  doorSlots,
+  isOpeningLocked,
+  isWallLocked,
   placeOpening,
   slideAxis,
   slideWall,
 } from "../ops";
+import type { AirField } from "../airflow";
+import type { CellField } from "../analysis";
+import type { Isovist } from "../isovist";
+import { dividerEnd } from "../roomTypes";
 import type { Placement } from "../partition";
 import type { Action, EditorState } from "../state";
 import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
 import {
   DimensionLine,
+  DividerLine,
+  DoorSlots,
+  EndHandles,
   FaceDimensions,
   FaceHighlight,
+  FieldOverlay,
+  FlowArrows,
+  FurniturePiece,
+  IsovistShape,
   NodeDots,
+  OpeningDimensions,
   OpeningShape,
   PartitionGhost,
+  RejectedLine,
+  RoomLabel,
   SnapMarker,
+  SuggestionPreview,
   SurfaceDimensions,
   WallGhost,
   WallShape,
 } from "./CanvasLayers";
-import { useCanvasView, type View } from "./useCanvasView";
+import { fitView, useCanvasView, type View } from "./useCanvasView";
+
+/** A layout idea's room in blue; the floor kept clear (walking routes, in front of doors) in grey. */
+const IDEA_TINT: [number, number, number, number] = [59, 130, 246, 110];
+const CLEAR_TINT: [number, number, number, number] = [100, 100, 100, 70];
 
 /** How close, in screen pixels, the cursor must be to snap to something. */
 const SNAP_PX = 10;
+/** How far, in screen pixels, a press has to move before it counts as a drag. */
+const DRAG_PX = 4;
 
 export interface CanvasHandle {
   fit(): void;
@@ -78,8 +106,53 @@ export interface CanvasHandle {
   placeWall(lengthM: number): string | null;
 }
 
+/** The Analyse view's layers: a heatmap, and what can be seen from the eye. */
+export interface AnalysisLayer {
+  field: CellField | null;
+  /** The heatmap's colour range, when not the field's own, and how it's spread. */
+  range?: [number, number];
+  scale?: "linear" | "sqrt";
+  /** Wind arrows, when shown. */
+  arrows: AirField | null;
+  /** The floor layout ideas keep clear (walking routes, in front of doors), drawn faintly. */
+  clear: CellField | null;
+  /** The room a layout idea proposes, shaded, with its name. */
+  ideaRoom: { field: CellField; name: string; at: Vec } | null;
+  /** Furniture placed in the idea's space, drawing units. */
+  furniture: { label: string; corners: Vec[] }[];
+  eye: Vec | null;
+  isovist: Isovist | null;
+  /** A click or drag on open floor moves the eye there. */
+  onEye: (at: Vec) => void;
+  /** Each room's name chip, in drawing units. */
+  rooms: {
+    name: string;
+    at: Vec;
+    status: "ok" | "fix" | null;
+    selected: boolean;
+  }[];
+  onRoom: (index: number) => void;
+  /** The user's room dividers, in drawing units. */
+  dividers: { a: Vec; b: Vec }[];
+  /** While drawing a divider: where it starts, once the first click is in. */
+  divider: { from: Vec | null } | null;
+  onDividerPoint: (at: Vec) => void;
+  /** While picking a room for a suggestion: a click picks, the cursor highlights. */
+  pickRoom: ((at: Vec) => void) | null;
+  onHover: ((at: Vec) => void) | null;
+  /** When a search found nothing: the spots it tried, and why each failed. */
+  rejected: { a: Vec; b: Vec; reason: string }[];
+  /** A layout suggestion being looked at. */
+  preview: {
+    add: { a: Vec; b: Vec; thickness: number }[];
+    remove: { a: Vec; b: Vec }[];
+    dividers: { a: Vec; b: Vec }[];
+  } | null;
+}
+
 type Drag =
   | { kind: "pan"; x: number; y: number; view: View }
+  | { kind: "eye" }
   | { kind: "node"; id: string; started: boolean }
   | { kind: "opening"; id: string; started: boolean }
   | {
@@ -90,7 +163,9 @@ type Drag =
       origin: Vec;
       applied: number;
       warned: boolean;
-    };
+    }
+  /** Pressing to start a wall: a drag draws one wall, a click starts a chain. */
+  | { kind: "draw"; x: number; y: number; started: boolean };
 
 interface Props {
   state: EditorState;
@@ -106,6 +181,9 @@ interface Props {
   /** Where a new wall would go from the current measurement, if anywhere. */
   partition: Placement | null;
   onNotice: (message: string | null) => void;
+  analysis?: AnalysisLayer;
+  /** The editing tools, shown centred along the bottom, beside the zoom controls. */
+  toolbar?: ReactNode;
   ref?: Ref<CanvasHandle>;
 }
 
@@ -132,6 +210,8 @@ export function EditorCanvas({
   onDrawFrom,
   partition,
   onNotice,
+  analysis,
+  toolbar,
   ref,
 }: Props) {
   const { doc, phase } = state;
@@ -198,7 +278,7 @@ export function EditorCanvas({
     };
   };
 
-  /** Drawn walls are built from 50 mm panels, so free ends land on that grid. */
+  /** Drawn walls are built from 150 mm panel steps, so free ends land on that grid. */
   const panelGrid = (from: Anchor, toward: Vec) => {
     if (!doc.scale) return undefined;
     const dx = toward.x - from.x;
@@ -208,18 +288,17 @@ export function EditorCanvas({
         ? { x: Math.sign(dx), y: 0 }
         : { x: 0, y: Math.sign(dy) };
     return {
-      step: fromMetres(doc.scale, 0.05),
+      step: fromMetres(doc.scale, PANEL_STEP_MM / 1000),
       offset: buildingOffset(doc, from, d),
     };
   };
 
-  const snapAt = (world: Vec): Snap => {
-    if (tool === "wall" && !drawFrom) return startSnap(world);
+  const snapAt = (world: Vec, from: Anchor | null = drawFrom): Snap => {
+    if (tool === "wall" && !from) return startSnap(world);
     return snapPoint(doc, world, snapRadius, {
-      from: tool === "wall" ? drawFrom : null,
+      from: tool === "wall" ? from : null,
       ortho: tool === "wall",
-      grid:
-        tool === "wall" && drawFrom ? panelGrid(drawFrom, world) : undefined,
+      grid: tool === "wall" && from ? panelGrid(from, world) : undefined,
       // Measuring can be taken along either face of a wall.
       faces: tool === "measure" || tool === "calibrate" ? faces : undefined,
     });
@@ -256,6 +335,51 @@ export function EditorCanvas({
     };
   };
 
+  /**
+   * End the wall being drawn at `world`. In a chain, ending in open space
+   * carries on from there; a single dragged wall always stops.
+   */
+  const finishWall = (world: Vec, from: Anchor, chain: boolean) => {
+    const snap = snapAt(world, from);
+    const to: Anchor = {
+      x: snap.point.x,
+      y: snap.point.y,
+      nodeId: snap.nodeId,
+    };
+    const input = { from, to, thickness: settings.thickness };
+    const op = addWall(doc, phase, input);
+    if (!op.ok) {
+      onNotice(op.error);
+      return;
+    }
+    dispatch({ type: "add-wall", ...input });
+    onDrawFrom(chain && snap.kind === "none" ? to : null);
+  };
+
+  /** Where a door panel fits on the partitions, while placing doors. */
+  const slots = useMemo(() => {
+    if (tool !== "door" || !doc.scale) return [];
+    const width = fromMetres(doc.scale, OPENING_PANEL_MM / 1000);
+    return doc.walls.flatMap((w) =>
+      doorSlots(doc, w).map((offset) => ({ wallId: w.id, offset, width })),
+    );
+  }, [tool, doc]);
+
+  /** The slot under the cursor, if any. */
+  const slotAt = (world: Vec) =>
+    slots.find((s) => {
+      const wall = doc.walls.find((w) => w.id === s.wallId);
+      const ends = wall && wallEnds(doc, wall);
+      if (!ends) return false;
+      const proj = projectOnSegment(world, ends[0], ends[1]);
+      const at = proj.t * dist(ends[0], ends[1]);
+      return (
+        proj.distance <= 9 / view.k + EPS &&
+        at >= s.offset - EPS &&
+        at <= s.offset + s.width + EPS
+      );
+    });
+
   useImperativeHandle(ref, () => ({
     fit: () => nav.fit(boundingBox(doc)),
     zoomIn: () => nav.zoomBy(1.25),
@@ -268,7 +392,8 @@ export function EditorCanvas({
         return "Point the cursor the way the wall should go.";
       }
       const d = direction(drawFrom, aim.point);
-      const panels = Math.round(lengthM / 0.05) * 0.05;
+      const step = PANEL_STEP_MM / 1000;
+      const panels = Math.max(1, Math.round(lengthM / step)) * step;
       const centre =
         fromMetres(doc.scale, panels) + buildingOffset(doc, drawFrom, d);
       const end = along(drawFrom, d, centre);
@@ -298,17 +423,36 @@ export function EditorCanvas({
     const world = nav.toWorld(e.clientX, e.clientY);
     onNotice(null);
 
+    if (analysis?.pickRoom) {
+      analysis.pickRoom(world);
+      return;
+    }
+    if (analysis?.divider) {
+      analysis.onDividerPoint(world);
+      return;
+    }
+
+    if (tool === "move") {
+      startPan(e);
+      return;
+    }
+
     if (tool === "select") {
       const hit = hitTest(doc, world, view.k, { nodes: true });
       onSelect(hit);
-      if (!hit) {
+      if (!hit && analysis) {
+        analysis.onEye(world);
+        drag.current = { kind: "eye" };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDragKind("eye");
+      } else if (!hit) {
         startPan(e);
       } else if (hit.kind === "node") {
-        const frozen = doc.walls.some(
+        const locked = doc.walls.some(
           (w) =>
-            (w.from === hit.id || w.to === hit.id) && isLocked(phase, w.origin),
+            (w.from === hit.id || w.to === hit.id) && isWallLocked(phase, w),
         );
-        if (!frozen) {
+        if (!locked) {
           drag.current = { kind: "node", id: hit.id, started: false };
           e.currentTarget.setPointerCapture(e.pointerId);
           setDragKind("node");
@@ -327,7 +471,7 @@ export function EditorCanvas({
         setDragKind("wall");
       } else if (hit.kind === "opening") {
         const opening = doc.openings.find((o) => o.id === hit.id);
-        if (opening && !isLocked(phase, opening.origin)) {
+        if (opening && !isOpeningLocked(doc, phase, opening)) {
           drag.current = { kind: "opening", id: hit.id, started: false };
           e.currentTarget.setPointerCapture(e.pointerId);
           setDragKind("opening");
@@ -337,29 +481,20 @@ export function EditorCanvas({
     }
 
     if (tool === "wall") {
-      const snap = snapAt(world);
-      if (!drawFrom) {
-        onDrawFrom(startAnchor(snap));
+      if (drawFrom) {
+        finishWall(world, drawFrom, true);
         return;
       }
-      const anchor: Anchor = {
-        x: snap.point.x,
-        y: snap.point.y,
-        nodeId: snap.nodeId,
+      // Start here; whether it's a drag or a click is known once it moves.
+      onDrawFrom(startAnchor(snapAt(world, null)));
+      drag.current = {
+        kind: "draw",
+        x: e.clientX,
+        y: e.clientY,
+        started: false,
       };
-      const input = {
-        from: drawFrom,
-        to: anchor,
-        thickness: settings.thickness,
-      };
-      const op = addWall(doc, phase, input);
-      if (!op.ok) {
-        onNotice(op.error);
-        return;
-      }
-      dispatch({ type: "add-wall", ...input });
-      // Ending on an existing wall or point closes the chain; ending in open space continues it.
-      onDrawFrom(snap.kind === "none" ? anchor : null);
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setDragKind("draw");
       return;
     }
 
@@ -385,12 +520,13 @@ export function EditorCanvas({
     }
 
     if (openingTool) {
-      const near = nearestWall(doc, world, 14 / view.k);
-      if (!near) return;
+      const slot = tool === "door" ? slotAt(world) : undefined;
+      const near = slot ? null : nearestWall(doc, world, 14 / view.k);
+      if (!slot && !near) return;
       const input = {
-        wallId: near.wall.id,
+        wallId: slot ? slot.wallId : near!.wall.id,
         type: tool as "door" | "window",
-        centre: near.along,
+        centre: slot ? slot.offset + slot.width / 2 : near!.along,
         width: defaultOpeningWidth(tool as "door" | "window", doc.scale),
       };
       const op = addOpening(doc, phase, input);
@@ -422,6 +558,7 @@ export function EditorCanvas({
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const world = nav.toWorld(e.clientX, e.clientY);
     setHover(world);
+    analysis?.onHover?.(world);
     const d = drag.current;
     if (!d) return;
 
@@ -431,6 +568,12 @@ export function EditorCanvas({
         tx: d.view.tx + e.clientX - d.x,
         ty: d.view.ty + e.clientY - d.y,
       });
+    } else if (d.kind === "eye") {
+      analysis?.onEye(world);
+    } else if (d.kind === "draw") {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) >= DRAG_PX) {
+        d.started = true;
+      }
     } else if (d.kind === "wall") {
       slide(d, world);
     } else if (d.kind === "node") {
@@ -454,10 +597,15 @@ export function EditorCanvas({
     }
   };
 
-  const endDrag = () => {
+  const endDrag = (e: React.PointerEvent<SVGSVGElement>) => {
+    const d = drag.current;
     drag.current = null;
     setDragKind(null);
     setSlidingWall(null);
+    // A dragged wall is placed where the press ended; a click keeps drawing.
+    if (d?.kind === "draw" && d.started && drawFrom && e.type === "pointerup") {
+      finishWall(nav.toWorld(e.clientX, e.clientY), drawFrom, false);
+    }
   };
 
   /**
@@ -534,13 +682,14 @@ export function EditorCanvas({
     };
     valid: boolean;
   } | null = null;
-  if (openingTool && hover) {
+  // Over a slot, the slot itself shows where the door goes.
+  if (openingTool && hover && !(tool === "door" && slotAt(hover))) {
     const near = nearestWall(doc, hover, 14 / view.k);
     if (near) {
       const type = tool as "door" | "window";
       const width = defaultOpeningWidth(type, doc.scale);
-      const placed = placeOpening(doc, near.wall.id, near.along, width);
-      const frozen = isLocked(phase, near.wall.origin);
+      const placed = placeOpening(doc, near.wall.id, type, near.along, width);
+      const locked = isWallLocked(phase, near.wall);
       openingGhost = {
         opening: {
           wallId: near.wall.id,
@@ -550,24 +699,29 @@ export function EditorCanvas({
             : Math.max(0, near.along - width / 2),
           width,
         },
-        valid: placed.ok && !frozen,
+        valid: placed.ok && !locked,
       };
     }
   }
 
   const selectedWall = selection?.kind === "wall" ? selection.id : undefined;
+  const selectedWallData = selectedWall
+    ? doc.walls.find((w) => w.id === selectedWall)
+    : undefined;
   const selectedOpening =
-    selection?.kind === "opening" ? selection.id : undefined;
+    selection?.kind === "opening"
+      ? doc.openings.find((o) => o.id === selection.id)
+      : undefined;
   const k = view.k;
   const scale = doc.scale;
-  const metres = (units: number) =>
-    scale ? formatMetres(toMetres(scale, units)) : undefined;
+  const mm = (units: number) =>
+    scale ? formatMm(toMetres(scale, units)) : undefined;
 
   const drawing =
     tool === "wall" && drawFrom && snap ? wallPreview(drawFrom, snap) : null;
   const drawingLabel =
     drawing && drawing.visible > EPS && scale
-      ? `${metres(drawing.visible)}${
+      ? `${mm(drawing.visible)}${
           drawing.fromSurface && drawing.toSurface
             ? " clear"
             : drawing.fromSurface
@@ -612,198 +766,353 @@ export function EditorCanvas({
   const cursor =
     dragKind === "pan"
       ? "cursor-grabbing"
-      : tool === "select"
-        ? "cursor-default"
-        : "cursor-crosshair";
+      : tool === "move"
+        ? "cursor-grab"
+        : tool === "select" && !analysis?.divider && !analysis?.pickRoom
+          ? "cursor-default"
+          : "cursor-crosshair";
+
+  // 100% is the whole plan fitted to the canvas.
+  const fitK = fitView(boundingBox(doc), nav.size).k;
+  const zoomPct = Math.round((k / fitK) * 100);
 
   return (
-    <svg
-      ref={svgRef}
-      className={`size-full touch-none bg-muted/40 select-none ${cursor}`}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
-      // While drawing, keep aiming where the cursor left, so a length can be typed.
-      onPointerLeave={() => !(tool === "wall" && drawFrom) && setHover(null)}
-      onContextMenu={(e) => e.preventDefault()}
-      aria-label="Floor plan canvas"
-    >
-      <g transform={`translate(${view.tx} ${view.ty}) scale(${view.k})`}>
-        {doc.underlay && settings.showUnderlay && (
-          <image
-            href={doc.underlay.src}
-            x={0}
-            y={0}
-            width={doc.underlay.width}
-            height={doc.underlay.height}
-            opacity={doc.underlay.opacity}
-            preserveAspectRatio="none"
-            pointerEvents="none"
-          />
-        )}
-
-        {doc.walls.map((w) => (
-          <WallShape
-            key={w.id}
-            doc={doc}
-            wall={w}
-            faces={faces.get(w.id)}
-            phase={phase}
-            k={k}
-            highlight={
-              w.id === selectedWall
-                ? "selected"
-                : hovered?.kind === "wall" && hovered.id === w.id
-                  ? "hover"
-                  : null
-            }
-          />
-        ))}
-        {doc.openings.map((o) => (
-          <OpeningShape
-            key={o.id}
-            doc={doc}
-            opening={o}
-            phase={phase}
-            k={k}
-            highlight={
-              o.id === selectedOpening
-                ? "selected"
-                : hovered?.kind === "opening" && hovered.id === o.id
-                  ? "hover"
-                  : null
-            }
-          />
-        ))}
-        <NodeDots
-          doc={doc}
-          k={k}
-          selectedId={selection?.kind === "node" ? selection.id : undefined}
-        />
-
-        {settings.showDimensions && (
-          <SurfaceDimensions doc={doc} surfaces={surfaces} k={k} />
-        )}
-        {slidingWall &&
-          (() => {
-            const wall = doc.walls.find((w) => w.id === slidingWall);
-            if (!wall || !scale) return null;
-            return clearances(doc, wall, faces, surfaces).map((gap) => (
-              <DimensionLine
-                key={gap.side}
-                a={gap.from}
-                b={gap.to}
-                k={k}
-                label={`${metres(gap.units)} clear`}
-              />
-            ));
-          })()}
-        {selectedWall && !slidingWall && (
-          <FaceDimensions
-            doc={doc}
-            wallId={selectedWall}
-            faces={faces.get(selectedWall)}
-            k={k}
-          />
-        )}
-
-        {(tool === "measure" || tool === "calibrate") &&
-          !ruler &&
-          doc.scale?.reference && (
-            <DimensionLine
-              a={doc.scale.reference.a}
-              b={doc.scale.reference.b}
-              k={k}
-              muted
-              away={referenceAway}
-              gap={referenceAway ? 18 / k : 0}
-              label={`Scale set here: ${formatMetres(doc.scale.reference.lengthM)}`}
+    <div className="relative size-full">
+      <svg
+        ref={svgRef}
+        className={`size-full touch-none select-none ${cursor}`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        // While drawing, keep aiming where the cursor left, so a length can be typed.
+        onPointerLeave={() => !(tool === "wall" && drawFrom) && setHover(null)}
+        onContextMenu={(e) => e.preventDefault()}
+        aria-label="Floor plan canvas"
+      >
+        <g transform={`translate(${view.tx} ${view.ty}) scale(${view.k})`}>
+          {doc.underlay && settings.showUnderlay && (
+            <image
+              href={doc.underlay.src}
+              x={0}
+              y={0}
+              width={doc.underlay.width}
+              height={doc.underlay.height}
+              opacity={doc.underlay.opacity}
+              preserveAspectRatio="none"
+              pointerEvents="none"
+            />
+          )}
+          {analysis?.field && (
+            <FieldOverlay
+              doc={doc}
+              field={analysis.field}
+              lo={analysis.range?.[0]}
+              hi={analysis.range?.[1]}
+              scale={analysis.scale}
             />
           )}
 
-        {drawing && drawing.visible > EPS && (
-          <>
-            {drawingFaces.map((f) => (
-              <FaceHighlight
-                key={`${f.wall.id}-${f.side}`}
-                face={f.face}
+          {doc.walls.map((w) => (
+            <WallShape
+              key={w.id}
+              doc={doc}
+              wall={w}
+              faces={faces.get(w.id)}
+              phase={phase}
+              k={k}
+              highlight={
+                w.id === selectedWall
+                  ? "selected"
+                  : hovered?.kind === "wall" && hovered.id === w.id
+                    ? "hover"
+                    : null
+              }
+            />
+          ))}
+          {doc.openings.map((o) => (
+            <OpeningShape
+              key={o.id}
+              doc={doc}
+              opening={o}
+              phase={phase}
+              k={k}
+              highlight={
+                o.id === selectedOpening?.id
+                  ? "selected"
+                  : hovered?.kind === "opening" && hovered.id === o.id
+                    ? "hover"
+                    : null
+              }
+            />
+          ))}
+          {analysis?.eye && (
+            <IsovistShape
+              doc={doc}
+              isovist={analysis.isovist}
+              eye={analysis.eye}
+              k={k}
+            />
+          )}
+          {analysis?.clear && (
+            <FieldOverlay doc={doc} field={analysis.clear} tint={CLEAR_TINT} />
+          )}
+          {analysis?.ideaRoom && (
+            <FieldOverlay
+              doc={doc}
+              field={analysis.ideaRoom.field}
+              tint={IDEA_TINT}
+            />
+          )}
+          {analysis?.arrows && (
+            <FlowArrows doc={doc} field={analysis.arrows} k={k} />
+          )}
+          {analysis?.preview && (
+            <SuggestionPreview
+              add={analysis.preview.add}
+              remove={analysis.preview.remove}
+              k={k}
+            />
+          )}
+          {analysis?.furniture.map((f, i) => (
+            <FurniturePiece key={`f${i}`} {...f} k={k} />
+          ))}
+          {analysis?.rejected.map((d, i) => (
+            <RejectedLine
+              key={`r${i}`}
+              a={d.a}
+              b={d.b}
+              reason={d.reason}
+              k={k}
+            />
+          ))}
+          {analysis?.preview?.dividers.map((d, i) => (
+            <DividerLine key={`p${i}`} a={d.a} b={d.b} k={k} ghost />
+          ))}
+          {analysis?.dividers.map((d, i) => (
+            <DividerLine key={i} a={d.a} b={d.b} k={k} />
+          ))}
+          {analysis?.divider?.from && hover && (
+            <DividerLine
+              a={analysis.divider.from}
+              b={dividerEnd(analysis.divider.from, hover)}
+              k={k}
+              ghost
+            />
+          )}
+          {analysis?.ideaRoom && (
+            <RoomLabel
+              at={analysis.ideaRoom.at}
+              name={analysis.ideaRoom.name}
+              status={null}
+              selected
+              k={k}
+              onSelect={() => {}}
+            />
+          )}
+          {analysis?.rooms.map((r, i) => (
+            <RoomLabel
+              key={i}
+              {...r}
+              k={k}
+              onSelect={() => analysis.onRoom(i)}
+            />
+          ))}
+          <NodeDots
+            doc={doc}
+            k={k}
+            selectedId={selection?.kind === "node" ? selection.id : undefined}
+          />
+          {selectedWallData && !isWallLocked(phase, selectedWallData) && (
+            <EndHandles doc={doc} wall={selectedWallData} k={k} />
+          )}
+
+          {slots.length > 0 && <DoorSlots doc={doc} slots={slots} k={k} />}
+
+          {settings.showDimensions && (
+            <SurfaceDimensions doc={doc} surfaces={surfaces} k={k} />
+          )}
+          {slidingWall &&
+            (() => {
+              const wall = doc.walls.find((w) => w.id === slidingWall);
+              if (!wall || !scale) return null;
+              return clearances(doc, wall, faces, surfaces).map((gap) => (
+                <DimensionLine
+                  key={gap.side}
+                  a={gap.from}
+                  b={gap.to}
+                  k={k}
+                  label={`${mm(gap.units)} clear`}
+                />
+              ));
+            })()}
+          {selectedWall && !slidingWall && (
+            <FaceDimensions
+              doc={doc}
+              wallId={selectedWall}
+              faces={faces.get(selectedWall)}
+              k={k}
+            />
+          )}
+          {selectedOpening && dragKind !== "opening" && (
+            <OpeningDimensions
+              doc={doc}
+              opening={selectedOpening}
+              span={(() => {
+                const wall = doc.walls.find(
+                  (w) => w.id === selectedOpening.wallId,
+                );
+                return wall ? builtSpan(doc, wall) : { start: 0, end: 0 };
+              })()}
+              k={k}
+            />
+          )}
+
+          {(tool === "measure" || tool === "calibrate") &&
+            !ruler &&
+            doc.scale?.reference && (
+              <DimensionLine
+                a={doc.scale.reference.a}
+                b={doc.scale.reference.b}
+                k={k}
+                muted
+                away={referenceAway}
+                gap={referenceAway ? 18 / k : 0}
+                label={`Scale set here: ${formatMm(doc.scale.reference.lengthM)}`}
+              />
+            )}
+
+          {drawing && drawing.visible > EPS && (
+            <>
+              {drawingFaces.map((f) => (
+                <FaceHighlight
+                  key={`${f.wall.id}-${f.side}`}
+                  face={f.face}
+                  k={k}
+                />
+              ))}
+              <WallGhost
+                a={drawing.start}
+                b={drawing.end}
+                thickness={settings.thickness}
                 k={k}
               />
-            ))}
-            <WallGhost
-              a={drawing.start}
-              b={drawing.end}
+              <DimensionLine
+                a={drawing.start}
+                b={drawing.end}
+                k={k}
+                label={drawingLabel}
+                away={drawingAway}
+                gap={settings.thickness / 2 + 12 / k}
+              />
+            </>
+          )}
+
+          {openingGhost && (
+            <OpeningShape
+              doc={doc}
+              opening={openingGhost.opening}
+              phase={phase}
+              k={k}
+              ghost={openingGhost.valid ? "valid" : "invalid"}
+            />
+          )}
+
+          {ruler && (tool === "measure" || tool === "calibrate") && (
+            <>
+              <DimensionLine
+                a={ruler.a}
+                b={rulerEnd ?? ruler.a}
+                k={k}
+                away={rulerAway}
+                gap={rulerAway ? 18 / k : 0}
+                label={
+                  tool === "measure"
+                    ? mm(dist(ruler.a, ruler.b ?? snap?.point ?? ruler.a))
+                    : undefined
+                }
+              />
+              <SnapMarker at={ruler.a} kind="node" k={k} />
+              {ruler.b && <SnapMarker at={ruler.b} kind="node" k={k} />}
+            </>
+          )}
+
+          {tool === "measure" && partition && (
+            <PartitionGhost
+              mark={partition.mark}
+              farEdge={partition.farEdge}
+              out={partition.out}
               thickness={settings.thickness}
               k={k}
             />
-            <DimensionLine
-              a={drawing.start}
-              b={drawing.end}
-              k={k}
-              label={drawingLabel}
-              away={drawingAway}
-              gap={settings.thickness / 2 + 12 / k}
-            />
-          </>
-        )}
+          )}
 
-        {openingGhost && (
-          <OpeningShape
-            doc={doc}
-            opening={openingGhost.opening}
-            phase={phase}
-            k={k}
-            ghost={openingGhost.valid ? "valid" : "invalid"}
-          />
-        )}
-
-        {ruler && (tool === "measure" || tool === "calibrate") && (
-          <>
-            <DimensionLine
-              a={ruler.a}
-              b={rulerEnd ?? ruler.a}
-              k={k}
-              away={rulerAway}
-              gap={rulerAway ? 18 / k : 0}
-              label={
-                tool === "measure"
-                  ? metres(dist(ruler.a, ruler.b ?? snap?.point ?? ruler.a))
-                  : undefined
-              }
-            />
-            <SnapMarker at={ruler.a} kind="node" k={k} />
-            {ruler.b && <SnapMarker at={ruler.b} kind="node" k={k} />}
-          </>
-        )}
-
-        {tool === "measure" && partition && (
-          <PartitionGhost
-            mark={partition.mark}
-            farEdge={partition.farEdge}
-            out={partition.out}
-            thickness={settings.thickness}
-            k={k}
-          />
-        )}
-
-        {marker?.kind === "face" && marker.wallId && marker.side && (
-          <FaceHighlight face={faces.get(marker.wallId)?.[marker.side]} k={k} />
-        )}
-        {marker && !drawing && (
-          <SnapMarker at={marker.point} kind={marker.kind} k={k} />
-        )}
-        {drawing && (
-          <>
-            <SnapMarker at={drawing.start} kind="node" k={k} />
-            <SnapMarker
-              at={drawing.end}
-              kind={snap?.kind === "none" ? "none" : "node"}
+          {marker?.kind === "face" && marker.wallId && marker.side && (
+            <FaceHighlight
+              face={faces.get(marker.wallId)?.[marker.side]}
               k={k}
             />
-          </>
+          )}
+          {marker && !drawing && (
+            <SnapMarker at={marker.point} kind={marker.kind} k={k} />
+          )}
+          {drawing && (
+            <>
+              <SnapMarker at={drawing.start} kind="node" k={k} />
+              <SnapMarker
+                at={drawing.end}
+                kind={snap?.kind === "none" ? "none" : "node"}
+                k={k}
+              />
+            </>
+          )}
+        </g>
+      </svg>
+
+      {/* Tools centred along the bottom, zoom at the right; stacked when narrow. */}
+      <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col items-center gap-2 @3xl:grid @3xl:grid-cols-[1fr_auto_1fr] @3xl:items-end">
+        <div
+          role="group"
+          aria-label="Zoom"
+          className="pointer-events-auto flex h-9 items-center self-end rounded-full border bg-card shadow-xs @3xl:col-start-3 @3xl:row-start-1 @3xl:justify-self-end"
+        >
+          <button
+            type="button"
+            aria-label="Zoom out"
+            title="Zoom out"
+            onClick={() => nav.zoomBy(0.8)}
+            className="flex size-9 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <Minus className="size-4" />
+          </button>
+          <span className="min-w-11 text-center text-xs tabular-nums">
+            {zoomPct}%
+          </span>
+          <button
+            type="button"
+            aria-label="Zoom in"
+            title="Zoom in"
+            onClick={() => nav.zoomBy(1.25)}
+            className="flex size-9 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <Plus className="size-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="Fit to screen (F)"
+            title="Fit to screen (F)"
+            onClick={() => nav.fit(boundingBox(doc))}
+            className="flex size-9 items-center justify-center rounded-full border-l hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <Maximize className="size-3.5" />
+          </button>
+        </div>
+        {toolbar && (
+          <div className="pointer-events-auto max-w-full @3xl:col-start-2 @3xl:row-start-1">
+            {toolbar}
+          </div>
         )}
-      </g>
-    </svg>
+      </div>
+    </div>
   );
 }

@@ -4,13 +4,19 @@ import {
   Layout,
   confirmDraft,
   type Floor,
+  type Furniture,
   type Scale,
+  type Socket,
   type Surface,
   type Underlay,
+  type WallKind,
 } from "@/lib/schema";
 import { LOOKS } from "@/lib/looks";
 import { computeFaces, computeSurfaces, surfaceNeedsRedo } from "./faces";
-import { isAxisAligned, nodeMap } from "./geometry";
+import { FURNITURE } from "./furniture3d";
+import { detectRooms, roomAtPoint } from "./rooms";
+import type { RoomDivider } from "./roomTypes";
+import { isAxisAligned, nodeMap, type Vec } from "./geometry";
 import {
   addOpening,
   applyLook,
@@ -26,6 +32,7 @@ import {
   removeStubs,
   slideWall,
   setOpeningWidth,
+  setWallLength,
   type Op,
 } from "./ops";
 import {
@@ -49,6 +56,12 @@ export interface EditorState {
   error: string | null;
   /** Bumped whenever a new file is loaded, so the canvas can re-fit its view. */
   loadId: number;
+  /**
+   * The confirmed plan was opened again to correct the flat's own walls.
+   * Confirming then only freezes them again; the rest of the plan (panel
+   * walls, height, finishes, appliances) stays as it is.
+   */
+  reopened?: boolean;
 }
 
 export const initialState: EditorState = {
@@ -67,6 +80,8 @@ export type Action =
   | { type: "load-layout"; layout: Layout }
   | { type: "new-blank" }
   | { type: "confirm" }
+  /** Unfreeze the flat's own walls of a confirmed plan, to correct them. */
+  | { type: "reopen" }
   | { type: "checkpoint" }
   | {
       type: "add-wall";
@@ -86,6 +101,7 @@ export type Action =
   | { type: "set-opening-width"; id: string; width: number }
   | { type: "move-node"; id: string; x: number; y: number }
   | { type: "slide-wall"; id: string; shift: number }
+  | { type: "set-wall-length"; id: string; length: number }
   | { type: "delete"; kind: "wall" | "opening" | "node"; id: string }
   | { type: "set-scale"; scale: Scale | null }
   | { type: "set-height"; metres: number | null }
@@ -94,12 +110,30 @@ export type Action =
       place: Pick<Surface, "runs" | "facing" | "at" | "from" | "to">;
       material: string | null;
     }
+  /** The same finish on several faces at once. */
+  | {
+      type: "paint-surfaces";
+      places: Pick<Surface, "runs" | "facing" | "at" | "from" | "to">[];
+      material: string | null;
+    }
   | { type: "apply-look"; lookId: string }
   | { type: "set-floor"; floor: Floor }
+  /** One room's floor: `point` is inside it. `null` goes back to the plan's floor. */
+  /** `dividers`: the user's room boundaries, which split rooms too. */
+  | {
+      type: "set-room-floor";
+      point: Vec;
+      floor: Floor | null;
+      dividers?: RoomDivider[];
+    }
+  /** The floor for every room: sets the plan's floor and clears the per-room ones. */
+  | { type: "set-all-floors"; floor: Floor }
   | { type: "set-wall-paint"; color: string }
   | { type: "set-door-finish"; id: string; material: string | null }
   /** `null` goes back to the default: shut in a room with an aircon, else open. */
   | { type: "set-opening-open"; id: string; open: number | null }
+  /** What one of the flat's walls is built as: whether it can be hacked. While checking the plan only. */
+  | { type: "set-wall-kind"; id: string; kind: WallKind }
   | { type: "place-appliance"; appliance: Omit<Appliance, "id"> }
   | {
       type: "set-appliance";
@@ -107,11 +141,45 @@ export type Action =
       change: Partial<Pick<Appliance, "on" | "turnDeg" | "speed">>;
     }
   | { type: "delete-appliance"; id: string }
+  | { type: "place-socket"; socket: Omit<Socket, "id"> }
+  | { type: "delete-socket"; id: string }
+  /** `live` changes it without an undo step, for drags; `checkpoint` first. */
+  | {
+      type: "set-socket";
+      id: string;
+      change: Partial<Pick<Socket, "x" | "y" | "facing" | "heightM">>;
+      live?: boolean;
+    }
+  | { type: "add-furniture"; id: string; kind: Furniture["type"]; at: Vec }
+  | {
+      type: "set-furniture";
+      id: string;
+      change: Partial<Pick<Furniture, "x" | "y" | "turnDeg" | "color">>;
+      /** Changes it without an undo step, for drags and sliders; `checkpoint` first. */
+      live?: boolean;
+    }
+  | { type: "delete-furniture"; id: string }
+  | { type: "clear-furniture" }
   | { type: "set-underlay"; underlay: Underlay | undefined }
   | { type: "set-underlay-opacity"; opacity: number }
+  | {
+      /** A layout suggestion's walls, as one undoable step; finishes and the rest stay. */
+      type: "apply-walls";
+      walls: Doc["walls"];
+      nodes: Doc["nodes"];
+      openings: Doc["openings"];
+    }
   | { type: "undo" }
   | { type: "redo" }
   | { type: "dismiss-error" };
+
+/** An id for the next piece of furniture the editor places. */
+export function newFurnitureId(doc: Doc) {
+  return nextId(
+    "f",
+    (doc.furniture ?? []).map((f) => f.id),
+  );
+}
 
 export function docFromLayout(layout: Layout): Doc {
   return {
@@ -122,9 +190,13 @@ export function docFromLayout(layout: Layout): Doc {
     openings: layout.openings,
     surfaces: layout.surfaces,
     underlay: layout.underlay,
+    labels: layout.labels,
     floor: layout.floor,
     wallPaint: layout.wallPaint,
     appliances: layout.appliances,
+    sockets: layout.sockets,
+    furniture: layout.furniture,
+    roomFloors: layout.roomFloors,
   };
 }
 
@@ -144,6 +216,7 @@ function docFromDraft(draft: FloorplanDraft): Doc {
     })),
     surfaces: [],
     underlay: draft.underlay,
+    labels: draft.labels,
   };
 }
 
@@ -182,9 +255,13 @@ export function docToLayout(doc: Doc): Layout {
     })),
     openings: doc.openings,
     underlay: doc.underlay,
+    labels: doc.labels,
     floor: doc.floor,
     wallPaint: doc.wallPaint,
     appliances: doc.appliances,
+    sockets: doc.sockets,
+    furniture: doc.furniture,
+    roomFloors: doc.roomFloors,
   });
 }
 
@@ -208,8 +285,26 @@ function replace(state: EditorState, op: Op): EditorState {
 }
 
 function confirm(state: EditorState): EditorState {
+  // Sizes are only right once the scale is known, so it comes first.
+  if (!state.doc.scale) {
+    return {
+      ...state,
+      error: "Set the scale before confirming the floor plan.",
+    };
+  }
   const crooked = crookedWalls(state.doc).length;
   if (crooked > 0) return { ...state, error: crookedWarning(crooked) };
+  if (state.reopened) {
+    return {
+      ...state,
+      phase: "edit",
+      reopened: false,
+      past: [], // undoing past this point would unfreeze the flat's walls again
+      future: [],
+      warnings: [],
+      error: null,
+    };
+  }
   try {
     const draft = FloorplanDraft.parse({
       version: 1,
@@ -228,6 +323,7 @@ function confirm(state: EditorState): EditorState {
         confidence: o.confidence ?? 1,
       })),
       underlay: state.doc.underlay,
+      labels: state.doc.labels,
     });
     return {
       ...state,
@@ -276,6 +372,10 @@ export function reducer(state: EditorState, action: Action): EditorState {
       return { ...initialState, phase: "edit", loadId: state.loadId + 1 };
     case "confirm":
       return confirm(state);
+    case "reopen":
+      return state.phase === "edit"
+        ? { ...state, phase: "review", reopened: true, error: null }
+        : state;
     case "checkpoint":
       return {
         ...state,
@@ -317,6 +417,8 @@ export function reducer(state: EditorState, action: Action): EditorState {
       );
     case "slide-wall":
       return replace(state, slideWall(doc, phase, action.id, action.shift));
+    case "set-wall-length":
+      return commit(state, setWallLength(doc, phase, action.id, action.length));
     case "delete":
       return commit(
         state,
@@ -338,6 +440,22 @@ export function reducer(state: EditorState, action: Action): EditorState {
       });
     case "paint-surface":
       return commit(state, paintSurface(doc, action.place, action.material));
+    case "paint-surfaces": {
+      let next = doc;
+      let failed: string | null = null;
+      for (const place of action.places) {
+        const op = paintSurface(next, place, action.material);
+        if (op.ok) next = op.doc;
+        else failed = op.error;
+      }
+      // Some faces may have changed since they were picked; only say so if none took.
+      return commit(
+        state,
+        next === doc && failed
+          ? { ok: false, error: failed }
+          : { ok: true, doc: next },
+      );
+    }
     case "apply-look": {
       const look = LOOKS.find((l) => l.id === action.lookId);
       if (!look)
@@ -346,6 +464,35 @@ export function reducer(state: EditorState, action: Action): EditorState {
     }
     case "set-floor":
       return commit(state, { ok: true, doc: { ...doc, floor: action.floor } });
+    case "set-room-floor": {
+      const found = detectRooms(doc, action.dividers);
+      const room = found ? roomAtPoint(doc, found, action.point) : -1;
+      if (!found || room < 0) {
+        return { ...state, error: "That room has changed. Pick it again." };
+      }
+      // Replace whatever floor this room had.
+      const others = (doc.roomFloors ?? []).filter(
+        (rf) => roomAtPoint(doc, found, rf) !== room,
+      );
+      const id = nextId(
+        "rf",
+        (doc.roomFloors ?? []).map((rf) => rf.id),
+      );
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          roomFloors: action.floor
+            ? [...others, { id, ...action.point, floor: action.floor }]
+            : others,
+        },
+      });
+    }
+    case "set-all-floors":
+      return commit(state, {
+        ok: true,
+        doc: { ...doc, floor: action.floor, roomFloors: [] },
+      });
     case "set-wall-paint":
       return commit(state, {
         ok: true,
@@ -373,6 +520,35 @@ export function reducer(state: EditorState, action: Action): EditorState {
           openings: doc.openings.map((o) =>
             o.id === action.id ? { ...o, open: action.open ?? undefined } : o,
           ),
+        },
+      });
+    case "set-wall-kind":
+      if (state.phase !== "review") {
+        return {
+          ...state,
+          error:
+            "Fix the flat’s walls first to change what a wall is built as.",
+        };
+      }
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          walls: doc.walls.map((w) =>
+            w.id === action.id && w.origin === "imported"
+              ? { ...w, kind: action.kind }
+              : w,
+          ),
+        },
+      });
+    case "apply-walls":
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          walls: action.walls,
+          nodes: action.nodes,
+          openings: action.openings,
         },
       });
     case "place-appliance": {
@@ -407,6 +583,69 @@ export function reducer(state: EditorState, action: Action): EditorState {
           appliances: doc.appliances?.filter((a) => a.id !== action.id),
         },
       });
+    case "place-socket": {
+      const sockets = doc.sockets ?? [];
+      const id = nextId(
+        "s",
+        sockets.map((s) => s.id),
+      );
+      return commit(state, {
+        ok: true,
+        doc: { ...doc, sockets: [...sockets, { ...action.socket, id }] },
+      });
+    }
+    case "delete-socket":
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          sockets: doc.sockets?.filter((s) => s.id !== action.id),
+        },
+      });
+    case "add-furniture": {
+      const furniture = doc.furniture ?? [];
+      const piece: Furniture = {
+        id: action.id,
+        type: action.kind,
+        ...action.at,
+        turnDeg: 0,
+        color: FURNITURE[action.kind].color,
+      };
+      return commit(state, {
+        ok: true,
+        doc: { ...doc, furniture: [...furniture, piece] },
+      });
+    }
+    case "set-furniture":
+      return (action.live ? replace : commit)(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          furniture: doc.furniture?.map((f) =>
+            f.id === action.id ? { ...f, ...action.change } : f,
+          ),
+        },
+      });
+    case "set-socket":
+      return (action.live ? replace : commit)(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          sockets: doc.sockets?.map((x) =>
+            x.id === action.id ? { ...x, ...action.change } : x,
+          ),
+        },
+      });
+    case "delete-furniture":
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          furniture: doc.furniture?.filter((f) => f.id !== action.id),
+        },
+      });
+    case "clear-furniture":
+      return commit(state, { ok: true, doc: { ...doc, furniture: [] } });
     case "set-underlay":
       return commit(state, {
         ok: true,
