@@ -1,6 +1,7 @@
 "use client";
 
-import { FilePlus, Layers, LoaderCircle, Upload } from "lucide-react";
+import { FilePlus, LayoutTemplate, LoaderCircle, Upload } from "lucide-react";
+import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -10,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { FloorplanDraft, Layout } from "@/lib/schema";
+import { FloorplanDraft } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import {
   Card,
@@ -71,8 +72,8 @@ import {
   takeArrival,
 } from "../persist";
 import { parseEditorFile, type EditorFile } from "../schema";
-import { SAMPLES } from "../samples";
 import { docToLayout, initialState, reducer } from "../state";
+import { loadTemplate, type Template } from "../templates";
 import {
   emptyDoc,
   type Anchor,
@@ -107,8 +108,11 @@ import { Inspector } from "./Inspector";
 import { LengthBox } from "./LengthBox";
 import { MeasureCard } from "./MeasureCard";
 import { PanelCard } from "./PanelCard";
+import { ReplaceDialog } from "./ReplaceDialog";
 import { ScaleCard } from "./ScaleCard";
+import { NoWallDialog } from "./NoWallDialog";
 import { NothingSelected, SelectionCard } from "./SelectionCard";
+import { TemplatePicker } from "./TemplatePicker";
 import { Toast, type ToastMessage } from "./Toast";
 import { Toolbar, type View } from "./Toolbar";
 import { ToolPalette } from "./ToolPalette";
@@ -195,6 +199,13 @@ export function Editor2D() {
   const [airIn3d, setAirIn3d] = useState(false);
   // Showing the start options again (from the nav bar) over the current plan.
   const [choosing, setChoosing] = useState(false);
+  // The template card, from the start options or the File menu.
+  const [picking, setPicking] = useState(false);
+  // What will replace the plan once the user says that's all right.
+  const [pending, setPending] = useState<(() => void) | null>(null);
+  // Asking whether to go on to the style quiz without a partition wall.
+  const [askQuiz, setAskQuiz] = useState(false);
+  const router = useRouter();
   // The Analyse step: the 2D plan with isovists and airflow over it.
   const [analysing, setAnalysing] = useState(false);
   const [eye, setEye] = useState<Vec | null>(null);
@@ -242,12 +253,13 @@ export function Editor2D() {
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
   const jsonInput = useRef<HTMLInputElement>(null);
-  const imageInput = useRef<HTMLInputElement>(null);
   const planInput = useRef<HTMLInputElement>(null);
   const readAbort = useRef<AbortController | null>(null);
   const undoKeys = useUndoKeys();
 
   const { doc, phase } = state;
+  // Without a partition, going on to the style quiz asks first.
+  const hasPartitions = doc.walls.some((w) => w.origin === "user");
   // A plan read without a scale gets one before anything else, so its sizes
   // are right before it's confirmed. Until then, setting it is the only tool.
   const scaleFirst = phase === "review" && !doc.scale;
@@ -728,20 +740,22 @@ export function Editor2D() {
   // flat's walls is going back to checking it.
   const labels = ["Plan", "Check the plan", "Scale & height"];
   const reached = phase === "empty" ? 0 : phase === "review" ? 1 : no3d ? 2 : 3;
+  const overPlan = choosing || picking;
   const editorParts = {
     labels,
-    at: choosing ? 0 : reached,
+    at: overPlan ? 0 : reached,
     // Every part already done can be gone back to: Plan shows the start
     // options again, Check unfreezes the flat's walls to correct them, and
     // Scale & height brings up its card.
-    canSelect: (i: number) => (choosing ? i > 0 && i <= reached : i < reached),
+    canSelect: (i: number) => (overPlan ? i > 0 && i <= reached : i < reached),
     onSelect: (i: number) => {
+      setPicking(false);
       if (i === 0) {
         setChoosing(true);
         return;
       }
       setChoosing(false);
-      if (choosing) return;
+      if (overPlan) return;
       if (i === 1 && phase === "edit") setAskFixWalls(true);
       if (i === 2) {
         selectTool("calibrate");
@@ -812,6 +826,7 @@ export function Editor2D() {
 
   const open = (file: EditorFile) => {
     setChoosing(false);
+    setPicking(false);
     setTags([]);
     setDividers([]);
     setSplitting(false);
@@ -896,6 +911,10 @@ export function Editor2D() {
     updateJourney((j) => (j.planReady === planReady ? j : { ...j, planReady }));
   }, [planReady, state.loadId]);
 
+  // The way on to the quiz, from the nav bar or the Inspector: straight there
+  // with a partition, or asking first without one.
+  const confirmQuiz = hasPartitions ? undefined : () => setAskQuiz(true);
+
   const switchView = (next: View) => {
     setView(next);
     setAnalysing(false);
@@ -911,13 +930,20 @@ export function Editor2D() {
     setAnalysing(true);
   };
 
-  const loadSample = (id: string) => {
-    const sample = SAMPLES.find((s) => s.id === id);
-    if (sample) open(sample.load());
+  /** Run something that replaces the plan, asking first if it has partitions. */
+  const replacePlan = (run: () => void) => {
+    if (hasPartitions) setPending(() => run);
+    else run();
   };
+
+  const pickTemplate = (template: Template) =>
+    replacePlan(() => open(loadTemplate(template)));
+  const uploadPlan = () => replacePlan(() => planInput.current?.click());
+  const openFile = () => replacePlan(() => jsonInput.current?.click());
 
   const newBlank = () => {
     setChoosing(false);
+    setPicking(false);
     setTags([]);
     setDividers([]);
     setSplitting(false);
@@ -1005,44 +1031,6 @@ export function Editor2D() {
     }
   };
 
-  const addUnderlay = (file: File) => {
-    const reader = new FileReader();
-    reader.onerror = () => notify("Couldn't read that image.");
-    reader.onload = () => {
-      const src = String(reader.result);
-      const img = new Image();
-      img.onerror = () => notify("That doesn't look like an image.");
-      img.onload = () => {
-        const underlay = {
-          src,
-          width: img.naturalWidth,
-          height: img.naturalHeight,
-          opacity: 0.4,
-        };
-        if (doc.walls.length === 0) {
-          // Nothing drawn yet: start a fresh layout so the view fits the image.
-          open({
-            kind: "layout",
-            layout: Layout.parse({
-              version: 3,
-              scale: doc.scale,
-              ceilingHeightM: doc.ceilingHeightM,
-              nodes: [],
-              walls: [],
-              openings: [],
-              underlay,
-            }),
-          });
-        } else {
-          dispatch({ type: "set-underlay", underlay });
-          setSettings((s) => ({ ...s, showUnderlay: true }));
-        }
-      };
-      img.src = src;
-    };
-    reader.readAsDataURL(file);
-  };
-
   const exportLayout = () => {
     try {
       download(
@@ -1090,6 +1078,8 @@ export function Editor2D() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // An open question has the keyboard until it's answered.
+      if (pending || askQuiz) return;
       const target = e.target;
       if (
         target instanceof HTMLElement &&
@@ -1245,6 +1235,7 @@ export function Editor2D() {
             current="analyse"
             actions={{
               editor: () => setAnalysing(false),
+              quiz: confirmQuiz,
               "3d": () => switchView("3d"),
             }}
           />
@@ -1252,15 +1243,19 @@ export function Editor2D() {
           <JourneyNav
             current="editor"
             parts={editorParts}
-            actions={{ analyse: startAnalyse, "3d": () => switchView("3d") }}
+            actions={{
+              analyse: startAnalyse,
+              quiz: confirmQuiz,
+              "3d": () => switchView("3d"),
+            }}
           />
         )}
         <Toolbar
           phase={phase}
-          onLoadSample={loadSample}
-          onOpenFile={() => jsonInput.current?.click()}
-          onAddUnderlay={() => imageInput.current?.click()}
-          onNewBlank={newBlank}
+          onChangeTemplate={() => setPicking(true)}
+          onUpload={uploadPlan}
+          onOpenFile={openFile}
+          onNewBlank={() => replacePlan(newBlank)}
           onExport={exportLayout}
           view="2d"
           no3d={no3d}
@@ -1335,49 +1330,61 @@ export function Editor2D() {
               </div>
             )}
 
-            {(phase === "empty" || choosing) && (
+            {(phase === "empty" || overPlan) && (
               <div
                 className={cn(
                   "pointer-events-none absolute inset-0 flex items-center justify-center p-6",
                   // Over a plan, veil it so the canvas can't be used underneath.
-                  choosing &&
+                  phase !== "empty" &&
                     "pointer-events-auto z-10 bg-background/70 backdrop-blur-sm",
                 )}
               >
-                <Card className="pointer-events-auto w-full max-w-sm">
-                  <CardHeader>
-                    <CardTitle>Open a floor plan</CardTitle>
-                    <CardDescription>
-                      Upload a floor plan to trace, try the sample, or start
-                      from scratch.
-                      {choosing && " Picking one replaces your current plan."}
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="flex flex-col gap-2">
-                    <Button onClick={() => loadSample(SAMPLES[0].id)}>
-                      <Layers /> Try the sample plan
-                    </Button>
-                    <Button
-                      variant="outline"
-                      disabled={reading}
-                      onClick={() => planInput.current?.click()}
-                    >
-                      <Upload />{" "}
-                      {reading ? "Reading floor plan…" : "Upload a floor plan"}
-                    </Button>
-                    <Button variant="outline" onClick={newBlank}>
-                      <FilePlus /> Start blank
-                    </Button>
-                    {choosing && (
-                      <Button
-                        variant="ghost"
-                        onClick={() => setChoosing(false)}
-                      >
-                        Keep my current plan
+                {picking ? (
+                  <TemplatePicker
+                    onPick={pickTemplate}
+                    onBack={() => setPicking(false)}
+                  />
+                ) : (
+                  <Card className="pointer-events-auto w-full max-w-sm">
+                    <CardHeader>
+                      <CardTitle>Open a floor plan</CardTitle>
+                      <CardDescription>
+                        Start from an HDB flat template, upload your own floor
+                        plan, or start from scratch.
+                        {choosing && " Picking one replaces your current plan."}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="flex flex-col gap-2">
+                      <Button onClick={() => setPicking(true)}>
+                        <LayoutTemplate /> Start with a template
                       </Button>
-                    )}
-                  </CardContent>
-                </Card>
+                      <Button
+                        variant="outline"
+                        disabled={reading}
+                        onClick={uploadPlan}
+                      >
+                        <Upload />{" "}
+                        {reading
+                          ? "Reading floor plan…"
+                          : "Upload a floor plan"}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={() => replacePlan(newBlank)}
+                      >
+                        <FilePlus /> Start blank
+                      </Button>
+                      {choosing && (
+                        <Button
+                          variant="ghost"
+                          onClick={() => setChoosing(false)}
+                        >
+                          Keep my current plan
+                        </Button>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
               </div>
             )}
 
@@ -1545,6 +1552,7 @@ export function Editor2D() {
               onSelect={setSelection}
               onSetScale={() => selectTool("calibrate")}
               onBlocked={blocked}
+              onContinue={confirmQuiz}
             />
           )}
         </div>
@@ -1571,15 +1579,24 @@ export function Editor2D() {
             e.target.value = "";
           }}
         />
-        <input
-          ref={imageInput}
-          type="file"
-          accept="image/*"
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) addUnderlay(file);
-            e.target.value = "";
+        <NoWallDialog
+          open={askQuiz}
+          onAddWall={() => {
+            setAskQuiz(false);
+            setAnalysing(false);
+            selectTool("wall");
+          }}
+          onContinue={() => {
+            setAskQuiz(false);
+            router.push("/quiz");
+          }}
+        />
+        <ReplaceDialog
+          open={!!pending}
+          onCancel={() => setPending(null)}
+          onReplace={() => {
+            setPending(null);
+            pending?.();
           }}
         />
       </div>

@@ -1,0 +1,442 @@
+{
+  "version": 3,
+  "scale": {
+    "metresPerUnit": 0.009331,
+    "source": "printed-area"
+  },
+  "ceilingHeightM": 2.6,
+  "nodes": [
+    {
+      "id": "n1",
+      "x": 58.0,
+      "y": 114.0
+    },
+    {
+      "id": "n2",
+      "x": 456.5,
+      "y": 114.0
+    },
+    {
+      "id": "n3",
+      "x": 1318.5,
+      "y": 114.0
+    },
+    {
+      "id": "n4",
+      "x": 58.0,
+      "y": 585.0
+    },
+    {
+      "id": "n5",
+      "x": 1318.5,
+      "y": 585.0
+    },
+    {
+      "id": "n6",
+      "x": 1318.5,
+      "y": 855.5
+    },
+    {
+      "id": "n7",
+      "x": 167.0,
+      "y": 585.0
+    },
+    {
+      "id": "n8",
+      "x": 167.0,
+      "y": 574.5
+    },
+    {
+      "id": "n9",
+      "x": 167.0,
+      "y": 766.5
+    },
+    {
+      "id": "n10",
+      "x": 421.5,
+      "y": 574.5
+    },
+    {
+      "id": "n11",
+      "x": 641.5,
+      "y": 574.5
+    },
+    {
+      "id": "n12",
+      "x": 421.5,
+      "y": 766.5
+    },
+    {
+      "id": "n13",
+      "x": 641.5,
+      "y": 766.5
+    },
+    {
+      "id": "n14",
+      "x": 593.0,
+      "y": 766.5
+    },
+    {
+      "id": "n15",
+      "x": 742.0,
+      "y": 766.5
+    },
+    {
+      "id": "n16",
+      "x": 593.0,
+      "y": 1029.5
+    },
+    {
+      "id": "n17",
+      "x": 742.0,
+      "y": 1029.5
+    },
+    {
+      "id": "n18",
+      "x": 941.5,
+      "y": 1029.5
+    },
+    {
+      "id": "n19",
+      "x": 941.5,
+      "y": 750.5
+    },
+    {
+      "id": "n20",
+      "x": 941.5,
+      "y": 855.5
+    },
+    {
+      "id": "n21",
+      "x": 1157.0,
+      "y": 855.5
+    },
+    {
+      "id": "n22",
+      "x": 1157.0,
+      "y": 585.0
+    },
+    {
+      "id": "n23",
+      "x": 456.5,
+      "y": 466.0
+    }
+  ],
+  "walls": [
+    {
+      "id": "w1",
+      "from": "n1",
+      "to": "n2",
+      "thickness": 15.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w2",
+      "from": "n2",
+      "to": "n3",
+      "thickness": 15.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w3",
+      "from": "n1",
+      "to": "n4",
+      "thickness": 35.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w4",
+      "from": "n3",
+      "to": "n5",
+      "thickness": 10.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w5",
+      "from": "n5",
+      "to": "n6",
+      "thickness": 32.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w6",
+      "from": "n4",
+      "to": "n7",
+      "thickness": 31.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w7",
+      "from": "n8",
+      "to": "n7",
+      "thickness": 31.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w8",
+      "from": "n7",
+      "to": "n9",
+      "thickness": 31.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w9",
+      "from": "n8",
+      "to": "n10",
+      "thickness": 10.7,
+      "origin": "imported",
+      "kind": "non-structural"
+    },
+    {
+      "id": "w10",
+      "from": "n10",
+      "to": "n11",
+      "thickness": 10.7,
+      "origin": "imported",
+      "kind": "non-structural"
+    },
+    {
+      "id": "w11",
+      "from": "n10",
+      "to": "n12",
+      "thickness": 11.0,
+      "origin": "imported",
+      "kind": "non-structural"
+    },
+    {
+      "id": "w12",
+      "from": "n11",
+      "to": "n13",
+      "thickness": 44.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w13",
+      "from": "n9",
+      "to": "n12",
+      "thickness": 10.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w14",
+      "from": "n12",
+      "to": "n14",
+      "thickness": 10.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w15",
+      "from": "n14",
+      "to": "n13",
+      "thickness": 10.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w16",
+      "from": "n13",
+      "to": "n15",
+      "thickness": 10.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w17",
+      "from": "n14",
+      "to": "n16",
+      "thickness": 6,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w18",
+      "from": "n15",
+      "to": "n17",
+      "thickness": 10.7,
+      "origin": "imported",
+      "kind": "non-structural"
+    },
+    {
+      "id": "w19",
+      "from": "n16",
+      "to": "n17",
+      "thickness": 36.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w20",
+      "from": "n17",
+      "to": "n18",
+      "thickness": 36.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w21",
+      "from": "n19",
+      "to": "n20",
+      "thickness": 36.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w22",
+      "from": "n20",
+      "to": "n18",
+      "thickness": 36.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w23",
+      "from": "n20",
+      "to": "n21",
+      "thickness": 32.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w24",
+      "from": "n21",
+      "to": "n6",
+      "thickness": 32.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w25",
+      "from": "n22",
+      "to": "n21",
+      "thickness": 33.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w26",
+      "from": "n22",
+      "to": "n5",
+      "thickness": 33.0,
+      "origin": "imported",
+      "kind": "structural"
+    },
+    {
+      "id": "w27",
+      "from": "n2",
+      "to": "n23",
+      "thickness": 12.0,
+      "origin": "imported",
+      "kind": "non-structural"
+    }
+  ],
+  "openings": [
+    {
+      "id": "o1",
+      "wallId": "w1",
+      "type": "window",
+      "offset": 55.0,
+      "width": 188,
+      "origin": "imported"
+    },
+    {
+      "id": "o2",
+      "wallId": "w2",
+      "type": "window",
+      "offset": 19.5,
+      "width": 126,
+      "origin": "imported"
+    },
+    {
+      "id": "o3",
+      "wallId": "w2",
+      "type": "window",
+      "offset": 253.5,
+      "width": 125,
+      "origin": "imported"
+    },
+    {
+      "id": "o4",
+      "wallId": "w2",
+      "type": "window",
+      "offset": 565.5,
+      "width": 219,
+      "origin": "imported"
+    },
+    {
+      "id": "o5",
+      "wallId": "w13",
+      "type": "window",
+      "offset": 102.0,
+      "width": 83.0,
+      "origin": "imported"
+    },
+    {
+      "id": "o6",
+      "wallId": "w14",
+      "type": "window",
+      "offset": 14.5,
+      "width": 61.0,
+      "origin": "imported"
+    },
+    {
+      "id": "o7",
+      "wallId": "w17",
+      "type": "window",
+      "offset": 14.0,
+      "width": 225.0,
+      "origin": "imported"
+    },
+    {
+      "id": "o8",
+      "wallId": "w9",
+      "type": "door",
+      "offset": 106.0,
+      "width": 95.0,
+      "origin": "imported"
+    },
+    {
+      "id": "o9",
+      "wallId": "w10",
+      "type": "door",
+      "offset": 87.5,
+      "width": 104.0,
+      "origin": "imported"
+    },
+    {
+      "id": "o10",
+      "wallId": "w25",
+      "type": "door",
+      "offset": 82.5,
+      "width": 70.0,
+      "origin": "imported"
+    },
+    {
+      "id": "o11",
+      "wallId": "w23",
+      "type": "door",
+      "offset": 48.5,
+      "width": 127,
+      "origin": "imported"
+    },
+    {
+      "id": "o12",
+      "wallId": "w18",
+      "type": "door",
+      "offset": 59.0,
+      "width": 102.0,
+      "origin": "imported"
+    }
+  ],
+  "surfaces": []
+}

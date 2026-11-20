@@ -5,23 +5,12 @@ import Link from "next/link";
 import type { Dispatch, ReactNode } from "react";
 import { Button, buttonVariants } from "@/lib/ui/button";
 import { Separator } from "@/lib/ui/separator";
-import type { Action, EditorState } from "../state";
+import { quizBlocker, type Action, type EditorState } from "../state";
 import type { Selection, Settings } from "../types";
 import { PanelCard } from "./PanelCard";
 import { ReviewCard } from "./ReviewCard";
 import { ScaleStatus } from "./ScaleCard";
 import { SettingsCard } from "./SettingsCard";
-
-/** What still stands between the plan and the style quiz, or null when nothing does. */
-export function quizBlocker(state: EditorState) {
-  if (state.phase === "empty") return "Open a floor plan first.";
-  if (!state.doc.scale) return "Set the scale first.";
-  if (state.phase === "review") return "Confirm the floor plan first.";
-  if (state.doc.ceilingHeightM === null) {
-    return "Add the ceiling height in Plan settings first.";
-  }
-  return null;
-}
 
 /**
  * The panel docked beside the canvas. At the top, whatever is being worked
@@ -38,6 +27,7 @@ export function Inspector({
   onSelect,
   onSetScale,
   onBlocked,
+  onContinue,
 }: {
   state: EditorState;
   dispatch: Dispatch<Action>;
@@ -50,6 +40,8 @@ export function Inspector({
   onSetScale: () => void;
   /** "Continue" was pressed before the plan was ready; says why. */
   onBlocked: (reason: string) => void;
+  /** When set, "Continue" asks first instead of going straight to the quiz. */
+  onContinue?: () => void;
 }) {
   const { doc, phase } = state;
   const blocker = quizBlocker(state);
@@ -62,8 +54,8 @@ export function Inspector({
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5">
         {phase === "empty" ? (
           <p className="text-sm text-muted-foreground">
-            Open a floor plan to begin: try the sample, upload a plan, or start
-            blank.
+            Open a floor plan to begin: start with a template, upload a plan, or
+            start blank.
           </p>
         ) : (
           <>
@@ -108,6 +100,10 @@ export function Inspector({
               className="h-11 bg-muted text-muted-foreground hover:bg-muted"
               onClick={() => onBlocked(blocker)}
             >
+              Continue to style quiz <ArrowRight />
+            </Button>
+          ) : onContinue ? (
+            <Button size="lg" className="h-11" onClick={onContinue}>
               Continue to style quiz <ArrowRight />
             </Button>
           ) : (
