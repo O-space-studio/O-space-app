@@ -5,7 +5,14 @@ import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
-import { CHAPTER_MS, CHAPTERS, LAYER_MS, LAYERS, videoUrl } from "../story";
+import {
+  CHAPTER_MS,
+  CHAPTERS,
+  LAYER_MS,
+  LAYERS,
+  videoUrl,
+  zoomOutUrl,
+} from "../story";
 import { Logo } from "@/lib/ui/logo";
 
 /** How the story card's text rises in when it changes (none for reduced motion). */
@@ -52,6 +59,8 @@ const NIGHT_LIGHT = [
 export function LandingPage() {
   const [step, setStep] = useState(0);
   const [inside, setInside] = useState(false);
+  /** Playing the zoom-out from the wall back to the home. */
+  const [leaving, setLeaving] = useState(false);
   const [layer, setLayer] = useState(0);
   const [sceneReady, setSceneReady] = useState(false);
   const reducedMotion = useSyncExternalStore(
@@ -83,13 +92,16 @@ export function LandingPage() {
   // the life stages, one of a wall's layers. The captions follow the video.
   const overview = useRef<HTMLVideoElement>(null);
   const layers = useRef<HTMLVideoElement>(null);
+  const zoomOut = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const active = (inside ? layers : overview).current;
     (inside ? overview : layers).current?.pause();
-    if (!active) return;
+    // Not before hydration: theme and shape are still the server's guess, and
+    // playing that clip would download it for nothing.
+    if (!active || !hydrated) return;
     if (playing) active.play().catch(() => setPlayChoice(false));
     else active.pause();
-  }, [inside, playing, theme, shape]);
+  }, [inside, playing, theme, shape, hydrated]);
 
   /** The overview clip has its first frame: show the scene. */
   const overviewLoaded = (video: HTMLVideoElement) => {
@@ -130,7 +142,8 @@ export function LandingPage() {
     <main
       className={cn(
         "relative isolate h-svh overflow-hidden bg-background text-foreground transition-colors duration-[1400ms]",
-        inside && "dark",
+        // Still the dimmed room while zooming back out.
+        (inside || leaving) && "dark",
       )}
     >
       {/* Backdrop: daylight, or the dimmed room while looking inside a wall */}
@@ -175,7 +188,7 @@ export function LandingPage() {
           muted
           loop
           playsInline
-          preload="auto"
+          preload={hydrated ? "auto" : "none"}
           onLoadedData={(e) => overviewLoaded(e.currentTarget)}
           onError={() => setSceneReady(true)}
           onTimeUpdate={(e) =>
@@ -207,6 +220,23 @@ export function LandingPage() {
           className={cn(
             "absolute inset-0 size-full object-cover transition-opacity duration-[1400ms]",
             inside ? "opacity-100" : "opacity-0",
+          )}
+        />
+        {/* Over both: the camera pulls back out of the wall, then this fades
+            into the home clip, already playing underneath. */}
+        <video
+          ref={zoomOut}
+          key={`out-${shape}`}
+          src={zoomOutUrl(shape)}
+          muted
+          playsInline
+          preload={inside ? "auto" : "none"}
+          onEnded={() => setLeaving(false)}
+          className={cn(
+            "absolute inset-0 size-full object-cover transition-opacity",
+            leaving
+              ? "opacity-100 duration-300"
+              : "opacity-0 duration-[1400ms]",
           )}
         />
       </div>
@@ -337,7 +367,17 @@ export function LandingPage() {
         <button
           type="button"
           onClick={() => {
-            if (!inside && layers.current) layers.current.currentTime = 0;
+            const out = zoomOut.current;
+            if (!inside) {
+              out?.pause();
+              setLeaving(false);
+              if (layers.current) layers.current.currentTime = 0;
+            } else if (playing && out) {
+              // Zoom back out, mirroring the way in; paused, it just fades.
+              out.currentTime = 0;
+              setLeaving(true);
+              out.play().catch(() => setLeaving(false));
+            }
             setInside(!inside);
             setLayer(0);
           }}

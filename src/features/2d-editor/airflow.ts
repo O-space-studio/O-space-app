@@ -55,6 +55,9 @@ export interface AirField {
   /** Mean indoor temperature and the share at or below `COOL_C`, when an aircon is on. */
   meanTempC: number | null;
   coolShare: number | null;
+  /** With an aircon on: simulated minutes of cooling since the last change, and whether the temperature has settled. */
+  elapsedMin: number | null;
+  tempSettled: boolean;
 }
 
 /** What the simulation reports: the plan now, and the original plan's air changes for comparison. */

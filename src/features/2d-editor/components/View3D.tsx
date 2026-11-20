@@ -5,12 +5,16 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
+import { packTracks, TRACK_M, type Track } from "@/lib/power-track";
 import type { Appliance, Floor, Furniture, Socket } from "@/lib/schema";
 import { AIRCON_C, OUTDOOR_C, blowDir, type AirField } from "../airflow";
-import { facingVector, matchSurface } from "../faces";
+import { facingVector, matchSurface, type SurfaceGeo } from "../faces";
+import { starInfo, type Chart } from "../fengshui";
 import { FURNITURE, furnitureParts } from "../furniture3d";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { detectRooms, roomAtFloor, roomFloors, type Rooms } from "../rooms";
+import type { Vec } from "../geometry";
+import type { RoomDivider } from "../roomTypes";
 import { CATALOGUE, materialById } from "../schema";
 import type { Doc, Picked } from "../types";
 import {
@@ -55,6 +59,20 @@ const WALL = {
   }),
   plastic: new THREE.MeshStandardMaterial({ color: "#fbfbf9", roughness: 0.4 }),
   dark: new THREE.MeshStandardMaterial({ color: "#3a3a3a", roughness: 0.5 }),
+  outlet: new THREE.MeshStandardMaterial({
+    color: "#8a9095",
+    roughness: 0.5,
+    metalness: 0.1,
+  }),
+  outletFace: new THREE.MeshStandardMaterial({
+    color: "#9ba1a6",
+    roughness: 0.55,
+  }),
+  track: new THREE.MeshStandardMaterial({
+    color: "#6c7176",
+    roughness: 0.45,
+    metalness: 0.1,
+  }),
   // The outline round a socket on the Plugs tab: bright yellow, not dulled by tone mapping.
   outline: new THREE.MeshBasicMaterial({ color: "#ffe600", toneMapped: false }),
   highlight: new THREE.MeshBasicMaterial({
@@ -71,6 +89,8 @@ const WALL = {
 const textures = new THREE.TextureLoader();
 /** Sharpest texture filtering the GPU offers; set once the renderer exists. */
 let anisotropy = 1;
+/** Bumped when a texture arrives, so an idle view redraws to show it. */
+let texturesLoaded = 0;
 
 /** One three.js material per catalogue entry, with textures tiled every `repeatMeters`. */
 const finishMaterials = new Map<string, THREE.Material>();
@@ -90,6 +110,7 @@ function finishMaterial(id: string) {
         height: number;
       };
       loaded.repeat.set(1 / across, width / (across * height));
+      texturesLoaded++;
     });
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.setScalar(1 / across);
@@ -527,6 +548,37 @@ function roomFloorMesh(
   return mesh;
 }
 
+/** A flat round shape facing into the room (local +z), `depth` thick and centred `z` off the face. */
+function disc(
+  radius: number,
+  depth: number,
+  z: number,
+  material: THREE.Material,
+  parent: THREE.Object3D,
+  userData: Record<string, unknown> = {},
+) {
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius, radius, depth, 40),
+    material,
+  );
+  mesh.rotation.x = Math.PI / 2; // the cylinder's axis, from up to into the room
+  mesh.position.z = z;
+  mesh.castShadow = material !== WALL.highlight;
+  mesh.userData = userData;
+  parent.add(mesh);
+  return mesh;
+}
+
+/** A 600 mm power track on a wall face, behind the sockets clipped into it. Not clickable. */
+function trackMesh(t: Track, at: { x: number; y: number }) {
+  const group = new THREE.Group();
+  group.position.set(at.x, t.heightM, at.y);
+  const d = facingVector(t.facing);
+  group.rotation.y = Math.atan2(d.x, d.y); // local +z into the room, x along the face
+  box([TRACK_M, 0.06, 0.008], [0, 0, 0.004], WALL.track, group);
+  return group;
+}
+
 /** A wall socket, flat on its face and facing into the room. Clickable, with its id. */
 function socketMesh(
   s: Socket,
@@ -550,30 +602,37 @@ function socketMesh(
     for (const sign of [-1, 1]) {
       box(
         [side, line, 0.006],
-        [0, sign * edge, 0.003],
+        [0, sign * edge, 0.011],
         WALL.outline,
         group,
         tag,
       );
       box(
         [line, side, 0.006],
-        [sign * edge, 0, 0.003],
+        [sign * edge, 0, 0.011],
         WALL.outline,
         group,
         tag,
       );
     }
   }
-  box([0.09, 0.09, 0.012], [0, 0, 0.006], WALL.plastic, group, tag);
+  // An O.space power track outlet: a round grey puck clipped onto the track,
+  // with a slightly lighter face.
+  disc(0.038, 0.016, 0.012, WALL.outlet, group, tag);
+  disc(0.033, 0.002, 0.021, WALL.outletFace, group, tag);
+  const slot = (w: number, h: number, x: number, y: number) =>
+    box([w, h, 0.002], [x, y, 0.0225], WALL.dark, group, tag);
   if (s.type === "usb") {
-    box([0.03, 0.012, 0.004], [0, 0.015, 0.013], WALL.dark, group, tag);
-    box([0.016, 0.012, 0.004], [0, -0.015, 0.013], WALL.dark, group, tag);
+    // USB-A above, USB-C below.
+    slot(0.014, 0.006, 0, 0.008);
+    slot(0.01, 0.0035, 0, -0.009);
   } else {
-    box([0.008, 0.02, 0.004], [-0.016, 0.012, 0.013], WALL.dark, group, tag);
-    box([0.008, 0.02, 0.004], [0.016, 0.012, 0.013], WALL.dark, group, tag);
-    box([0.01, 0.014, 0.004], [0, -0.016, 0.013], WALL.dark, group, tag);
+    // UK 3-pin: earth on top, live and neutral below.
+    slot(0.005, 0.011, 0, 0.012);
+    slot(0.009, 0.005, -0.012, -0.01);
+    slot(0.009, 0.005, 0.012, -0.01);
   }
-  if (highlight) box([0.12, 0.12, 0.03], [0, 0, 0.012], WALL.highlight, group);
+  if (highlight) disc(0.05, 0.03, 0.012, WALL.highlight, group);
   return group;
 }
 
@@ -619,6 +678,51 @@ function furnitureMesh(
   glow.rotation.y = group.rotation.y;
   box([w + 0.08, 0.04, d + 0.08], [0, 0.02, 0], WALL.highlight, glow);
   return [group, glow];
+}
+
+/** Room boundaries are violet dashes on the floor, as in Check & improve. */
+const BOUNDARY = new THREE.MeshBasicMaterial({
+  color: "#8b5cf6",
+  toneMapped: false,
+});
+
+/** A dot where a room boundary starts or ends, just above the floor. */
+function boundaryEnd(at: { x: number; y: number }) {
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.06, 0.06, 0.008, 24),
+    BOUNDARY,
+  );
+  mesh.position.set(at.x, 0.012, at.y);
+  return mesh;
+}
+
+/** A room boundary: a dashed line on the floor from `a` to `b` (3D floor, metres). */
+function boundaryMesh(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+) {
+  const group = new THREE.Group();
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  const angle = Math.atan2(b.y - a.y, b.x - a.x);
+  const DASH = 0.18;
+  const GAP = 0.12;
+  for (let t = 0; t < length; t += DASH + GAP) {
+    const l = Math.min(DASH, length - t);
+    const mid = t + l / 2;
+    const dash = new THREE.Mesh(
+      new THREE.BoxGeometry(l, 0.008, 0.04),
+      BOUNDARY,
+    );
+    dash.position.set(
+      a.x + Math.cos(angle) * mid,
+      0.012,
+      a.y + Math.sin(angle) * mid,
+    );
+    dash.rotation.y = -angle;
+    group.add(dash);
+  }
+  group.add(boundaryEnd(a), boundaryEnd(b));
+  return group;
 }
 
 function floorMesh(
@@ -855,6 +959,175 @@ function addAirflow(group: THREE.Group, first: AirField, heat: Heat) {
   return { tick, update };
 }
 
+/** The feng shui grid as drawn: the chart, whether north is known, and the chosen part. */
+export interface FengShuiView {
+  chart: Chart;
+  known: boolean;
+  selected: number | null;
+}
+
+const AMBER = new THREE.MeshBasicMaterial({
+  color: "#f59e0b",
+  transparent: true,
+  opacity: 0.35,
+  depthWrite: false,
+});
+const ARROW = new THREE.MeshBasicMaterial({
+  color: "#2563eb",
+  toneMapped: false,
+});
+
+/** A flat arrow on the floor, `length` m long from `from` along `dir` (x, z). */
+function floorArrow(
+  from: { x: number; y: number },
+  dir: { x: number; y: number },
+  length: number,
+) {
+  const w = 0.06;
+  const head = 0.3;
+  const shape = new THREE.Shape([
+    new THREE.Vector2(-w, 0),
+    new THREE.Vector2(w, 0),
+    new THREE.Vector2(w, length - head),
+    new THREE.Vector2(0.18, length - head),
+    new THREE.Vector2(0, length),
+    new THREE.Vector2(-0.18, length - head),
+    new THREE.Vector2(-w, length - head),
+  ]);
+  const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), ARROW);
+  // The shape points along +y; lay it flat (+y to -z), then turn it to `dir`.
+  mesh.rotation.x = -Math.PI / 2;
+  const holder = new THREE.Group();
+  holder.add(mesh);
+  holder.rotation.y = Math.atan2(-dir.x, -dir.y);
+  holder.position.set(from.x, 0.03, from.y);
+  return holder;
+}
+
+/**
+ * The 3 × 3 grid on the floor, as one texture: each part tinted good or bad
+ * with its direction and star, missing parts hatched, and the North arrow.
+ */
+function fengShuiMesh({ chart, known, selected }: FengShuiView) {
+  const { box } = chart;
+  const w = box.x1 - box.x0;
+  const h = box.z1 - box.z0;
+  const px = 1024 / Math.max(w, h); // per metre
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(w * px);
+  canvas.height = Math.ceil(h * px);
+  const g = canvas.getContext("2d")!;
+  const cw = canvas.width / 3;
+  const ch = canvas.height / 3;
+  const unit = Math.min(cw, ch);
+  for (const s of chart.sectors) {
+    const x = (s.slot % 3) * cw;
+    const y = Math.floor(s.slot / 3) * ch;
+    const star = starInfo(s.star);
+    if (s.missing) {
+      g.save();
+      g.beginPath();
+      g.rect(x, y, cw, ch);
+      g.clip();
+      g.strokeStyle = "rgba(100, 100, 100, 0.35)";
+      g.lineWidth = 3;
+      for (let d = -ch; d < cw; d += unit / 8) {
+        g.beginPath();
+        g.moveTo(x + d, y + ch);
+        g.lineTo(x + d + ch, y);
+        g.stroke();
+      }
+      g.restore();
+    } else if (known) {
+      g.fillStyle = star.good
+        ? "rgba(16, 185, 129, 0.22)"
+        : "rgba(244, 63, 94, 0.22)";
+      g.fillRect(x, y, cw, ch);
+    }
+    if (!known) continue;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillStyle = s.missing
+      ? "rgba(60, 60, 60, 0.6)"
+      : star.good
+        ? "#065f46"
+        : "#9f1239";
+    g.font = `600 ${unit * 0.13}px sans-serif`;
+    g.fillText(
+      s.palace === "C" ? "CENTRE" : s.palace,
+      x + cw / 2,
+      y + ch / 2 - unit * 0.17,
+    );
+    g.font = `700 ${unit * 0.3}px sans-serif`;
+    g.fillText(String(s.star), x + cw / 2, y + ch / 2 + unit * 0.06);
+  }
+  g.strokeStyle = "rgba(40, 40, 40, 0.55)";
+  g.lineWidth = 3;
+  g.setLineDash([14, 10]);
+  for (let i = 1; i < 3; i++) {
+    g.beginPath();
+    g.moveTo(i * cw, 0);
+    g.lineTo(i * cw, canvas.height);
+    g.moveTo(0, i * ch);
+    g.lineTo(canvas.width, i * ch);
+    g.stroke();
+  }
+  g.setLineDash([]);
+  g.strokeRect(1.5, 1.5, canvas.width - 3, canvas.height - 3);
+  if (selected !== null) {
+    g.strokeStyle = "#2563eb";
+    g.lineWidth = 8;
+    g.strokeRect(
+      (selected % 3) * cw + 4,
+      Math.floor(selected / 3) * ch + 4,
+      cw - 8,
+      ch - 8,
+    );
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = anisotropy;
+  const plane = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, h),
+    new THREE.MeshBasicMaterial({
+      map: texture,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  plane.rotateX(-Math.PI / 2);
+  plane.position.set((box.x0 + box.x1) / 2, 0.025, (box.z0 + box.z1) / 2);
+  plane.renderOrder = 1;
+  plane.userData.owned = true;
+  return plane;
+}
+
+/** The arrow out of the wall face being read, at its middle. */
+function aimArrow(doc: Doc, face: SurfaceGeo) {
+  const mid = (face.from + face.to) / 2;
+  const at = toFloor(
+    doc,
+    face.runs === "east-west" ? { x: mid, y: face.at } : { x: face.at, y: mid },
+  );
+  if (!at) return null;
+  return floorArrow(at, facingVector(face.facing), 1.4);
+}
+
+/** True north from the middle of the grid to just past its edge. */
+function northArrow(chart: Chart, northDeg: number) {
+  const { box } = chart;
+  const t = (-northDeg * Math.PI) / 180;
+  const dir = { x: Math.sin(t), y: -Math.cos(t) };
+  const centre = { x: (box.x0 + box.x1) / 2, y: (box.z0 + box.z1) / 2 };
+  // Distance to the edge along `dir`, then a little beyond it.
+  const reach = Math.min(
+    dir.x ? (box.x1 - box.x0) / 2 / Math.abs(dir.x) : Infinity,
+    dir.y ? (box.z1 - box.z0) / 2 / Math.abs(dir.y) : Infinity,
+  );
+  return floorArrow(centre, dir, reach + 0.6);
+}
+
 function clear(group: THREE.Group) {
   // Doors, windows and appliances are groups, so go all the way down.
   group.traverse((child) => {
@@ -894,11 +1167,23 @@ export default function View3D({
   focus,
   lowPlan,
   socketPads,
+  dividers,
+  drawing,
+  onFloorPoint,
   lighting,
   airflow,
   heat,
+  fengShui = null,
+  aim = null,
+  onSectionSelect,
 }: {
   doc: Doc;
+  /** The feng shui grid on the floor, when shown. */
+  fengShui?: FengShuiView | null;
+  /** A wall face to draw an arrow out of, while north is being set. */
+  aim?: SurfaceGeo | null;
+  /** Lens on: a floor click selects the feng shui section under it (x, z in m). */
+  onSectionSelect?: (at: { x: number; y: number }) => void;
   /** How far open each door and window is, 0 to 1. */
   open: Map<string, number>;
   /** Drawn on the floor when given. */
@@ -932,6 +1217,12 @@ export default function View3D({
   lowPlan: boolean;
   /** Draw the grab pad behind each socket. */
   socketPads: boolean;
+  /** The user's room boundaries: drawn on the floor, and rooms split along them. */
+  dividers: readonly RoomDivider[];
+  /** Drawing a room boundary: where it starts once the first point is down. */
+  drawing: { from: Vec | null } | null;
+  /** While `drawing`, the floor was clicked here (drawing units). */
+  onFloorPoint: (at: Vec) => void;
   lighting: Lighting;
   onPick: (picked: Picked) => void;
 }) {
@@ -943,6 +1234,7 @@ export default function View3D({
     walls: THREE.Group;
     lights: THREE.Group;
     air: THREE.Group;
+    lens: THREE.Group;
     /** The airflow on the floor, while shown. */
     flow: ReturnType<typeof addAirflow> | null;
     /** What it was drawn for: grid size and colouring. */
@@ -953,6 +1245,8 @@ export default function View3D({
     radius: number;
     rooms: Rooms | null;
   } | null>(null);
+  /** Set when the scene changed, so the render loop draws the next frame. */
+  const dirty = useRef(true);
   // The click handler is set up once, so it reads these through refs.
   const latest = useRef({
     doc,
@@ -963,8 +1257,11 @@ export default function View3D({
     placingSocket,
     onPlaceSocket,
     onFloor,
+    onSectionSelect,
     onMoveFurniture,
     onMoveSocket,
+    drawing,
+    onFloorPoint,
   });
   useEffect(() => {
     latest.current = {
@@ -976,9 +1273,14 @@ export default function View3D({
       placingSocket,
       onPlaceSocket,
       onFloor,
+      onSectionSelect,
       onMoveFurniture,
       onMoveSocket,
+      drawing,
+      onFloorPoint,
     };
+    // Any render may have changed the scene: draw the next frame.
+    dirty.current = true;
   });
 
   useEffect(() => {
@@ -989,7 +1291,8 @@ export default function View3D({
       antialias: true,
       logarithmicDepthBuffer: true,
     });
-    renderer.setPixelRatio(window.devicePixelRatio);
+    // Capped: past 1.5 the extra pixels cost far more than they show.
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     // Neutral tone mapping keeps the catalogue colours true while taming highlights.
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.shadowMap.enabled = true;
@@ -1019,7 +1322,8 @@ export default function View3D({
     const walls = new THREE.Group();
     const lights = new THREE.Group();
     const air = new THREE.Group();
-    scene.add(walls, lights, air);
+    const lens = new THREE.Group();
+    scene.add(walls, lights, air, lens);
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 1000);
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -1032,6 +1336,7 @@ export default function View3D({
       walls,
       lights,
       air,
+      lens,
       flow: null,
       airKey: "",
       framed: false,
@@ -1045,16 +1350,25 @@ export default function View3D({
       renderer.setSize(w, h);
       camera.aspect = w / Math.max(h, 1);
       camera.updateProjectionMatrix();
+      dirty.current = true;
     };
     const observer = new ResizeObserver(resize);
     observer.observe(el);
     resize();
     let last = performance.now();
+    let seenTextures = -1;
+    // Only draws when something changed: the camera moved (damping and fly-to
+    // included), React updated the scene, a texture arrived, or air is flowing.
     renderer.setAnimationLoop((now) => {
+      const flow = world.current?.flow;
       // Capped, so a backgrounded tab doesn't fling the streaks on return.
-      world.current?.flow?.tick(Math.min((now - last) / 1000, 0.05));
+      flow?.tick(Math.min((now - last) / 1000, 0.05));
       last = now;
-      controls.update();
+      const moved = controls.update();
+      if (!moved && !flow && !dirty.current && seenTextures === texturesLoaded)
+        return;
+      dirty.current = false;
+      seenTextures = texturesLoaded;
       renderer.render(scene, camera);
     });
 
@@ -1133,8 +1447,8 @@ export default function View3D({
     const onDown = (e: PointerEvent) => {
       down = { x: e.clientX, y: e.clientY };
       if (e.button !== 0) return;
-      const { doc, placing, placingSocket } = latest.current;
-      if (placing || placingSocket) return;
+      const { doc, placing, placingSocket, drawing } = latest.current;
+      if (placing || placingSocket || drawing) return;
       const grabbed = rayAt(e)
         .intersectObjects(walls.children)
         .find(
@@ -1207,9 +1521,17 @@ export default function View3D({
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
       down = null;
       if (moved > CLICK_PX) return;
+      if (latest.current.drawing) {
+        // Drawing a room boundary: every click is a point on the floor.
+        const ground = groundAt(e);
+        const at = ground && fromFloor(latest.current.doc, ground);
+        if (at) latest.current.onFloorPoint(at);
+        return;
+      }
       const ray = rayAt(e);
       const { doc, picked, onPick, placing, onPlace } = latest.current;
-      const { placingSocket, onPlaceSocket, onFloor } = latest.current;
+      const { placingSocket, onPlaceSocket, onFloor, onSectionSelect } =
+        latest.current;
       const hit = ray
         .intersectObjects(walls.children)
         .find((h) => h.object.userData.pickable || h.object.userData.floor);
@@ -1259,6 +1581,7 @@ export default function View3D({
       if (socketId) return onPick({ kind: "socket", id: socketId });
       if (furnitureId) return onPick({ kind: "furniture", id: furnitureId });
       if (floor && hit) {
+        onSectionSelect?.({ x: hit.point.x, y: hit.point.z });
         const found = world.current?.rooms;
         onFloor(
           found ? roomAtFloor(found, { x: hit.point.x, y: hit.point.z }) : -1,
@@ -1289,6 +1612,7 @@ export default function View3D({
       clear(walls);
       clear(lights);
       clear(air);
+      clear(lens);
       scene.environment?.dispose();
       floor.geometry.dispose();
       floorMaterial.dispose();
@@ -1313,7 +1637,7 @@ export default function View3D({
     const base = doc.floor ?? DEFAULT_FLOOR;
     w.walls.add(floorMesh(built.size, base));
     // Rooms with a floor of their own are laid over the plan's.
-    const found = detectRooms(doc);
+    const found = detectRooms(doc, dividers);
     if (found) {
       roomFloors(doc, found).forEach((f, i) => {
         if (f.color !== base.color || f.pattern !== base.pattern) {
@@ -1343,6 +1667,17 @@ export default function View3D({
       w.walls.add(
         ...applianceMesh(a, at, ceiling, isPicked("appliance", a.id)),
       );
+    }
+    const m = doc.scale?.metresPerUnit;
+    for (const t of m ? packTracks(doc.sockets ?? [], m) : []) {
+      const mid = (t.from + t.to) / 2;
+      const at = toFloor(
+        doc,
+        t.facing === "north" || t.facing === "south"
+          ? { x: mid, y: t.at }
+          : { x: t.at, y: mid },
+      );
+      if (at) w.walls.add(trackMesh(t, at));
     }
     for (const s of doc.sockets ?? []) {
       const at = toFloor(doc, s);
@@ -1377,7 +1712,14 @@ export default function View3D({
       w.controls.target.set(0, 0, 0);
       w.framed = true;
     }
-  }, [doc, open, picked, lowPlan, lighting, socketPads]);
+    for (const d of dividers) {
+      const a = toFloor(doc, d.a);
+      const b = toFloor(doc, d.b);
+      if (a && b) w.walls.add(boundaryMesh(a, b));
+    }
+    const start = drawing?.from && toFloor(doc, drawing.from);
+    if (start) w.walls.add(boundaryEnd(start));
+  }, [doc, open, picked, lowPlan, lighting, socketPads, dividers, drawing]);
 
   // Fly the camera to a room, or back out to the whole plan.
   useEffect(() => {
@@ -1422,10 +1764,33 @@ export default function View3D({
     w.airKey = key;
   }, [airflow, heat]);
 
+  // The feng shui grid, the walls of the chosen part, and the arrows.
+  useEffect(() => {
+    const w = world.current;
+    if (!w) return;
+    clear(w.lens);
+    if (fengShui) {
+      w.lens.add(fengShuiMesh(fengShui));
+      const { chart, known, selected } = fengShui;
+      if (known && doc.northDeg !== undefined) {
+        w.lens.add(northArrow(chart, doc.northDeg));
+      }
+      const sector = selected !== null ? chart.sectors[selected] : null;
+      if (sector && !sector.missing && sector.roomy) {
+        for (const { surface } of sector.walls) {
+          const face = wholeFace(doc, surface);
+          if (face) w.lens.add(quadMesh(face, AMBER));
+        }
+      }
+    }
+    const arrow = aim && aimArrow(doc, aim);
+    if (arrow) w.lens.add(arrow);
+  }, [doc, fengShui, aim]);
+
   return (
     <div
       ref={host}
-      className={`absolute inset-0 ${placing || placingSocket ? "cursor-crosshair" : ""}`}
+      className={`absolute inset-0 ${placing || placingSocket || drawing ? "cursor-crosshair" : ""}`}
     />
   );
 }

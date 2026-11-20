@@ -15,6 +15,7 @@ import { LOOKS } from "@/lib/looks";
 import { computeFaces, computeSurfaces, surfaceNeedsRedo } from "./faces";
 import { FURNITURE } from "./furniture3d";
 import { detectRooms, roomAtPoint } from "./rooms";
+import type { RoomDivider } from "./roomTypes";
 import { isAxisAligned, nodeMap, type Vec } from "./geometry";
 import {
   addOpening,
@@ -118,7 +119,13 @@ export type Action =
   | { type: "apply-look"; lookId: string }
   | { type: "set-floor"; floor: Floor }
   /** One room's floor: `point` is inside it. `null` goes back to the plan's floor. */
-  | { type: "set-room-floor"; point: Vec; floor: Floor | null }
+  /** `dividers`: the user's room boundaries, which split rooms too. */
+  | {
+      type: "set-room-floor";
+      point: Vec;
+      floor: Floor | null;
+      dividers?: RoomDivider[];
+    }
   /** The floor for every room: sets the plan's floor and clears the per-room ones. */
   | { type: "set-all-floors"; floor: Floor }
   | { type: "set-wall-paint"; color: string }
@@ -153,6 +160,7 @@ export type Action =
     }
   | { type: "delete-furniture"; id: string }
   | { type: "clear-furniture" }
+  | { type: "set-north"; northDeg: number }
   | { type: "set-underlay"; underlay: Underlay | undefined }
   | { type: "set-underlay-opacity"; opacity: number }
   | {
@@ -190,6 +198,7 @@ export function docFromLayout(layout: Layout): Doc {
     sockets: layout.sockets,
     furniture: layout.furniture,
     roomFloors: layout.roomFloors,
+    northDeg: layout.northDeg,
   };
 }
 
@@ -255,6 +264,7 @@ export function docToLayout(doc: Doc): Layout {
     sockets: doc.sockets,
     furniture: doc.furniture,
     roomFloors: doc.roomFloors,
+    northDeg: doc.northDeg,
   });
 }
 
@@ -458,7 +468,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
     case "set-floor":
       return commit(state, { ok: true, doc: { ...doc, floor: action.floor } });
     case "set-room-floor": {
-      const found = detectRooms(doc);
+      const found = detectRooms(doc, action.dividers);
       const room = found ? roomAtPoint(doc, found, action.point) : -1;
       if (!found || room < 0) {
         return { ...state, error: "That room has changed. Pick it again." };
@@ -639,6 +649,12 @@ export function reducer(state: EditorState, action: Action): EditorState {
       });
     case "clear-furniture":
       return commit(state, { ok: true, doc: { ...doc, furniture: [] } });
+    case "set-north":
+      // Where the plan sits on the compass; it doesn't change the plan itself.
+      return commit(state, {
+        ok: true,
+        doc: { ...doc, northDeg: action.northDeg },
+      });
     case "set-underlay":
       return commit(state, {
         ok: true,

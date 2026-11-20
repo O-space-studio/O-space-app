@@ -9,7 +9,6 @@
   --color-foreground: var(--foreground);
   /* Font roles from the Figma typography tokens (fonts loaded in layout.tsx) */
   --font-sans: var(--font-body);
-  --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-display);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);

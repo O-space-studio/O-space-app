@@ -48,3 +48,6 @@ uploads/
 
 # ---- Miscellaneous ----
 .claude/launch.json
+
+# Rendered landing video frames (GBs), regenerated locally
+.landing-frames/

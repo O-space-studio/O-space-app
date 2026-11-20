@@ -43,6 +43,8 @@ export interface Doc {
   furniture?: Furniture[];
   /** Floors that differ from `floor`, by room. */
   roomFloors?: RoomFloor[];
+  /** Compass bearing of the top of the drawing, for the feng shui lens. */
+  northDeg?: number;
 }
 
 /**

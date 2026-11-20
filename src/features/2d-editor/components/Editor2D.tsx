@@ -1,10 +1,11 @@
 "use client";
 
-import { FilePlus, LayoutTemplate, Upload } from "lucide-react";
+import { FilePlus, LayoutTemplate, LoaderCircle, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -36,6 +37,7 @@ import {
 import { roomGoals } from "../roomGoals";
 import {
   describeRooms,
+  dividerEnd,
   retag,
   untag,
   type RoomChange,
@@ -85,7 +87,6 @@ import { CanvasChips } from "./CanvasChips";
 import { fromFloor, toFloor } from "../walls3d";
 import {
   EditorCanvas,
-  dividerEnd,
   type AnalysisLayer,
   type CanvasHandle,
 } from "./EditorCanvas";
@@ -232,7 +233,7 @@ export function Editor2D() {
   // Layout ideas: the goal waiting for a room to be clicked, the cursor while
   // choosing, and the idea being previewed.
   const [goalPicking, setGoalPicking] = useState<GoalId | null>(null);
-  const [hoverAt, setHoverAt] = useState<Vec | null>(null);
+  const [hoverRoom, setHoverRoom] = useState(-1);
   // The idea shown on the plan, and the way to build it the user picked.
   const [ideaIndex, setIdeaIndex] = useState(0);
   const [ideaStyle, setIdeaStyle] = useState<Style | null>(null);
@@ -253,6 +254,7 @@ export function Editor2D() {
   const lengthInput = useRef<HTMLInputElement>(null);
   const jsonInput = useRef<HTMLInputElement>(null);
   const planInput = useRef<HTMLInputElement>(null);
+  const readAbort = useRef<AbortController | null>(null);
   const undoKeys = useUndoKeys();
 
   const { doc, phase } = state;
@@ -375,19 +377,30 @@ export function Editor2D() {
     () => (scores && checks ? roomGoals(scores, infos, checks) : null),
     [scores, infos, checks],
   );
-  const fixes =
-    grid && roomMap && scores && goals
-      ? fixesFor(grid, airDoc, roomMap, infos, scores, goals, dividers)
-      : [];
+  const fixes = useMemo(
+    () =>
+      grid && roomMap && scores && goals
+        ? fixesFor(grid, airDoc, roomMap, infos, scores, goals, dividers)
+        : [],
+    [grid, airDoc, roomMap, infos, scores, goals, dividers],
+  );
   // Walls moving can renumber the rooms; a stale pick is dropped.
   const selectedRoom =
     pickedRoom !== null && pickedRoom < infos.length ? pickedRoom : null;
   // While choosing a room for an idea, the room under the cursor lights up.
+  // Only the room under the cursor is kept, so moving within a room doesn't
+  // redraw the highlight.
+  const onHoverRoom = useCallback(
+    (at: Vec) => {
+      const p = grid && toFloor(airDoc, at);
+      const k = grid && p ? grid.at(p.x, p.y) : -1;
+      setHoverRoom(k >= 0 && roomMap ? roomMap.id[k] : -1);
+    },
+    [grid, roomMap, airDoc],
+  );
   const hoverField = useMemo((): CellField | null => {
-    if (!goalPicking || !grid || !roomMap || !hoverAt) return null;
-    const p = toFloor(airDoc, hoverAt);
-    const k = p ? grid.at(p.x, p.y) : -1;
-    const room = k >= 0 ? roomMap.id[k] : -1;
+    if (!goalPicking || !grid || !roomMap) return null;
+    const room = hoverRoom;
     if (room < 0) return null;
     const inside = new Uint8Array(grid.n);
     for (let c = 0; c < grid.n; c++) inside[c] = roomMap.id[c] === room ? 1 : 0;
@@ -403,7 +416,7 @@ export function Editor2D() {
       min: 0,
       max: 1,
     };
-  }, [goalPicking, grid, roomMap, hoverAt, airDoc]);
+  }, [goalPicking, grid, roomMap, hoverRoom]);
   const shownIdeas: Idea[] =
     ideas.status === "done" && !staleIdeas ? ideas.result.ideas : [];
   const currentIdea = shownIdeas.length
@@ -505,7 +518,7 @@ export function Editor2D() {
     withDividers = dividers,
   ) => {
     setGoalPicking(null);
-    setHoverAt(null);
+    setHoverRoom(-1);
     setIdeaIndex(0);
     setIdeaStyle(null);
     suggestions.run({
@@ -639,7 +652,7 @@ export function Editor2D() {
       rejected,
       ideaRoom,
       furniture,
-      onHover: goalPicking ? setHoverAt : null,
+      onHover: goalPicking ? onHoverRoom : null,
       preview,
     };
   }, [
@@ -660,6 +673,7 @@ export function Editor2D() {
     dividerFrom,
     hoverField,
     goalPicking,
+    onHoverRoom,
     preview,
     rejected,
     clearField,
@@ -834,10 +848,13 @@ export function Editor2D() {
 
   // Pick up the plan saved before visiting another step (the style quiz),
   // and open what that step asked for: 3D, with its look on the walls.
-  // The tab's storage and URL can only be read after hydration, so this
-  // effect sets state once on mount; that's what the rule below warns about.
+  // The tab's storage and URL can only be read after hydration. A layout
+  // effect, so the restored plan (or 3D) is what first paints, not an empty
+  // editor; `arrived` keeps the editor hidden until then.
+  const [arrived, setArrived] = useState(false);
   /* eslint-disable react-hooks/set-state-in-effect */
-  useEffect(() => {
+  useLayoutEffect(() => {
+    setArrived(true);
     const arrival = takeArrival();
     const saved = loadPlan();
     const step = arrival.view === "analyse" ? "Analyse" : "3D";
@@ -847,6 +864,8 @@ export function Editor2D() {
       }
       return;
     }
+    // Start fetching the 3D view now; it's likely next.
+    void import("./View3D");
     dispatch({ type: "load-layout", layout: saved });
     if (arrival.view !== "3d" && arrival.view !== "analyse") return;
     if (!saved.scale || saved.ceilingHeightM === null) {
@@ -863,9 +882,25 @@ export function Editor2D() {
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Keep the confirmed plan in this tab, so it survives the other steps.
+  // Debounced: a drag changes the doc on every pointer move, and each save
+  // serialises the whole plan, traced image included.
+  const unsaved = useRef<Doc | null>(null);
   useEffect(() => {
-    if (phase === "edit") savePlan(doc);
+    if (phase !== "edit") return;
+    unsaved.current = doc;
+    const t = setTimeout(() => {
+      savePlan(doc);
+      unsaved.current = null;
+    }, 300);
+    return () => clearTimeout(t);
   }, [doc, phase]);
+  // Leaving the editor mid-wait still saves the last change.
+  useEffect(
+    () => () => {
+      if (unsaved.current) savePlan(unsaved.current);
+    },
+    [],
+  );
   useEffect(() => saveRooms({ tags, dividers }), [tags, dividers]);
 
   // Open the quiz in the nav bar once the plan is ready for it. Skipped until
@@ -931,14 +966,51 @@ export function Editor2D() {
     }
   };
 
-  /** Send an image to the floor plan reader and open its draft for review. */
+  /**
+   * Send an image to the floor plan reader and open its draft for review. The server queues
+   * uploads when it's busy; if even the queue is full it answers 503, and we quietly try again
+   * so the user just sees one wait. The server's queue limits are in
+   * src/features/plan-vectorizer/server/PlanVectorizerQueue.ts.
+   */
   const readPlan = async (file: File) => {
+    const abort = new AbortController();
+    readAbort.current = abort;
     setReading(true);
     notify(null);
+    const giveUpAt = Date.now() + 3 * 60_000;
     try {
       const body = new FormData();
       body.append("file", file);
-      const res = await fetch("/api/plans/vectorize", { method: "POST", body });
+      let res = await fetch("/api/plans/vectorize", {
+        method: "POST",
+        body,
+        signal: abort.signal,
+      });
+      while (res.status === 503 && Date.now() < giveUpAt) {
+        const after = Number(res.headers.get("Retry-After"));
+        const seconds = Number.isFinite(after) ? after : 5;
+        // Wait before retrying, but stop waiting at once if the user cancels.
+        await new Promise<void>((done) => {
+          const timer = setTimeout(
+            done,
+            Math.min(Math.max(seconds, 2), 15) * 1000,
+          );
+          abort.signal.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(timer);
+              done();
+            },
+            { once: true },
+          );
+        });
+        if (abort.signal.aborted) return;
+        res = await fetch("/api/plans/vectorize", {
+          method: "POST",
+          body,
+          signal: abort.signal,
+        });
+      }
       const json: unknown = await res.json().catch(() => null);
       if (!res.ok) {
         const error = (json as { error?: unknown } | null)?.error;
@@ -951,8 +1023,10 @@ export function Editor2D() {
       }
       open({ kind: "draft", draft: FloorplanDraft.parse(json) });
     } catch {
-      notify("Couldn't read that floor plan.");
+      // Cancelling is the user's choice, not an error worth a notice.
+      if (!abort.signal.aborted) notify("Couldn't read that floor plan.");
     } finally {
+      if (readAbort.current === abort) readAbort.current = null;
       setReading(false);
     }
   };
@@ -1030,7 +1104,7 @@ export function Editor2D() {
         return;
       } else if (key === "escape") {
         setGoalPicking(null);
-        setHoverAt(null);
+        setHoverRoom(-1);
         setSplitting(false);
         setDividerFrom(null);
         dismiss();
@@ -1057,6 +1131,9 @@ export function Editor2D() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // Before the saved plan is read: just the page, not an empty editor.
+  if (!arrived) return <div className="h-dvh bg-background" />;
+
   if (in3d) {
     return (
       <Visualiser
@@ -1067,6 +1144,10 @@ export function Editor2D() {
         onBack={() => switchView("2d")}
         onAnalyse={startAnalyse}
         startWithAir={airIn3d}
+        tags={tags}
+        onTags={setTags}
+        dividers={dividers}
+        onDividers={setDividers}
       />
     );
   }
@@ -1304,6 +1385,33 @@ export function Editor2D() {
                     </CardContent>
                   </Card>
                 )}
+              </div>
+            )}
+
+            {reading && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="absolute inset-0 z-20 flex items-center justify-center bg-background/70 p-6 backdrop-blur-sm"
+              >
+                <Card className="w-full max-w-xs">
+                  <CardContent className="flex flex-col items-center gap-3 text-center">
+                    <LoaderCircle className="size-8 animate-spin text-muted-foreground" />
+                    <div>
+                      <p className="font-medium">Reading your floor plan…</p>
+                      <p className="text-sm text-muted-foreground">
+                        This can take up to a minute.
+                      </p>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => readAbort.current?.abort()}
+                    >
+                      Cancel
+                    </Button>
+                  </CardContent>
+                </Card>
               </div>
             )}
 

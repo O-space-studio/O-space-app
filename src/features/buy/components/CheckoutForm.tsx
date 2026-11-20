@@ -1,0 +1,294 @@
+"use client";
+
+import { CircleCheck } from "lucide-react";
+import Link from "next/link";
+import { useState, useTransition, type ReactNode } from "react";
+import { Button, buttonVariants } from "@/lib/ui/button";
+import { Input } from "@/lib/ui/input";
+import { Label } from "@/lib/ui/label";
+import { cn } from "@/lib/utils";
+import type { Quote } from "../pricing";
+import { CheckoutInput } from "../schema";
+import { placeOrder } from "../server/actions";
+import { BottomBar } from "./BottomBar";
+import { quotedNames } from "./summary";
+import { SummaryRows } from "./SummaryRows";
+
+type Key = keyof CheckoutInput;
+const EMPTY = {
+  name: "",
+  email: "",
+  phone: "",
+  postal: "",
+  street: "",
+  unit: "",
+  pdpa: false,
+  terms: false,
+  marketing: false,
+};
+
+function TextField({
+  id,
+  label,
+  error,
+  ...props
+}: {
+  id: Key;
+  label: string;
+  error?: string;
+} & React.ComponentProps<typeof Input>) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={`k-${id}`}>{label}</Label>
+      <Input
+        id={`k-${id}`}
+        aria-invalid={!!error}
+        aria-describedby={error ? `k-${id}-error` : undefined}
+        className="h-11 bg-card"
+        {...props}
+      />
+      {error && (
+        <span id={`k-${id}-error`} className="text-sm text-destructive">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function Agree({
+  checked,
+  onChange,
+  error,
+  children,
+}: {
+  checked: boolean;
+  onChange: (on: boolean) => void;
+  error?: string;
+  children: ReactNode;
+}) {
+  return (
+    <label
+      className={cn("flex items-start gap-3", error && "text-destructive")}
+    >
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        aria-invalid={!!error}
+        className="mt-0.5 size-5 shrink-0 accent-primary"
+      />
+      <span>{children}</span>
+    </label>
+  );
+}
+
+/** Step 3: contact and delivery details, then send the order for review. No payment is taken. */
+export function CheckoutForm({
+  quote,
+  designName,
+  onBack,
+}: {
+  quote: Quote;
+  designName: string;
+  onBack: () => void;
+}) {
+  const [form, setForm] = useState(EMPTY);
+  const [errors, setErrors] = useState<Partial<Record<Key, string>>>({});
+  const [reference, setReference] = useState<string | null>(null);
+  const [sending, startSending] = useTransition();
+  const quoted = quotedNames(quote);
+
+  const set = <K extends keyof typeof EMPTY>(
+    key: K,
+    value: (typeof EMPTY)[K],
+  ) => {
+    setForm((f) => ({ ...f, [key]: value }));
+    // Clear a field's error once it's being fixed.
+    if (errors[key]) setErrors((e) => ({ ...e, [key]: undefined }));
+  };
+  const text = (key: Exclude<Key, "pdpa" | "terms" | "marketing">) => ({
+    id: key,
+    value: form[key],
+    error: errors[key],
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+      set(key, e.target.value),
+  });
+
+  const submit = () => {
+    // Checked here for quick feedback, and again on the server.
+    const local = CheckoutInput.safeParse(form);
+    if (!local.success) {
+      setErrors(
+        Object.fromEntries(
+          local.error.issues.map((i) => [String(i.path[0]), i.message]),
+        ),
+      );
+      return;
+    }
+    startSending(async () => {
+      const result = await placeOrder(local.data);
+      if (result.ok) setReference(result.reference);
+      else setErrors(result.errors);
+    });
+  };
+
+  if (reference) {
+    return (
+      <section className="mx-auto flex max-w-xl flex-col items-center gap-4 py-10 text-center">
+        <CircleCheck aria-hidden="true" className="size-12 text-ring" />
+        <h1 className="font-heading text-h1">Order sent for review</h1>
+        <p className="text-muted-foreground">
+          Your reference is <b className="text-foreground">{reference}</b>. The
+          O.space team will check your design and email you an invoice. No
+          payment has been taken.
+        </p>
+        <Link
+          href="/"
+          className={buttonVariants({ variant: "outline", size: "lg" })}
+        >
+          Back to home
+        </Link>
+      </section>
+    );
+  }
+
+  const bad = Object.values(errors).some(Boolean);
+  return (
+    <section className="flex flex-col gap-5 pb-28">
+      <h1 className="font-heading text-h1">Checkout</h1>
+      <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
+        <form
+          noValidate
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          <TextField
+            label="Full name"
+            placeholder="Your name"
+            autoComplete="name"
+            {...text("name")}
+          />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField
+              label="Email"
+              placeholder="you@email.com"
+              inputMode="email"
+              autoComplete="email"
+              {...text("email")}
+            />
+            <TextField
+              label="Mobile (+65)"
+              placeholder="8123 4567"
+              inputMode="numeric"
+              autoComplete="tel-national"
+              {...text("phone")}
+            />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-[140px_1fr_140px]">
+            <TextField
+              label="Postal code"
+              placeholder="123456"
+              inputMode="numeric"
+              maxLength={6}
+              autoComplete="postal-code"
+              {...text("postal")}
+            />
+            <TextField
+              label="Block and street"
+              placeholder="Block and street"
+              autoComplete="street-address"
+              {...text("street")}
+            />
+            <TextField
+              label="Unit no."
+              placeholder="#05-123"
+              {...text("unit")}
+            />
+          </div>
+          <div className="flex flex-col gap-3 rounded-2xl border bg-card px-5 py-4">
+            <Agree
+              checked={form.pdpa}
+              onChange={(on) => set("pdpa", on)}
+              error={errors.pdpa}
+            >
+              I agree that O.space may collect and use my details and floor plan
+              to process this order and contact me about it.
+            </Agree>
+            <Agree
+              checked={form.terms}
+              onChange={(on) => set("terms", on)}
+              error={errors.terms}
+            >
+              I agree to the Terms &amp; Conditions, including how changes and
+              cancellations work.
+            </Agree>
+            <Agree
+              checked={form.marketing}
+              onChange={(on) => set("marketing", on)}
+            >
+              Send me tips and offers (optional)
+            </Agree>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            No account needed. No payment is taken now: we email an invoice
+            after the team reviews your order.
+          </p>
+          {/* Lets Enter in a field send the form. */}
+          <button type="submit" hidden />
+        </form>
+
+        <aside className="flex flex-col gap-4">
+          <div className="rounded-2xl border bg-card px-5 py-4">
+            <h2 className="font-sans text-base font-semibold">
+              Your design · {designName}
+            </h2>
+            <p className="mb-2 text-sm text-muted-foreground">
+              Estimated price
+            </p>
+            <SummaryRows quote={quote} totalLabel="Total" />
+            <p className="mt-2 text-sm text-muted-foreground">
+              Excludes {quoted ? `${quoted} (quote needed) and ` : ""}GST until
+              confirmed.
+            </p>
+          </div>
+          <div className="rounded-2xl border bg-card px-5 py-4">
+            <h2 className="font-sans text-base font-semibold">
+              Estimated build time
+            </h2>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              We&apos;ll confirm the delivery date when we review your order.
+              Assembly takes 2–3 hours with 2 people, with no demolition or
+              heavy tools.
+            </p>
+          </div>
+        </aside>
+      </div>
+
+      <BottomBar>
+        <Button
+          variant="outline"
+          size="lg"
+          className="rounded-full px-4"
+          onClick={onBack}
+        >
+          Back
+        </Button>
+        <span role="status" className="text-sm text-destructive">
+          {bad ? "Fix the highlighted fields" : ""}
+        </span>
+        <Button
+          size="lg"
+          className="rounded-full px-5"
+          disabled={sending}
+          onClick={submit}
+        >
+          {sending ? "Sending…" : "Place order"}
+        </Button>
+      </BottomBar>
+    </section>
+  );
+}

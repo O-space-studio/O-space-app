@@ -1,5 +1,5 @@
 // Run from the repo root:
-// JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/airflow.test.ts
+// npm test -- airflow
 import assert from "node:assert/strict";
 import type { Appliance } from "@/lib/schema";
 import {
@@ -196,6 +196,18 @@ assert.ok(
   sample(cooled, temp, 1.7, 1.7) > sample(cooled, temp, -1.3, -1.3),
   "far corner warmer",
 );
+// It keeps cooling after the air settles, on a clock, until the temperature settles.
+assert.ok(cooled.tempSettled, "temperature settled");
+assert.ok(
+  cooled.elapsedMin! > 1 && cooled.elapsedMin! <= 60,
+  `${cooled.elapsedMin} min`,
+);
+// Two rooms, the aircon in the north one: its door shuts, so only it cools.
+const twoRooms = settle(withAppliance(room(true, { door: true }), aircon));
+const north = sample(twoRooms, twoRooms.temp!, 0, -1);
+const south = sample(twoRooms, twoRooms.temp!, 0, 1);
+assert.ok(north < 27.5, `aircon room ${north}`);
+assert.ok(south > 30, `other room ${south}`);
 // Opening its windows lets warm air in.
 const draughty = settle(opened(withAppliance(room(true), aircon), 1));
 assert.ok(
@@ -203,6 +215,7 @@ assert.ok(
   `${draughty.meanTempC} vs ${cooled.meanTempC}`,
 );
 assert.equal(open.temp, null, "no aircon, no temperature");
+assert.equal(open.elapsedMin, null, "no aircon, no clock");
 
 // An aircon that's off does nothing: no temperature, and its room stays open.
 const offAircon = withAppliance(room(true), { ...aircon, on: false });
@@ -278,6 +291,8 @@ console.log("airflow ok", {
   ach: open.ach.toFixed(1),
   door: withDoor.ach.toFixed(1),
   mean: cooled.meanTempC!.toFixed(1),
+  coolMin: cooled.elapsedMin!.toFixed(1),
+  split: `${north.toFixed(1)} | ${south.toFixed(1)}`,
   draughty: draughty.meanTempC!.toFixed(1),
   msPerStep: perStep.toFixed(2),
 });
