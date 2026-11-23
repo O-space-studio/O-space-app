@@ -33,6 +33,7 @@ export function ReviewCard({
   selection,
   onSelect,
   issue,
+  template = false,
 }: {
   doc: Doc;
   warnings: string[];
@@ -40,6 +41,8 @@ export function ReviewCard({
   onSelect: (s: Selection) => void;
   /** What to fix before the plan can be confirmed, once Next was pressed. */
   issue?: string | null;
+  /** The walls are a template's, not read from an image. */
+  template?: boolean;
 }) {
   const uncertain = uncertainItems(doc);
   const current = uncertain.findIndex(
@@ -53,7 +56,11 @@ export function ReviewCard({
     <Section
       id="review-card"
       title="Check the detected plan"
-      description="Compare the walls with your plan underneath and fix anything that's off. Once confirmed, the flat's own walls are locked."
+      description={
+        template
+          ? "These are the template's walls. Move any that differ in your flat, then confirm."
+          : "Compare the walls with your plan underneath and fix anything that's off. Once confirmed, the flat's own walls are locked."
+      }
       className={cn("rounded-lg bg-muted p-4", issue && ISSUE_RING)}
     >
       {issue && <IssueNote>{issue}</IssueNote>}

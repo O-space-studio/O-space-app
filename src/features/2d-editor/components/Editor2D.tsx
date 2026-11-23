@@ -272,7 +272,13 @@ export function Editor2D() {
   // real sizes, checking the walls read from it, then drawing the layout.
   const sized = !!doc.scale && doc.ceilingHeightM !== null;
   const reached =
-    phase === "empty" ? 0 : !sized ? 1 : phase === "review" ? 2 : 3;
+    phase === "empty"
+      ? 0
+      : !sized || state.checkSizes
+        ? 1
+        : phase === "review"
+          ? 2
+          : 3;
   const overPlan = choosing;
   // A finished part gone back to, which the plan alone can't say. Only on
   // the plan it was chosen on, and never past what's reached.
@@ -286,7 +292,8 @@ export function Editor2D() {
   const measurable =
     !!doc.underlay || doc.walls.some((w) => w.origin === "imported");
   // Scale & height measures a wall on the plan, the only tool there.
-  const measuring = partAt === 1 && measurable;
+  // A template is exactly to scale, so there's nothing to measure either.
+  const measuring = partAt === 1 && measurable && !state.template;
   const tool: Tool = measuring
     ? "calibrate"
     : chosenTool === "calibrate"
@@ -842,7 +849,7 @@ export function Editor2D() {
     });
   };
 
-  const open = (file: EditorFile) => {
+  const open = (file: EditorFile, template = false) => {
     setChoosing(false);
     setTags([]);
     setDividers([]);
@@ -852,7 +859,7 @@ export function Editor2D() {
     dispatch(
       file.kind === "draft"
         ? { type: "load-draft", draft: file.draft }
-        : { type: "load-layout", layout: file.layout },
+        : { type: "load-layout", layout: file.layout, template },
     );
     setSelection(null);
     setTool("select");
@@ -954,7 +961,7 @@ export function Editor2D() {
   };
 
   const pickTemplate = (template: Template) =>
-    replacePlan(() => open(loadTemplate(template)));
+    replacePlan(() => open(loadTemplate(template), true));
   const uploadPlan = () => replacePlan(() => planInput.current?.click());
   const openFile = () => replacePlan(() => jsonInput.current?.click());
 
@@ -1282,6 +1289,7 @@ export function Editor2D() {
                     : "Next: Your layout",
                 onClick: () => {
                   applyScale();
+                  if (state.checkSizes) dispatch({ type: "sizes-checked" });
                   setRevisit(null);
                 },
               }),
@@ -1318,6 +1326,7 @@ export function Editor2D() {
         onApply={applyScale}
         scaleIssue={issueFor("scale-length")}
         ceilingIssue={issueFor("ceiling")}
+        standard={!!state.template}
       />
     ) : editorParts.at === 2 && phase === "review" ? (
       <ReviewCard
@@ -1326,6 +1335,7 @@ export function Editor2D() {
         selection={selection}
         onSelect={setSelection}
         issue={issueFor("review-card")}
+        template={!!state.template}
       />
     ) : editorParts.at === 3 ? (
       <LayoutCard doc={doc} />

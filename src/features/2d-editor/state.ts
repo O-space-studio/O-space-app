@@ -62,6 +62,13 @@ export interface EditorState {
    * walls, height, finishes, appliances) stays as it is.
    */
   reopened?: boolean;
+  /** The plan is an HDB flat template, so its sizes and walls are standard. */
+  template?: boolean;
+  /**
+   * A template's sizes are still to be looked over on Scale & height, though
+   * they're filled in, so the user sees the steps and can change the height.
+   */
+  checkSizes?: boolean;
 }
 
 export const initialState: EditorState = {
@@ -77,7 +84,16 @@ export const initialState: EditorState = {
 
 export type Action =
   | { type: "load-draft"; draft: FloorplanDraft }
-  | { type: "load-layout"; layout: Layout }
+  | {
+      type: "load-layout";
+      layout: Layout;
+      /**
+       * An HDB flat template: opened for its sizes and walls to be looked
+       * over, filled in, before it's confirmed.
+       */
+      template?: boolean;
+    }
+  | { type: "sizes-checked" }
   | { type: "new-blank" }
   | { type: "confirm" }
   /** Unfreeze the flat's own walls of a confirmed plan, to correct them. */
@@ -367,10 +383,21 @@ export function reducer(state: EditorState, action: Action): EditorState {
     case "load-layout":
       return {
         ...initialState,
-        phase: "edit",
+        // A template is walked through Scale & height and Check the plan,
+        // filled in. Confirming it then only freezes its walls.
+        ...(action.template
+          ? {
+              phase: "review",
+              reopened: true,
+              template: true,
+              checkSizes: true,
+            }
+          : { phase: "edit" }),
         doc: removeStubs(docFromLayout(action.layout)).doc,
         loadId: state.loadId + 1,
       };
+    case "sizes-checked":
+      return { ...state, checkSizes: false };
     case "new-blank":
       // Nothing to measure on a blank plan: it's drawn in real sizes from the
       // start, at a scale where the default wall thickness is 100 mm.

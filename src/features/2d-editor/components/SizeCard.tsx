@@ -30,6 +30,7 @@ export function SizeCard({
   onApply,
   scaleIssue,
   ceilingIssue,
+  standard = false,
 }: {
   doc: Doc;
   dispatch: Dispatch<Action>;
@@ -44,6 +45,8 @@ export function SizeCard({
   onApply: () => void;
   scaleIssue?: string | null;
   ceilingIssue?: string | null;
+  /** A template: its sizes are the HDB standard, filled in. */
+  standard?: boolean;
 }) {
   const drawn = ruler?.b ? ruler : null;
   const known = doc.scale?.reference
@@ -57,7 +60,11 @@ export function SizeCard({
   return (
     <Section
       title="Scale & ceiling height"
-      description="Real sizes for the 3D view and your price."
+      description={
+        standard
+          ? "This template is to scale. Check the ceiling height matches your flat."
+          : "Real sizes for the 3D view and your price."
+      }
       className="rounded-lg bg-muted p-4"
     >
       {measuring && (
@@ -88,7 +95,16 @@ export function SizeCard({
           )}
         </Field>
       )}
-      <CeilingField doc={doc} dispatch={dispatch} issue={ceilingIssue} />
+      <CeilingField
+        doc={doc}
+        dispatch={dispatch}
+        issue={ceilingIssue}
+        hint={
+          standard
+            ? "Standard for HDB flats. Change it if yours differs."
+            : undefined
+        }
+      />
     </Section>
   );
 }

@@ -53,6 +53,20 @@ for (const [name, json] of Object.entries(layouts)) {
       `${name}: ${opening.id} fits`,
     );
   }
+  // Picked as a template, it opens to be looked over, then confirms as is.
+  const picked = reducer(initialState, {
+    type: "load-layout",
+    layout,
+    template: true,
+  });
+  assert.equal(picked.phase, "review", `${name}: picked`);
+  assert.ok(picked.checkSizes, `${name}: sizes to check`);
+  const confirmed = reducer(reducer(picked, { type: "sizes-checked" }), {
+    type: "confirm",
+  });
+  assert.equal(confirmed.phase, "edit", `${name}: confirmed`);
+  assert.equal(confirmed.doc.walls, picked.doc.walls, `${name}: same walls`);
+
   // Nothing blocks the quiz; without a partition the editor only asks first.
   assert.equal(quizBlocker(state), null, name);
   assert.deepEqual(planIssues(state), [], name);

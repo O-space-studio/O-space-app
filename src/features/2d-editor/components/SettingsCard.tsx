@@ -96,11 +96,14 @@ export function CeilingField({
   doc,
   dispatch,
   issue,
+  hint = "Needed for the 3D view and the style quiz.",
 }: {
   doc: Doc;
   dispatch: Dispatch<Action>;
   /** The ceiling height is still to add, and Next was pressed. */
   issue?: string | null;
+  /** What's said under the field. */
+  hint?: string;
 }) {
   return (
     <Field data-invalid={!!issue || undefined}>
@@ -128,9 +131,7 @@ export function CeilingField({
       {issue ? (
         <FieldError>{issue}</FieldError>
       ) : (
-        <FieldDescription>
-          Needed for the 3D view and the style quiz.
-        </FieldDescription>
+        <FieldDescription>{hint}</FieldDescription>
       )}
     </Field>
   );
