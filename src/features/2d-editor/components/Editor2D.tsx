@@ -14,7 +14,7 @@ import {
 import { FloorplanDraft } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { Card, CardContent } from "@/lib/ui/card";
-import { updateJourney } from "@/lib/journey";
+import { updateJourney, useJourney } from "@/lib/journey";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { StepNav, type NextAction, type StepIssue } from "@/lib/ui/step-nav";
 import type { BackTarget } from "@/lib/ui/back-button";
@@ -177,6 +177,8 @@ function toolHint(tool: Tool, drawing: boolean, scaleKnown: boolean) {
 
 export function Editor2D() {
   const [state, dispatch] = useReducer(reducer, initialState);
+  // How far the project has got, kept for this browser tab.
+  const journey = useJourney();
   const [chosenTool, setTool] = useState<Tool>("select");
   const [selection, setSelection] = useState<Selection>(null);
   const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS);
@@ -778,11 +780,10 @@ export function Editor2D() {
   const editorParts = {
     labels,
     at: partAt,
-    // Every part reached can be gone to, from the bar or with Back and Next:
-    // Plan shows the start options again, Size & height measures again,
-    // Check unfreezes the flat's walls to correct them, and Your new walls goes
-    // back to drawing.
-    reached,
+    // Every part opened before can be gone to again, back or forward, from
+    // the bar or "Return to": what the plan allows, or further if it got
+    // there before going back.
+    reached: Math.max(reached, journey.editorReached),
     onSelect: (part: number) => {
       if (part === 0) {
         setChoosing(true);
@@ -790,11 +791,41 @@ export function Editor2D() {
       }
       setChoosing(false);
       if (overPlan) return;
-      // A blank plan has nothing to check, so before its layout come its sizes.
-      const i = part === 2 && !measurable ? 1 : part;
-      if (i === 2 && phase === "edit") fixWalls();
-      setRevisit(i === 1 ? { part: 1, loadId: state.loadId } : null);
+      if (part > partAt) {
+        goForward(part);
+        return;
+      }
+      // Back: Fix the plan unfreezes the flat's walls to correct them; Size
+      // & height opens to measure again.
+      if (part === 2 && phase === "edit") fixWalls();
+      setRevisit(part === 1 ? { part: 1, loadId: state.loadId } : null);
     },
+  };
+
+  /**
+   * Forward to a part reached before, doing on the way what Next would:
+   * setting the sizes, then confirming the plan. If something on the way
+   * still needs fixing, it stops there and shows what, as Next does.
+   */
+  const goForward = (part: number) => {
+    const showAt = (at: number) => {
+      setRevisit(at === 1 ? { part: 1, loadId: state.loadId } : null);
+      setIssuesShownFor(`${state.loadId}:${at}`);
+    };
+    if (partAt <= 1) {
+      if (sizeIssues.length > 0) return showAt(1);
+      applyScale();
+      if (state.checkSizes) dispatch({ type: "sizes-checked" });
+      setMeasuringOn(false);
+    }
+    // A confirmed plan is fixed again by unfreezing its walls.
+    if (part === 2 && phase === "edit") fixWalls();
+    if (part === 3 && phase === "review") {
+      if (planIssues(state).some((i) => i.part === "check")) return showAt(2);
+      dispatch({ type: "confirm" });
+      setSelection(null);
+    }
+    setRevisit(null);
   };
 
   const updateRuler = (next: Ruler | null) => {
