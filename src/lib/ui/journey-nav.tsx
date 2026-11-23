@@ -9,9 +9,14 @@ import { Logo } from "./logo";
 
 export type JourneyStep = "editor" | "analyse" | "quiz" | "3d" | "buy";
 
+const EDITOR_FIRST =
+  "Finish the editor first: every part of it, up to Your new walls.";
+const QUIZ_FIRST = "Finish the quiz first: pick a starting look.";
+
 /**
- * The steps of a project, in order. Each opens once the one before is done;
- * `locked` says what's still needed, or null when the step is open.
+ * The steps of a project, in order. A step opens only once every step before
+ * it is done, all its parts included; `locked` says what's still needed, or
+ * null when the step is open.
  */
 const STEPS: {
   id: JourneyStep;
@@ -21,37 +26,36 @@ const STEPS: {
 }[] = [
   { id: "editor", label: "Editor", href: "/editor", locked: () => null },
   {
-    // Optional: the quiz opens with the plan, whether or not this was visited.
+    // Optional, so it never holds the later steps up.
     id: "analyse",
     label: "Check & improve",
     href: "/editor?view=analyse",
-    locked: (j) => (j.planReady ? null : "Finish your plan first."),
+    locked: (j) => (j.planReady ? null : EDITOR_FIRST),
   },
   {
     id: "quiz",
     label: "Quiz",
     href: "/quiz",
-    locked: (j) =>
-      j.planReady
-        ? null
-        : "Finish your plan first: confirm it, then set the scale and ceiling height.",
+    locked: (j) => (j.planReady ? null : EDITOR_FIRST),
   },
   {
     id: "3d",
     label: "3D visualiser",
     href: "/editor?view=3d",
-    locked: (j) =>
-      !j.planReady
-        ? "Finish your plan first."
-        : !j.look
-          ? "Pick a starting look in the quiz first."
-          : null,
+    locked: (j) => (!j.planReady ? EDITOR_FIRST : !j.look ? QUIZ_FIRST : null),
   },
   {
     id: "buy",
     label: "Buy / price",
     href: "/buy",
-    locked: (j) => (j.planReady ? null : "Finish your plan first."),
+    locked: (j) =>
+      !j.planReady
+        ? EDITOR_FIRST
+        : !j.look
+          ? QUIZ_FIRST
+          : j.stepReached < 3
+            ? "Look at your design in the 3D visualiser first."
+            : null,
   },
 ];
 
@@ -182,7 +186,7 @@ export function JourneyNav({
   // step reached before, or else a later part of this one.
   const furthest = STEPS[journey.stepReached];
   const backTo: { label: string; go: () => void; href?: string } | null =
-    journey.stepReached > at && furthest
+    journey.stepReached > at && furthest && !furthest.locked(journey)
       ? {
           label: furthest.label,
           go: actions?.[furthest.id] ?? (() => {}),
@@ -209,10 +213,7 @@ export function JourneyNav({
         <ol className="flex items-start gap-2 sm:gap-3">
           {STEPS.map((step, i) => {
             const now = i === at;
-            // A step reached before stays open, even while an earlier one is
-            // being changed; leaving that one finishes it on the way.
-            const locked =
-              now || i <= journey.stepReached ? null : step.locked(journey);
+            const locked = now ? null : step.locked(journey);
             const label = (
               <span
                 className={cn(
