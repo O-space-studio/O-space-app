@@ -114,8 +114,6 @@ function Segments({ parts }: { parts: StepParts }) {
                     : explored
                       ? "text-muted-foreground"
                       : "text-muted-foreground/60",
-                  // On a phone, only the part open now keeps its name.
-                  !now && "max-sm:sr-only",
                 )}
               >
                 {label}
@@ -151,9 +149,8 @@ function Segments({ parts }: { parts: StepParts }) {
 
 /**
  * The one bar along the top of the journey pages: the logo, then one section
- * per step, centred on the page, each a bar over its name. The current step
- * is wider and its bar splits into its parts, each named underneath, with
- * the step's own name below them. Explored steps are brown, the rest are pale. Open
+ * per step, centred on the page, each named above its bar. The current step
+ * is wider and its bar splits into its parts, each named underneath. Explored steps are brown, the rest are pale. Open
  * steps can be clicked to go to them; `actions` handles steps that live on
  * the current page instead of a link.
  */
@@ -190,10 +187,8 @@ export function JourneyNav({
             const label = (
               <span
                 className={cn(
-                  "mt-2.5 block truncate text-sm max-sm:overflow-visible",
+                  "mb-2.5 block truncate text-sm",
                   now ? "font-medium text-foreground" : "text-muted-foreground",
-                  // On a phone, only the current step keeps its label.
-                  !now && "max-sm:sr-only",
                 )}
               >
                 {step.label}
@@ -214,19 +209,8 @@ export function JourneyNav({
             if (now) {
               item = (
                 <div aria-current="step" className="py-1">
-                  {parts ? (
-                    <>
-                      <Segments parts={parts} />
-                      <span className="mt-0.5 block truncate text-caption text-muted-foreground">
-                        {step.label}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <OnPill>{bar}</OnPill>
-                      {label}
-                    </>
-                  )}
+                  {label}
+                  {parts ? <Segments parts={parts} /> : <OnPill>{bar}</OnPill>}
                 </div>
               );
             } else if (locked) {
@@ -236,8 +220,8 @@ export function JourneyNav({
                   title={locked}
                   className="block cursor-not-allowed py-1 opacity-60"
                 >
-                  {bar}
                   {label}
+                  {bar}
                   <span className="sr-only">: {locked}</span>
                 </span>
               );
@@ -249,13 +233,13 @@ export function JourneyNav({
               const action = actions?.[step.id];
               item = action ? (
                 <button type="button" onClick={action} className={className}>
-                  {bar}
                   {label}
+                  {bar}
                 </button>
               ) : (
                 <Link href={step.href!} className={className}>
-                  {bar}
                   {label}
+                  {bar}
                 </Link>
               );
             }
