@@ -5,6 +5,7 @@ import { useEffect, type ReactNode } from "react";
 import { updateJourney, useJourney, type Journey } from "@/lib/journey";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 
 export type JourneyStep = "editor" | "analyse" | "quiz" | "3d" | "buy";
 
@@ -68,73 +69,57 @@ export interface StepParts {
 }
 
 const BAR = "block h-[3px] rounded-full transition-colors";
-// The current step, or part, is ringed in the accent olive.
-const RING = "ring-4 ring-ring/30";
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
-// Clickable steps and parts light up in the accent tint on hover.
-const HOVER = "rounded-md transition-colors hover:bg-accent";
 
 /**
- * The current step's parts, inside its expanded section of the bar: one
- * labelled segment each, so it's clear which are done, which one is open, and
- * which are still to come.
+ * The current step's bar, split into one thin segment per part: brown once
+ * explored, olive for the part open now, pale until reached. Each one names
+ * its part on hover, and explored ones can be clicked to go there.
  */
-function Parts({ parts }: { parts: StepParts }) {
+function Segments({ parts }: { parts: StepParts }) {
   return (
-    <ol aria-label="Parts of this step" className="flex gap-1.5">
+    <ol aria-label="Parts of this step" className="flex gap-1">
       {parts.labels.map((label, i) => {
         const now = i === parts.at;
         const explored = i <= parts.reached;
-        const done = i < parts.at;
-        const content = (
-          <>
-            <span
-              aria-hidden="true"
-              className={cn(
-                BAR,
-                // Explored parts are brown, the rest stay pale.
-                explored ? "bg-primary" : "bg-border",
-                now && RING,
-              )}
-            />
-            <span
-              className={cn(
-                "mt-2 block truncate text-xs max-sm:overflow-visible max-sm:whitespace-nowrap",
-                now
-                  ? "font-medium text-foreground"
-                  : explored
-                    ? "text-foreground/80"
-                    : "text-muted-foreground/70",
-                // On a phone, only the current part keeps its label.
-                !now && "max-sm:sr-only",
-              )}
-            >
-              {done && <span aria-hidden="true">✓ </span>}
-              {label}
-            </span>
-          </>
-        );
         const open = parts.onSelect && !now && explored;
+        const bar = (
+          <span
+            aria-hidden="true"
+            className={cn(
+              BAR,
+              now ? "bg-ring" : explored ? "bg-primary" : "bg-border",
+            )}
+          />
+        );
+        // A taller hit area than the thin bar it shows.
+        const hit = "-my-2 block w-full py-2";
         return (
           <li key={label} className="min-w-0 flex-1">
-            {open ? (
-              <button
-                type="button"
-                aria-label={done ? `Go back to ${label}` : `Go to ${label}`}
-                onClick={() => parts.onSelect?.(i)}
-                className={cn("block w-full px-1 py-1 text-left", HOVER, FOCUS)}
-              >
-                {content}
-              </button>
-            ) : (
-              <div
-                aria-current={now ? "step" : undefined}
-                className="px-1 py-1"
-              >
-                {content}
-              </div>
-            )}
+            <Tooltip>
+              {open ? (
+                <TooltipTrigger
+                  aria-label={
+                    i < parts.at ? `Go back to ${label}` : `Go to ${label}`
+                  }
+                  onClick={() => parts.onSelect?.(i)}
+                  className={cn(hit, "rounded-sm hover:opacity-70", FOCUS)}
+                >
+                  {bar}
+                </TooltipTrigger>
+              ) : (
+                <TooltipTrigger
+                  render={<span />}
+                  aria-label={label}
+                  aria-current={now ? "step" : undefined}
+                  className={hit}
+                >
+                  {bar}
+                </TooltipTrigger>
+              )}
+              <TooltipContent side="bottom">{label}</TooltipContent>
+            </Tooltip>
           </li>
         );
       })}
@@ -144,11 +129,11 @@ function Parts({ parts }: { parts: StepParts }) {
 
 /**
  * The one bar along the top of the journey pages: the logo, then one section
- * per step, centred on the page. The current step's section extends out, on
- * the accent tint, to show its parts; the others stay compact. Explored steps
- * are brown, the rest are pale. Open steps can be clicked to go to them, and
- * then they extend instead; `actions` handles steps that live on the current
- * page instead of a link.
+ * per step, centred on the page, each a bar over its name. The current step
+ * is a little wider and its bar splits into its parts, with the part open now
+ * named beside the step. Explored steps are brown, the rest are pale. Open
+ * steps can be clicked to go to them; `actions` handles steps that live on
+ * the current page instead of a link.
  */
 export function JourneyNav({
   current,
@@ -161,7 +146,7 @@ export function JourneyNav({
 }) {
   const journey = useJourney();
   const at = STEPS.findIndex((s) => s.id === current);
-  const part = parts && (parts.labels[parts.at] ?? "Done");
+  const part = parts?.labels[parts.at];
   // Opening a step explores it, and every step before it.
   useEffect(() => {
     updateJourney((j) => (j.stepReached >= at ? j : { ...j, stepReached: at }));
@@ -191,6 +176,12 @@ export function JourneyNav({
                 )}
               >
                 {step.label}
+                {now && part && (
+                  <span className="font-normal text-muted-foreground">
+                    {" "}
+                    · {part}
+                  </span>
+                )}
               </span>
             );
             const bar = (
@@ -199,28 +190,17 @@ export function JourneyNav({
                 className={cn(
                   BAR,
                   // Explored steps are brown, the rest stay pale.
-                  i <= explored ? "bg-primary" : "bg-border",
-                  now && RING,
+                  now ? "bg-ring" : i <= explored ? "bg-primary" : "bg-border",
                 )}
               />
             );
 
             let item: ReactNode;
             if (now) {
-              // Extended out: the step's parts, then its name and place.
               item = (
-                <div
-                  aria-current="step"
-                  className="rounded-lg bg-accent/60 px-2 pt-1.5 pb-1"
-                >
-                  {parts ? <Parts parts={parts} /> : bar}
-                  <span className="mt-1.5 block text-sm font-medium text-foreground">
-                    {step.label}
-                  </span>
-                  <span className="block truncate text-caption text-muted-foreground">
-                    Step {i + 1} of {STEPS.length}
-                    {part && ` · ${part}`}
-                  </span>
+                <div aria-current="step" className="py-1">
+                  {parts ? <Segments parts={parts} /> : bar}
+                  {label}
                 </div>
               );
             } else if (locked) {
@@ -228,7 +208,7 @@ export function JourneyNav({
                 <span
                   aria-disabled="true"
                   title={locked}
-                  className="block cursor-not-allowed px-1 py-2.5 opacity-60"
+                  className="block cursor-not-allowed py-1 opacity-60"
                 >
                   {bar}
                   {label}
@@ -237,8 +217,7 @@ export function JourneyNav({
               );
             } else {
               const className = cn(
-                "block w-full px-1 py-2.5 text-left",
-                HOVER,
+                "block w-full rounded-sm py-1 text-left transition-opacity hover:opacity-70",
                 FOCUS,
               );
               const action = actions?.[step.id];
@@ -259,8 +238,8 @@ export function JourneyNav({
                 key={step.id}
                 className={cn(
                   "min-w-0 transition-[flex-grow] duration-300",
-                  // The current step takes the room to show its parts.
-                  now ? "flex-[3]" : "flex-1",
+                  // The current step takes a little more room for its parts.
+                  now ? "flex-[2]" : "flex-1",
                 )}
               >
                 {item}
