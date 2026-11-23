@@ -1,8 +1,7 @@
 "use client";
 
-import { ArrowLeft } from "lucide-react";
 import Image from "next/image";
-import { Button } from "@/lib/ui/button";
+import { BackButton } from "@/lib/ui/back-button";
 import {
   Card,
   CardContent,
@@ -90,9 +89,7 @@ export function TemplatePicker({
             </TabsContent>
           ))}
         </Tabs>
-        <Button variant="ghost" className="self-start" onClick={onBack}>
-          <ArrowLeft /> Back
-        </Button>
+        <BackButton className="self-start" onClick={onBack} />
       </CardContent>
     </Card>
   );

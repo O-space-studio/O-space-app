@@ -3,6 +3,7 @@
 import { CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition, type ReactNode } from "react";
+import { BackButton } from "@/lib/ui/back-button";
 import { Button, buttonVariants } from "@/lib/ui/button";
 import { Input } from "@/lib/ui/input";
 import { Label } from "@/lib/ui/label";
@@ -269,14 +270,7 @@ export function CheckoutForm({
       </div>
 
       <BottomBar>
-        <Button
-          variant="outline"
-          size="lg"
-          className="rounded-full px-4"
-          onClick={onBack}
-        >
-          Back
-        </Button>
+        <BackButton className="rounded-full" onClick={onBack} />
         <span role="status" className="text-sm text-destructive">
           {bad ? "Fix the highlighted fields" : ""}
         </span>

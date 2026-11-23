@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { BackButton } from "@/lib/ui/back-button";
 import { Button } from "@/lib/ui/button";
 import type { Quote } from "../pricing";
 import { BottomBar } from "./BottomBar";
@@ -48,14 +49,7 @@ export function ConfirmPrice({
         confirm the new price.
       </p>
       <BottomBar>
-        <Button
-          variant="outline"
-          size="lg"
-          className="rounded-full px-4"
-          onClick={onBack}
-        >
-          Back to breakdown
-        </Button>
+        <BackButton className="rounded-full" onClick={onBack} />
         <Button
           size="lg"
           className="rounded-full px-5"

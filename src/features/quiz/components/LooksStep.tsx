@@ -1,3 +1,4 @@
+import { BackButton } from "@/lib/ui/back-button";
 import { cn } from "@/lib/utils";
 import {
   FLOORS,
@@ -130,7 +131,7 @@ export function LooksStep({
       </div>
 
       <StepFooter
-        back={<TextButton onClick={onChangeLikes}>Back</TextButton>}
+        back={<BackButton onClick={onChangeLikes} />}
         hint={
           chosen
             ? "Next: your flat in 3D, with this look on your walls."

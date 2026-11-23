@@ -1,13 +1,8 @@
 import { Heart } from "lucide-react";
+import { BackButton } from "@/lib/ui/back-button";
 import { cn } from "@/lib/utils";
 import { FLOORS, LOOKS, type FloorId, type SofaId } from "@/lib/looks";
-import {
-  NextButton,
-  OptionTile,
-  StepFooter,
-  StepHeading,
-  TextButton,
-} from "./parts";
+import { NextButton, OptionTile, StepFooter, StepHeading } from "./parts";
 import { RoomPreview } from "./RoomPreview";
 
 export const MAX_LIKES = 3;
@@ -59,7 +54,7 @@ export function MoodStep({
         })}
       </div>
       <StepFooter
-        back={<TextButton onClick={onBack}>Back</TextButton>}
+        back={<BackButton onClick={onBack} />}
         hint={`${liked.length} of ${MAX_LIKES} · on your ${FLOORS[floor].name.toLowerCase()} floor`}
         next={
           <NextButton onClick={onNext} disabled={liked.length === 0}>
