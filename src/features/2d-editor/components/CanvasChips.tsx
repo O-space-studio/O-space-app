@@ -111,22 +111,6 @@ function KeyLegend() {
       >
         Door
       </KeyRow>
-      <KeyRow
-        swatch={
-          <rect
-            x="0.75"
-            y="1"
-            width="28.5"
-            height="12"
-            rx="3"
-            strokeWidth="1.5"
-            strokeDasharray="3 2"
-            className="fill-ring/15 stroke-ring"
-          />
-        }
-      >
-        Where a door can go
-      </KeyRow>
     </ul>
   );
 }

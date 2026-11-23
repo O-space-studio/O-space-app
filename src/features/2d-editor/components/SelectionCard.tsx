@@ -83,12 +83,12 @@ interface Props {
 }
 
 /** What the inspector shows when nothing is selected. */
-export function NothingSelected() {
+export function NothingSelected({ hint }: { hint?: string }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center text-muted-foreground">
       <MousePointer2 className="size-5" strokeWidth={1.6} />
       <p className="max-w-56 text-sm">
-        Select a wall, door or window on the plan to edit it.
+        {hint ?? "Select a wall, door or window on the plan to edit it."}
       </p>
     </div>
   );

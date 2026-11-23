@@ -150,27 +150,27 @@ const TOOL_KEYS: Record<string, Tool> = {
  * What to do with the tool in hand, for the tools that need saying. Selecting
  * and moving around need no hint: the side panel says to click a wall.
  */
-function hintFor(tool: Tool, drawing: boolean, scaleKnown: boolean) {
+/**
+ * What to do with the tool in hand, in one line, shown in the side panel
+ * while nothing is selected. Selecting and moving around need none.
+ */
+function toolHint(tool: Tool, drawing: boolean, scaleKnown: boolean) {
   switch (tool) {
-    case "select":
-    case "move":
-      return null;
     case "wall":
       return drawing
-        ? "Click where the wall ends, or type its length. It snaps to 90° and 150 mm panel steps. Ending on a wall finishes; Esc stops."
-        : "Drag to draw a partition, or click where it starts. Start on a wall surface (it lights up) or a point, or out in the room.";
+        ? "Click where the wall ends, or type its length. Esc stops."
+        : "Click where a wall starts, then where it ends. Type a length for an exact size.";
     case "node":
-      return "Click on a wall to drop a point there. The wall is split in two, so you can start a new wall from it.";
+      return "Click a wall to add a point you can start a new wall from.";
     case "door":
-      return "Click a dashed slot to add an ö.Wall door to a partition, or click a non-structural wall.";
+      return "Click a dashed slot on your walls, or a non-structural wall.";
     case "window":
-      return "Hover a wall and click to place. Structural walls from your plan can't take new openings.";
+      return "Click a wall to place a window.";
     case "measure":
       return scaleKnown
-        ? "Click two points to measure. Points snap to wall surfaces and corners; the lit-up surface is the one you are measuring along."
-        : "Set the scale to measure.";
-    case "calibrate":
-      // Size & height's panel says how to measure.
+        ? "Click two points to measure between them."
+        : "Set the size first, then you can measure.";
+    default:
       return null;
   }
 }
@@ -1194,7 +1194,11 @@ export function Editor2D() {
       />
     ) : (
       // Checking the plan and drawing the layout both start from a wall.
-      editorParts.at >= 2 && <NothingSelected />
+      editorParts.at >= 2 && (
+        <NothingSelected
+          hint={toolHint(tool, !!drawFrom, !!doc.scale) ?? undefined}
+        />
+      )
     );
 
   // The one Back and Next pair for whatever 2D part is showing. The 3D
@@ -1321,6 +1325,8 @@ export function Editor2D() {
                 },
               };
 
+  // The Plan part: picking or changing the plan, with nothing else around.
+  const onPlan = phase === "empty" || overPlan;
   // The card at the top of the panel for the open part.
   const stepCard =
     editorParts.at === 1 ? (
@@ -1391,11 +1397,17 @@ export function Editor2D() {
             }}
           />
         )}
-        <Toolbar phase={phase} view="2d" no3d={no3d} onView={switchView} />
+        {/* The Plan part is only the start page, on a plain background. */}
+        {!onPlan && (
+          <Toolbar phase={phase} view="2d" no3d={no3d} onView={switchView} />
+        )}
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 md:flex-row">
           <main
-            className="@container relative min-h-80 min-w-0 flex-1 overflow-hidden rounded-xl border bg-muted"
+            className={cn(
+              "@container relative min-h-80 min-w-0 flex-1 overflow-hidden rounded-xl border bg-muted",
+              onPlan && "border-transparent bg-background",
+            )}
             // A faint dot grid behind the plan.
             style={{
               backgroundImage:
@@ -1438,16 +1450,10 @@ export function Editor2D() {
               }
             />
 
-            {/* Along the top: what to do now, then the canvas switches. */}
+            {/* Along the top right: the canvas switches and the legend. */}
             {phase !== "empty" && !inAnalyse && (
               <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-col-reverse items-start gap-2 @3xl:flex-row @3xl:justify-between">
-                {hintFor(tool, !!drawFrom, !!doc.scale) ? (
-                  <p className="max-w-md rounded-2xl border bg-card px-3.5 py-1.5 text-xs text-muted-foreground shadow-xs">
-                    {hintFor(tool, !!drawFrom, !!doc.scale)}
-                  </p>
-                ) : (
-                  <span />
-                )}
+                <span />
                 {!in3d && (
                   <div className="pointer-events-auto flex flex-col items-end gap-2 self-end">
                     <CanvasChips
@@ -1474,12 +1480,8 @@ export function Editor2D() {
 
             {(phase === "empty" || overPlan) && (
               <div
-                className={cn(
-                  "pointer-events-none absolute inset-0 flex items-center justify-center p-6",
-                  // Over a plan, veil it so the canvas can't be used underneath.
-                  phase !== "empty" &&
-                    "pointer-events-auto z-10 bg-background/70 backdrop-blur-sm",
-                )}
+                // Plain, covering the canvas, so the start page is all there is.
+                className="absolute inset-0 z-10 flex items-center justify-center bg-background p-6"
               >
                 <StartPage
                   reading={reading}
@@ -1634,7 +1636,7 @@ export function Editor2D() {
                 panels={<PanelCard doc={doc} />}
               />
             </aside>
-          ) : (
+          ) : onPlan ? null : (
             <Inspector
               state={state}
               card={stepCard}

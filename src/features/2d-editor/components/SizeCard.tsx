@@ -25,6 +25,7 @@ function HintField({
   label,
   hint,
   error,
+  check,
   onBlur,
   onChange,
   ...input
@@ -32,12 +33,21 @@ function HintField({
   id: string;
   label: string;
   hint: string;
+  /** Shown however it came about, such as Next being pressed. */
   error?: string | null;
+  /**
+   * What's wrong with what's typed, or null when it's fine. Only said once
+   * the field has been left, so typing isn't met with an error.
+   */
+  check?: (text: string) => string | null;
 } & ComponentProps<typeof Input>) {
   const [focused, setFocused] = useState(false);
   const [typed, setTyped] = useState(
     String(input.value ?? input.defaultValue ?? "") !== "",
   );
+  // What the field's own check said when it was last left.
+  const [left, setLeft] = useState<string | null>(null);
+  error = error ?? (focused ? null : left);
   return (
     <Field data-invalid={!!error || undefined}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -47,6 +57,7 @@ function HintField({
         onFocus={() => setFocused(true)}
         onBlur={(e) => {
           setFocused(false);
+          setLeft(check?.(e.target.value.trim()) ?? null);
           onBlur?.(e);
         }}
         onChange={(e) => {
@@ -137,8 +148,8 @@ export function SizeCard({
                   key={`${drawn.a.x},${drawn.a.y},${drawn.b!.x},${drawn.b!.y}`}
                   id="scale-length"
                   label="Length of that wall (mm)"
-                  placeholder="Length in mm"
-                  hint="Use the length printed on your plan, e.g. 3200 mm."
+                  placeholder="e.g. 3200"
+                  hint="Use the length printed on your plan, in mm."
                   error={scaleIssue}
                   inputMode="numeric"
                   autoFocus
@@ -171,19 +182,28 @@ export function SizeCard({
         key={doc.ceilingHeightM ?? "none"}
         id="ceiling"
         label="Ceiling height (m)"
-        placeholder="Ceiling height in metres"
+        placeholder="e.g. 2.6"
         hint="2.6 m is the standard HDB ceiling height."
         error={ceilingIssue}
+        check={(text) => {
+          const metres = Number(text);
+          return text === ""
+            ? "Add the ceiling height."
+            : Number.isFinite(metres) && metres >= 1.8 && metres <= 6
+              ? null
+              : "Enter a height between 1.8 and 6 m.";
+        }}
         type="number"
         inputMode="decimal"
         min="0"
-        step="0.05"
+        step="0.1"
         defaultValue={doc.ceilingHeightM ?? ""}
         onBlur={(e) => {
           const text = e.target.value.trim();
-          const metres = text === "" ? null : Number(text);
-          if (metres !== null && !(Number.isFinite(metres) && metres > 0))
-            return;
+          const typed = text === "" ? null : Number(text);
+          if (typed !== null && !(Number.isFinite(typed) && typed > 0)) return;
+          // One decimal place, like 2.6.
+          const metres = typed === null ? null : Math.round(typed * 10) / 10;
           if (metres !== doc.ceilingHeightM)
             dispatch({ type: "set-height", metres });
         }}
