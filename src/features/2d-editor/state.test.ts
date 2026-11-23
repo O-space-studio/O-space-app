@@ -148,6 +148,25 @@ assert.equal(
   });
 }
 
+// A window stretches between two points along its wall, from either end.
+{
+  const win = s.doc.openings.find((o) => o.type === "window")!;
+  const open = run(s, { type: "reopen" });
+  const narrower = run(open, {
+    type: "resize-opening",
+    id: win.id,
+    from: win.offset + win.width,
+    to: win.offset + win.width / 2,
+  });
+  assert.equal(narrower.error, null);
+  const after = narrower.doc.openings.find((o) => o.id === win.id)!;
+  assert.ok(Math.abs(after.width - win.width / 2) < 1e-6, "half as wide");
+  assert.ok(
+    Math.abs(after.offset + after.width - (win.offset + win.width)) < 1e-6,
+    "the end not dragged stays put",
+  );
+}
+
 // Reopen does nothing before a plan is confirmed.
 assert.equal(run(initialState, { type: "reopen" }).phase, "empty");
 

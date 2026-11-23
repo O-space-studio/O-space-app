@@ -27,6 +27,7 @@ import {
   deleteWall,
   moveNode,
   moveOpening,
+  resizeOpening,
   nextId,
   paintSurface,
   removeStubs,
@@ -115,6 +116,8 @@ export type Action =
     }
   | { type: "move-opening"; id: string; centre: number }
   | { type: "set-opening-width"; id: string; width: number }
+  /** Stretch an opening between two points along its wall (dragging an end). */
+  | { type: "resize-opening"; id: string; from: number; to: number }
   | { type: "move-node"; id: string; x: number; y: number }
   | { type: "slide-wall"; id: string; shift: number }
   | { type: "set-wall-length"; id: string; length: number }
@@ -446,6 +449,11 @@ export function reducer(state: EditorState, action: Action): EditorState {
       );
     case "move-opening":
       return replace(state, moveOpening(doc, phase, action.id, action.centre));
+    case "resize-opening":
+      return replace(
+        state,
+        resizeOpening(doc, phase, action.id, action.from, action.to),
+      );
     case "set-opening-width":
       return commit(
         state,

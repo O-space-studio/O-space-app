@@ -886,6 +886,19 @@ export const setOpeningWidth = (
     width,
   }));
 
+/** Stretch an opening between two points along its wall, in either order. */
+export const resizeOpening = (
+  doc: Doc,
+  phase: Phase,
+  id: string,
+  from: number,
+  to: number,
+) =>
+  editOpening(doc, phase, id, () => ({
+    centre: (from + to) / 2,
+    width: Math.abs(to - from),
+  }));
+
 export function deleteOpening(doc: Doc, phase: Phase, id: string): Op {
   const opening = doc.openings.find((o) => o.id === id);
   if (!opening) return fail("That opening no longer exists.");

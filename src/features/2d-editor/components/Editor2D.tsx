@@ -1104,10 +1104,14 @@ export function Editor2D() {
         setSplitting(false);
         setDividerFrom(null);
         dismiss();
+        // Esc first stops what's half done (a wall being drawn, a
+        // measurement), then lets go of the tool in hand and the selection.
         if (drawFrom) setDrawFrom(null);
         else if (ruler) updateRuler(null);
-        else if (tool === "calibrate" && !measuring) selectTool("select");
-        else setSelection(null);
+        else {
+          if (tool !== "select" && !measuring) selectTool("select");
+          setSelection(null);
+        }
       } else if (key === "enter") {
         setDrawFrom(null);
       } else if (key === "delete" || key === "backspace") {
