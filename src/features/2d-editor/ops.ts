@@ -15,6 +15,7 @@ import {
   projectOnSegment,
   wallEnds,
   wallLength,
+  bodiesOverlap,
   wallsOverlap,
   type Vec,
 } from "./geometry";
@@ -200,6 +201,37 @@ export function addNode(doc: Doc, point: Vec): Op {
   return fail("Points can only go on a wall.");
 }
 
+const CLASH =
+  "That wall would run into another wall. End it on the wall's surface instead.";
+
+/**
+ * Whether any of the user's `walls` would run into another wall's body:
+ * through it, or alongside it inside its thickness. Walls sharing a corner
+ * meet there, which is fine. The flat's own walls aren't checked, since a
+ * plan read from an image can already overlap a little where they join.
+ */
+function clashes(doc: Doc, walls: EditorWall[]) {
+  const nodes = nodeMap(doc);
+  const ids = new Set(walls.map((w) => w.id));
+  for (const w of walls) {
+    if (w.origin !== "user") continue;
+    const a = nodes.get(w.from);
+    const b = nodes.get(w.to);
+    if (!a || !b) continue;
+    for (const other of doc.walls) {
+      if (ids.has(other.id)) continue;
+      const ends = [other.from, other.to];
+      if (ends.includes(w.from) || ends.includes(w.to)) continue;
+      const c = nodes.get(other.from);
+      const d = nodes.get(other.to);
+      if (c && d && bodiesOverlap(a, b, w.thickness, c, d, other.thickness)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function addWall(
   doc: Doc,
   phase: Phase,
@@ -253,7 +285,9 @@ export function addWall(
     origin: originFor(phase),
     ...(phase === "review" ? { confidence: 1 } : {}),
   };
-  return ok({ ...next, walls: [...next.walls, wall] });
+  const added = { ...next, walls: [...next.walls, wall] };
+  if (clashes(added, [wall])) return fail(CLASH);
+  return ok(added);
 }
 
 function prune(doc: Doc): Doc {
@@ -574,6 +608,7 @@ export function slideWall(
       }
     }
   }
+  if (clashes(next, run)) return fail(CLASH);
   return ok({ ...next, openings });
 }
 
@@ -616,6 +651,7 @@ export function moveNode(doc: Doc, phase: Phase, id: string, p: Vec): Op {
       placed.has(o.id) ? { ...o, offset: placed.get(o.id)! } : o,
     );
   }
+  if (clashes(moved, touching)) return fail(CLASH);
   return ok({ ...moved, openings });
 }
 
@@ -697,6 +733,7 @@ export function setWallLength(
       return fail("That would run into another wall.");
     }
   }
+  if (clashes(next, [wall])) return fail(CLASH);
   return ok(next);
 }
 

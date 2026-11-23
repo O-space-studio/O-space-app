@@ -404,6 +404,43 @@ export function pointOnWall(doc: Doc, wall: EditorWall, along: number) {
   };
 }
 
+/**
+ * True when the bodies of two straight walls overlap by more than a hair:
+ * one runs through the other, or alongside it closer than their thicknesses
+ * allow. Each body is the band `t` wide along its centre line, from end to
+ * end. Walls that aren't north–south or east–west are never counted.
+ */
+export function bodiesOverlap(
+  a1: Vec,
+  a2: Vec,
+  ta: number,
+  b1: Vec,
+  b2: Vec,
+  tb: number,
+) {
+  const band = (p: Vec, q: Vec, t: number) => {
+    if (!isAxisAligned(p, q)) return null;
+    const flat = Math.abs(p.y - q.y) <= Math.abs(p.x - q.x);
+    const mid = flat ? (p.y + q.y) / 2 : (p.x + q.x) / 2;
+    const lo = flat ? Math.min(p.x, q.x) : Math.min(p.y, q.y);
+    const hi = flat ? Math.max(p.x, q.x) : Math.max(p.y, q.y);
+    return flat
+      ? { x0: lo, x1: hi, y0: mid - t / 2, y1: mid + t / 2 }
+      : { x0: mid - t / 2, x1: mid + t / 2, y0: lo, y1: hi };
+  };
+  const a = band(a1, a2, ta);
+  const b = band(b1, b2, tb);
+  if (!a || !b) return false;
+  // Touching, like a wall ending on another's surface, isn't overlapping.
+  const hair = 0.5;
+  return (
+    a.x0 < b.x1 - hair &&
+    b.x0 < a.x1 - hair &&
+    a.y0 < b.y1 - hair &&
+    b.y0 < a.y1 - hair
+  );
+}
+
 /** True when two collinear walls share a stretch longer than a hair. */
 export function wallsOverlap(a1: Vec, a2: Vec, b1: Vec, b2: Vec) {
   const len = dist(a1, a2);
