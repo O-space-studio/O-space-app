@@ -148,7 +148,8 @@ export function StepNav({
   next,
   hint,
 }: {
-  back: BackTarget;
+  /** Left out on the first page, where there's nothing to go back to. */
+  back?: BackTarget;
   next: NextAction;
   hint?: ReactNode;
 }) {
@@ -173,7 +174,7 @@ export function StepNav({
             {hint}
           </span>
         )}
-        <BackButton className={SIZE} {...back} />
+        {back && <BackButton className={SIZE} {...back} />}
         <span className="ml-auto">
           <NextButton {...next} />
         </span>

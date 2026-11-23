@@ -1282,7 +1282,7 @@ export function Editor2D() {
   const backPart: BackTarget = {
     onClick: () => editorParts.onSelect(editorParts.at - 1),
   };
-  const nav: { back: BackTarget; next: NextAction } | null = in3d
+  const nav: { back?: BackTarget; next: NextAction } | null = in3d
     ? null
     : picking
       ? {
@@ -1291,7 +1291,6 @@ export function Editor2D() {
         }
       : planPart
         ? {
-            back: { href: "/" },
             next: choosing
               ? { label: "Keep my plan", onClick: () => setChoosing(false) }
               : withIssues({ label: "Next" }),
