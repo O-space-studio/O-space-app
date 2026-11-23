@@ -1,4 +1,3 @@
-import { BackButton } from "@/lib/ui/back-button";
 import { cn } from "@/lib/utils";
 import {
   FLOORS,
@@ -11,7 +10,7 @@ import {
   type Look,
   type SofaId,
 } from "@/lib/looks";
-import { NextButton, StepFooter, StepHeading, TextButton } from "./parts";
+import { StepFooter, StepHeading, TextButton } from "./parts";
 import { RoomPreview } from "./RoomPreview";
 
 const TAGS = ["Best match", "Close second", "A different take"];
@@ -131,21 +130,14 @@ export function LooksStep({
       </div>
 
       <StepFooter
-        back={<BackButton onClick={onChangeLikes} />}
-        hint={
-          chosen
-            ? "Next: your flat in 3D, with this look on your walls."
-            : "Pick one"
-        }
-        next={
-          <NextButton
-            disabled={!chosen}
-            onClick={() => chosen && onChoose(chosen.id)}
-            href={chosen ? `/editor?view=3d&look=${chosen.id}` : undefined}
-          >
-            See it in my flat
-          </NextButton>
-        }
+        back={{ onClick: onChangeLikes }}
+        hint="Next: your flat in 3D, with this look on your walls."
+        next={{
+          label: "See it in my flat",
+          onClick: () => chosen && onChoose(chosen.id),
+          href: chosen ? `/editor?view=3d&look=${chosen.id}` : undefined,
+          blocked: chosen ? null : "Pick a look.",
+        }}
       />
     </>
   );
