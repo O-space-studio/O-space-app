@@ -24,7 +24,7 @@ export function PriceBreakdown({
   const allOpen = quote.groups.every((g) => open[g.id]);
   const n = quote.quoted.length;
   return (
-    <section className="flex flex-col gap-4 pb-6">
+    <section className="flex flex-col gap-4 pb-28">
       <div>
         <h1 className="font-heading text-h1">Your price</h1>
         <p className="mt-1 text-muted-foreground">

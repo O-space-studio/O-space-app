@@ -69,7 +69,7 @@ export function QuizPage() {
           onSelect: go,
         }}
       />
-      <main className="mx-auto w-full max-w-6xl px-4 pt-6 pb-12 sm:px-8">
+      <main className="mx-auto w-full max-w-6xl px-4 pt-6 pb-28 sm:px-8">
         <section
           // Re-keyed on each screen, so its text rises in fresh.
           key={screen}

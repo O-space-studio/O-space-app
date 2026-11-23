@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { StepNav } from "@/lib/ui/step-nav";
 import type { Quote } from "../pricing";
-import { BottomBar } from "./BottomBar";
 import { quotedNames } from "./summary";
 import { SummaryRows } from "./SummaryRows";
 
@@ -47,17 +46,14 @@ export function ConfirmPrice({
         Prices exclude GST. If you change your design later, come back and
         confirm the new price.
       </p>
-      <BottomBar>
-        <StepNav
-          className="w-full"
-          back={{ onClick: onBack }}
-          next={{
-            label: "Continue to checkout",
-            onClick: onContinue,
-            blocked: ok ? null : "Tick the box above to confirm.",
-          }}
-        />
-      </BottomBar>
+      <StepNav
+        back={{ onClick: onBack }}
+        next={{
+          label: "Continue to checkout",
+          onClick: onContinue,
+          blocked: ok ? null : "Tick the box above to confirm.",
+        }}
+      />
     </section>
   );
 }

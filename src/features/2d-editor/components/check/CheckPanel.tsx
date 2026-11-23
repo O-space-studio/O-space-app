@@ -5,7 +5,6 @@ import type { ReactNode } from "react";
 import { Button } from "@/lib/ui/button";
 import { Progress } from "@/lib/ui/progress";
 import { Separator } from "@/lib/ui/separator";
-import { StepNav } from "@/lib/ui/step-nav";
 import { Switch } from "@/lib/ui/switch";
 import { cn } from "@/lib/utils";
 import type { RoomScore } from "../../analysis";
@@ -77,8 +76,6 @@ export function CheckPanel({
   onFixWalls,
   onShowSight,
   panels,
-  onBack,
-  onNext,
 }: {
   /** How many layout ideas are on the plan right now. */
   ideasShown: number;
@@ -118,10 +115,6 @@ export function CheckPanel({
   onShowSight: (eye: { x: number; z: number }) => void;
   /** The panel count card. */
   panels: ReactNode;
-  /** Back to the editor. */
-  onBack: () => void;
-  /** On to the style quiz, asking first when there are no partition walls. */
-  onNext: () => void;
 }) {
   const running = state.status === "running";
   const result = state.status === "done" && !stale ? state.result : null;
@@ -358,12 +351,6 @@ export function CheckPanel({
 
       <Separator />
       {panels}
-
-      <StepNav
-        className="mt-2"
-        back={{ onClick: onBack }}
-        next={{ label: "Next: pick your style", onClick: onNext }}
-      />
     </div>
   );
 }

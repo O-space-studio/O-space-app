@@ -11,7 +11,6 @@ import { cn } from "@/lib/utils";
 import type { Quote } from "../pricing";
 import { CheckoutInput } from "../schema";
 import { placeOrder } from "../server/actions";
-import { BottomBar } from "./BottomBar";
 import { quotedNames } from "./summary";
 import { SummaryRows } from "./SummaryRows";
 
@@ -269,22 +268,19 @@ export function CheckoutForm({
         </aside>
       </div>
 
-      <BottomBar>
-        <StepNav
-          className="w-full"
-          back={{ onClick: onBack }}
-          hint={
-            <span role="status" className="text-sm text-destructive">
-              {bad ? "Fix the highlighted fields" : ""}
-            </span>
-          }
-          next={{
-            label: sending ? "Sending…" : "Place order",
-            onClick: submit,
-            pending: sending,
-          }}
-        />
-      </BottomBar>
+      <StepNav
+        back={{ onClick: onBack }}
+        hint={
+          <span role="status" className="text-sm text-destructive">
+            {bad ? "Fix the highlighted fields" : ""}
+          </span>
+        }
+        next={{
+          label: sending ? "Sending…" : "Place order",
+          onClick: submit,
+          pending: sending,
+        }}
+      />
     </section>
   );
 }

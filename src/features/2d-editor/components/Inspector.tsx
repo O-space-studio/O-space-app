@@ -2,8 +2,7 @@
 
 import type { Dispatch, ReactNode } from "react";
 import { Separator } from "@/lib/ui/separator";
-import { StepNav, type NextAction } from "@/lib/ui/step-nav";
-import { quizBlocker, type Action, type EditorState } from "../state";
+import type { Action, EditorState } from "../state";
 import type { Selection, Settings } from "../types";
 import { PanelCard } from "./PanelCard";
 import { ReviewCard } from "./ReviewCard";
@@ -13,7 +12,7 @@ import { SettingsCard } from "./SettingsCard";
 /**
  * The panel docked beside the canvas. At the top, whatever is being worked
  * on: the selection, or the tool in use. Below it, the plan as a whole. At
- * the foot, the scale and the way on to the style quiz.
+ * the foot, the scale.
  */
 export function Inspector({
   state,
@@ -24,9 +23,6 @@ export function Inspector({
   onSettings,
   onSelect,
   onSetScale,
-  onBlocked,
-  onDone,
-  onBack,
 }: {
   state: EditorState;
   dispatch: Dispatch<Action>;
@@ -37,35 +33,8 @@ export function Inspector({
   onSettings: (change: Partial<Settings>) => void;
   onSelect: (selection: Selection) => void;
   onSetScale: () => void;
-  /** Next was pressed before the plan was ready; says why. */
-  onBlocked: (reason: string) => void;
-  /** On to Check & improve, once the plan is ready. */
-  onDone: () => void;
-  /** Back to the part of the plan before the one open now. */
-  onBack: () => void;
 }) {
   const { doc, phase } = state;
-  const blocker = quizBlocker(state);
-  const block = () => {
-    if (blocker) onBlocked(blocker);
-  };
-  // Next confirms the detected plan, then waits for the scale and height,
-  // then goes on to Check & improve.
-  const next: NextAction =
-    phase === "review"
-      ? doc.scale
-        ? {
-            label: "Confirm plan",
-            onClick: () => {
-              dispatch({ type: "confirm" });
-              onSelect(null);
-            },
-          }
-        : { label: "Confirm plan", blocked: blocker, onBlocked: block }
-      : blocker
-        ? { label: "Next", blocked: blocker, onBlocked: block }
-        : { label: "Next: Check & improve", onClick: onDone };
-
   return (
     <aside
       aria-label="Selection properties"
@@ -102,14 +71,14 @@ export function Inspector({
       </div>
 
       {phase !== "empty" && (
-        <footer className="flex flex-col gap-3 border-t p-5">
+        // Room at the foot for the floating Back and Next.
+        <footer className="flex flex-col gap-3 border-t p-5 pb-24">
           <ScaleStatus doc={doc} onSetScale={onSetScale} />
           <p className="text-center text-xs text-muted-foreground">
             {phase === "edit"
               ? "Changes save automatically"
               : "Your plan saves once it's confirmed"}
           </p>
-          <StepNav back={{ onClick: onBack }} next={next} />
         </footer>
       )}
     </aside>

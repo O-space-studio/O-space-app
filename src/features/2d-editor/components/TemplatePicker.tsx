@@ -1,7 +1,6 @@
 "use client";
 
 import Image from "next/image";
-import { StepNav } from "@/lib/ui/step-nav";
 import {
   Card,
   CardContent,
@@ -28,10 +27,8 @@ const TABS: { kind: TemplateKind; label: string; note: string }[] = [
 /** The HDB flat templates, in a tab for each kind of flat. */
 export function TemplatePicker({
   onPick,
-  onBack,
 }: {
   onPick: (template: Template) => void;
-  onBack: () => void;
 }) {
   return (
     <Card className="pointer-events-auto max-h-full w-full max-w-xl overflow-y-auto">
@@ -89,10 +86,6 @@ export function TemplatePicker({
             </TabsContent>
           ))}
         </Tabs>
-        <StepNav
-          back={{ onClick: onBack }}
-          next={{ label: "Next", blocked: "Pick a template." }}
-        />
       </CardContent>
     </Card>
   );

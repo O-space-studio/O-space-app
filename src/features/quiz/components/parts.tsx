@@ -117,11 +117,6 @@ export function StepFooter({
   next: NextAction;
 }) {
   return (
-    <StepNav
-      className="mt-8 border-t border-border/60 pt-5"
-      back={back}
-      hint={next.blocked ? undefined : hint}
-      next={next}
-    />
+    <StepNav back={back} hint={next.blocked ? undefined : hint} next={next} />
   );
 }

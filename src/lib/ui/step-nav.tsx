@@ -1,6 +1,9 @@
+"use client";
+
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { BackButton, type BackTarget } from "./back-button";
 import { buttonVariants } from "./button";
@@ -12,7 +15,7 @@ export interface NextAction {
   onClick?: () => void;
   href?: string;
   /**
-   * Why Next can't go on yet. Next then looks muted, the reason shows under
+   * Why Next can't go on yet. Next then looks muted, the reason shows above
    * it, and clicking calls `onBlocked` (to point at the fix) instead.
    */
   blocked?: string | null;
@@ -21,20 +24,20 @@ export interface NextAction {
   pending?: boolean;
 }
 
-const NEXT = cn(buttonVariants({ variant: "accent", size: "lg" }), "px-4");
+const SIZE = "h-11 rounded-full px-6 text-base";
+const NEXT = cn(buttonVariants({ variant: "accent" }), SIZE);
 const BLOCKED =
   "bg-muted text-muted-foreground hover:bg-muted aria-disabled:cursor-not-allowed";
 
 /** The accent Next button, a link when given `href`. */
-export function NextButton({
+function NextButton({
   label,
   onClick,
   href,
   blocked,
   onBlocked,
   pending,
-  className,
-}: NextAction & { className?: string }) {
+}: NextAction) {
   const content = (
     <>
       {label} <ArrowRight />
@@ -45,7 +48,7 @@ export function NextButton({
       <button
         type="button"
         aria-disabled="true"
-        className={cn(NEXT, BLOCKED, className)}
+        className={cn(NEXT, BLOCKED)}
         onClick={onBlocked}
       >
         {content}
@@ -54,55 +57,73 @@ export function NextButton({
   }
   if (href && !pending) {
     return (
-      <Link href={href} onClick={onClick} className={cn(NEXT, className)}>
+      <Link href={href} onClick={onClick} className={NEXT}>
         {content}
       </Link>
     );
   }
   return (
-    <button
-      type="button"
-      disabled={pending}
-      className={cn(NEXT, className)}
-      onClick={onClick}
-    >
+    <button type="button" disabled={pending} className={NEXT} onClick={onClick}>
       {content}
     </button>
   );
 }
 
+const noSubscribe = () => () => {};
+
+/** True once on the client, where the page body exists to float over. */
+function useMounted() {
+  return useSyncExternalStore(
+    noSubscribe,
+    () => true,
+    () => false,
+  );
+}
+
 /**
- * The Back and Next pair at the foot of every part of the journey: Back on
- * the left, Next (in the accent colour) on the right, with an optional hint
- * between. When Next is blocked, the reason shows under it.
+ * The Back and Next pair for whichever part of the journey is showing,
+ * floating in the bottom right corner of every page: Back, then Next in the
+ * accent colour, with an optional hint before them. When Next is blocked, the
+ * reason shows just above it. Show one per screen.
+ *
+ * It's placed on the page body, so a blurred card around it can't pin it in
+ * place (a backdrop filter traps fixed positioning inside it).
  */
 export function StepNav({
   back,
   next,
   hint,
-  className,
 }: {
   back: BackTarget;
   next: NextAction;
   hint?: ReactNode;
-  className?: string;
 }) {
-  return (
-    <div className={cn("flex flex-col gap-1.5", className)}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <BackButton {...back} />
-        <div className="ml-auto flex items-center gap-3">
-          {hint && (
-            <span className="text-caption text-muted-foreground">{hint}</span>
-          )}
-          <NextButton {...next} />
-        </div>
-      </div>
+  if (!useMounted()) return null;
+  return createPortal(
+    <nav
+      aria-label="Back and next"
+      className="fixed inset-x-4 bottom-4 z-40 flex flex-col items-end gap-1.5 sm:inset-x-auto sm:right-6 sm:bottom-6"
+    >
       {next.blocked && (
-        <p className="text-right text-xs text-muted-foreground">
+        <p
+          role="status"
+          className="rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground shadow-sm"
+        >
           {next.blocked}
         </p>
       )}
-    </div>
+      <div className="flex w-full items-center gap-2 rounded-full border bg-card p-1.5 shadow-lg sm:w-auto">
+        {hint && (
+          <span className="hidden max-w-64 truncate px-3 text-sm text-muted-foreground sm:block">
+            {hint}
+          </span>
+        )}
+        <BackButton className={SIZE} {...back} />
+        <span className="ml-auto">
+          <NextButton {...next} />
+        </span>
+      </div>
+    </nav>,
+    document.body,
   );
 }

@@ -22,7 +22,8 @@ import {
 } from "@/lib/ui/card";
 import { updateJourney } from "@/lib/journey";
 import { JourneyNav } from "@/lib/ui/journey-nav";
-import { StepNav } from "@/lib/ui/step-nav";
+import { StepNav, type NextAction } from "@/lib/ui/step-nav";
+import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { AIRCON_C, OUTDOOR_C, gridFor, type Wind } from "../airflow";
 import {
@@ -73,7 +74,7 @@ import {
   takeArrival,
 } from "../persist";
 import { parseEditorFile, type EditorFile } from "../schema";
-import { docToLayout, initialState, reducer } from "../state";
+import { docToLayout, initialState, quizBlocker, reducer } from "../state";
 import { loadTemplate, type Template } from "../templates";
 import {
   emptyDoc,
@@ -1219,6 +1220,70 @@ export function Editor2D() {
       <NothingSelected />
     );
 
+  // The one Back and Next pair for whatever 2D part is showing. The 3D
+  // visualiser shows its own.
+  const blocker = quizBlocker(state);
+  const waitFor = (label: string): NextAction => ({
+    label,
+    blocked: blocker,
+    onBlocked: () => blocker && blocked(blocker),
+  });
+  const backPart: BackTarget = {
+    onClick: () => editorParts.onSelect(editorParts.at - 1),
+  };
+  const nav: { back: BackTarget; next: NextAction } | null = in3d
+    ? null
+    : picking
+      ? {
+          back: { onClick: () => setPicking(false) },
+          next: { label: "Next", blocked: "Pick a template." },
+        }
+      : phase === "empty" || choosing
+        ? {
+            back: { href: "/" },
+            next: choosing
+              ? { label: "Keep my plan", onClick: () => setChoosing(false) }
+              : { label: "Next", blocked: "Pick how to start." },
+          }
+        : inAnalyse
+          ? {
+              back: { onClick: () => setAnalysing(false) },
+              next: {
+                label: "Next: pick your style",
+                onClick: confirmQuiz ?? (() => router.push("/quiz")),
+              },
+            }
+          : editorParts.at === 1
+            ? {
+                back: backPart,
+                next: doc.scale
+                  ? {
+                      label: "Confirm plan",
+                      onClick: () => {
+                        dispatch({ type: "confirm" });
+                        setSelection(null);
+                      },
+                    }
+                  : waitFor("Confirm plan"),
+              }
+            : editorParts.at === 2
+              ? {
+                  back: backPart,
+                  next: blocker
+                    ? waitFor("Next")
+                    : {
+                        label: "Next: Your layout",
+                        onClick: () => setRevisit(null),
+                      },
+                }
+              : {
+                  back: backPart,
+                  next: {
+                    label: "Next: Check & improve",
+                    onClick: startAnalyse,
+                  },
+                };
+
   return (
     <TooltipProvider>
       <AlertDialog open={askFixWalls} onOpenChange={setAskFixWalls}>
@@ -1349,10 +1414,7 @@ export function Editor2D() {
                 )}
               >
                 {picking ? (
-                  <TemplatePicker
-                    onPick={pickTemplate}
-                    onBack={() => setPicking(false)}
-                  />
+                  <TemplatePicker onPick={pickTemplate} />
                 ) : (
                   <Card className="pointer-events-auto w-full max-w-sm">
                     <CardHeader>
@@ -1383,18 +1445,6 @@ export function Editor2D() {
                       >
                         <FilePlus /> Start blank
                       </Button>
-                      <StepNav
-                        className="mt-3"
-                        back={{ href: "/" }}
-                        next={
-                          choosing
-                            ? {
-                                label: "Keep my plan",
-                                onClick: () => setChoosing(false),
-                              }
-                            : { label: "Next", blocked: "Pick how to start." }
-                        }
-                      />
                     </CardContent>
                   </Card>
                 )}
@@ -1498,7 +1548,7 @@ export function Editor2D() {
           </main>
 
           {inAnalyse ? (
-            <aside className="flex max-h-[45vh] w-full shrink-0 flex-col gap-3 overflow-y-auto md:max-h-none md:w-80 lg:w-[22rem] [&>*]:shrink-0">
+            <aside className="flex max-h-[45vh] w-full shrink-0 flex-col gap-3 overflow-y-auto pb-24 md:max-h-none md:w-80 lg:w-[22rem] [&>*]:shrink-0">
               <CheckPanel
                 ideasShown={shownIdeas.length}
                 fixes={fixes}
@@ -1552,8 +1602,6 @@ export function Editor2D() {
                   }
                 }}
                 panels={<PanelCard doc={doc} />}
-                onBack={() => setAnalysing(false)}
-                onNext={confirmQuiz ?? (() => router.push("/quiz"))}
               />
             </aside>
           ) : (
@@ -1566,9 +1614,6 @@ export function Editor2D() {
               onSettings={(change) => setSettings((s) => ({ ...s, ...change }))}
               onSelect={setSelection}
               onSetScale={() => selectTool("calibrate")}
-              onBlocked={blocked}
-              onDone={startAnalyse}
-              onBack={() => editorParts.onSelect(editorParts.at - 1)}
             />
           )}
         </div>
@@ -1616,6 +1661,7 @@ export function Editor2D() {
           }}
         />
       </div>
+      {nav && <StepNav back={nav.back} next={nav.next} />}
     </TooltipProvider>
   );
 }

@@ -551,7 +551,7 @@ export function Visualiser({
           </div>
         </section>
 
-        <aside className="flex max-h-[50vh] w-full shrink-0 flex-col gap-3 overflow-y-auto lg:max-h-none lg:w-96 [&>*]:shrink-0">
+        <aside className="flex max-h-[50vh] w-full shrink-0 flex-col gap-3 overflow-y-auto pb-24 lg:max-h-none lg:w-96 [&>*]:shrink-0">
           <div
             role="tablist"
             aria-label="Customise"
@@ -686,7 +686,6 @@ export function Visualiser({
           {tab === "Walls" && <PanelCard doc={doc} />}
           {/* Back and Next step through the tabs, then on to the price. */}
           <StepNav
-            className="mt-auto border-t pt-3"
             back={
               tabAt === 0
                 ? { href: "/quiz" }
