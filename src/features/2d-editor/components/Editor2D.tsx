@@ -811,6 +811,7 @@ export function Editor2D() {
     const showAt = (at: number) => {
       setRevisit(at === 1 ? { part: 1, loadId: state.loadId } : null);
       setIssuesShownFor(`${state.loadId}:${at}`);
+      return false;
     };
     if (partAt <= 1) {
       if (sizeIssues.length > 0) return showAt(1);
@@ -826,6 +827,17 @@ export function Editor2D() {
       setSelection(null);
     }
     setRevisit(null);
+    return true;
+  };
+
+  /**
+   * Leave the editor for a later step, first finishing its parts the way
+   * Next would (sizes, then confirming the plan), so the later steps get
+   * the finished plan. Stays, showing what to fix, if something isn't done.
+   */
+  const leaveFor = (go: () => void) => () => {
+    if (phase !== "empty" && partAt < 3 && !goForward(3)) return;
+    go();
   };
 
   const updateRuler = (next: Ruler | null) => {
@@ -1463,9 +1475,10 @@ export function Editor2D() {
                 : saving || "Saved once you finish Fix the plan"
             }
             actions={{
-              analyse: startAnalyse,
-              quiz: confirmQuiz,
-              "3d": () => switchView("3d"),
+              analyse: leaveFor(startAnalyse),
+              quiz: leaveFor(confirmQuiz ?? (() => router.push("/quiz"))),
+              "3d": leaveFor(() => switchView("3d")),
+              buy: leaveFor(() => router.push("/buy")),
             }}
           />
         )}

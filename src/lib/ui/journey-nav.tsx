@@ -182,7 +182,7 @@ export function JourneyNav({
   // step reached before, or else a later part of this one.
   const furthest = STEPS[journey.stepReached];
   const backTo: { label: string; go: () => void; href?: string } | null =
-    journey.stepReached > at && furthest && !furthest.locked(journey)
+    journey.stepReached > at && furthest
       ? {
           label: furthest.label,
           go: actions?.[furthest.id] ?? (() => {}),
@@ -209,7 +209,10 @@ export function JourneyNav({
         <ol className="flex items-start gap-2 sm:gap-3">
           {STEPS.map((step, i) => {
             const now = i === at;
-            const locked = now ? null : step.locked(journey);
+            // A step reached before stays open, even while an earlier one is
+            // being changed; leaving that one finishes it on the way.
+            const locked =
+              now || i <= journey.stepReached ? null : step.locked(journey);
             const label = (
               <span
                 className={cn(
