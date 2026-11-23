@@ -2,10 +2,10 @@
 
 import { Check, CircleDashed, TriangleAlert, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { BackButton } from "@/lib/ui/back-button";
 import { Button } from "@/lib/ui/button";
 import { Progress } from "@/lib/ui/progress";
 import { Separator } from "@/lib/ui/separator";
+import { StepNav } from "@/lib/ui/step-nav";
 import { Switch } from "@/lib/ui/switch";
 import { cn } from "@/lib/utils";
 import type { RoomScore } from "../../analysis";
@@ -359,10 +359,11 @@ export function CheckPanel({
       <Separator />
       {panels}
 
-      <div className="mt-2 flex items-center justify-between gap-2">
-        <BackButton onClick={onBack} />
-        <Button onClick={onNext}>Next: pick your style</Button>
-      </div>
+      <StepNav
+        className="mt-2"
+        back={{ onClick: onBack }}
+        next={{ label: "Next: pick your style", onClick: onNext }}
+      />
     </div>
   );
 }
