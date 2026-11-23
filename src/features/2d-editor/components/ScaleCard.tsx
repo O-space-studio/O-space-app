@@ -6,6 +6,7 @@ import { cn } from "cn";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
 import { Input } from "@/lib/ui/input";
+import { ISSUE_RING } from "@/lib/ui/step-nav";
 import { computeFaces, describeLine, lineThrough } from "../faces";
 import { dist, formatMm } from "../geometry";
 import type { Action } from "../state";
@@ -191,16 +192,24 @@ export function ScaleCard({
 export function ScaleStatus({
   doc,
   onSetScale,
+  issue,
 }: {
   doc: Doc;
   onSetScale: () => void;
+  /** The scale is still to set, and Next was pressed. */
+  issue?: string | null;
 }) {
   const { scale } = doc;
   if (!scale) {
     return (
       <div
+        id="scale-status"
+        tabIndex={-1}
         role="alert"
-        className="flex gap-3 rounded-lg border border-destructive/35 bg-destructive/5 p-4"
+        className={cn(
+          "flex gap-3 rounded-lg border border-destructive/35 bg-destructive/5 p-4 outline-none",
+          issue && ISSUE_RING,
+        )}
       >
         <TriangleAlert className="size-5 shrink-0 text-destructive" />
         <div className="flex flex-col items-start gap-2">

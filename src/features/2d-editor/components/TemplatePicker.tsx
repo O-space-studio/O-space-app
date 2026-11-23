@@ -8,7 +8,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/lib/ui/card";
+import { ISSUE_RING, IssueNote } from "@/lib/ui/step-nav";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/lib/ui/tabs";
+import { cn } from "@/lib/utils";
 import { TEMPLATES, type Template, type TemplateKind } from "../templates";
 
 const TABS: { kind: TemplateKind; label: string; note: string }[] = [
@@ -27,11 +29,21 @@ const TABS: { kind: TemplateKind; label: string; note: string }[] = [
 /** The HDB flat templates, in a tab for each kind of flat. */
 export function TemplatePicker({
   onPick,
+  issue,
 }: {
   onPick: (template: Template) => void;
+  /** No template picked yet, and Next was pressed. */
+  issue?: string | null;
 }) {
   return (
-    <Card className="pointer-events-auto max-h-full w-full max-w-xl overflow-y-auto">
+    <Card
+      id="template-picker"
+      tabIndex={-1}
+      className={cn(
+        "pointer-events-auto max-h-full w-full max-w-xl overflow-y-auto outline-none",
+        issue && ISSUE_RING,
+      )}
+    >
       <CardHeader>
         <CardTitle>Start with a template</CardTitle>
         <CardDescription>
@@ -86,6 +98,7 @@ export function TemplatePicker({
             </TabsContent>
           ))}
         </Tabs>
+        {issue && <IssueNote>{issue}</IssueNote>}
       </CardContent>
     </Card>
   );

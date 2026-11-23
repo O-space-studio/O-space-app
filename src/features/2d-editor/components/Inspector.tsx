@@ -2,6 +2,7 @@
 
 import type { Dispatch, ReactNode } from "react";
 import { Separator } from "@/lib/ui/separator";
+import type { StepIssue } from "@/lib/ui/step-nav";
 import type { Action, EditorState } from "../state";
 import type { Selection, Settings } from "../types";
 import { PanelCard } from "./PanelCard";
@@ -23,6 +24,7 @@ export function Inspector({
   onSettings,
   onSelect,
   onSetScale,
+  issues,
 }: {
   state: EditorState;
   dispatch: Dispatch<Action>;
@@ -33,8 +35,12 @@ export function Inspector({
   onSettings: (change: Partial<Settings>) => void;
   onSelect: (selection: Selection) => void;
   onSetScale: () => void;
+  /** What to fix before Next can go on, once Next has been pressed. */
+  issues: StepIssue[];
 }) {
   const { doc, phase } = state;
+  const issueFor = (id: string) =>
+    issues.find((i) => i.id === id)?.message ?? null;
   return (
     <aside
       aria-label="Selection properties"
@@ -55,6 +61,7 @@ export function Inspector({
                 warnings={state.warnings}
                 selection={selection}
                 onSelect={onSelect}
+                issue={issueFor("review-card")}
               />
             )}
             {context}
@@ -65,6 +72,7 @@ export function Inspector({
               settings={settings}
               onSettings={onSettings}
               dispatch={dispatch}
+              ceilingIssue={issueFor("ceiling")}
             />
           </>
         )}
@@ -73,7 +81,11 @@ export function Inspector({
       {phase !== "empty" && (
         // Room at the foot for the floating Back and Next.
         <footer className="flex flex-col gap-3 border-t p-5 pb-24">
-          <ScaleStatus doc={doc} onSetScale={onSetScale} />
+          <ScaleStatus
+            doc={doc}
+            onSetScale={onSetScale}
+            issue={issueFor("scale-status")}
+          />
           <p className="text-center text-xs text-muted-foreground">
             {phase === "edit"
               ? "Changes save automatically"
