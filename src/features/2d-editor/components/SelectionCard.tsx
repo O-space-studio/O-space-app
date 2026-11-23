@@ -490,8 +490,13 @@ export function SelectionCard({
         id: opening.id,
         width: unitsOf(mm),
       });
+    // Only an opening in a structural wall is fixed, as it is in a real flat:
+    // moving or widening it would mean structural work. Everything else can
+    // change at any step.
     const description = locked
-      ? "It's on a structural wall from your plan, so it stays where it is."
+      ? opening.type === "door"
+        ? "In a structural wall, so it can't move or change size. You can still flip it or change its finish."
+        : "In a structural wall, so it can't move or change size."
       : "Drag it along its wall to move it.";
 
     if (opening.type === "door") {
