@@ -95,6 +95,28 @@ assert.equal(
   "partition thickness is set",
 );
 
+// A door flips which end it hangs from, and which side it swings into,
+// even one from the plan, and the flips are saved with the layout.
+const door = s.doc.openings.find((o) => o.type === "door")!;
+const flipped = run(
+  s,
+  { type: "flip-door", id: door.id, flip: "hinge" },
+  { type: "flip-door", id: door.id, flip: "swing" },
+);
+assert.equal(flipped.error, null);
+const after = flipped.doc.openings.find((o) => o.id === door.id)!;
+assert.equal(after.hinge, door.hinge === "end" ? "start" : "end");
+assert.equal(after.swing, door.swing === "back" ? "front" : "back");
+assert.equal(
+  run(flipped, {
+    type: "flip-door",
+    id: door.id,
+    flip: "hinge",
+  }).doc.openings.find((o) => o.id === door.id)?.hinge,
+  door.hinge === "end" ? "end" : "start",
+  "flipping twice puts it back",
+);
+
 // Reopen does nothing before a plan is confirmed.
 assert.equal(run(initialState, { type: "reopen" }).phase, "empty");
 

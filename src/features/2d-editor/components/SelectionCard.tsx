@@ -575,13 +575,25 @@ export function SelectionCard({
           {positionGroup}
           <Group
             label="Opening"
-            note="Coming soon: choose which side the door opens to, and where it's hinged."
+            note="Flip side swings it into the other room; flip hinge hangs it from the other end."
           >
             <div className="flex gap-2">
-              <Button variant="outline" className="h-10 flex-1" disabled>
+              <Button
+                variant="outline"
+                className="h-10 flex-1"
+                onClick={() =>
+                  dispatch({ type: "flip-door", id: opening.id, flip: "swing" })
+                }
+              >
                 <ArrowUpDown /> Flip side
               </Button>
-              <Button variant="outline" className="h-10 flex-1" disabled>
+              <Button
+                variant="outline"
+                className="h-10 flex-1"
+                onClick={() =>
+                  dispatch({ type: "flip-door", id: opening.id, flip: "hinge" })
+                }
+              >
                 <ArrowLeftRight /> Flip hinge
               </Button>
             </div>

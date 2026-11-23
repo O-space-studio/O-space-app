@@ -246,14 +246,24 @@ function doorMesh(d: Door, open: number, highlight: boolean) {
   const frame = alongWall(d.base, d.along);
   // proud of the wall, like a real lining
   lining(frame, d.width, d.height, d.thickness + 0.01, false, tag);
+  // Hung from the far end, the leaf reaches back along the opening; either
+  // flip turns the way it swings, and both together turn it back.
+  const reach = d.hinge === "end" ? -1 : 1;
+  const turn = reach * (d.swing === "back" ? -1 : 1);
   const hinge = new THREE.Group();
-  hinge.position.x = -leafW / 2;
-  hinge.rotation.y = (-open * Math.PI) / 2;
+  hinge.position.x = (-reach * leafW) / 2;
+  hinge.rotation.y = (-turn * open * Math.PI) / 2;
   frame.add(hinge);
-  box([leafW, leafH, LEAF_M], [leafW / 2, leafH / 2, 0], leaf, hinge, tag);
+  box(
+    [leafW, leafH, LEAF_M],
+    [(reach * leafW) / 2, leafH / 2, 0],
+    leaf,
+    hinge,
+    tag,
+  );
   box(
     [0.12, 0.02, LEAF_M + 0.12],
-    [leafW - 0.1, HANDLE_HEIGHT_M, 0],
+    [reach * (leafW - 0.1), HANDLE_HEIGHT_M, 0],
     WALL.handle,
     hinge,
     tag,
@@ -262,7 +272,7 @@ function doorMesh(d: Door, open: number, highlight: boolean) {
     const glow = 0.01;
     box(
       [leafW + glow, leafH + glow, LEAF_M + glow],
-      [leafW / 2, leafH / 2, 0],
+      [(reach * leafW) / 2, leafH / 2, 0],
       WALL.highlight,
       hinge,
     );

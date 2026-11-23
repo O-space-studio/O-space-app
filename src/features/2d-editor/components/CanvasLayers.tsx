@@ -80,6 +80,51 @@ interface Point {
 
 const pt = (p: Point) => `${p.x},${p.y}`;
 
+/**
+ * A door's open leaf and the arc its free end sweeps: hung at `hingeAt`,
+ * opening into the side `n` points to.
+ */
+function DoorSwing({
+  hingeAt,
+  freeAt,
+  n,
+  width,
+  sweep,
+  line,
+  stroke,
+  k,
+}: {
+  hingeAt: Vec;
+  freeAt: Vec;
+  n: Vec;
+  width: number;
+  sweep: boolean;
+  line: number;
+  stroke: string;
+  k: number;
+}) {
+  const open = { x: hingeAt.x + n.x * width, y: hingeAt.y + n.y * width };
+  return (
+    <>
+      <line
+        x1={hingeAt.x}
+        y1={hingeAt.y}
+        x2={open.x}
+        y2={open.y}
+        strokeWidth={line * 1.4}
+        className={stroke}
+      />
+      <path
+        d={`M ${pt(freeAt)} A ${width} ${width} 0 0 ${sweep ? 1 : 0} ${pt(open)}`}
+        fill="none"
+        strokeWidth={line}
+        strokeDasharray={`${4 / k} ${3 / k}`}
+        className={stroke}
+      />
+    </>
+  );
+}
+
 function Label({ at, k, children }: { at: Vec; k: number; children: string }) {
   return (
     <text
@@ -269,27 +314,18 @@ export const OpeningShape = memo(function OpeningShape({
         />
       )}
       {opening.type === "door" ? (
-        <>
-          {/* open leaf and its swing */}
-          <line
-            x1={start.x}
-            y1={start.y}
-            x2={start.x + n.x * opening.width}
-            y2={start.y + n.y * opening.width}
-            strokeWidth={line * 1.4}
-            className={stroke}
-          />
-          <path
-            d={`M ${pt(end)} A ${opening.width} ${opening.width} 0 0 1 ${pt({
-              x: start.x + n.x * opening.width,
-              y: start.y + n.y * opening.width,
-            })}`}
-            fill="none"
-            strokeWidth={line}
-            strokeDasharray={`${4 / k} ${3 / k}`}
-            className={stroke}
-          />
-        </>
+        <DoorSwing
+          hingeAt={opening.hinge === "end" ? end : start}
+          freeAt={opening.hinge === "end" ? start : end}
+          n={opening.swing === "back" ? { x: -n.x, y: -n.y } : n}
+          width={opening.width}
+          // Hanging from the other end, or swinging the other way, turns the
+          // arc the other way round; doing both turns it back.
+          sweep={(opening.hinge === "end") === (opening.swing === "back")}
+          line={line}
+          stroke={stroke}
+          k={k}
+        />
       ) : (
         <path
           d={[

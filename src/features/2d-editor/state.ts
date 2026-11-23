@@ -148,6 +148,8 @@ export type Action =
   | { type: "set-door-finish"; id: string; material: string | null }
   /** `null` goes back to the default: shut in a room with an aircon, else open. */
   | { type: "set-opening-open"; id: string; open: number | null }
+  /** Hang a door from its other end, or have it swing into the other side. */
+  | { type: "flip-door"; id: string; flip: "hinge" | "swing" }
   /** What one of the flat's walls is built as: whether it can be hacked. While checking the plan only. */
   | { type: "set-wall-kind"; id: string; kind: WallKind }
   /** A flat wall's thickness, in drawing units, while checking the plan. */
@@ -558,6 +560,21 @@ export function reducer(state: EditorState, action: Action): EditorState {
           ...doc,
           openings: doc.openings.map((o) =>
             o.id === action.id ? { ...o, open: action.open ?? undefined } : o,
+          ),
+        },
+      });
+    case "flip-door":
+      // Like opening it, this doesn't change the plan, so plan doors flip too.
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          openings: doc.openings.map((o) =>
+            o.id !== action.id || o.type !== "door"
+              ? o
+              : action.flip === "hinge"
+                ? { ...o, hinge: o.hinge === "end" ? "start" : "end" }
+                : { ...o, swing: o.swing === "back" ? "front" : "back" },
           ),
         },
       });
