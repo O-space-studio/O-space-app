@@ -12,7 +12,6 @@ import {
   useState,
 } from "react";
 import { FloorplanDraft } from "@/lib/schema";
-import { BackButton } from "@/lib/ui/back-button";
 import { Button } from "@/lib/ui/button";
 import {
   Card,
@@ -23,6 +22,7 @@ import {
 } from "@/lib/ui/card";
 import { updateJourney } from "@/lib/journey";
 import { JourneyNav } from "@/lib/ui/journey-nav";
+import { StepNav } from "@/lib/ui/step-nav";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { AIRCON_C, OUTDOOR_C, gridFor, type Wind } from "../airflow";
 import {
@@ -1375,15 +1375,18 @@ export function Editor2D() {
                       >
                         <FilePlus /> Start blank
                       </Button>
-                      {choosing && (
-                        <Button
-                          variant="ghost"
-                          onClick={() => setChoosing(false)}
-                        >
-                          Keep my current plan
-                        </Button>
-                      )}
-                      <BackButton className="self-start" href="/" />
+                      <StepNav
+                        className="mt-3"
+                        back={{ href: "/" }}
+                        next={
+                          choosing
+                            ? {
+                                label: "Keep my plan",
+                                onClick: () => setChoosing(false),
+                              }
+                            : { label: "Next", blocked: "Pick how to start." }
+                        }
+                      />
                     </CardContent>
                   </Card>
                 )}
@@ -1556,7 +1559,7 @@ export function Editor2D() {
               onSelect={setSelection}
               onSetScale={() => selectTool("calibrate")}
               onBlocked={blocked}
-              onContinue={confirmQuiz}
+              onDone={startAnalyse}
               onBack={() => editorParts.onSelect(editorParts.at - 1)}
             />
           )}

@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { BackButton } from "@/lib/ui/back-button";
+import { StepNav } from "@/lib/ui/step-nav";
 import {
   Card,
   CardContent,
@@ -89,7 +89,10 @@ export function TemplatePicker({
             </TabsContent>
           ))}
         </Tabs>
-        <BackButton className="self-start" onClick={onBack} />
+        <StepNav
+          back={{ onClick: onBack }}
+          next={{ label: "Next", blocked: "Pick a template." }}
+        />
       </CardContent>
     </Card>
   );

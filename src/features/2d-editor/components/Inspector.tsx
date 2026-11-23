@@ -1,11 +1,8 @@
 "use client";
 
-import { ArrowRight } from "lucide-react";
-import Link from "next/link";
 import type { Dispatch, ReactNode } from "react";
-import { BackButton } from "@/lib/ui/back-button";
-import { Button, buttonVariants } from "@/lib/ui/button";
 import { Separator } from "@/lib/ui/separator";
+import { StepNav, type NextAction } from "@/lib/ui/step-nav";
 import { quizBlocker, type Action, type EditorState } from "../state";
 import type { Selection, Settings } from "../types";
 import { PanelCard } from "./PanelCard";
@@ -28,7 +25,7 @@ export function Inspector({
   onSelect,
   onSetScale,
   onBlocked,
-  onContinue,
+  onDone,
   onBack,
 }: {
   state: EditorState;
@@ -40,15 +37,34 @@ export function Inspector({
   onSettings: (change: Partial<Settings>) => void;
   onSelect: (selection: Selection) => void;
   onSetScale: () => void;
-  /** "Continue" was pressed before the plan was ready; says why. */
+  /** Next was pressed before the plan was ready; says why. */
   onBlocked: (reason: string) => void;
-  /** When set, "Continue" asks first instead of going straight to the quiz. */
-  onContinue?: () => void;
+  /** On to Check & improve, once the plan is ready. */
+  onDone: () => void;
   /** Back to the part of the plan before the one open now. */
   onBack: () => void;
 }) {
   const { doc, phase } = state;
   const blocker = quizBlocker(state);
+  const block = () => {
+    if (blocker) onBlocked(blocker);
+  };
+  // Next confirms the detected plan, then waits for the scale and height,
+  // then goes on to Check & improve.
+  const next: NextAction =
+    phase === "review"
+      ? doc.scale
+        ? {
+            label: "Confirm plan",
+            onClick: () => {
+              dispatch({ type: "confirm" });
+              onSelect(null);
+            },
+          }
+        : { label: "Confirm plan", blocked: blocker, onBlocked: block }
+      : blocker
+        ? { label: "Next", blocked: blocker, onBlocked: block }
+        : { label: "Next: Check & improve", onClick: onDone };
 
   return (
     <aside
@@ -70,10 +86,6 @@ export function Inspector({
                 warnings={state.warnings}
                 selection={selection}
                 onSelect={onSelect}
-                onConfirm={() => {
-                  dispatch({ type: "confirm" });
-                  onSelect(null);
-                }}
               />
             )}
             {context}
@@ -91,39 +103,13 @@ export function Inspector({
 
       {phase !== "empty" && (
         <footer className="flex flex-col gap-3 border-t p-5">
-          <BackButton className="self-start" onClick={onBack} />
           <ScaleStatus doc={doc} onSetScale={onSetScale} />
           <p className="text-center text-xs text-muted-foreground">
             {phase === "edit"
               ? "Changes save automatically"
               : "Your plan saves once it's confirmed"}
           </p>
-          {blocker ? (
-            <Button
-              size="lg"
-              aria-disabled="true"
-              className="h-11 bg-muted text-muted-foreground hover:bg-muted"
-              onClick={() => onBlocked(blocker)}
-            >
-              Continue to style quiz <ArrowRight />
-            </Button>
-          ) : onContinue ? (
-            <Button size="lg" className="h-11" onClick={onContinue}>
-              Continue to style quiz <ArrowRight />
-            </Button>
-          ) : (
-            <Link
-              href="/quiz"
-              className={buttonVariants({ size: "lg", className: "h-11" })}
-            >
-              Continue to style quiz <ArrowRight />
-            </Link>
-          )}
-          {blocker && (
-            <p className="text-center text-xs text-muted-foreground">
-              {blocker}
-            </p>
-          )}
+          <StepNav back={{ onClick: onBack }} next={next} />
         </footer>
       )}
     </aside>
