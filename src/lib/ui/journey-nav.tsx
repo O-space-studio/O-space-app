@@ -72,58 +72,82 @@ const RING = "ring-4 ring-[#d2bca4]/70 dark:ring-primary/30";
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
-/** The current step's bar, split into one segment per part. */
-function PartBars({ parts }: { parts: StepParts }) {
+/**
+ * The current step's parts, in their own row under the steps: one labelled
+ * segment each, so it's clear which are done, which one is open, and which
+ * are still to come.
+ */
+function PartSteps({ parts }: { parts: StepParts }) {
   return (
-    <span className="flex gap-1">
+    <ol
+      aria-label="Parts of this step"
+      className="mt-2 flex gap-2 border-t border-border/50 pt-2 sm:gap-3"
+    >
       {parts.labels.map((label, i) => {
-        const bar = (
-          <span
-            aria-hidden="true"
-            className={cn(
-              BAR,
-              // Explored parts are brown, the rest stay pale.
-              i <= parts.reached ? "bg-primary" : "bg-border",
-              i === parts.at && RING,
-            )}
-          />
-        );
-        const open = parts.onSelect && i !== parts.at && i <= parts.reached;
+        const now = i === parts.at;
+        const explored = i <= parts.reached;
         const done = i < parts.at;
-        return open ? (
-          <button
-            key={label}
-            type="button"
-            title={done ? `${label} ✓ (go back to it)` : label}
-            aria-label={done ? `Go back to ${label}` : `Go to ${label}`}
-            onClick={() => parts.onSelect?.(i)}
-            // A taller hit area than the thin bar it shows.
-            className={cn(
-              "-my-2 flex-1 rounded-sm py-2 hover:opacity-70",
-              FOCUS,
+        const content = (
+          <>
+            <span
+              aria-hidden="true"
+              className={cn(
+                BAR,
+                // Explored parts are brown, the rest stay pale.
+                explored ? "bg-primary" : "bg-border",
+                now && RING,
+              )}
+            />
+            <span
+              className={cn(
+                "mt-2 block truncate text-xs max-sm:overflow-visible max-sm:whitespace-nowrap",
+                now
+                  ? "font-medium text-foreground"
+                  : explored
+                    ? "text-foreground/80"
+                    : "text-muted-foreground/70",
+                // On a phone, only the current part keeps its label.
+                !now && "max-sm:sr-only",
+              )}
+            >
+              {done && <span aria-hidden="true">✓ </span>}
+              {label}
+            </span>
+          </>
+        );
+        const open = parts.onSelect && !now && explored;
+        return (
+          <li key={label} className="min-w-0 flex-1">
+            {open ? (
+              <button
+                type="button"
+                aria-label={done ? `Go back to ${label}` : `Go to ${label}`}
+                onClick={() => parts.onSelect?.(i)}
+                className={cn(
+                  "block w-full rounded-sm py-1 text-left transition-opacity hover:opacity-70",
+                  FOCUS,
+                )}
+              >
+                {content}
+              </button>
+            ) : (
+              <div aria-current={now ? "step" : undefined} className="py-1">
+                {content}
+              </div>
             )}
-          >
-            {bar}
-          </button>
-        ) : (
-          <span
-            key={label}
-            className="flex-1"
-            title={done ? `${label} ✓` : label}
-          >
-            {bar}
-          </span>
+          </li>
         );
       })}
-    </span>
+    </ol>
   );
 }
 
 /**
  * The bar along the top of the journey pages: the logo, then one segment per
- * step, centred on the page. Done steps are brown, the current one is ringed
- * (or split into its parts), the rest are pale. Open steps can be clicked;
- * `actions` handles steps that live on the current page instead of a link.
+ * step, centred on the page, with the current step's parts in a row beneath.
+ * Explored steps are brown, the current one is ringed, the rest are pale. Open
+ * steps can be clicked; `actions` handles steps that live on the current page
+ * instead of a link.
  */
 export function JourneyNav({
   current,
@@ -182,10 +206,9 @@ export function JourneyNav({
 
             let item: ReactNode;
             if (now) {
-              // The current step isn't a link, so its parts can be buttons.
               item = (
                 <div aria-current="step" className="py-1">
-                  {parts ? <PartBars parts={parts} /> : bar}
+                  {bar}
                   {label}
                   <span className="block text-caption whitespace-nowrap text-muted-foreground">
                     Step {i + 1} of {STEPS.length}
@@ -230,6 +253,7 @@ export function JourneyNav({
             );
           })}
         </ol>
+        {parts && <PartSteps parts={parts} />}
       </nav>
     </header>
   );
