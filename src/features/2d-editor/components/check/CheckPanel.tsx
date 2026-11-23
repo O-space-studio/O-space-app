@@ -1,10 +1,9 @@
 "use client";
 
 import { Check, CircleDashed, TriangleAlert, X } from "lucide-react";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { BackButton } from "@/lib/ui/back-button";
-import { Button, buttonVariants } from "@/lib/ui/button";
+import { Button } from "@/lib/ui/button";
 import { Progress } from "@/lib/ui/progress";
 import { Separator } from "@/lib/ui/separator";
 import { Switch } from "@/lib/ui/switch";
@@ -79,6 +78,7 @@ export function CheckPanel({
   onShowSight,
   panels,
   onBack,
+  onNext,
 }: {
   /** How many layout ideas are on the plan right now. */
   ideasShown: number;
@@ -120,6 +120,8 @@ export function CheckPanel({
   panels: ReactNode;
   /** Back to the editor. */
   onBack: () => void;
+  /** On to the style quiz, asking first when there are no partition walls. */
+  onNext: () => void;
 }) {
   const running = state.status === "running";
   const result = state.status === "done" && !stale ? state.result : null;
@@ -359,9 +361,7 @@ export function CheckPanel({
 
       <div className="mt-2 flex items-center justify-between gap-2">
         <BackButton onClick={onBack} />
-        <Link href="/quiz" className={buttonVariants()}>
-          Next: pick your style
-        </Link>
+        <Button onClick={onNext}>Next: pick your style</Button>
       </div>
     </div>
   );

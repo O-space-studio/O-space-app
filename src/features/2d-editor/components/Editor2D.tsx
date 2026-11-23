@@ -1542,6 +1542,7 @@ export function Editor2D() {
                 }}
                 panels={<PanelCard doc={doc} />}
                 onBack={() => setAnalysing(false)}
+                onNext={confirmQuiz ?? (() => router.push("/quiz"))}
               />
             </aside>
           ) : (
