@@ -10,7 +10,13 @@ import {
   type Look,
   type SofaId,
 } from "@/lib/looks";
-import { StepFooter, StepHeading, TextButton } from "./parts";
+import {
+  IssueGroup,
+  StepFooter,
+  StepHeading,
+  TextButton,
+  type Issues,
+} from "./parts";
 import { RoomPreview } from "./RoomPreview";
 
 const TAGS = ["Best match", "Close second", "A different take"];
@@ -57,6 +63,7 @@ export function LooksStep({
   onChoose,
   onChangeLikes,
   onChangeHome,
+  issues,
 }: {
   floor: FloorId;
   sofa: SofaId | null;
@@ -68,8 +75,12 @@ export function LooksStep({
   onChoose: (lookId: string) => void;
   onChangeLikes: () => void;
   onChangeHome: () => void;
+  issues: Issues;
 }) {
   const chosen = pick === null ? null : ranked[pick];
+  const issue = chosen
+    ? null
+    : { id: "quiz-looks", message: "Pick a starting look." };
   const likedLooks = LOOKS.filter((l) => liked.includes(l.id));
   return (
     <>
@@ -101,7 +112,11 @@ export function LooksStep({
         <TextButton onClick={onChangeHome}>Change</TextButton>
       </div>
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <IssueGroup
+        id="quiz-looks"
+        issue={issues.shown ? (issue?.message ?? null) : null}
+        className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+      >
         {ranked.map((look, i) => (
           <button
             key={look.id}
@@ -127,7 +142,7 @@ export function LooksStep({
             </div>
           </button>
         ))}
-      </div>
+      </IssueGroup>
 
       <StepFooter
         back={{ onClick: onChangeLikes }}
@@ -136,8 +151,9 @@ export function LooksStep({
           label: "See it in my flat",
           onClick: () => chosen && onChoose(chosen.id),
           href: chosen ? `/editor?view=3d&look=${chosen.id}` : undefined,
-          blocked: chosen ? null : "Pick a look.",
         }}
+        issue={issue}
+        issues={issues}
       />
     </>
   );

@@ -5,6 +5,7 @@ import type { Scale } from "@/lib/schema";
 import {
   Field,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/lib/ui/field";
@@ -96,11 +97,14 @@ export function SettingsCard({
   settings,
   onSettings,
   dispatch,
+  ceilingIssue,
 }: {
   doc: Doc;
   settings: Settings;
   onSettings: (change: Partial<Settings>) => void;
   dispatch: Dispatch<Action>;
+  /** The ceiling height is still to add, and Next was pressed. */
+  ceilingIssue?: string | null;
 }) {
   const { scale } = doc;
 
@@ -113,11 +117,12 @@ export function SettingsCard({
           onChange={(thickness) => onSettings({ thickness })}
         />
 
-        <Field>
+        <Field data-invalid={!!ceilingIssue || undefined}>
           <FieldLabel htmlFor="ceiling">Ceiling height (m)</FieldLabel>
           <Input
             key={doc.ceilingHeightM ?? "none"}
             id="ceiling"
+            aria-invalid={!!ceilingIssue || undefined}
             type="number"
             inputMode="decimal"
             min="0"
@@ -134,9 +139,13 @@ export function SettingsCard({
             }}
             onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
           />
-          <FieldDescription>
-            Needed for the 3D view and the style quiz.
-          </FieldDescription>
+          {ceilingIssue ? (
+            <FieldError>{ceilingIssue}</FieldError>
+          ) : (
+            <FieldDescription>
+              Needed for the 3D view and the style quiz.
+            </FieldDescription>
+          )}
         </Field>
 
         {doc.underlay && (

@@ -1,6 +1,12 @@
 import type { ReactNode } from "react";
 import type { BackTarget } from "@/lib/ui/back-button";
-import { StepNav, type NextAction } from "@/lib/ui/step-nav";
+import {
+  ISSUE_RING,
+  IssueNote,
+  StepNav,
+  type NextAction,
+  type StepIssue,
+} from "@/lib/ui/step-nav";
 import { cn } from "@/lib/utils";
 
 /** How a step's text rises in when it appears (none for reduced motion). */
@@ -103,20 +109,68 @@ export function OptionTile({
   );
 }
 
+/** Whether a screen's issues are showing, from `useStepIssues`. */
+export interface Issues {
+  shown: boolean;
+  show: () => void;
+}
+
 /**
  * The step's footer: the shared Back and Next pair, with a hint beside Next.
- * While Next is blocked, its reason shows instead of the hint.
+ * With an `issue` left, Next shows it on the screen instead of going on.
  */
 export function StepFooter({
   back,
   hint,
   next,
+  issue,
+  issues,
 }: {
   back: BackTarget;
   hint?: ReactNode;
   next: NextAction;
+  issue: StepIssue | null;
+  issues: Issues;
 }) {
   return (
-    <StepNav back={back} hint={next.blocked ? undefined : hint} next={next} />
+    <StepNav
+      back={back}
+      hint={hint}
+      next={{
+        ...next,
+        issues: issue ? [issue] : [],
+        issuesShown: issues.shown,
+        onShowIssues: issues.show,
+      }}
+    />
+  );
+}
+
+/**
+ * The choices a screen's issue is about, outlined with the issue under them
+ * once Next has been pressed. Focusable, so Next can jump to it.
+ */
+export function IssueGroup({
+  id,
+  issue,
+  className,
+  children,
+}: {
+  id: string;
+  issue: string | null;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <div
+        id={id}
+        tabIndex={-1}
+        className={cn(className, "outline-none", issue && ISSUE_RING)}
+      >
+        {children}
+      </div>
+      {issue && <IssueNote className="mt-3">{issue}</IssueNote>}
+    </>
   );
 }

@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { Layout } from "@/lib/schema";
 import { isWallLocked } from "./ops";
-import { initialState, quizBlocker, reducer } from "./state";
+import { initialState, planIssues, quizBlocker, reducer } from "./state";
 import default2 from "./templates/default-2room.json";
 import default3 from "./templates/default-3room.json";
 import default4 from "./templates/default-4room.json";
@@ -55,6 +55,18 @@ for (const [name, json] of Object.entries(layouts)) {
   }
   // Nothing blocks the quiz; without a partition the editor only asks first.
   assert.equal(quizBlocker(state), null, name);
+  assert.deepEqual(planIssues(state), [], name);
+
+  // Without its scale and ceiling height, both are listed, in that order.
+  const bare = {
+    ...state,
+    doc: { ...state.doc, scale: null, ceilingHeightM: null },
+  };
+  assert.deepEqual(
+    planIssues(bare).map((i) => i.id),
+    ["scale-status", "ceiling"],
+    `${name}: issues`,
+  );
 }
 
 console.log("templates: all passed");

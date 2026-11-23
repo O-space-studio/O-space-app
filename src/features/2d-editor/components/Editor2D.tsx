@@ -22,7 +22,13 @@ import {
 } from "@/lib/ui/card";
 import { updateJourney } from "@/lib/journey";
 import { JourneyNav } from "@/lib/ui/journey-nav";
-import { StepNav, type NextAction } from "@/lib/ui/step-nav";
+import {
+  ISSUE_RING,
+  IssueNote,
+  StepNav,
+  type NextAction,
+  type StepIssue,
+} from "@/lib/ui/step-nav";
 import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { AIRCON_C, OUTDOOR_C, gridFor, type Wind } from "../airflow";
@@ -74,7 +80,7 @@ import {
   takeArrival,
 } from "../persist";
 import { parseEditorFile, type EditorFile } from "../schema";
-import { docToLayout, initialState, quizBlocker, reducer } from "../state";
+import { docToLayout, initialState, planIssues, reducer } from "../state";
 import { loadTemplate, type Template } from "../templates";
 import {
   emptyDoc,
@@ -253,6 +259,10 @@ export function Editor2D() {
   // Asking before unfreezing the flat's own walls (step 1b).
   const [askFixWalls, setAskFixWalls] = useState(false);
   const [revisit, setRevisit] = useState<number | null>(null);
+  // The part whose issues are showing, after Next was pressed on it.
+  const [issuesShownFor, setIssuesShownFor] = useState<string | number | null>(
+    null,
+  );
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
   const jsonInput = useRef<HTMLInputElement>(null);
@@ -1077,13 +1087,6 @@ export function Editor2D() {
     notify(`${what} deleted`, true);
   };
 
-  /** Why "Continue" can't go on yet, and the way to fix it. */
-  const blocked = (reason: string) => {
-    notify(reason);
-    if (!doc.scale) selectTool("calibrate");
-    else if (phase === "edit") document.getElementById("ceiling")?.focus();
-  };
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // An open question has the keyboard until it's answered.
@@ -1219,12 +1222,44 @@ export function Editor2D() {
     );
 
   // The one Back and Next pair for whatever 2D part is showing. The 3D
-  // visualiser shows its own.
-  const blocker = quizBlocker(state);
-  const waitFor = (label: string): NextAction => ({
-    label,
-    blocked: blocker,
-    onBlocked: () => blocker && blocked(blocker),
+  // visualiser shows its own. Next is always available: pressing it with
+  // something left to fix shows each issue where it's fixed instead.
+  const planPart = phase === "empty" || choosing;
+  const partKey = picking
+    ? "template"
+    : planPart
+      ? "plan"
+      : inAnalyse
+        ? "analyse"
+        : editorParts.at;
+  const partIssues: StepIssue[] = picking
+    ? [{ id: "template-picker", message: "Pick a template." }]
+    : planPart
+      ? choosing
+        ? []
+        : [
+            {
+              id: "start-options",
+              message:
+                "Pick how to start: a template, your own plan, or blank.",
+            },
+          ]
+      : !inAnalyse && editorParts.at <= 2
+        ? planIssues(state)
+        : [];
+  const issuesShown = issuesShownFor === partKey;
+  const shownIssues = issuesShown ? partIssues : [];
+  const issueFor = (id: string) =>
+    shownIssues.find((i) => i.id === id)?.message ?? null;
+  const withIssues = (next: NextAction): NextAction => ({
+    ...next,
+    issues: partIssues,
+    issuesShown,
+    onShowIssues: () => {
+      setIssuesShownFor(partKey);
+      // The scale is set with its tool, so that comes up too.
+      if (!planPart && !picking && !doc.scale) selectTool("calibrate");
+    },
   });
   const backPart: BackTarget = {
     onClick: () => editorParts.onSelect(editorParts.at - 1),
@@ -1234,14 +1269,14 @@ export function Editor2D() {
     : picking
       ? {
           back: { onClick: () => setPicking(false) },
-          next: { label: "Next", blocked: "Pick a template." },
+          next: withIssues({ label: "Next" }),
         }
-      : phase === "empty" || choosing
+      : planPart
         ? {
             back: { href: "/" },
             next: choosing
               ? { label: "Keep my plan", onClick: () => setChoosing(false) }
-              : { label: "Next", blocked: "Pick how to start." },
+              : withIssues({ label: "Next" }),
           }
         : inAnalyse
           ? {
@@ -1254,25 +1289,21 @@ export function Editor2D() {
           : editorParts.at === 1
             ? {
                 back: backPart,
-                next: doc.scale
-                  ? {
-                      label: "Confirm plan",
-                      onClick: () => {
-                        dispatch({ type: "confirm" });
-                        setSelection(null);
-                      },
-                    }
-                  : waitFor("Confirm plan"),
+                next: withIssues({
+                  label: "Confirm plan",
+                  onClick: () => {
+                    dispatch({ type: "confirm" });
+                    setSelection(null);
+                  },
+                }),
               }
             : editorParts.at === 2
               ? {
                   back: backPart,
-                  next: blocker
-                    ? waitFor("Next")
-                    : {
-                        label: "Next: Your layout",
-                        onClick: () => setRevisit(null),
-                      },
+                  next: withIssues({
+                    label: "Next: Your layout",
+                    onClick: () => setRevisit(null),
+                  }),
                 }
               : {
                   back: backPart,
@@ -1412,9 +1443,19 @@ export function Editor2D() {
                 )}
               >
                 {picking ? (
-                  <TemplatePicker onPick={pickTemplate} />
+                  <TemplatePicker
+                    onPick={pickTemplate}
+                    issue={issueFor("template-picker")}
+                  />
                 ) : (
-                  <Card className="pointer-events-auto w-full max-w-sm">
+                  <Card
+                    id="start-options"
+                    tabIndex={-1}
+                    className={cn(
+                      "pointer-events-auto w-full max-w-sm outline-none",
+                      issueFor("start-options") && ISSUE_RING,
+                    )}
+                  >
                     <CardHeader>
                       <CardTitle>Open a floor plan</CardTitle>
                       <CardDescription>
@@ -1443,6 +1484,11 @@ export function Editor2D() {
                       >
                         <FilePlus /> Start blank
                       </Button>
+                      {issueFor("start-options") && (
+                        <IssueNote className="mt-1">
+                          {issueFor("start-options")}
+                        </IssueNote>
+                      )}
                     </CardContent>
                   </Card>
                 )}
@@ -1600,6 +1646,7 @@ export function Editor2D() {
               onSettings={(change) => setSettings((s) => ({ ...s, ...change }))}
               onSelect={setSelection}
               onSetScale={() => selectTool("calibrate")}
+              issues={shownIssues}
             />
           )}
         </div>

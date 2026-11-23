@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { updateJourney, useJourney, type Journey } from "@/lib/journey";
 import { JourneyNav } from "@/lib/ui/journey-nav";
+import { useStepIssues } from "@/lib/ui/step-nav";
 import { rank } from "../rank";
 import { HomeStep } from "./HomeStep";
 import { LooksStep } from "./LooksStep";
@@ -39,6 +40,9 @@ export function QuizPage() {
   // The card picked on this visit, or else the look chosen before.
   const [picked, setPicked] = useState<string | null>(null);
   const pickIndex = ranked.findIndex((l) => l.id === (picked ?? look));
+
+  // Each screen's issues show once Next is pressed on it.
+  const issues = useStepIssues(screen);
 
   const go = (next: number) => {
     setQuiz({ screen: next, reached: Math.max(quiz.reached, next) });
@@ -82,6 +86,7 @@ export function QuizPage() {
               onFloor={(id) => setQuiz({ floor: id })}
               onSofa={(id) => setQuiz({ sofa: id })}
               onNext={() => go(1)}
+              issues={issues}
             />
           )}
           {screen === 1 && floor && (
@@ -92,6 +97,7 @@ export function QuizPage() {
               onToggle={toggle}
               onBack={() => go(0)}
               onNext={() => go(2)}
+              issues={issues}
             />
           )}
           {screen === 2 && floor && (
@@ -105,6 +111,7 @@ export function QuizPage() {
               onChoose={(id) => updateJourney((j) => ({ ...j, look: id }))}
               onChangeLikes={() => go(1)}
               onChangeHome={() => go(0)}
+              issues={issues}
             />
           )}
         </section>

@@ -1,6 +1,8 @@
 import { ScanSearch, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { Button } from "@/lib/ui/button";
+import { ISSUE_RING, IssueNote } from "@/lib/ui/step-nav";
+import { cn } from "@/lib/utils";
 import { CONFIDENCE_MEDIUM, type Doc, type Selection } from "../types";
 import { Section } from "./Section";
 
@@ -30,11 +32,14 @@ export function ReviewCard({
   warnings,
   selection,
   onSelect,
+  issue,
 }: {
   doc: Doc;
   warnings: string[];
   selection: Selection;
   onSelect: (s: Selection) => void;
+  /** What to fix before the plan can be confirmed, once Next was pressed. */
+  issue?: string | null;
 }) {
   const uncertain = uncertainItems(doc);
   const current = uncertain.findIndex(
@@ -46,10 +51,12 @@ export function ReviewCard({
 
   return (
     <Section
+      id="review-card"
       title="Check the detected plan"
       description="Compare the walls with your plan underneath. Fix anything that's off, then confirm the plan below. After that, structural walls stay where they are."
-      className="rounded-lg bg-muted p-4"
+      className={cn("rounded-lg bg-muted p-4", issue && ISSUE_RING)}
     >
+      {issue && <IssueNote>{issue}</IssueNote>}
       <div className="flex flex-col gap-2">
         <p className="text-sm">
           {doc.walls.length} walls, {doc.openings.length} openings
