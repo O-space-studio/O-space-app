@@ -8,22 +8,11 @@ import { Button } from "@/lib/ui/button";
 import { Input } from "@/lib/ui/input";
 import { ISSUE_RING } from "@/lib/ui/step-nav";
 import { computeFaces, describeLine, lineThrough } from "../faces";
-import { dist, formatMm } from "../geometry";
+import { formatMm } from "../geometry";
+import { SCALE_SOURCES, measureScale } from "../scale";
 import type { Action } from "../state";
 import { CONFIDENCE_MEDIUM, type Doc, type Ruler } from "../types";
 import { Section } from "./Section";
-
-const SOURCES = {
-  "printed-area": "from the printed area",
-  "printed-dimension": "from a printed dimension",
-  "door-width": "from a standard door width",
-  "vector-units": "from the vector file",
-  user: "set by you",
-} as const;
-
-/** The shortest and longest real lengths that make sense for one wall, in mm. */
-const MIN_MM = 300;
-const MAX_MM = 30000;
 
 function Step({
   n,
@@ -77,29 +66,15 @@ export function ScaleCard({
   // Typed in mm, like the plan's dimensions.
   const [mm, setMm] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const measured = ruler?.b ? dist(ruler.a, ruler.b) : null;
 
   const apply = () => {
-    if (!ruler?.b || !measured) return;
-    const value = Number(mm);
-    if (!Number.isFinite(value) || value < MIN_MM || value > MAX_MM) {
-      setError(`Enter a length between ${MIN_MM} and 30 000 mm.`);
+    if (!ruler?.b) return;
+    const result = measureScale(doc, ruler, mm);
+    if ("error" in result) {
+      setError(result.error);
       return;
     }
-    const line = lineThrough(doc, computeFaces(doc), ruler.a, ruler.b);
-    dispatch({
-      type: "set-scale",
-      scale: {
-        metresPerUnit: value / 1000 / measured,
-        source: "user",
-        reference: {
-          a: ruler.a,
-          b: ruler.b,
-          lengthM: value / 1000,
-          ...(line ? { along: line.along } : {}),
-        },
-      },
-    });
+    dispatch({ type: "set-scale", scale: result.scale });
     setMm("");
     onDone();
   };
@@ -232,7 +207,7 @@ export function ScaleStatus({
       <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <Check className="size-3.5 text-ring" strokeWidth={3} />
-          Scale set {SOURCES[scale.source]}
+          Scale set {SCALE_SOURCES[scale.source]}
           {verify && <Badge variant="destructive">please check</Badge>}
         </span>
         <Button
