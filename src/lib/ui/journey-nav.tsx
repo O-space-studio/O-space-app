@@ -55,14 +55,15 @@ const STEPS: {
 ];
 
 /**
- * The parts of the current step and which one the user is on. `at` equal to
- * the number of parts means they're all done. With `onSelect`, the parts
- * `canSelect` allows can be clicked to go to them.
+ * The parts of the current step, which one the user is on, and the furthest
+ * one they've explored. `at` equal to the number of parts means they're all
+ * done. With `onSelect`, every explored part other than the current one can be
+ * clicked to go to it, backwards or forwards: the same rule on every step.
  */
 export interface StepParts {
   labels: string[];
   at: number;
-  canSelect?: (part: number) => boolean;
+  reached: number;
   onSelect?: (part: number) => void;
 }
 
@@ -86,7 +87,7 @@ function PartBars({ parts }: { parts: StepParts }) {
             )}
           />
         );
-        const open = parts.onSelect && i !== parts.at && !!parts.canSelect?.(i);
+        const open = parts.onSelect && i !== parts.at && i <= parts.reached;
         const done = i < parts.at;
         return open ? (
           <button

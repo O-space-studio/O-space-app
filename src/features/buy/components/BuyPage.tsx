@@ -21,6 +21,8 @@ const STEPS = ["Your price", "Confirm price", "Checkout"];
 export function BuyPage({ input }: { input: PriceInput | null }) {
   const journey = useJourney();
   const [step, setStep] = useState(0);
+  // The furthest step reached, so going back doesn't lose the way forward.
+  const [reached, setReached] = useState(0);
   const quote = useMemo(
     () => input && priceDesign(input, PRICE_LIST, materialName),
     [input],
@@ -29,6 +31,7 @@ export function BuyPage({ input }: { input: PriceInput | null }) {
   const designName = look ? look.name : "Your design";
   const go = (next: number) => {
     setStep(next);
+    setReached((r) => Math.max(r, next));
     window.scrollTo(0, 0);
   };
   return (
@@ -38,7 +41,7 @@ export function BuyPage({ input }: { input: PriceInput | null }) {
         parts={{
           labels: STEPS,
           at: step,
-          canSelect: (i) => i < step,
+          reached,
           onSelect: go,
         }}
       />

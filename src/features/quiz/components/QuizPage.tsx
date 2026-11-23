@@ -64,8 +64,8 @@ export function QuizPage() {
         parts={{
           labels: SCREENS,
           at: screen,
-          // Screens already reached can be gone back to.
-          canSelect: (i) => !!floor && i <= quiz.reached,
+          // Screens already reached can be gone back to, and forward again.
+          reached: floor ? quiz.reached : 0,
           onSelect: go,
         }}
       />

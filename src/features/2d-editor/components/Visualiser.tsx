@@ -86,7 +86,13 @@ export function Visualiser({
   onDividers: (change: (dividers: RoomDivider[]) => RoomDivider[]) => void;
 }) {
   const journey = useJourney();
-  const [tab, setTab] = useState<Tab>("Walls");
+  const [tab, setTabState] = useState<Tab>("Walls");
+  // The furthest tab opened, so the nav bar shows which ones are explored.
+  const [reachedTab, setReachedTab] = useState(0);
+  const setTab = (next: Tab) => {
+    setTabState(next);
+    setReachedTab((r) => Math.max(r, TABS.indexOf(next)));
+  };
   const [picked, setPicked] = useState<Picked>(null);
   const [lowPlan, setLowPlan] = useState(false);
   const [lighting, setLighting] = useState<Lighting>("day");
@@ -355,7 +361,7 @@ export function Visualiser({
         parts={{
           labels: [...TABS],
           at: TABS.indexOf(tab),
-          canSelect: () => true,
+          reached: reachedTab,
           onSelect: (i) => choose(TABS[i]),
         }}
         actions={{ editor: onBack, analyse: onAnalyse }}

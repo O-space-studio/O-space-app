@@ -747,7 +747,7 @@ export function Editor2D() {
     // Every part already done can be gone back to: Plan shows the start
     // options again, Check unfreezes the flat's walls to correct them, and
     // Scale & height brings up its card.
-    canSelect: (i: number) => (overPlan ? i > 0 && i <= reached : i < reached),
+    reached,
     onSelect: (i: number) => {
       setPicking(false);
       if (i === 0) {
