@@ -113,7 +113,7 @@ export function SizeCard({
           ? "This template is to scale. Check the ceiling height matches your flat."
           : "Real sizes for the 3D view and your price."
       }
-      className="rounded-lg bg-muted p-4"
+      step
     >
       {measuring && (
         <Field data-invalid={!!scaleIssue || undefined}>

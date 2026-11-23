@@ -6,7 +6,11 @@ import { cn } from "cn";
 import { Button } from "@/lib/ui/button";
 import { Input } from "@/lib/ui/input";
 
-/** A titled part of the inspector, with an optional badge beside the title. */
+/**
+ * A titled part of the inspector, with an optional badge beside the title.
+ * `step` makes it the heading of the editor part that's open: a larger
+ * title over its one-line description.
+ */
 export function Section({
   id,
   title,
@@ -14,6 +18,7 @@ export function Section({
   description,
   children,
   className,
+  step = false,
 }: {
   id?: string;
   title?: string;
@@ -21,14 +26,17 @@ export function Section({
   description?: ReactNode;
   children?: ReactNode;
   className?: string;
+  step?: boolean;
 }) {
   return (
     <section id={id} className={cn("flex flex-col gap-5", className)}>
       {(title || description) && (
-        <header className="flex flex-col gap-1">
+        <header className={cn("flex flex-col", step ? "gap-1.5" : "gap-1")}>
           {title && (
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-h4">{title}</h2>
+              <h2 className={step ? "font-heading text-h3" : "text-h4"}>
+                {title}
+              </h2>
               {badge}
             </div>
           )}

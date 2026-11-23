@@ -1,8 +1,7 @@
 import { ScanSearch, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { Button } from "@/lib/ui/button";
-import { ISSUE_RING, IssueNote } from "@/lib/ui/step-nav";
-import { cn } from "@/lib/utils";
+import { IssueNote } from "@/lib/ui/step-nav";
 import { CONFIDENCE_MEDIUM, type Doc, type Selection } from "../types";
 import { Section } from "./Section";
 
@@ -61,7 +60,7 @@ export function ReviewCard({
           ? "These are the template's walls. Move any that differ in your flat, then confirm."
           : "Compare the walls with your plan underneath and fix anything that's off. Once confirmed, the flat's own walls are locked."
       }
-      className={cn("rounded-lg bg-muted p-4", issue && ISSUE_RING)}
+      step
     >
       {issue && <IssueNote>{issue}</IssueNote>}
       {warnings.map((w) => (

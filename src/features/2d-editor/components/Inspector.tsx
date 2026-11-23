@@ -30,7 +30,8 @@ export function Inspector({
       aria-label="Selection properties"
       className="flex max-h-[55vh] w-full shrink-0 flex-col overflow-hidden rounded-xl border bg-card md:max-h-none md:w-80 lg:w-[22rem]"
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5">
+      {/* Room at the foot for the floating Back and Next. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5 pb-24">
         {phase === "empty" ? (
           <p className="text-sm text-muted-foreground">
             Open a floor plan to begin: start with a template, upload a plan, or
@@ -39,6 +40,7 @@ export function Inspector({
         ) : (
           <>
             {card}
+            {card && part !== 1 && context && <Separator />}
             {/* Scale & height is only its card; the layout adds its panels. */}
             {part !== 1 && context}
             {part === 3 && (
@@ -50,17 +52,6 @@ export function Inspector({
           </>
         )}
       </div>
-
-      {phase !== "empty" && (
-        // Room at the foot for the floating Back and Next.
-        <footer className="border-t p-5 pb-24">
-          <p className="text-center text-xs text-muted-foreground">
-            {phase === "edit"
-              ? "Changes save automatically"
-              : "Your plan saves once it's confirmed"}
-          </p>
-        </footer>
-      )}
     </aside>
   );
 }

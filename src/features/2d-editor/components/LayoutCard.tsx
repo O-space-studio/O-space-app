@@ -15,7 +15,7 @@ export function LayoutCard({ doc }: { doc: Doc }) {
           ? "Draw partition walls, doors and windows with the tools on the plan. The flat's own walls stay locked."
           : `${drawn} partition ${drawn === 1 ? "wall" : "walls"} drawn.`
       }
-      className="rounded-lg bg-muted p-4"
+      step
     />
   );
 }
