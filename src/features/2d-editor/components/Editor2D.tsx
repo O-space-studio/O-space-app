@@ -81,6 +81,7 @@ import {
 } from "../persist";
 import { parseEditorFile, type EditorFile } from "../schema";
 import { docToLayout, initialState, planIssues, reducer } from "../state";
+import { lengthProblem, measureScale } from "../scale";
 import { loadTemplate, type Template } from "../templates";
 import {
   emptyDoc,
@@ -113,11 +114,13 @@ import {
   AlertDialogTitle,
 } from "@/lib/ui/alert-dialog";
 import { Inspector } from "./Inspector";
+import { LayoutCard } from "./LayoutCard";
+import { ReviewCard } from "./ReviewCard";
+import { SizeCard } from "./SizeCard";
 import { LengthBox } from "./LengthBox";
 import { MeasureCard } from "./MeasureCard";
 import { PanelCard } from "./PanelCard";
 import { ReplaceDialog } from "./ReplaceDialog";
-import { ScaleCard } from "./ScaleCard";
 import { NoWallDialog } from "./NoWallDialog";
 import { NothingSelected, SelectionCard } from "./SelectionCard";
 import { TemplatePicker } from "./TemplatePicker";
@@ -258,7 +261,13 @@ export function Editor2D() {
   } | null>(null);
   // Asking before unfreezing the flat's own walls (step 1b).
   const [askFixWalls, setAskFixWalls] = useState(false);
-  const [revisit, setRevisit] = useState<number | null>(null);
+  // A finished part of the editor gone back to, on the plan it was chosen on.
+  const [revisit, setRevisit] = useState<{
+    part: number;
+    loadId: number;
+  } | null>(null);
+  // The real length typed for the line drawn on Scale & height, in mm.
+  const [scaleMm, setScaleMm] = useState("");
   // The part whose issues are showing, after Next was pressed on it.
   const [issuesShownFor, setIssuesShownFor] = useState<string | number | null>(
     null,
@@ -273,10 +282,30 @@ export function Editor2D() {
   const { doc, phase } = state;
   // Without a partition, going on to the style quiz asks first.
   const hasPartitions = doc.walls.some((w) => w.origin === "user");
-  // A plan read without a scale gets one before anything else, so its sizes
-  // are right before it's confirmed. Until then, setting it is the only tool.
-  const scaleFirst = phase === "review" && !doc.scale;
-  const tool: Tool = scaleFirst ? "calibrate" : chosenTool;
+  // The parts of the Editor step, in the order they're needed: the plan, its
+  // real sizes, checking the walls read from it, then drawing the layout.
+  const sized = !!doc.scale && doc.ceilingHeightM !== null;
+  const reached =
+    phase === "empty" ? 0 : !sized ? 1 : phase === "review" ? 2 : 3;
+  const overPlan = choosing || picking;
+  // A finished part gone back to, which the plan alone can't say. Only on
+  // the plan it was chosen on, and never past what's reached.
+  const revisitAt =
+    revisit && revisit.loadId === state.loadId && revisit.part <= reached
+      ? revisit.part
+      : null;
+  const partAt = overPlan ? 0 : (revisitAt ?? reached);
+  // A plan from an image (or read from one) is measured for its scale; a
+  // blank one is drawn in real sizes, so it has nothing to measure or check.
+  const measurable =
+    !!doc.underlay || doc.walls.some((w) => w.origin === "imported");
+  // Scale & height measures a wall on the plan, the only tool there.
+  const measuring = partAt === 1 && measurable;
+  const tool: Tool = measuring
+    ? "calibrate"
+    : chosenTool === "calibrate"
+      ? "select"
+      : chosenTool;
   /**
    * Show a message, or clear it with null. Clearing leaves a message that
    * offers to undo, so a click on the canvas doesn't take that away.
@@ -746,41 +775,27 @@ export function Editor2D() {
     dispatch({ type: "undo" });
     setToast(null);
   };
-  // The parts of the Editor step in the nav bar, always the same four.
-  // Scale & height counts as done when the plan came with them. Fixing the
-  // flat's walls is going back to checking it. Your layout is drawing the
-  // partitions, once the plan is ready.
-  const labels = ["Plan", "Check the plan", "Scale & height", "Your layout"];
-  const reached = phase === "empty" ? 0 : phase === "review" ? 1 : no3d ? 2 : 3;
-  const overPlan = choosing || picking;
-  // A finished part gone back to, which the plan alone can't say. Only while
-  // editing, and never past what's reached.
-  const revisitAt =
-    phase === "edit" && revisit !== null && revisit <= reached ? revisit : null;
+  const labels = ["Plan", "Scale & height", "Check the plan", "Your layout"];
   const editorParts = {
     labels,
-    at: overPlan ? 0 : (revisitAt ?? reached),
+    at: partAt,
     // Every part reached can be gone to, from the bar or with Back and Next:
-    // Plan shows the start options again, Check unfreezes the flat's walls to
-    // correct them, Scale & height brings up its card, and Your layout goes
+    // Plan shows the start options again, Scale & height measures again,
+    // Check unfreezes the flat's walls to correct them, and Your layout goes
     // back to drawing.
     reached,
-    onSelect: (i: number) => {
+    onSelect: (part: number) => {
       setPicking(false);
-      if (i === 0) {
+      if (part === 0) {
         setChoosing(true);
         return;
       }
       setChoosing(false);
       if (overPlan) return;
-      setRevisit(i === 2 ? 2 : null);
-      if (i === 1 && phase === "edit") fixWalls();
-      if (i === 2) {
-        selectTool("calibrate");
-        document
-          .getElementById("scale-card")
-          ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      }
+      // A blank plan has nothing to check, so before its layout come its sizes.
+      const i = part === 2 && !measurable ? 1 : part;
+      if (i === 2 && phase === "edit") fixWalls();
+      setRevisit(i === 1 ? { part: 1, loadId: state.loadId } : null);
     },
   };
 
@@ -811,10 +826,10 @@ export function Editor2D() {
 
   const selectTool = useCallback(
     (next: Tool) => {
-      if (scaleFirst && next !== "calibrate") {
-        notify(
-          "Please set the scale first. We couldn't read it from your plan.",
-        );
+      // The scale is measured on Scale & height.
+      if (next === "calibrate") {
+        setRevisit({ part: 1, loadId: state.loadId });
+        setRuler(null);
         return;
       }
       if (next === "measure" && !doc.scale) {
@@ -826,7 +841,7 @@ export function Editor2D() {
       setDrawFrom(null);
       notify(null);
     },
-    [doc.scale, scaleFirst, notify],
+    [doc.scale, state.loadId, notify],
   );
 
   /** Set the scale from a wall: its two ends are the points, the user types its length. */
@@ -1121,7 +1136,7 @@ export function Editor2D() {
         dismiss();
         if (drawFrom) setDrawFrom(null);
         else if (ruler) updateRuler(null);
-        else if (tool === "calibrate" && !scaleFirst) selectTool("select");
+        else if (tool === "calibrate" && !measuring) selectTool("select");
         else setSelection(null);
       } else if (key === "enter") {
         setDrawFrom(null);
@@ -1165,28 +1180,8 @@ export function Editor2D() {
 
   // The top of the inspector: the tool being used, or else the selection.
   const context =
-    tool === "calibrate" ? (
-      <ScaleCard
-        key={ruler?.b ? "measured" : "picking"}
-        doc={doc}
-        ruler={ruler}
-        dispatch={dispatch}
-        // Straight back to selecting: the scale is set, so nothing blocks it.
-        onDone={() => {
-          updateRuler(null);
-          setTool("select");
-        }}
-        // Without a scale to fall back on, there's no leaving until it's set.
-        onCancel={
-          scaleFirst
-            ? undefined
-            : () => {
-                updateRuler(null);
-                selectTool("select");
-              }
-        }
-      />
-    ) : tool === "wall" && drawFrom && doc.scale ? (
+    // The scale is measured in the Scale & height card itself.
+    tool === "calibrate" ? null : tool === "wall" && drawFrom && doc.scale ? (
       <LengthBox
         inputRef={lengthInput}
         onPlace={(m) => {
@@ -1225,6 +1220,28 @@ export function Editor2D() {
   // visualiser shows its own. Next is always available: pressing it with
   // something left to fix shows each issue where it's fixed instead.
   const planPart = phase === "empty" || choosing;
+  // On Scale & height, the line drawn on the plan and its typed length make
+  // the scale, set when Next is pressed (or Enter in the field).
+  const scaleIssue = !measuring
+    ? null
+    : ruler?.b
+      ? lengthProblem(scaleMm)
+      : doc.scale
+        ? null
+        : "Click both ends of a wall you know on the plan.";
+  const sizeIssues: StepIssue[] = [
+    ...(scaleIssue ? [{ id: "scale-length", message: scaleIssue }] : []),
+    ...planIssues(state).filter((i) => i.id === "ceiling"),
+  ];
+  /** Set the scale from the line drawn on the plan, when there is one. */
+  const applyScale = () => {
+    if (!measuring || !ruler?.b) return;
+    const result = measureScale(doc, ruler, scaleMm);
+    if ("error" in result) return;
+    dispatch({ type: "set-scale", scale: result.scale });
+    updateRuler(null);
+    setScaleMm("");
+  };
   const partKey = picking
     ? "template"
     : planPart
@@ -1244,9 +1261,13 @@ export function Editor2D() {
                 "Pick how to start: a template, your own plan, or blank.",
             },
           ]
-      : !inAnalyse && editorParts.at <= 2
-        ? planIssues(state)
-        : [];
+      : inAnalyse
+        ? []
+        : editorParts.at === 1
+          ? sizeIssues
+          : editorParts.at === 2
+            ? planIssues(state).filter((i) => i.part === "check")
+            : [];
   const issuesShown = issuesShownFor === partKey;
   const shownIssues = issuesShown ? partIssues : [];
   const issueFor = (id: string) =>
@@ -1255,11 +1276,7 @@ export function Editor2D() {
     ...next,
     issues: partIssues,
     issuesShown,
-    onShowIssues: () => {
-      setIssuesShownFor(partKey);
-      // The scale is set with its tool, so that comes up too.
-      if (!planPart && !picking && !doc.scale) selectTool("calibrate");
-    },
+    onShowIssues: () => setIssuesShownFor(partKey),
   });
   const backPart: BackTarget = {
     onClick: () => editorParts.onSelect(editorParts.at - 1),
@@ -1290,10 +1307,13 @@ export function Editor2D() {
             ? {
                 back: backPart,
                 next: withIssues({
-                  label: "Confirm plan",
+                  label:
+                    phase === "review"
+                      ? "Next: Check the plan"
+                      : "Next: Your layout",
                   onClick: () => {
-                    dispatch({ type: "confirm" });
-                    setSelection(null);
+                    applyScale();
+                    setRevisit(null);
                   },
                 }),
               }
@@ -1301,8 +1321,11 @@ export function Editor2D() {
               ? {
                   back: backPart,
                   next: withIssues({
-                    label: "Next: Your layout",
-                    onClick: () => setRevisit(null),
+                    label: "Confirm plan",
+                    onClick: () => {
+                      dispatch({ type: "confirm" });
+                      setSelection(null);
+                    },
                   }),
                 }
               : {
@@ -1312,6 +1335,32 @@ export function Editor2D() {
                     onClick: startAnalyse,
                   },
                 };
+
+  // The card at the top of the panel for the open part.
+  const stepCard =
+    editorParts.at === 1 ? (
+      <SizeCard
+        doc={doc}
+        dispatch={dispatch}
+        measuring={measuring}
+        ruler={ruler}
+        mm={scaleMm}
+        onMm={setScaleMm}
+        onApply={applyScale}
+        scaleIssue={issueFor("scale-length")}
+        ceilingIssue={issueFor("ceiling")}
+      />
+    ) : editorParts.at === 2 && phase === "review" ? (
+      <ReviewCard
+        doc={doc}
+        warnings={state.warnings}
+        selection={selection}
+        onSelect={setSelection}
+        issue={issueFor("review-card")}
+      />
+    ) : editorParts.at === 3 ? (
+      <LayoutCard doc={doc} onDrawWall={() => selectTool("wall")} />
+    ) : null;
 
   return (
     <TooltipProvider>
@@ -1397,7 +1446,7 @@ export function Editor2D() {
                   <ToolPalette
                     tool={tool}
                     scaleKnown={!!doc.scale}
-                    onlyScale={scaleFirst}
+                    onlyScale={measuring}
                     onTool={selectTool}
                     canUndo={state.past.length > 0}
                     canRedo={state.future.length > 0}
@@ -1641,14 +1690,10 @@ export function Editor2D() {
               state={state}
               dispatch={dispatch}
               settings={settings}
-              selection={selection}
+              card={stepCard}
               context={context}
               onSettings={(change) => setSettings((s) => ({ ...s, ...change }))}
-              onSelect={setSelection}
-              onSetScale={() => selectTool("calibrate")}
-              issues={shownIssues}
               part={editorParts.at}
-              onDrawWall={() => selectTool("wall")}
             />
           )}
         </div>

@@ -1,37 +1,93 @@
 "use client";
 
 import type { Dispatch } from "react";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/lib/ui/field";
+import { Input } from "@/lib/ui/input";
+import { computeFaces, describeLine, lineThrough } from "../faces";
+import { SCALE_SOURCES } from "../scale";
 import type { Action } from "../state";
-import type { Doc } from "../types";
-import { ScaleStatus } from "./ScaleCard";
+import type { Doc, Ruler } from "../types";
 import { Section } from "./Section";
 import { CeilingField } from "./SettingsCard";
 
 /**
- * The Scale & height part of the editor: the scale and the ceiling height
- * together, at the top of the panel, with what's still missing marked once
- * Next is pressed.
+ * The Scale & height part of the editor: the real length of a wall drawn on
+ * the plan, which sets the scale, and the ceiling height. A blank plan is
+ * drawn in real sizes, so it only asks for the ceiling height.
  */
 export function SizeCard({
   doc,
   dispatch,
-  onSetScale,
+  measuring,
+  ruler,
+  mm,
+  onMm,
+  onApply,
   scaleIssue,
   ceilingIssue,
 }: {
   doc: Doc;
   dispatch: Dispatch<Action>;
-  onSetScale: () => void;
+  /** Whether the plan has something to measure (an image or walls read from one). */
+  measuring: boolean;
+  /** The line drawn on the plan, once both ends are clicked. */
+  ruler: Ruler | null;
+  /** Its real length as typed, in mm. */
+  mm: string;
+  onMm: (mm: string) => void;
+  /** Set the scale from the line and its length (Enter in the field). */
+  onApply: () => void;
   scaleIssue?: string | null;
   ceilingIssue?: string | null;
 }) {
+  const drawn = ruler?.b ? ruler : null;
+  const known = doc.scale?.reference
+    ? String(Math.round(doc.scale.reference.lengthM * 1000))
+    : "";
+  const about = drawn
+    ? `${describeLine(lineThrough(doc, computeFaces(doc), drawn.a, drawn.b!))}.`
+    : doc.scale
+      ? `Scale set ${SCALE_SOURCES[doc.scale.source]}. Click two points on the plan to measure again.`
+      : "Click both ends of a wall you know on the plan.";
   return (
     <Section
       title="Scale & ceiling height"
       description="Real sizes for the 3D view and your price."
       className="rounded-lg bg-muted p-4"
     >
-      <ScaleStatus doc={doc} onSetScale={onSetScale} issue={scaleIssue} />
+      {measuring && (
+        <Field data-invalid={!!scaleIssue || undefined}>
+          <FieldLabel htmlFor="scale-length">
+            Length of a wall you know (mm)
+          </FieldLabel>
+          <Input
+            // A fresh field for each line drawn, so it takes the focus.
+            key={drawn ? `${drawn.a.x},${drawn.a.y},${drawn.b!.x}` : "none"}
+            id="scale-length"
+            inputMode="numeric"
+            placeholder="e.g. 3200"
+            disabled={!drawn}
+            autoFocus={!!drawn}
+            value={drawn ? mm : known}
+            aria-invalid={!!scaleIssue || undefined}
+            onChange={(e) => onMm(e.target.value.replace(/[^\d.]/g, ""))}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Enter") onApply();
+            }}
+          />
+          {scaleIssue ? (
+            <FieldError>{scaleIssue}</FieldError>
+          ) : (
+            <FieldDescription>{about}</FieldDescription>
+          )}
+        </Field>
+      )}
       <CeilingField doc={doc} dispatch={dispatch} issue={ceilingIssue} />
     </Section>
   );

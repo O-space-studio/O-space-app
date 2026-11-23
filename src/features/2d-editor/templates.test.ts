@@ -64,7 +64,7 @@ for (const [name, json] of Object.entries(layouts)) {
   };
   assert.deepEqual(
     planIssues(bare).map((i) => i.id),
-    ["scale-status", "ceiling"],
+    ["scale-length", "ceiling"],
     `${name}: issues`,
   );
 }

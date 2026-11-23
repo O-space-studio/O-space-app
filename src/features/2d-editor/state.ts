@@ -702,24 +702,37 @@ export function reducer(state: EditorState, action: Action): EditorState {
 }
 
 /**
- * Everything to fix before the open part of the plan can go on, each with the
- * id of the element where it's fixed. Checking the plan needs the scale and
- * straight walls before it can be confirmed; once confirmed, the plan needs
- * the scale and the ceiling height.
+ * Everything to fix before the plan can go on, each with the id of the
+ * element where it's fixed and the part of the editor it belongs to: the
+ * scale and the ceiling height on Scale & height ("size"), and straight walls
+ * before the read plan is confirmed ("check").
  */
 export function planIssues(state: EditorState) {
-  const issues: { id: string; message: string }[] = [];
+  const issues: { id: string; message: string; part: "size" | "check" }[] = [];
   if (state.phase === "empty") return issues;
   if (!state.doc.scale) {
-    issues.push({ id: "scale-status", message: "Set the scale." });
+    issues.push({
+      id: "scale-length",
+      message: "Click both ends of a wall you know on the plan.",
+      part: "size",
+    });
+  }
+  if (state.doc.ceilingHeightM === null) {
+    issues.push({
+      id: "ceiling",
+      message: "Add the ceiling height.",
+      part: "size",
+    });
   }
   if (state.phase === "review") {
     const crooked = crookedWalls(state.doc).length;
     if (crooked > 0) {
-      issues.push({ id: "review-card", message: crookedWarning(crooked) });
+      issues.push({
+        id: "review-card",
+        message: crookedWarning(crooked),
+        part: "check",
+      });
     }
-  } else if (state.doc.ceilingHeightM === null) {
-    issues.push({ id: "ceiling", message: "Add the ceiling height." });
   }
   return issues;
 }
