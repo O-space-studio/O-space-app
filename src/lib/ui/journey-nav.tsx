@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { useJourney, type Journey } from "@/lib/journey";
+import { useEffect, type ReactNode } from "react";
+import { updateJourney, useJourney, type Journey } from "@/lib/journey";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
 
@@ -82,7 +82,8 @@ function PartBars({ parts }: { parts: StepParts }) {
             aria-hidden="true"
             className={cn(
               BAR,
-              i <= parts.at ? "bg-primary" : "bg-border",
+              // Explored parts are brown, the rest stay pale.
+              i <= parts.reached ? "bg-primary" : "bg-border",
               i === parts.at && RING,
             )}
           />
@@ -136,6 +137,11 @@ export function JourneyNav({
   const journey = useJourney();
   const at = STEPS.findIndex((s) => s.id === current);
   const part = parts && (parts.labels[parts.at] ?? "Done");
+  // Opening a step explores it, and every step before it.
+  useEffect(() => {
+    updateJourney((j) => (j.stepReached >= at ? j : { ...j, stepReached: at }));
+  }, [at]);
+  const explored = Math.max(at, journey.stepReached);
   return (
     <header className="grid grid-cols-[auto_1fr] items-start gap-x-4 border-b border-border/70 bg-background px-4 pt-3 pb-2.5 sm:grid-cols-[1fr_minmax(0,56rem)_1fr] sm:gap-x-8 sm:px-6">
       <Link
@@ -167,7 +173,8 @@ export function JourneyNav({
                 aria-hidden="true"
                 className={cn(
                   BAR,
-                  i <= at ? "bg-primary" : "bg-border",
+                  // Explored steps are brown, the rest stay pale.
+                  i <= explored ? "bg-primary" : "bg-border",
                   now && RING,
                 )}
               />

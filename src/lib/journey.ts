@@ -11,6 +11,8 @@ const KEY = "ospace:journey";
 
 const Journey = z.object({
   planReady: z.boolean().catch(false),
+  /** The furthest step of the nav bar opened, counted from 0 (the editor). */
+  stepReached: z.number().int().min(0).max(4).catch(0),
   quiz: z
     .object({
       /** The quiz screen the user is on, and the furthest one reached. */
