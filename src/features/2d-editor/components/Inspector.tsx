@@ -3,6 +3,7 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import type { Dispatch, ReactNode } from "react";
+import { BackButton } from "@/lib/ui/back-button";
 import { Button, buttonVariants } from "@/lib/ui/button";
 import { Separator } from "@/lib/ui/separator";
 import { quizBlocker, type Action, type EditorState } from "../state";
@@ -28,6 +29,7 @@ export function Inspector({
   onSetScale,
   onBlocked,
   onContinue,
+  onBack,
 }: {
   state: EditorState;
   dispatch: Dispatch<Action>;
@@ -42,6 +44,8 @@ export function Inspector({
   onBlocked: (reason: string) => void;
   /** When set, "Continue" asks first instead of going straight to the quiz. */
   onContinue?: () => void;
+  /** Back to the part of the plan before the one open now. */
+  onBack: () => void;
 }) {
   const { doc, phase } = state;
   const blocker = quizBlocker(state);
@@ -87,6 +91,7 @@ export function Inspector({
 
       {phase !== "empty" && (
         <footer className="flex flex-col gap-3 border-t p-5">
+          <BackButton className="self-start" onClick={onBack} />
           <ScaleStatus doc={doc} onSetScale={onSetScale} />
           <p className="text-center text-xs text-muted-foreground">
             {phase === "edit"

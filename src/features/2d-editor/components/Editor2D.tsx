@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { FloorplanDraft } from "@/lib/schema";
+import { BackButton } from "@/lib/ui/back-button";
 import { Button } from "@/lib/ui/button";
 import {
   Card,
@@ -1382,6 +1383,7 @@ export function Editor2D() {
                           Keep my current plan
                         </Button>
                       )}
+                      <BackButton className="self-start" href="/" />
                     </CardContent>
                   </Card>
                 )}
@@ -1553,6 +1555,7 @@ export function Editor2D() {
               onSetScale={() => selectTool("calibrate")}
               onBlocked={blocked}
               onContinue={confirmQuiz}
+              onBack={() => editorParts.onSelect(editorParts.at - 1)}
             />
           )}
         </div>
