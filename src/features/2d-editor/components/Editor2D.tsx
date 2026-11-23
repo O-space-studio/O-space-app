@@ -736,8 +736,6 @@ export function Editor2D() {
     dispatch({ type: "undo" });
     setToast(null);
   };
-  // Correcting the flat's walls after the plan was confirmed.
-  const fixing = phase === "review" && !!state.reopened;
   // The parts of the Editor step in the nav bar, always the same four.
   // Scale & height counts as done when the plan came with them. Fixing the
   // flat's walls is going back to checking it. Your layout is drawing the
@@ -1294,7 +1292,7 @@ export function Editor2D() {
             </AlertDialogTitle>
             <AlertDialogDescription>
               Only do this if the plan was read wrong. Your panel walls stay as
-              they are. Click Done when you&rsquo;ve finished.
+              they are. Click Confirm plan when you&rsquo;ve finished.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1531,18 +1529,6 @@ export function Editor2D() {
                   arrows={arrows}
                   onArrows={setArrows}
                 />
-              </div>
-            )}
-
-            {fixing && (
-              <div className="absolute inset-x-3 top-3 z-10 mx-auto flex max-w-xl items-center gap-3 rounded-xl bg-amber-50 px-3 py-2 text-sm shadow-sm ring-1 ring-amber-300">
-                <span className="flex-1">
-                  You&rsquo;re correcting the flat&rsquo;s own walls. Click Done
-                  when they match your home.
-                </span>
-                <Button size="sm" onClick={() => dispatch({ type: "confirm" })}>
-                  Done
-                </Button>
               </div>
             )}
           </main>
