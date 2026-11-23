@@ -314,7 +314,60 @@ export function hitTest(
       bestWallDist = proj.distance;
     }
   }
-  return bestWall ? { kind: "wall", id: bestWall.id } : null;
+  if (bestWall) return { kind: "wall", id: bestWall.id };
+  // Off the walls, a door is the whole quarter circle it sweeps.
+  for (const o of doc.openings) {
+    if (o.type === "door" && insideSwing(doorSwing(doc, o), p)) {
+      return { kind: "opening", id: o.id };
+    }
+  }
+  return null;
+}
+
+/**
+ * Where a door hangs and the way it swings: the hinge, the free end of the
+ * opening, the side it opens into (`n`), and the leaf's width. `sweep` is the
+ * SVG arc flag for the arc from the free end round to the open leaf.
+ */
+export function doorSwing(
+  doc: Doc,
+  opening: Pick<
+    EditorOpening,
+    "wallId" | "offset" | "width" | "hinge" | "swing"
+  >,
+) {
+  const wall = doc.walls.find((w) => w.id === opening.wallId);
+  const geo = wall && pointOnWall(doc, wall, opening.offset);
+  if (!geo) return null;
+  const start = geo.point;
+  const end = {
+    x: start.x + geo.u.x * opening.width,
+    y: start.y + geo.u.y * opening.width,
+  };
+  const atEnd = opening.hinge === "end";
+  const back = opening.swing === "back";
+  return {
+    hinge: atEnd ? end : start,
+    free: atEnd ? start : end,
+    n: back ? { x: -geo.n.x, y: -geo.n.y } : geo.n,
+    width: opening.width,
+    // Either flip turns the arc the other way round; both turn it back.
+    sweep: atEnd === back,
+  };
+}
+
+/** Whether a point is inside the quarter circle a door sweeps. */
+export function insideSwing(swing: ReturnType<typeof doorSwing>, p: Vec) {
+  if (!swing) return false;
+  const v = { x: p.x - swing.hinge.x, y: p.y - swing.hinge.y };
+  if (Math.hypot(v.x, v.y) > swing.width) return false;
+  const along = {
+    x: (swing.free.x - swing.hinge.x) / swing.width,
+    y: (swing.free.y - swing.hinge.y) / swing.width,
+  };
+  return (
+    v.x * along.x + v.y * along.y >= 0 && v.x * swing.n.x + v.y * swing.n.y >= 0
+  );
 }
 
 /** Nearest wall to a point, with the distance along it. For placing doors and windows. */

@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import layout from "@/lib/schema/samples/layout-2room-flexi.json";
 import { Layout } from "@/lib/schema";
+import { doorSwing, hitTest } from "./geometry";
 import { initialState, reducer, type EditorState } from "./state";
 
 const run = (state: EditorState, ...actions: Parameters<typeof reducer>[1][]) =>
@@ -116,6 +117,36 @@ assert.equal(
   door.hinge === "end" ? "end" : "start",
   "flipping twice puts it back",
 );
+
+// A door is clickable over the whole quarter circle it sweeps, on the side
+// it opens into, and the other side once it's flipped.
+{
+  const swing = doorSwing(s.doc, door)!;
+  const into = (side: number) => ({
+    x:
+      swing.hinge.x +
+      ((swing.free.x - swing.hinge.x) / swing.width) * swing.width * 0.4 +
+      side * swing.n.x * swing.width * 0.4,
+    y:
+      swing.hinge.y +
+      ((swing.free.y - swing.hinge.y) / swing.width) * swing.width * 0.4 +
+      side * swing.n.y * swing.width * 0.4,
+  });
+  assert.deepEqual(hitTest(s.doc, into(1), 1), {
+    kind: "opening",
+    id: door.id,
+  });
+  assert.notDeepEqual(
+    hitTest(s.doc, into(-1), 1),
+    { kind: "opening", id: door.id },
+    "not on the side it doesn't open into",
+  );
+  const other = run(s, { type: "flip-door", id: door.id, flip: "swing" });
+  assert.deepEqual(hitTest(other.doc, into(-1), 1), {
+    kind: "opening",
+    id: door.id,
+  });
+}
 
 // Reopen does nothing before a plan is confirmed.
 assert.equal(run(initialState, { type: "reopen" }).phase, "empty");

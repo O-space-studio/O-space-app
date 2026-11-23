@@ -35,13 +35,11 @@ import {
   isOpeningLocked,
   isWallLocked,
   nodeRole,
-  slideAxis,
 } from "../ops";
 import { wallPieces, type WallPiece } from "../panels";
 import type { Action } from "../state";
 import type {
   Doc,
-  EditorOpening,
   EditorWall,
   OpeningType,
   Phase,
@@ -61,11 +59,22 @@ const PLAN_SIDE: Record<Facing, string> = {
 const KIND_LABEL: Record<WallKind, string> = {
   structural: "Structural",
   "non-structural": "Non-structural",
-  "gable-end": "Gable end",
+  "gable-end": "Gable end (outer wall)",
+};
+/** What each kind of wall means for changing it. */
+const KIND_NOTE: Record<WallKind, string> = {
+  structural: "Holds the building up, so it can't be hacked or moved.",
+  "non-structural": "Can be hacked or moved.",
+  "gable-end": "The outer end wall of the block. It can't be hacked.",
 };
 const WALL_KINDS = Object.keys(KIND_LABEL) as WallKind[];
 
-const DOOR_SIZES_MM = [700, 800, 900];
+/** Typical door widths in Singapore homes, by where they're used. */
+const DOOR_SIZES: { mm: number; use: string }[] = [
+  { mm: 700, use: "bathroom" },
+  { mm: 800, use: "bedroom" },
+  { mm: 900, use: "main" },
+];
 
 interface Props {
   doc: Doc;
@@ -84,12 +93,10 @@ interface Props {
 /** What the inspector shows when nothing is selected. */
 export function NothingSelected() {
   return (
-    <div className="flex min-h-48 flex-1 flex-col items-center justify-center gap-3 text-center text-muted-foreground">
-      <MousePointer2 className="size-6" strokeWidth={1.6} />
-      <p className="max-w-56 text-sm">
-        Select a wall, door or window on the plan to edit it.
-      </p>
-    </div>
+    <p className="flex items-start gap-2 text-sm text-muted-foreground">
+      <MousePointer2 className="mt-0.5 size-4 shrink-0" strokeWidth={1.6} />
+      Select a wall, door or window on the plan to edit it.
+    </p>
   );
 }
 
@@ -166,30 +173,17 @@ function panelSummary(pieces: WallPiece[]) {
     .join(" + ");
 }
 
-/** How far an opening is from each end of where its wall is built, named by direction. */
-function openingPosition(doc: Doc, wall: EditorWall, opening: EditorOpening) {
+/** Whether both ends of a wall join other walls, so ± can't change its length. */
+function joinedBothEnds(doc: Doc, wall: EditorWall) {
   const ends = wallEnds(doc, wall);
-  if (!ends || !doc.scale) return null;
-  const [a, b] = ends;
-  const span = builtSpan(doc, wall);
-  const fromStart = toMetres(doc.scale, opening.offset - span.start);
-  const fromEnd = toMetres(
-    doc.scale,
-    span.end - opening.offset - opening.width,
+  return (
+    !!ends &&
+    nodeRole(doc, ends[0].id) !== "end" &&
+    nodeRole(doc, ends[1].id) !== "end"
   );
-  const across = slideAxis(doc, wall) === "y"; // runs east–west
-  const startFirst = across ? a.x <= b.x : a.y <= b.y;
-  const names = across ? ["left", "right"] : ["top", "bottom"];
-  const near = {
-    label: `From ${names[0]} end`,
-    m: startFirst ? fromStart : fromEnd,
-  };
-  const far = {
-    label: `From ${names[1]} end`,
-    m: startFirst ? fromEnd : fromStart,
-  };
-  return [near, far];
 }
+
+const JOINED_NOTE = "Joined at both ends: drag a corner to change it.";
 
 export function SelectionCard({
   doc,
@@ -282,22 +276,30 @@ export function SelectionCard({
           }
           description="Added by you. Drag it to slide it, or drag its ends."
         >
-          <Group
-            label="Length"
-            htmlFor="wall-length-field"
-            note={
-              scale
-                ? `Snaps to ${PANEL_STEP_MM} mm steps`
-                : "Set the scale to see lengths."
-            }
-          >
-            <MmField
-              id="wall-length-field"
-              value={mmOf(span.end - span.start)}
-              step={PANEL_STEP_MM}
-              onCommit={setBuilt}
-            />
-          </Group>
+          {joinedBothEnds(doc, wall) ? (
+            <Group label="Length" note={JOINED_NOTE}>
+              <p className="text-sm tabular-nums">
+                {scale ? formatMm(toMetres(scale, span.end - span.start)) : "–"}
+              </p>
+            </Group>
+          ) : (
+            <Group
+              label="Length"
+              htmlFor="wall-length-field"
+              note={
+                scale
+                  ? `Snaps to ${PANEL_STEP_MM} mm steps`
+                  : "Set the scale to see lengths."
+              }
+            >
+              <MmField
+                id="wall-length-field"
+                value={mmOf(span.end - span.start)}
+                step={PANEL_STEP_MM}
+                onCommit={setBuilt}
+              />
+            </Group>
+          )}
           {scale && pieces.length > 0 && (
             <Group
               label="Panels"
@@ -345,7 +347,10 @@ export function SelectionCard({
         description={description}
       >
         {phase === "review" ? (
-          <Group label="Built as" note="Non-structural walls can be hacked.">
+          <Group
+            label="Built as"
+            note={wall.kind ? KIND_NOTE[wall.kind] : undefined}
+          >
             <ToggleGroup
               value={wall.kind ? [wall.kind] : []}
               onValueChange={(v) =>
@@ -402,6 +407,12 @@ export function SelectionCard({
                 );
               })}
           </div>
+        ) : joinedBothEnds(doc, wall) ? (
+          <Group label="Length" note={JOINED_NOTE}>
+            <p className="text-sm tabular-nums">
+              {formatMm(toMetres(scale, length))}
+            </p>
+          </Group>
         ) : (
           <Group
             label="Length"
@@ -500,7 +511,6 @@ export function SelectionCard({
     const locked = isOpeningLocked(doc, phase, opening);
     const onPartition = host?.origin === "user";
     const width = mmOf(opening.width);
-    const position = host && openingPosition(doc, host, opening);
     const setWidth = (mm: number) =>
       dispatch({
         type: "set-opening-width",
@@ -510,29 +520,6 @@ export function SelectionCard({
     const description = locked
       ? "It's on a structural wall from your plan, so it stays where it is."
       : "Drag it along its wall to move it.";
-
-    const positionGroup = position && (
-      <Group
-        label="Position on the wall"
-        note={
-          onPartition
-            ? `Moves in ${PANEL_STEP_MM} mm steps so it lines up with the panels.`
-            : undefined
-        }
-      >
-        <div className="flex gap-2">
-          {position.map((p) => (
-            <div
-              key={p.label}
-              className="flex flex-1 flex-col gap-0.5 rounded-lg border px-3 py-2"
-            >
-              <span className="text-xs text-muted-foreground">{p.label}</span>
-              <span className="text-sm tabular-nums">{formatMm(p.m)}</span>
-            </div>
-          ))}
-        </div>
-      </Group>
-    );
 
     if (opening.type === "door") {
       return (
@@ -558,35 +545,40 @@ export function SelectionCard({
           ) : (
             <Group
               label="Width"
-              note={
-                DOOR_SIZES_MM.some((s) => Math.abs(s - width) < 5)
-                  ? "Standard door sizes in Singapore homes."
-                  : `Custom width: ${formatMmNumber(width)} mm`
-              }
+              htmlFor="door-width-field"
+              note="Typical in Singapore homes; type another width if yours differs."
             >
               <div
                 role="group"
-                aria-label="Door width"
+                aria-label="Typical door widths"
                 className="flex gap-1 rounded-lg bg-muted p-1"
               >
-                {DOOR_SIZES_MM.map((s) => {
-                  const on = Math.abs(s - width) < 5;
-                  return (
-                    <button
-                      key={s}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => setWidth(s)}
-                      className="h-8 flex-1 rounded-md border border-transparent text-sm outline-none hover:bg-card/60 focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:border-primary aria-pressed:bg-card"
-                    >
-                      {s} mm
-                    </button>
-                  );
-                })}
+                {DOOR_SIZES.map(({ mm, use }) => (
+                  <button
+                    key={mm}
+                    type="button"
+                    aria-pressed={Math.abs(mm - width) < 5}
+                    onClick={() => setWidth(mm)}
+                    className="flex h-11 flex-1 flex-col items-center justify-center rounded-md border border-transparent text-sm leading-tight outline-none hover:bg-card/60 focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:border-primary aria-pressed:bg-card"
+                  >
+                    {mm}
+                    <span className="text-xs text-muted-foreground">{use}</span>
+                  </button>
+                ))}
               </div>
+              <MmField
+                id="door-width-field"
+                label="width"
+                value={width}
+                step={50}
+                onCommit={(mm) =>
+                  setWidth(
+                    Math.min(1200, Math.max(500, Math.round(mm / 10) * 10)),
+                  )
+                }
+              />
             </Group>
           )}
-          {positionGroup}
           <Group
             label="Opening"
             note="Flip side swings it into the other room; flip hinge hangs it from the other end."
@@ -651,7 +643,6 @@ export function SelectionCard({
             />
           </Group>
         )}
-        {positionGroup}
         {confidence(opening.confidence)}
         {!locked && (
           <DeleteButton onClick={onDelete}>Delete window</DeleteButton>
