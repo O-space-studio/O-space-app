@@ -947,15 +947,18 @@ export function Editor2D() {
   // Debounced: a drag changes the doc on every pointer move, and each save
   // serialises the whole plan, traced image included.
   const unsaved = useRef<Doc | null>(null);
+  // Saved while confirmed, and while a confirmed plan is opened again to fix
+  // its walls, so going back never stops saving.
+  const saving = phase === "edit" || !!state.reopened;
   useEffect(() => {
-    if (phase !== "edit") return;
+    if (!saving) return;
     unsaved.current = doc;
     const t = setTimeout(() => {
       savePlan(doc);
       unsaved.current = null;
     }, 300);
     return () => clearTimeout(t);
-  }, [doc, phase]);
+  }, [doc, saving]);
   // Leaving the editor mid-wait still saves the last change.
   useEffect(
     () => () => {
@@ -1443,6 +1446,7 @@ export function Editor2D() {
         {inAnalyse ? (
           <JourneyNav
             current="analyse"
+            saved={saving}
             actions={{
               editor: () => setAnalysing(false),
               quiz: confirmQuiz,
@@ -1453,6 +1457,11 @@ export function Editor2D() {
           <JourneyNav
             current="editor"
             parts={editorParts}
+            saved={
+              phase === "empty"
+                ? null
+                : saving || "Saved once you finish Fix the plan"
+            }
             actions={{
               analyse: startAnalyse,
               quiz: confirmQuiz,

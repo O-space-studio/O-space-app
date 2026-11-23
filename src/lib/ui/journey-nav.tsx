@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowRight, Check } from "lucide-react";
 import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
 import { updateJourney, useJourney, type Journey } from "@/lib/journey";
@@ -158,10 +159,16 @@ export function JourneyNav({
   current,
   parts,
   actions,
+  saved = true,
 }: {
   current: JourneyStep;
   parts?: StepParts;
   actions?: Partial<Record<JourneyStep, () => void>>;
+  /**
+   * Whether the work is saved: true for "All changes saved", a note when it
+   * isn't saved yet and why, or null to say nothing (no work yet).
+   */
+  saved?: boolean | string | null;
 }) {
   const journey = useJourney();
   const at = STEPS.findIndex((s) => s.id === current);
@@ -170,6 +177,25 @@ export function JourneyNav({
     updateJourney((j) => (j.stepReached >= at ? j : { ...j, stepReached: at }));
   }, [at]);
   const explored = Math.max(at, journey.stepReached);
+
+  // Behind the furthest point reached, a link straight back to it: a later
+  // step reached before, or else a later part of this one.
+  const furthest = STEPS[journey.stepReached];
+  const backTo: { label: string; go: () => void; href?: string } | null =
+    journey.stepReached > at && furthest && !furthest.locked(journey)
+      ? {
+          label: furthest.label,
+          go: actions?.[furthest.id] ?? (() => {}),
+          href: actions?.[furthest.id] ? undefined : furthest.href,
+        }
+      : parts?.onSelect &&
+          parts.at < parts.reached &&
+          parts.reached < parts.labels.length
+        ? {
+            label: parts.labels[parts.reached],
+            go: () => parts.onSelect?.(parts.reached),
+          }
+        : null;
   return (
     <header className="grid grid-cols-[auto_1fr] items-start gap-x-4 border-b border-border/70 bg-background px-4 pt-3 pb-2.5 sm:grid-cols-[1fr_minmax(0,56rem)_1fr] sm:gap-x-8 sm:px-6">
       <Link
@@ -258,6 +284,40 @@ export function JourneyNav({
           })}
         </ol>
       </nav>
+      {/* Whether the work is kept, and the way back to the furthest point. */}
+      <div className="flex flex-col items-end gap-1 justify-self-end pt-1 text-xs">
+        {saved && (
+          <span className="flex items-center gap-1.5 text-muted-foreground">
+            {saved === true && (
+              <Check aria-hidden="true" className="size-3.5 text-ring" />
+            )}
+            {saved === true ? "All changes saved" : saved}
+          </span>
+        )}
+        {backTo &&
+          (backTo.href ? (
+            <Link
+              href={backTo.href}
+              className={cn(
+                "flex items-center gap-1 rounded-sm font-medium text-foreground underline-offset-4 hover:underline",
+                FOCUS,
+              )}
+            >
+              Return to {backTo.label} <ArrowRight className="size-3.5" />
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={backTo.go}
+              className={cn(
+                "flex items-center gap-1 rounded-sm font-medium text-foreground underline-offset-4 hover:underline",
+                FOCUS,
+              )}
+            >
+              Return to {backTo.label} <ArrowRight className="size-3.5" />
+            </button>
+          ))}
+      </div>
     </header>
   );
 }
