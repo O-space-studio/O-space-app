@@ -57,11 +57,13 @@ function TextField({
 }
 
 function Agree({
+  id,
   checked,
   onChange,
   error,
   children,
 }: {
+  id: Key;
   checked: boolean;
   onChange: (on: boolean) => void;
   error?: string;
@@ -72,6 +74,7 @@ function Agree({
       className={cn("flex items-start gap-3", error && "text-destructive")}
     >
       <input
+        id={`k-${id}`}
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
@@ -124,6 +127,13 @@ export function CheckoutForm({
           local.error.issues.map((i) => [String(i.path[0]), i.message]),
         ),
       );
+      // Jump to the first field to fix, once it's marked.
+      const first = local.error.issues[0];
+      requestAnimationFrame(() => {
+        const el = document.getElementById(`k-${String(first.path[0])}`);
+        el?.scrollIntoView({ behavior: "smooth", block: "center" });
+        el?.focus({ preventScroll: true });
+      });
       return;
     }
     startSending(async () => {
@@ -153,7 +163,10 @@ export function CheckoutForm({
     );
   }
 
-  const bad = Object.values(errors).some(Boolean);
+  // The fields still marked wrong; Next jumps to them until they're fixed.
+  const issues = Object.entries(errors).flatMap(([key, message]) =>
+    message ? [{ id: `k-${key}`, message }] : [],
+  );
   return (
     <section className="flex flex-col gap-5 pb-28">
       <h1 className="font-heading text-h1">Checkout</h1>
@@ -211,6 +224,7 @@ export function CheckoutForm({
           </div>
           <div className="flex flex-col gap-3 rounded-2xl border bg-card px-5 py-4">
             <Agree
+              id="pdpa"
               checked={form.pdpa}
               onChange={(on) => set("pdpa", on)}
               error={errors.pdpa}
@@ -219,6 +233,7 @@ export function CheckoutForm({
               to process this order and contact me about it.
             </Agree>
             <Agree
+              id="terms"
               checked={form.terms}
               onChange={(on) => set("terms", on)}
               error={errors.terms}
@@ -227,6 +242,7 @@ export function CheckoutForm({
               cancellations work.
             </Agree>
             <Agree
+              id="marketing"
               checked={form.marketing}
               onChange={(on) => set("marketing", on)}
             >
@@ -270,15 +286,12 @@ export function CheckoutForm({
 
       <StepNav
         back={{ onClick: onBack }}
-        hint={
-          <span role="status" className="text-sm text-destructive">
-            {bad ? "Fix the highlighted fields" : ""}
-          </span>
-        }
         next={{
           label: sending ? "Sending…" : "Place order",
           onClick: submit,
           pending: sending,
+          issues,
+          issuesShown: true,
         }}
       />
     </section>

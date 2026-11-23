@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { StepNav } from "@/lib/ui/step-nav";
+import { ISSUE_RING, IssueNote, StepNav } from "@/lib/ui/step-nav";
+import { cn } from "@/lib/utils";
 import type { Quote } from "../pricing";
 import { quotedNames } from "./summary";
 import { SummaryRows } from "./SummaryRows";
@@ -17,6 +18,14 @@ export function ConfirmPrice({
   onContinue: () => void;
 }) {
   const [ok, setOk] = useState(false);
+  // Shown once Next is pressed without the tick.
+  const [shown, setShown] = useState(false);
+  const issue = ok
+    ? null
+    : {
+        id: "confirm-tick",
+        message: "Tick the box to confirm you've checked your price.",
+      };
   const quoted = quotedNames(quote);
   return (
     <section className="mx-auto flex max-w-xl flex-col gap-4 pb-28">
@@ -30,9 +39,16 @@ export function ConfirmPrice({
           separately.
         </p>
       )}
-      <label className="flex items-start gap-3">
+      <label
+        className={cn(
+          "flex items-start gap-3 p-1",
+          shown && issue && ISSUE_RING,
+        )}
+      >
         <input
+          id="confirm-tick"
           type="checkbox"
+          aria-invalid={(shown && !!issue) || undefined}
           checked={ok}
           onChange={(e) => setOk(e.target.checked)}
           className="mt-0.5 size-5 shrink-0 accent-primary"
@@ -42,6 +58,7 @@ export function ConfirmPrice({
           {quoted ? `, and understand ${quoted} are quoted separately` : ""}.
         </span>
       </label>
+      {shown && issue && <IssueNote>{issue.message}</IssueNote>}
       <p className="text-center text-sm text-muted-foreground">
         Prices exclude GST. If you change your design later, come back and
         confirm the new price.
@@ -51,7 +68,9 @@ export function ConfirmPrice({
         next={{
           label: "Continue to checkout",
           onClick: onContinue,
-          blocked: ok ? null : "Tick the box above to confirm.",
+          issues: issue ? [issue] : [],
+          issuesShown: shown,
+          onShowIssues: () => setShown(true),
         }}
       />
     </section>
