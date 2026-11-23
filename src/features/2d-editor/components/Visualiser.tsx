@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, type Dispatch } from "react";
 import type { Appliance, Socket } from "@/lib/schema";
 import { LOOKS } from "@/lib/looks";
 import { updateJourney, useJourney } from "@/lib/journey";
+import { BackButton } from "@/lib/ui/back-button";
 import { Button, buttonVariants } from "@/lib/ui/button";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { cn } from "@/lib/utils";
@@ -551,6 +552,14 @@ export function Visualiser({
         </section>
 
         <aside className="flex max-h-[50vh] w-full shrink-0 flex-col gap-3 overflow-y-auto lg:max-h-none lg:w-96 [&>*]:shrink-0">
+          {tab === TABS[0] ? (
+            <BackButton className="self-start" href="/quiz" />
+          ) : (
+            <BackButton
+              className="self-start"
+              onClick={() => choose(TABS[TABS.indexOf(tab) - 1])}
+            />
+          )}
           <div
             role="tablist"
             aria-label="Customise"
