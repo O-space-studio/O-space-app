@@ -11,6 +11,12 @@ import type { Doc, EditorWall } from "./types";
 /** Wall panel widths in mm, largest first. Every one is a whole number of 150 mm steps. */
 export const PANEL_WIDTHS_MM = [900, 600, 300, 150] as const;
 
+/**
+ * How thick every ö.Wall partition is drawn, in mm. Not yet confirmed with
+ * the panel supplier: change it here once it is.
+ */
+export const OWALL_THICKNESS_MM = 100;
+
 /** What it takes to build the user's walls. Imported walls are already there. */
 export interface PanelCount {
   /** Panel width in mm -> how many. Only widths that are used. */

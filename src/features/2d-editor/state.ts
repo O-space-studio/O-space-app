@@ -150,6 +150,8 @@ export type Action =
   | { type: "set-opening-open"; id: string; open: number | null }
   /** What one of the flat's walls is built as: whether it can be hacked. While checking the plan only. */
   | { type: "set-wall-kind"; id: string; kind: WallKind }
+  /** A flat wall's thickness, in drawing units, while checking the plan. */
+  | { type: "set-wall-thickness"; id: string; thickness: number }
   | { type: "place-appliance"; appliance: Omit<Appliance, "id"> }
   | {
       type: "set-appliance";
@@ -556,6 +558,30 @@ export function reducer(state: EditorState, action: Action): EditorState {
           ...doc,
           openings: doc.openings.map((o) =>
             o.id === action.id ? { ...o, open: action.open ?? undefined } : o,
+          ),
+        },
+      });
+    case "set-wall-thickness":
+      // Partitions are ö.Wall panels, a set thickness; the flat's own walls
+      // are corrected while checking the plan.
+      if (state.phase !== "review") {
+        return {
+          ...state,
+          error:
+            "Go back to Check the plan to change the thickness of the flat’s walls.",
+        };
+      }
+      if (!(action.thickness > 0)) {
+        return { ...state, error: "A wall needs some thickness." };
+      }
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          walls: doc.walls.map((w) =>
+            w.id === action.id && w.origin === "imported"
+              ? { ...w, thickness: action.thickness }
+              : w,
           ),
         },
       });

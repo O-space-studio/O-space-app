@@ -422,6 +422,31 @@ export function SelectionCard({
             />
           </Group>
         )}
+        {scale &&
+          (phase === "review" ? (
+            <Group
+              label="Thickness"
+              htmlFor="wall-thickness-field"
+              note="HDB walls are usually 150–200 mm if structural, about 100 mm otherwise."
+            >
+              <MmField
+                id="wall-thickness-field"
+                value={mmOf(wall.thickness)}
+                step={10}
+                onCommit={(mm) =>
+                  dispatch({
+                    type: "set-wall-thickness",
+                    id: wall.id,
+                    thickness: unitsOf(Math.max(50, Math.round(mm / 10) * 10)),
+                  })
+                }
+              />
+            </Group>
+          ) : (
+            <Row label="Thickness">
+              {formatMm(toMetres(scale, wall.thickness))}
+            </Row>
+          ))}
         {!locked && (
           <Group label="Add to this wall">
             <div className="flex gap-2">

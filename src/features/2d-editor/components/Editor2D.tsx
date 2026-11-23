@@ -42,7 +42,8 @@ import {
 } from "../roomTypes";
 import { cn } from "@/lib/utils";
 import { computeFaces } from "../faces";
-import { wallEnds, type Vec } from "../geometry";
+import { fromMetres, wallEnds, type Vec } from "../geometry";
+import { OWALL_THICKNESS_MM } from "../panels";
 import { GOALS, type GoalId } from "../goalPresets";
 import { spaceName, type Space } from "../spaces";
 import type { Idea, Style, Variant } from "../suggest";
@@ -266,6 +267,14 @@ export function Editor2D() {
   const undoKeys = useUndoKeys();
 
   const { doc, phase } = state;
+  // Every partition is an ö.Wall panel, drawn at its set thickness.
+  const partitionThickness = doc.scale
+    ? fromMetres(doc.scale, OWALL_THICKNESS_MM / 1000)
+    : INITIAL_SETTINGS.thickness;
+  const drawSettings = useMemo(
+    () => ({ ...settings, thickness: partitionThickness }),
+    [settings, partitionThickness],
+  );
   // Without a partition, going on to the style quiz asks first.
   const hasPartitions = doc.walls.some((w) => w.origin === "user");
   // The parts of the Editor step, in the order they're needed: the plan, its
@@ -569,7 +578,7 @@ export function Editor2D() {
       hack,
       tags,
       dividers: withDividers,
-      thickness: settings.thickness,
+      thickness: partitionThickness,
       baseAir: airflow && !airflow.settling ? airflow.current : null,
     });
   };
@@ -802,7 +811,7 @@ export function Editor2D() {
           doc,
           computeFaces(doc),
           ruler,
-          settings.thickness,
+          partitionThickness,
           flipped,
         )
       : null;
@@ -1409,7 +1418,7 @@ export function Editor2D() {
               state={state}
               dispatch={dispatch}
               tool={tool}
-              settings={settings}
+              settings={drawSettings}
               selection={selection}
               onSelect={setSelection}
               ruler={ruler}
@@ -1630,7 +1639,6 @@ export function Editor2D() {
               settings={settings}
               card={stepCard}
               context={context}
-              onSettings={(change) => setSettings((s) => ({ ...s, ...change }))}
               part={editorParts.at}
             />
           )}

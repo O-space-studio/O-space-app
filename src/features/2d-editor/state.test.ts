@@ -75,6 +75,26 @@ assert.equal(
 assert.equal(s.past.length, 0, "can't undo back into fixing");
 assert.ok(run(s, { type: "slide-wall", id: "w2", shift: 5 }).error);
 
+// A flat wall's thickness can only change while checking the plan...
+assert.ok(
+  run(s, { type: "set-wall-thickness", id: "w2", thickness: 12 }).error,
+  "thickness locked once confirmed",
+);
+// ...and going back to check it unlocks it again. Partitions keep theirs.
+const thick = run(
+  s,
+  { type: "reopen" },
+  { type: "set-wall-thickness", id: "w2", thickness: 12 },
+  { type: "set-wall-thickness", id: panel.id, thickness: 12 },
+);
+assert.equal(thick.error, null);
+assert.equal(thick.doc.walls.find((w) => w.id === "w2")?.thickness, 12);
+assert.equal(
+  thick.doc.walls.find((w) => w.id === panel.id)?.thickness,
+  panel.thickness,
+  "partition thickness is set",
+);
+
 // Reopen does nothing before a plan is confirmed.
 assert.equal(run(initialState, { type: "reopen" }).phase, "empty");
 

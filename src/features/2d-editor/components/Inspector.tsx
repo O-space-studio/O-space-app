@@ -18,7 +18,6 @@ export function Inspector({
   settings,
   card,
   context,
-  onSettings,
   part,
 }: {
   state: EditorState;
@@ -28,7 +27,6 @@ export function Inspector({
   card: ReactNode;
   /** The selection or tool panel. */
   context: ReactNode;
-  onSettings: (change: Partial<Settings>) => void;
   /** The part of the editor that's open, as in the nav bar. */
   part: number;
 }) {
@@ -57,9 +55,7 @@ export function Inspector({
                 <SettingsCard
                   doc={doc}
                   settings={settings}
-                  onSettings={onSettings}
                   dispatch={dispatch}
-                  thickness={part === 3}
                 />
               </>
             )}
