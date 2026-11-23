@@ -956,34 +956,71 @@ export function Editor2D() {
   }, [notify]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // Keep the confirmed plan in this tab, so it survives the other steps.
-  // Debounced: a drag changes the doc on every pointer move, and each save
-  // serialises the whole plan, traced image included.
+  // Keep the plan in this browser, so it survives the other steps and
+  // closing the tab. Saved after every finished input (anything that adds
+  // an undo step, or the end of a drag), a second after any other change,
+  // and straight away on Next, the Save button and leaving the page. A drag
+  // in progress changes the plan on every move but isn't saved until it ends.
   const unsaved = useRef<Doc | null>(null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The plan as last saved, and whether that save failed, for the status
   // beside the bar: saving while the plan differs, then saved or not.
   const [savedDoc, setSavedDoc] = useState<Doc | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
+  // Saving on request, shown even when nothing has changed.
+  const [savingNow, setSavingNow] = useState(false);
   // Saved while confirmed, and while a confirmed plan is opened again to fix
   // its walls, so going back never stops saving.
   const saving = phase === "edit" || !!state.reopened;
+  const writeSave = useCallback((plan: Doc) => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    setSaveFailed(!savePlan(plan));
+    setSavedDoc(plan);
+    unsaved.current = null;
+  }, []);
+  /** Save now, showing "Saving…" first so the status always moves. */
+  const saveNow = () => {
+    if (!saving) return;
+    const plan = doc;
+    setSavingNow(true);
+    // Two frames: the status paints "Saving…" before the save runs.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        writeSave(plan);
+        setSavingNow(false);
+      }),
+    );
+  };
+  const undoSteps = state.past.length;
+  const lastSteps = useRef(undoSteps);
   useEffect(() => {
     if (!saving) return;
     unsaved.current = doc;
-    const t = setTimeout(() => {
-      setSaveFailed(!savePlan(doc));
-      setSavedDoc(doc);
-      unsaved.current = null;
-    }, 300);
-    return () => clearTimeout(t);
-  }, [doc, saving]);
-  // Leaving the editor mid-wait still saves the last change.
-  useEffect(
-    () => () => {
+    // A finished input adds an undo step: save on the next frame. Anything
+    // else waits for a second's quiet.
+    const finished = undoSteps !== lastSteps.current;
+    lastSteps.current = undoSteps;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => writeSave(doc), finished ? 16 : 1000);
+  }, [doc, saving, undoSteps, writeSave]);
+  // Leaving the page or switching away saves what's waiting.
+  useEffect(() => {
+    const flush = () => {
+      if (unsaved.current) writeSave(unsaved.current);
+    };
+    const onHide = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", flush);
+      // Leaving the editor for another step saves too.
       if (unsaved.current) savePlan(unsaved.current);
-    },
-    [],
-  );
+    };
+  }, [writeSave]);
   useEffect(() => saveRooms({ tags, dividers }), [tags, dividers]);
 
   // Open the quiz in the nav bar once the plan is ready for it. Skipped until
@@ -1499,7 +1536,7 @@ export function Editor2D() {
                     ? {
                         warn: "Not saved: your browser's storage is full or blocked",
                       }
-                    : savedDoc !== doc
+                    : savingNow || savedDoc !== doc
                       ? "Saving…"
                       : true
             }
@@ -1545,6 +1582,7 @@ export function Editor2D() {
               onDrawFrom={setDrawFrom}
               partition={placement}
               onNotice={notify}
+              onDragEnd={saveNow}
               analysis={canvasAnalysis}
               toolbar={
                 phase !== "empty" &&
@@ -1806,7 +1844,21 @@ export function Editor2D() {
           }}
         />
       </div>
-      {nav && <StepNav back={nav.back} next={nav.next} />}
+      {nav && (
+        <StepNav
+          back={nav.back}
+          // Next saves before it moves on.
+          next={{
+            ...nav.next,
+            onClick:
+              nav.next.onClick &&
+              (() => {
+                saveNow();
+                nav.next.onClick?.();
+              }),
+          }}
+        />
+      )}
     </TooltipProvider>
   );
 }
