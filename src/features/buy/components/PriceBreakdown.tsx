@@ -1,10 +1,9 @@
 "use client";
 
-import { ChevronDown, ChevronLeft } from "lucide-react";
-import Link from "next/link";
+import { ChevronDown } from "lucide-react";
 import { useState } from "react";
-import { Button, buttonVariants } from "@/lib/ui/button";
-import { cn } from "@/lib/utils";
+import { BackButton } from "@/lib/ui/back-button";
+import { Button } from "@/lib/ui/button";
 import { formatSgd, type PriceLine, type Quote } from "../pricing";
 import { groupSummary } from "./summary";
 
@@ -138,15 +137,7 @@ export function PriceBreakdown({
       </p>
 
       <div className="flex justify-between gap-3">
-        <Link
-          href="/editor?view=3d"
-          className={cn(
-            buttonVariants({ variant: "outline", size: "lg" }),
-            "rounded-full px-4",
-          )}
-        >
-          <ChevronLeft /> Back to 3D
-        </Link>
+        <BackButton className="rounded-full" href="/editor?view=3d" />
         <Button size="lg" className="h-11 rounded-lg px-5" onClick={onContinue}>
           Confirm price
         </Button>
