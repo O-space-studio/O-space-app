@@ -68,21 +68,21 @@ export interface StepParts {
 }
 
 const BAR = "block h-[3px] rounded-full transition-colors";
-const RING = "ring-4 ring-[#d2bca4]/70 dark:ring-primary/30";
+// The current step, or part, is ringed in the accent olive.
+const RING = "ring-4 ring-ring/30";
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+// Clickable steps and parts light up in the accent tint on hover.
+const HOVER = "rounded-md transition-colors hover:bg-accent";
 
 /**
- * The current step's parts, in their own row under the steps: one labelled
- * segment each, so it's clear which are done, which one is open, and which
- * are still to come.
+ * The current step's parts, inside its expanded section of the bar: one
+ * labelled segment each, so it's clear which are done, which one is open, and
+ * which are still to come.
  */
-function PartSteps({ parts }: { parts: StepParts }) {
+function Parts({ parts }: { parts: StepParts }) {
   return (
-    <ol
-      aria-label="Parts of this step"
-      className="mt-2 flex gap-2 border-t border-border/50 pt-2 sm:gap-3"
-    >
+    <ol aria-label="Parts of this step" className="flex gap-1.5">
       {parts.labels.map((label, i) => {
         const now = i === parts.at;
         const explored = i <= parts.reached;
@@ -123,15 +123,15 @@ function PartSteps({ parts }: { parts: StepParts }) {
                 type="button"
                 aria-label={done ? `Go back to ${label}` : `Go to ${label}`}
                 onClick={() => parts.onSelect?.(i)}
-                className={cn(
-                  "block w-full rounded-sm py-1 text-left transition-opacity hover:opacity-70",
-                  FOCUS,
-                )}
+                className={cn("block w-full px-1 py-1 text-left", HOVER, FOCUS)}
               >
                 {content}
               </button>
             ) : (
-              <div aria-current={now ? "step" : undefined} className="py-1">
+              <div
+                aria-current={now ? "step" : undefined}
+                className="px-1 py-1"
+              >
                 {content}
               </div>
             )}
@@ -143,11 +143,12 @@ function PartSteps({ parts }: { parts: StepParts }) {
 }
 
 /**
- * The bar along the top of the journey pages: the logo, then one segment per
- * step, centred on the page, with the current step's parts in a row beneath.
- * Explored steps are brown, the current one is ringed, the rest are pale. Open
- * steps can be clicked; `actions` handles steps that live on the current page
- * instead of a link.
+ * The one bar along the top of the journey pages: the logo, then one section
+ * per step, centred on the page. The current step's section extends out, on
+ * the accent tint, to show its parts; the others stay compact. Explored steps
+ * are brown, the rest are pale. Open steps can be clicked to go to them, and
+ * then they extend instead; `actions` handles steps that live on the current
+ * page instead of a link.
  */
 export function JourneyNav({
   current,
@@ -176,7 +177,7 @@ export function JourneyNav({
         <Logo className="h-7 w-auto" />
       </Link>
       <nav aria-label="Your project" className="min-w-0">
-        <ol className="grid grid-cols-5 gap-2 sm:gap-3">
+        <ol className="flex items-start gap-2 sm:gap-3">
           {STEPS.map((step, i) => {
             const now = i === at;
             const locked = now ? null : step.locked(journey);
@@ -206,11 +207,17 @@ export function JourneyNav({
 
             let item: ReactNode;
             if (now) {
+              // Extended out: the step's parts, then its name and place.
               item = (
-                <div aria-current="step" className="py-1">
-                  {bar}
-                  {label}
-                  <span className="block text-caption whitespace-nowrap text-muted-foreground">
+                <div
+                  aria-current="step"
+                  className="rounded-lg bg-accent/60 px-2 pt-1.5 pb-1"
+                >
+                  {parts ? <Parts parts={parts} /> : bar}
+                  <span className="mt-1.5 block text-sm font-medium text-foreground">
+                    {step.label}
+                  </span>
+                  <span className="block truncate text-caption text-muted-foreground">
                     Step {i + 1} of {STEPS.length}
                     {part && ` · ${part}`}
                   </span>
@@ -221,7 +228,7 @@ export function JourneyNav({
                 <span
                   aria-disabled="true"
                   title={locked}
-                  className="block cursor-not-allowed py-1 opacity-60"
+                  className="block cursor-not-allowed px-1 py-2.5 opacity-60"
                 >
                   {bar}
                   {label}
@@ -230,7 +237,8 @@ export function JourneyNav({
               );
             } else {
               const className = cn(
-                "block w-full rounded-sm py-1 text-left transition-opacity hover:opacity-80",
+                "block w-full px-1 py-2.5 text-left",
+                HOVER,
                 FOCUS,
               );
               const action = actions?.[step.id];
@@ -247,13 +255,19 @@ export function JourneyNav({
               );
             }
             return (
-              <li key={step.id} className="min-w-0">
+              <li
+                key={step.id}
+                className={cn(
+                  "min-w-0 transition-[flex-grow] duration-300",
+                  // The current step takes the room to show its parts.
+                  now ? "flex-[3]" : "flex-1",
+                )}
+              >
                 {item}
               </li>
             );
           })}
         </ol>
-        {parts && <PartSteps parts={parts} />}
       </nav>
     </header>
   );
