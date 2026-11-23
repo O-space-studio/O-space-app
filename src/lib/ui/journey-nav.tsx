@@ -198,7 +198,11 @@ export function JourneyNav({
             let item: ReactNode;
             if (now) {
               item = (
-                <div aria-current="step" className="py-1">
+                // A soft accent tint marks the whole step you're on.
+                <div
+                  aria-current="step"
+                  className="-mx-2 rounded-lg bg-accent/60 px-2 py-1 ring-1 ring-ring/15"
+                >
                   {parts ? (
                     <>
                       <Segments parts={parts} />
