@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
 import { updateJourney, useJourney, type Journey } from "@/lib/journey";
 import { cn } from "@/lib/utils";
+import { Button } from "./button";
 import { Logo } from "./logo";
 
 export type JourneyStep = "editor" | "analyse" | "quiz" | "3d" | "buy";
@@ -164,6 +165,8 @@ export function JourneyNav({
   parts,
   actions,
   saved = true,
+  onSave,
+  cantSave,
 }: {
   current: JourneyStep;
   parts?: StepParts;
@@ -174,6 +177,10 @@ export function JourneyNav({
    * failed, or null to say nothing (no work yet).
    */
   saved?: boolean | string | { warn: string } | null;
+  /** Save now, from a Save button beside the status. */
+  onSave?: () => void;
+  /** Why it can't be saved yet, which disables the Save button. */
+  cantSave?: string | null;
 }) {
   const journey = useJourney();
   const at = STEPS.findIndex((s) => s.id === current);
@@ -291,26 +298,39 @@ export function JourneyNav({
       </nav>
       {/* Whether the work is kept, and the way back to the furthest point. */}
       <div className="flex flex-col items-end gap-1 justify-self-end pt-1 text-xs">
-        {saved && (
-          <span
-            role="status"
-            className={cn(
-              "flex items-center gap-1.5",
-              typeof saved === "object"
-                ? "text-destructive"
-                : "text-muted-foreground",
-            )}
-          >
-            {saved === true && (
-              <Check aria-hidden="true" className="size-3.5 text-ring" />
-            )}
-            {saved === true
-              ? "Saved on this device"
-              : typeof saved === "object"
-                ? saved.warn
-                : saved}
-          </span>
-        )}
+        <span className="flex items-center gap-2">
+          {saved && (
+            <span
+              role="status"
+              className={cn(
+                "flex items-center gap-1.5",
+                typeof saved === "object"
+                  ? "text-destructive"
+                  : "text-muted-foreground",
+              )}
+            >
+              {saved === true && (
+                <Check aria-hidden="true" className="size-3.5 text-ring" />
+              )}
+              {saved === true
+                ? "Saved on this device"
+                : typeof saved === "object"
+                  ? saved.warn
+                  : saved}
+            </span>
+          )}
+          {onSave && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!!cantSave}
+              title={cantSave ?? undefined}
+              onClick={onSave}
+            >
+              Save
+            </Button>
+          )}
+        </span>
         {backTo &&
           (backTo.href ? (
             <Link

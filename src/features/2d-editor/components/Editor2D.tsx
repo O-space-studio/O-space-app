@@ -1260,6 +1260,14 @@ export function Editor2D() {
         canRedo={state.future.length > 0}
         onBack={() => switchView("2d")}
         onAnalyse={startAnalyse}
+        onSave={saveNow}
+        saved={
+          saveFailed
+            ? { warn: "Not saved: your browser's storage is full or blocked" }
+            : savingNow || savedDoc !== doc
+              ? "Saving…"
+              : true
+        }
         startWithAir={airIn3d}
         tags={tags}
         onTags={setTags}
@@ -1510,6 +1518,7 @@ export function Editor2D() {
         {inAnalyse ? (
           <JourneyNav
             current="analyse"
+            onSave={saveNow}
             saved={
               saveFailed
                 ? {
@@ -1527,6 +1536,10 @@ export function Editor2D() {
           <JourneyNav
             current="editor"
             parts={editorParts}
+            onSave={phase === "empty" ? undefined : saveNow}
+            cantSave={
+              saving ? null : "Your plan saves once Fix the plan is done."
+            }
             saved={
               phase === "empty"
                 ? null
