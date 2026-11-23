@@ -22,12 +22,6 @@ export interface NextAction {
   onClick?: () => void;
   href?: string;
   /**
-   * Why Next can't go on yet. Next then looks muted, the reason shows above
-   * it, and clicking calls `onBlocked` (to point at the fix) instead.
-   */
-  blocked?: string | null;
-  onBlocked?: () => void;
-  /**
    * What's still to fix. Next stays available; pressing it calls
    * `onShowIssues` (so the page shows each one where it is) and jumps to the
    * first, instead of going on.
@@ -86,8 +80,6 @@ export const ISSUE_RING =
 
 const SIZE = "h-11 rounded-full px-6 text-base";
 const NEXT = cn(buttonVariants({ variant: "accent" }), SIZE);
-const BLOCKED =
-  "bg-muted text-muted-foreground hover:bg-muted aria-disabled:cursor-not-allowed";
 
 /**
  * The accent Next button, a link when given `href`. It always looks
@@ -97,8 +89,6 @@ function NextButton({
   label,
   onClick,
   href,
-  blocked,
-  onBlocked,
   issues,
   onShowIssues,
   pending,
@@ -109,18 +99,6 @@ function NextButton({
     </>
   );
   const first = issues?.[0];
-  if (blocked) {
-    return (
-      <button
-        type="button"
-        aria-disabled="true"
-        className={cn(NEXT, BLOCKED)}
-        onClick={onBlocked}
-      >
-        {content}
-      </button>
-    );
-  }
   if (href && !pending && !first) {
     return (
       <Link href={href} onClick={onClick} className={NEXT}>
@@ -187,14 +165,6 @@ export function StepNav({
         >
           Fix {next.issues.length}{" "}
           {next.issues.length === 1 ? "thing" : "things"} first
-        </p>
-      )}
-      {next.blocked && (
-        <p
-          role="status"
-          className="rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground shadow-sm"
-        >
-          {next.blocked}
         </p>
       )}
       <div className="flex w-full items-center gap-2 rounded-full border bg-card p-1.5 shadow-lg sm:w-auto">
