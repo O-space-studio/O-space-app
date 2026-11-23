@@ -1,5 +1,11 @@
 import { FLOORS, SOFAS, type FloorId, type SofaId } from "@/lib/looks";
-import { OptionTile, StepFooter, StepHeading } from "./parts";
+import {
+  IssueGroup,
+  OptionTile,
+  StepFooter,
+  StepHeading,
+  type Issues,
+} from "./parts";
 
 const EMPTY = "#F3EFE8";
 
@@ -83,13 +89,18 @@ export function HomeStep({
   onFloor,
   onSofa,
   onNext,
+  issues,
 }: {
   floor: FloorId | null;
   sofa: SofaId | null;
   onFloor: (id: FloorId) => void;
   onSofa: (id: SofaId | null) => void;
   onNext: () => void;
+  issues: Issues;
 }) {
+  const issue = floor
+    ? null
+    : { id: "quiz-floor", message: "Pick your floor." };
   return (
     <>
       <StepHeading
@@ -99,7 +110,11 @@ export function HomeStep({
         sub="So every room looks like yours."
       />
       <h2 className="mt-8 text-h4">Your floor</h2>
-      <div className={GRID}>
+      <IssueGroup
+        id="quiz-floor"
+        issue={issues.shown ? (issue?.message ?? null) : null}
+        className={GRID}
+      >
         {(Object.keys(FLOORS) as FloorId[]).map((id) => (
           <OptionTile
             key={id}
@@ -110,7 +125,7 @@ export function HomeStep({
             <FloorSwatch id={id} />
           </OptionTile>
         ))}
-      </div>
+      </IssueGroup>
       <h2 className="mt-8 text-h4">
         Your sofa{" "}
         <span className="text-sm font-normal text-muted-foreground">
@@ -135,8 +150,9 @@ export function HomeStep({
         next={{
           label: "Next",
           onClick: onNext,
-          blocked: floor ? null : "Pick a floor.",
         }}
+        issue={issue}
+        issues={issues}
       />
     </>
   );

@@ -1,7 +1,13 @@
 import { Heart } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FLOORS, LOOKS, type FloorId, type SofaId } from "@/lib/looks";
-import { OptionTile, StepFooter, StepHeading } from "./parts";
+import {
+  IssueGroup,
+  OptionTile,
+  StepFooter,
+  StepHeading,
+  type Issues,
+} from "./parts";
 import { RoomPreview } from "./RoomPreview";
 
 export const MAX_LIKES = 3;
@@ -14,6 +20,7 @@ export function MoodStep({
   onToggle,
   onBack,
   onNext,
+  issues,
 }: {
   floor: FloorId;
   sofa: SofaId | null;
@@ -21,7 +28,12 @@ export function MoodStep({
   onToggle: (id: string) => void;
   onBack: () => void;
   onNext: () => void;
+  issues: Issues;
 }) {
+  const issue =
+    liked.length > 0
+      ? null
+      : { id: "quiz-likes", message: "Like at least one room." };
   return (
     <>
       <StepHeading
@@ -29,7 +41,11 @@ export function MoodStep({
         em="love"
         sub={`Pick up to ${MAX_LIKES}. We'll match your style.`}
       />
-      <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <IssueGroup
+        id="quiz-likes"
+        issue={issues.shown ? (issue?.message ?? null) : null}
+        className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+      >
         {LOOKS.map((look) => {
           const on = liked.includes(look.id);
           return (
@@ -51,15 +67,16 @@ export function MoodStep({
             </OptionTile>
           );
         })}
-      </div>
+      </IssueGroup>
       <StepFooter
         back={{ onClick: onBack }}
         hint={`${liked.length} of ${MAX_LIKES} · on your ${FLOORS[floor].name.toLowerCase()} floor`}
         next={{
           label: "See my looks",
           onClick: onNext,
-          blocked: liked.length === 0 ? "Like at least one room." : null,
         }}
+        issue={issue}
+        issues={issues}
       />
     </>
   );
