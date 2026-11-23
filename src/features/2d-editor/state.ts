@@ -66,7 +66,7 @@ export interface EditorState {
   /** The plan is an HDB flat template, so its sizes and walls are standard. */
   template?: boolean;
   /**
-   * A template's sizes are still to be looked over on Scale & height, though
+   * A template's sizes are still to be looked over on Size & height, though
    * they're filled in, so the user sees the steps and can change the height.
    */
   checkSizes?: boolean;
@@ -390,7 +390,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
     case "load-layout":
       return {
         ...initialState,
-        // A template is walked through Scale & height and Check the plan,
+        // A template is walked through Size & height and Fix the plan,
         // filled in. Confirming it then only freezes its walls.
         ...(action.template
           ? {
@@ -593,7 +593,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
         return {
           ...state,
           error:
-            "Go back to Check the plan to change the thickness of the flat’s walls.",
+            "Go back to Fix the plan to change the thickness of the flat’s walls.",
         };
       }
       if (!(action.thickness > 0)) {
@@ -782,7 +782,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
 /**
  * Everything to fix before the plan can go on, each with the id of the
  * element where it's fixed and the part of the editor it belongs to: the
- * scale and the ceiling height on Scale & height ("size"), and straight walls
+ * scale and the ceiling height on Size & height ("size"), and straight walls
  * before the read plan is confirmed ("check").
  */
 export function planIssues(state: EditorState) {

@@ -8,14 +8,13 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
-import { useMemo, type Dispatch } from "react";
+import type { Dispatch } from "react";
 import { cn } from "cn";
-import type { Facing, WallKind } from "@/lib/schema";
+import type { WallKind } from "@/lib/schema";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { canHack } from "../homeRules";
-import { SIDES, computeFaces, faceLength, facingOf } from "../faces";
 import {
   DOOR_HEIGHT_M,
   OPENING_PANEL_MM,
@@ -47,14 +46,6 @@ import type {
   Tool,
 } from "../types";
 import { Group, MmField, Row, Section } from "./Section";
-
-/** Which side of the plan a face looks towards, without compass words. */
-const PLAN_SIDE: Record<Facing, string> = {
-  north: "Top",
-  south: "Bottom",
-  east: "Right",
-  west: "Left",
-};
 
 const KIND_LABEL: Record<WallKind, string> = {
   structural: "Structural",
@@ -212,11 +203,6 @@ export function SelectionCard({
     selection?.kind === "node"
       ? doc.nodes.find((n) => n.id === selection.id)
       : undefined;
-  // Every face of the plan is worked out to find this wall's; only redone when the plan changes.
-  const wallFaces = useMemo(
-    () => (wall ? computeFaces(doc).get(wall.id) : undefined),
-    [doc, wall],
-  );
 
   if (!wall && !opening && !node) return <NothingSelected />;
 
@@ -334,7 +320,6 @@ export function SelectionCard({
       );
     }
 
-    const faces = wallFaces;
     const description =
       phase === "review"
         ? "Found by our AI. If it's off, slide it or drag its ends before you confirm the plan."
@@ -394,22 +379,7 @@ export function SelectionCard({
             </Button>
           </div>
         ) : locked ? (
-          <div className="flex flex-col gap-1.5">
-            <Row label="Length (centre line)">
-              {formatMm(toMetres(scale, length))}
-            </Row>
-            {faces &&
-              SIDES.map((side) => {
-                const facing = facingOf(doc, wall, side);
-                return (
-                  <Row key={side} label={`${PLAN_SIDE[facing]} face`}>
-                    {formatMm(
-                      toMetres(scale, faceLength(doc, wall, faces[side])),
-                    )}
-                  </Row>
-                );
-              })}
-          </div>
+          <Row label="Length">{formatMm(toMetres(scale, length))}</Row>
         ) : joinedBothEnds(doc, wall) ? (
           <Group label="Length" note={JOINED_NOTE}>
             <p className="text-sm tabular-nums">

@@ -54,11 +54,11 @@ export function ReviewCard({
   return (
     <Section
       id="review-card"
-      title="Check the detected plan"
+      title="Fix the plan"
       description={
         template
-          ? "These are the template's walls. Move any that differ in your flat, then confirm."
-          : "Compare the walls with your plan underneath and fix anything that's off. Once confirmed, the flat's own walls are locked."
+          ? "These are the template's walls. Drag any that differ in your flat."
+          : "Check each wall matches your flat. Drag any that are off."
       }
       step
     >

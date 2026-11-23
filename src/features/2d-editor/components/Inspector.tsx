@@ -41,7 +41,7 @@ export function Inspector({
           <>
             {card}
             {card && part !== 1 && context && <Separator />}
-            {/* Scale & height is only its card; the layout adds its panels. */}
+            {/* Size & height is only its card; the layout adds its panels. */}
             {part !== 1 && context}
             {/* The panel count, once there are partitions to count. */}
             {part === 3 && doc.walls.some((w) => w.origin === "user") && (

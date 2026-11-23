@@ -7,15 +7,20 @@ import { Button } from "@/lib/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/lib/ui/card";
 import { ISSUE_RING, IssueNote } from "@/lib/ui/step-nav";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/lib/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/lib/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { TEMPLATES, type Template, type TemplateKind } from "../templates";
 
 /** The kinds of plan the reader can read. */
 const READABLE = ["image/png", "image/jpeg"];
 
-const TABS: { kind: TemplateKind; label: string }[] = [
+const TABS: { kind: TemplateKind; label: string; tip?: string }[] = [
   { kind: "default", label: "Standard" },
-  { kind: "white", label: "White flat" },
+  {
+    kind: "white",
+    label: "White flat",
+    tip: "A white flat is handed over by HDB with most bedroom walls left out, so you choose where the rooms go.",
+  },
 ];
 
 /** The most templates in one tab, so every tab is as tall as the fullest. */
@@ -123,11 +128,24 @@ export function StartPage({
         <CardContent>
           <Tabs defaultValue="default" className="gap-3">
             <TabsList>
-              {TABS.map((tab) => (
-                <TabsTrigger key={tab.kind} value={tab.kind} className="px-3">
-                  {tab.label}
-                </TabsTrigger>
-              ))}
+              {TABS.map((tab) =>
+                tab.tip ? (
+                  <Tooltip key={tab.kind}>
+                    <TooltipTrigger
+                      render={<TabsTrigger value={tab.kind} className="px-3" />}
+                    >
+                      {tab.label}
+                    </TooltipTrigger>
+                    <TooltipContent className="max-w-60">
+                      {tab.tip}
+                    </TooltipContent>
+                  </Tooltip>
+                ) : (
+                  <TabsTrigger key={tab.kind} value={tab.kind} className="px-3">
+                    {tab.label}
+                  </TabsTrigger>
+                ),
+              )}
             </TabsList>
             {TABS.map((tab) => (
               <TabsContent

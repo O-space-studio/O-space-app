@@ -125,7 +125,7 @@ function KeyLegend() {
           />
         }
       >
-        Door slot (an ö.Wall door fits)
+        Where a door can go
       </KeyRow>
     </ul>
   );
