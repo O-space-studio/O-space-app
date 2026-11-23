@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BackButton } from "@/lib/ui/back-button";
-import { Button } from "@/lib/ui/button";
+import { StepNav } from "@/lib/ui/step-nav";
 import type { Quote } from "../pricing";
 import { BottomBar } from "./BottomBar";
 import { quotedNames } from "./summary";
@@ -49,15 +48,15 @@ export function ConfirmPrice({
         confirm the new price.
       </p>
       <BottomBar>
-        <BackButton className="rounded-full" onClick={onBack} />
-        <Button
-          size="lg"
-          className="rounded-full px-5"
-          disabled={!ok}
-          onClick={onContinue}
-        >
-          Continue to checkout
-        </Button>
+        <StepNav
+          className="w-full"
+          back={{ onClick: onBack }}
+          next={{
+            label: "Continue to checkout",
+            onClick: onContinue,
+            blocked: ok ? null : "Tick the box above to confirm.",
+          }}
+        />
       </BottomBar>
     </section>
   );

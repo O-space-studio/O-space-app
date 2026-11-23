@@ -2,8 +2,8 @@
 
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
-import { BackButton } from "@/lib/ui/back-button";
 import { Button } from "@/lib/ui/button";
+import { StepNav } from "@/lib/ui/step-nav";
 import { formatSgd, type PriceLine, type Quote } from "../pricing";
 import { groupSummary } from "./summary";
 
@@ -136,12 +136,10 @@ export function PriceBreakdown({
         lines. Finish area is rounded up to 0.1 sqm.
       </p>
 
-      <div className="flex justify-between gap-3">
-        <BackButton className="rounded-full" href="/editor?view=3d" />
-        <Button size="lg" className="h-11 rounded-lg px-5" onClick={onContinue}>
-          Confirm price
-        </Button>
-      </div>
+      <StepNav
+        back={{ href: "/editor?view=3d" }}
+        next={{ label: "Confirm price", onClick: onContinue }}
+      />
     </section>
   );
 }
