@@ -47,16 +47,22 @@ export function Inspector({
         ) : (
           <>
             {card}
-            {context}
-            <Separator />
-            <PanelCard doc={doc} />
-            <SettingsCard
-              doc={doc}
-              settings={settings}
-              onSettings={onSettings}
-              dispatch={dispatch}
-              hideCeiling={part === 1}
-            />
+            {/* Scale & height is only its card. Checking the plan only needs
+                the image's opacity; the layout gets the rest. */}
+            {part !== 1 && context}
+            {part >= 2 && (
+              <>
+                <Separator />
+                {part === 3 && <PanelCard doc={doc} />}
+                <SettingsCard
+                  doc={doc}
+                  settings={settings}
+                  onSettings={onSettings}
+                  dispatch={dispatch}
+                  thickness={part === 3}
+                />
+              </>
+            )}
           </>
         )}
       </div>

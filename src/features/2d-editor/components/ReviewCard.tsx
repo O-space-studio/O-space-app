@@ -53,39 +53,32 @@ export function ReviewCard({
     <Section
       id="review-card"
       title="Check the detected plan"
-      description="Compare the walls with your plan underneath. Fix anything that's off, then confirm the plan below. After that, structural walls stay where they are."
+      description="Compare the walls with your plan underneath and fix anything that's off. Once confirmed, the flat's own walls are locked."
       className={cn("rounded-lg bg-muted p-4", issue && ISSUE_RING)}
     >
       {issue && <IssueNote>{issue}</IssueNote>}
-      <div className="flex flex-col gap-2">
-        <p className="text-sm">
-          {doc.walls.length} walls, {doc.openings.length} openings
-          {uncertain.length > 0
-            ? `, ${uncertain.length} flagged as uncertain.`
-            : ", none flagged."}
-        </p>
-        {uncertain.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            Red = low confidence, light red = medium.
+      {warnings.map((w) => (
+        <Alert key={w}>
+          <TriangleAlert />
+          <AlertDescription>{w}</AlertDescription>
+        </Alert>
+      ))}
+      {/* Only the parts the reader wasn't sure of need pointing out. */}
+      {next && (
+        <div className="flex flex-col items-start gap-2">
+          <p className="text-sm">
+            {uncertain.length} {uncertain.length === 1 ? "part" : "parts"} to
+            look at, in red.
           </p>
-        )}
-        {warnings.map((w) => (
-          <Alert key={w}>
-            <TriangleAlert />
-            <AlertDescription>{w}</AlertDescription>
-          </Alert>
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="outline"
-          disabled={!next}
-          onClick={() => next && onSelect({ kind: next.kind, id: next.id })}
-        >
-          <ScanSearch />
-          Next uncertain item
-        </Button>
-      </div>
+          <Button
+            variant="outline"
+            onClick={() => onSelect({ kind: next.kind, id: next.id })}
+          >
+            <ScanSearch />
+            Show {current < 0 ? "the first" : "the next"}
+          </Button>
+        </div>
+      )}
     </Section>
   );
 }

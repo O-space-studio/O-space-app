@@ -1213,7 +1213,8 @@ export function Editor2D() {
         onNotice={notify}
       />
     ) : (
-      <NothingSelected />
+      // Only while drawing the layout: elsewhere the part's card says what to do.
+      editorParts.at === 3 && <NothingSelected />
     );
 
   // The one Back and Next pair for whatever 2D part is showing. The 3D
@@ -1359,7 +1360,7 @@ export function Editor2D() {
         issue={issueFor("review-card")}
       />
     ) : editorParts.at === 3 ? (
-      <LayoutCard doc={doc} onDrawWall={() => selectTool("wall")} />
+      <LayoutCard doc={doc} />
     ) : null;
 
   return (

@@ -137,39 +137,37 @@ export function CeilingField({
 }
 
 /**
- * Settings for the plan as a whole. Showing lengths and the floor plan image
- * are switches along the top of the canvas instead.
+ * Settings for the plan as a whole: the thickness of new walls and how
+ * strongly the floor plan image shows. Showing lengths and the image are
+ * switches along the top of the canvas instead; the ceiling height is on
+ * Scale & height.
  */
 export function SettingsCard({
   doc,
   settings,
   onSettings,
   dispatch,
-  ceilingIssue,
-  hideCeiling = false,
+  thickness = true,
 }: {
   doc: Doc;
   settings: Settings;
   onSettings: (change: Partial<Settings>) => void;
   dispatch: Dispatch<Action>;
-  /** The ceiling height is still to add, and Next was pressed. */
-  ceilingIssue?: string | null;
-  /** The ceiling height shows in its own card instead, on Scale & height. */
-  hideCeiling?: boolean;
+  /** The thickness of new walls, only wanted while drawing them. */
+  thickness?: boolean;
 }) {
   const { scale } = doc;
+  if (!thickness && !doc.underlay) return null;
 
   return (
     <Section title="Plan settings">
       <FieldGroup className="gap-5">
-        <ThicknessField
-          scale={scale}
-          thickness={settings.thickness}
-          onChange={(thickness) => onSettings({ thickness })}
-        />
-
-        {!hideCeiling && (
-          <CeilingField doc={doc} dispatch={dispatch} issue={ceilingIssue} />
+        {thickness && (
+          <ThicknessField
+            scale={scale}
+            thickness={settings.thickness}
+            onChange={(value) => onSettings({ thickness: value })}
+          />
         )}
 
         {doc.underlay && (
