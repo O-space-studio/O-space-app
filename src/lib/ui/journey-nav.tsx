@@ -169,10 +169,11 @@ export function JourneyNav({
   parts?: StepParts;
   actions?: Partial<Record<JourneyStep, () => void>>;
   /**
-   * Whether the work is saved: true for "All changes saved", a note when it
-   * isn't saved yet and why, or null to say nothing (no work yet).
+   * Whether the work is saved: true for "Saved on this device", a note
+   * (like "Saving…" or why it isn't saved yet), a warning when saving
+   * failed, or null to say nothing (no work yet).
    */
-  saved?: boolean | string | null;
+  saved?: boolean | string | { warn: string } | null;
 }) {
   const journey = useJourney();
   const at = STEPS.findIndex((s) => s.id === current);
@@ -291,11 +292,23 @@ export function JourneyNav({
       {/* Whether the work is kept, and the way back to the furthest point. */}
       <div className="flex flex-col items-end gap-1 justify-self-end pt-1 text-xs">
         {saved && (
-          <span className="flex items-center gap-1.5 text-muted-foreground">
+          <span
+            role="status"
+            className={cn(
+              "flex items-center gap-1.5",
+              typeof saved === "object"
+                ? "text-destructive"
+                : "text-muted-foreground",
+            )}
+          >
             {saved === true && (
               <Check aria-hidden="true" className="size-3.5 text-ring" />
             )}
-            {saved === true ? "Saved on this device" : saved}
+            {saved === true
+              ? "Saved on this device"
+              : typeof saved === "object"
+                ? saved.warn
+                : saved}
           </span>
         )}
         {backTo &&

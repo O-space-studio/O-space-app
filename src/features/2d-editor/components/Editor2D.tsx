@@ -960,6 +960,10 @@ export function Editor2D() {
   // Debounced: a drag changes the doc on every pointer move, and each save
   // serialises the whole plan, traced image included.
   const unsaved = useRef<Doc | null>(null);
+  // The plan as last saved, and whether that save failed, for the status
+  // beside the bar: saving while the plan differs, then saved or not.
+  const [savedDoc, setSavedDoc] = useState<Doc | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
   // Saved while confirmed, and while a confirmed plan is opened again to fix
   // its walls, so going back never stops saving.
   const saving = phase === "edit" || !!state.reopened;
@@ -967,7 +971,8 @@ export function Editor2D() {
     if (!saving) return;
     unsaved.current = doc;
     const t = setTimeout(() => {
-      savePlan(doc);
+      setSaveFailed(!savePlan(doc));
+      setSavedDoc(doc);
       unsaved.current = null;
     }, 300);
     return () => clearTimeout(t);
@@ -1468,7 +1473,13 @@ export function Editor2D() {
         {inAnalyse ? (
           <JourneyNav
             current="analyse"
-            saved={saving}
+            saved={
+              saveFailed
+                ? {
+                    warn: "Not saved: your browser's storage is full or blocked",
+                  }
+                : saving
+            }
             actions={{
               editor: () => setAnalysing(false),
               quiz: confirmQuiz,
@@ -1482,7 +1493,15 @@ export function Editor2D() {
             saved={
               phase === "empty"
                 ? null
-                : saving || "Saved once you finish Fix the plan"
+                : !saving
+                  ? "Saved once you finish Fix the plan"
+                  : saveFailed
+                    ? {
+                        warn: "Not saved: your browser's storage is full or blocked",
+                      }
+                    : savedDoc !== doc
+                      ? "Saving…"
+                      : true
             }
             actions={{
               analyse: leaveFor(startAnalyse),

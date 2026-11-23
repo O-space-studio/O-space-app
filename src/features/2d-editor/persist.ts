@@ -12,9 +12,26 @@ import type { Doc } from "./types";
  */
 const KEY = "ospace:plan";
 
-/** Save a confirmed plan. Drops the traced image if the tab runs out of room. */
-export function savePlan(doc: Doc) {
+/**
+ * For testing only, in development: with `?save=fail` in the address bar,
+ * every save fails, so the "Not saved" status can be seen.
+ */
+function saveFails() {
+  return (
+    process.env.NODE_ENV === "development" &&
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("save") === "fail"
+  );
+}
+
+/**
+ * Save a plan, dropping the traced image if the browser runs out of room.
+ * Says whether it was saved: false when storage is full or blocked, or the
+ * layout doesn't save yet.
+ */
+export function savePlan(doc: Doc): boolean {
   try {
+    if (saveFails()) throw new Error("Saving is set to fail (?save=fail).");
     const layout = docToLayout(doc);
     try {
       localStorage.setItem(KEY, JSON.stringify(layout));
@@ -24,8 +41,10 @@ export function savePlan(doc: Doc) {
         JSON.stringify({ ...layout, underlay: undefined }),
       );
     }
+    return true;
   } catch {
-    // Storage blocked, or a layout that doesn't save yet: keep editing without it.
+    // Storage full or blocked: keep editing, and say it isn't saved.
+    return false;
   }
 }
 
@@ -121,7 +140,15 @@ export function takeArrival(): Arrival {
     look: params.get("look") ?? undefined,
   });
   if (params.has("view") || params.has("look")) {
-    window.history.replaceState(null, "", window.location.pathname);
+    // Anything else in the address (like ?save=fail) stays.
+    params.delete("view");
+    params.delete("look");
+    const rest = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      window.location.pathname + (rest ? `?${rest}` : ""),
+    );
   }
   return arrival;
 }
