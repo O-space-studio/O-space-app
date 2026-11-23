@@ -5,6 +5,7 @@ import { Separator } from "@/lib/ui/separator";
 import type { StepIssue } from "@/lib/ui/step-nav";
 import type { Action, EditorState } from "../state";
 import type { Selection, Settings } from "../types";
+import { LayoutCard } from "./LayoutCard";
 import { PanelCard } from "./PanelCard";
 import { ReviewCard } from "./ReviewCard";
 import { ScaleStatus } from "./ScaleCard";
@@ -27,6 +28,7 @@ export function Inspector({
   onSetScale,
   issues,
   part,
+  onDrawWall,
 }: {
   state: EditorState;
   dispatch: Dispatch<Action>;
@@ -41,6 +43,8 @@ export function Inspector({
   issues: StepIssue[];
   /** The part of the editor that's open, as in the nav bar. */
   part: number;
+  /** Pick the wall tool, from the Your layout card. */
+  onDrawWall: () => void;
 }) {
   const { doc, phase } = state;
   // On Scale & height, its card shows the scale and the ceiling height.
@@ -78,6 +82,9 @@ export function Inspector({
                 scaleIssue={issueFor("scale-status")}
                 ceilingIssue={issueFor("ceiling")}
               />
+            )}
+            {phase === "edit" && part === 3 && (
+              <LayoutCard doc={doc} onDrawWall={onDrawWall} />
             )}
             {context}
             <Separator />

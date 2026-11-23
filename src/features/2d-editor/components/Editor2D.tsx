@@ -1648,6 +1648,7 @@ export function Editor2D() {
               onSetScale={() => selectTool("calibrate")}
               issues={shownIssues}
               part={editorParts.at}
+              onDrawWall={() => selectTool("wall")}
             />
           )}
         </div>
