@@ -1464,6 +1464,10 @@ export function Editor2D() {
                       onShowUnderlay={(showUnderlay) =>
                         setSettings((s) => ({ ...s, showUnderlay }))
                       }
+                      opacity={doc.underlay?.opacity ?? 1}
+                      onOpacity={(opacity) =>
+                        dispatch({ type: "set-underlay-opacity", opacity })
+                      }
                     />
                   </div>
                 )}
@@ -1635,8 +1639,6 @@ export function Editor2D() {
           ) : (
             <Inspector
               state={state}
-              dispatch={dispatch}
-              settings={settings}
               card={stepCard}
               context={context}
               part={editorParts.at}

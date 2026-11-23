@@ -13,7 +13,55 @@ import { SCALE_SOURCES } from "../scale";
 import type { Action } from "../state";
 import type { Doc, Ruler } from "../types";
 import { Section } from "./Section";
-import { CeilingField } from "./SettingsCard";
+
+/**
+ * The ceiling height, in metres. Saved when the field loses focus or on
+ * Enter; left empty, it's cleared.
+ */
+function CeilingField({
+  doc,
+  dispatch,
+  issue,
+  hint = "Needed for the 3D view and the style quiz.",
+}: {
+  doc: Doc;
+  dispatch: Dispatch<Action>;
+  /** The ceiling height is still to add, and Next was pressed. */
+  issue?: string | null;
+  /** What's said under the field. */
+  hint?: string;
+}) {
+  return (
+    <Field data-invalid={!!issue || undefined}>
+      <FieldLabel htmlFor="ceiling">Ceiling height (m)</FieldLabel>
+      <Input
+        key={doc.ceilingHeightM ?? "none"}
+        id="ceiling"
+        aria-invalid={!!issue || undefined}
+        type="number"
+        inputMode="decimal"
+        min="0"
+        step="0.05"
+        placeholder="e.g. 2.6"
+        defaultValue={doc.ceilingHeightM ?? ""}
+        onBlur={(e) => {
+          const text = e.target.value.trim();
+          const metres = text === "" ? null : Number(text);
+          if (metres !== null && !(Number.isFinite(metres) && metres > 0))
+            return;
+          if (metres !== doc.ceilingHeightM)
+            dispatch({ type: "set-height", metres });
+        }}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      />
+      {issue ? (
+        <FieldError>{issue}</FieldError>
+      ) : (
+        <FieldDescription>{hint}</FieldDescription>
+      )}
+    </Field>
+  );
+}
 
 /**
  * The Scale & height part of the editor: the real length of a wall drawn on

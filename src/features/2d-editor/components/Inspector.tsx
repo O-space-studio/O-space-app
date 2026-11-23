@@ -1,11 +1,9 @@
 "use client";
 
-import type { Dispatch, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Separator } from "@/lib/ui/separator";
-import type { Action, EditorState } from "../state";
-import type { Settings } from "../types";
+import type { EditorState } from "../state";
 import { PanelCard } from "./PanelCard";
-import { SettingsCard } from "./SettingsCard";
 
 /**
  * The panel docked beside the canvas. At the top, the card for the part of
@@ -14,15 +12,11 @@ import { SettingsCard } from "./SettingsCard";
  */
 export function Inspector({
   state,
-  dispatch,
-  settings,
   card,
   context,
   part,
 }: {
   state: EditorState;
-  dispatch: Dispatch<Action>;
-  settings: Settings;
   /** The open part's card: sizes, checking the plan, or the layout. */
   card: ReactNode;
   /** The selection or tool panel. */
@@ -45,18 +39,12 @@ export function Inspector({
         ) : (
           <>
             {card}
-            {/* Scale & height is only its card. Checking the plan only needs
-                the image's opacity; the layout gets the rest. */}
+            {/* Scale & height is only its card; the layout adds its panels. */}
             {part !== 1 && context}
-            {part >= 2 && (
+            {part === 3 && (
               <>
                 <Separator />
-                {part === 3 && <PanelCard doc={doc} />}
-                <SettingsCard
-                  doc={doc}
-                  settings={settings}
-                  dispatch={dispatch}
-                />
+                <PanelCard doc={doc} />
               </>
             )}
           </>

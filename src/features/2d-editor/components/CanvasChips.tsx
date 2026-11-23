@@ -1,9 +1,11 @@
 "use client";
 
-import { Check, ChevronDown, Sparkles } from "lucide-react";
+import { Check, ChevronDown, Image as ImageIcon, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "cn";
 import { Popover, PopoverContent, PopoverTrigger } from "@/lib/ui/popover";
+import { Label } from "@/lib/ui/label";
+import { Slider } from "@/lib/ui/slider";
 import { Switch } from "@/lib/ui/switch";
 
 const CHIP =
@@ -137,6 +139,8 @@ export function CanvasChips({
   hasUnderlay,
   showUnderlay,
   onShowUnderlay,
+  opacity,
+  onOpacity,
 }: {
   showLengths: boolean;
   canShowLengths: boolean;
@@ -144,6 +148,9 @@ export function CanvasChips({
   hasUnderlay: boolean;
   showUnderlay: boolean;
   onShowUnderlay: (on: boolean) => void;
+  /** How strongly the floor plan image shows, from 0.05 to 1. */
+  opacity: number;
+  onOpacity: (opacity: number) => void;
 }) {
   const lengthsOn = showLengths && canShowLengths;
   return (
@@ -189,16 +196,37 @@ export function CanvasChips({
       </Popover>
 
       {hasUnderlay && (
-        <span className={cn(CHIP, "gap-2.5 pr-2 hover:bg-card")}>
-          <label htmlFor="underlay-switch" className="cursor-pointer">
+        <Popover>
+          <PopoverTrigger className={cn(CHIP, "data-popup-open:bg-accent")}>
+            <ImageIcon />
             Floor plan image
-          </label>
-          <Switch
-            id="underlay-switch"
-            checked={showUnderlay}
-            onCheckedChange={onShowUnderlay}
-          />
-        </span>
+            <ChevronDown />
+          </PopoverTrigger>
+          <PopoverContent align="end" className="flex w-64 flex-col gap-4">
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="underlay-switch">Show it</Label>
+              <Switch
+                id="underlay-switch"
+                checked={showUnderlay}
+                onCheckedChange={onShowUnderlay}
+              />
+            </div>
+            <div className="flex flex-col gap-2.5">
+              <Label htmlFor="underlay-opacity">Opacity</Label>
+              <Slider
+                id="underlay-opacity"
+                min={0.05}
+                max={1}
+                step={0.05}
+                value={[opacity]}
+                disabled={!showUnderlay}
+                onValueChange={(v) =>
+                  onOpacity(typeof v === "number" ? v : v[0])
+                }
+              />
+            </div>
+          </PopoverContent>
+        </Popover>
       )}
     </div>
   );
