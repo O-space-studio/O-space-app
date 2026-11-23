@@ -13,6 +13,14 @@ const Journey = z.object({
   planReady: z.boolean().catch(false),
   /** The furthest step of the nav bar opened, counted from 0 (the editor). */
   stepReached: z.number().int().min(0).max(4).catch(0),
+  /**
+   * The furthest part opened within the editor, the 3D visualiser and the
+   * buy step, so going back never loses the way forward, even after leaving
+   * the page and coming back.
+   */
+  editorReached: z.number().int().min(0).max(3).catch(0),
+  visualiserReached: z.number().int().min(0).max(4).catch(0),
+  buyReached: z.number().int().min(0).max(2).catch(0),
   quiz: z
     .object({
       /** The quiz screen the user is on, and the furthest one reached. */
@@ -38,7 +46,10 @@ const Journey = z.object({
 });
 export type Journey = z.infer<typeof Journey>;
 
-const EMPTY: Journey = Journey.parse({});
+/** The journey from what was stored, keeping what's valid and defaulting the rest. */
+export const parseJourney = (stored: unknown): Journey => Journey.parse(stored);
+
+const EMPTY: Journey = parseJourney({});
 
 let cache: Journey | null = null;
 const listeners = new Set<() => void>();
@@ -47,7 +58,7 @@ function read(): Journey {
   if (cache) return cache;
   try {
     const text = sessionStorage.getItem(KEY);
-    cache = text ? Journey.parse(JSON.parse(text)) : EMPTY;
+    cache = text ? parseJourney(JSON.parse(text)) : EMPTY;
   } catch {
     cache = EMPTY;
   }

@@ -856,6 +856,7 @@ export function Editor2D() {
   };
 
   const open = (file: EditorFile, template = false) => {
+    startOver();
     setChoosing(false);
     setTags([]);
     setDividers([]);
@@ -941,6 +942,16 @@ export function Editor2D() {
     updateJourney((j) => (j.planReady === planReady ? j : { ...j, planReady }));
   }, [planReady, state.loadId]);
 
+  // The furthest part of the editor opened, kept with the journey so the way
+  // forward outlasts going back, and leaving the page. A new plan starts over.
+  useEffect(() => {
+    if (state.loadId === 0 || partAt === 0) return;
+    updateJourney((j) =>
+      j.editorReached >= partAt ? j : { ...j, editorReached: partAt },
+    );
+  }, [partAt, state.loadId]);
+  const startOver = () => updateJourney((j) => ({ ...j, editorReached: 0 }));
+
   // The way on to the quiz, from the nav bar or the Inspector: straight there
   // with a partition, or asking first without one.
   const confirmQuiz = hasPartitions ? undefined : () => setAskQuiz(true);
@@ -971,6 +982,7 @@ export function Editor2D() {
   const uploadPlan = () => replacePlan(() => planInput.current?.click());
 
   const newBlank = () => {
+    startOver();
     setChoosing(false);
     setTags([]);
     setDividers([]);

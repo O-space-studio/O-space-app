@@ -87,11 +87,14 @@ export function Visualiser({
 }) {
   const journey = useJourney();
   const [tab, setTabState] = useState<Tab>("Walls");
-  // The furthest tab opened, so the nav bar shows which ones are explored.
-  const [reachedTab, setReachedTab] = useState(0);
+  // The furthest tab opened, kept with the journey so it outlasts the page.
+  const reachedTab = journey.visualiserReached;
   const setTab = (next: Tab) => {
     setTabState(next);
-    setReachedTab((r) => Math.max(r, TABS.indexOf(next)));
+    const at = TABS.indexOf(next);
+    updateJourney((j) =>
+      j.visualiserReached >= at ? j : { ...j, visualiserReached: at },
+    );
   };
   const [picked, setPicked] = useState<Picked>(null);
   const [lowPlan, setLowPlan] = useState(false);
