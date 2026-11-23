@@ -3,6 +3,7 @@
 import { Check, CircleDashed, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { BackButton } from "@/lib/ui/back-button";
 import { Button, buttonVariants } from "@/lib/ui/button";
 import { Progress } from "@/lib/ui/progress";
 import { Separator } from "@/lib/ui/separator";
@@ -77,6 +78,7 @@ export function CheckPanel({
   onFixWalls,
   onShowSight,
   panels,
+  onBack,
 }: {
   /** How many layout ideas are on the plan right now. */
   ideasShown: number;
@@ -116,6 +118,8 @@ export function CheckPanel({
   onShowSight: (eye: { x: number; z: number }) => void;
   /** The panel count card. */
   panels: ReactNode;
+  /** Back to the editor. */
+  onBack: () => void;
 }) {
   const running = state.status === "running";
   const result = state.status === "done" && !stale ? state.result : null;
@@ -353,9 +357,12 @@ export function CheckPanel({
       <Separator />
       {panels}
 
-      <Link href="/quiz" className={buttonVariants({ className: "mt-2" })}>
-        Next: pick your style
-      </Link>
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <BackButton onClick={onBack} />
+        <Link href="/quiz" className={buttonVariants()}>
+          Next: pick your style
+        </Link>
+      </div>
     </div>
   );
 }
