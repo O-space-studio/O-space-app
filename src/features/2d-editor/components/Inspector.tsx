@@ -9,11 +9,12 @@ import { PanelCard } from "./PanelCard";
 import { ReviewCard } from "./ReviewCard";
 import { ScaleStatus } from "./ScaleCard";
 import { SettingsCard } from "./SettingsCard";
+import { SizeCard } from "./SizeCard";
 
 /**
- * The panel docked beside the canvas. At the top, whatever is being worked
- * on: the selection, or the tool in use. Below it, the plan as a whole. At
- * the foot, the scale.
+ * The panel docked beside the canvas. At the top, the card for the part of
+ * the editor that's open, then whatever is being worked on: the selection,
+ * or the tool in use. Below it, the plan as a whole. At the foot, the scale.
  */
 export function Inspector({
   state,
@@ -25,6 +26,7 @@ export function Inspector({
   onSelect,
   onSetScale,
   issues,
+  part,
 }: {
   state: EditorState;
   dispatch: Dispatch<Action>;
@@ -37,8 +39,12 @@ export function Inspector({
   onSetScale: () => void;
   /** What to fix before Next can go on, once Next has been pressed. */
   issues: StepIssue[];
+  /** The part of the editor that's open, as in the nav bar. */
+  part: number;
 }) {
   const { doc, phase } = state;
+  // On Scale & height, its card shows the scale and the ceiling height.
+  const sizing = phase === "edit" && part === 2;
   const issueFor = (id: string) =>
     issues.find((i) => i.id === id)?.message ?? null;
   return (
@@ -64,6 +70,15 @@ export function Inspector({
                 issue={issueFor("review-card")}
               />
             )}
+            {sizing && (
+              <SizeCard
+                doc={doc}
+                dispatch={dispatch}
+                onSetScale={onSetScale}
+                scaleIssue={issueFor("scale-status")}
+                ceilingIssue={issueFor("ceiling")}
+              />
+            )}
             {context}
             <Separator />
             <PanelCard doc={doc} />
@@ -73,6 +88,7 @@ export function Inspector({
               onSettings={onSettings}
               dispatch={dispatch}
               ceilingIssue={issueFor("ceiling")}
+              hideCeiling={sizing}
             />
           </>
         )}
@@ -81,11 +97,13 @@ export function Inspector({
       {phase !== "empty" && (
         // Room at the foot for the floating Back and Next.
         <footer className="flex flex-col gap-3 border-t p-5 pb-24">
-          <ScaleStatus
-            doc={doc}
-            onSetScale={onSetScale}
-            issue={issueFor("scale-status")}
-          />
+          {!sizing && (
+            <ScaleStatus
+              doc={doc}
+              onSetScale={onSetScale}
+              issue={issueFor("scale-status")}
+            />
+          )}
           <p className="text-center text-xs text-muted-foreground">
             {phase === "edit"
               ? "Changes save automatically"

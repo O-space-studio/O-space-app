@@ -1647,6 +1647,7 @@ export function Editor2D() {
               onSelect={setSelection}
               onSetScale={() => selectTool("calibrate")}
               issues={shownIssues}
+              part={editorParts.at}
             />
           )}
         </div>
