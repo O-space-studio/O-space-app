@@ -372,7 +372,14 @@ export function reducer(state: EditorState, action: Action): EditorState {
         loadId: state.loadId + 1,
       };
     case "new-blank":
-      return { ...initialState, phase: "edit", loadId: state.loadId + 1 };
+      // Nothing to measure on a blank plan: it's drawn in real sizes from the
+      // start, at a scale where the default wall thickness is 100 mm.
+      return {
+        ...initialState,
+        phase: "edit",
+        doc: { ...emptyDoc, scale: { metresPerUnit: 0.0125, source: "user" } },
+        loadId: state.loadId + 1,
+      };
     case "confirm":
       return confirm(state);
     case "reopen":
