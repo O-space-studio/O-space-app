@@ -72,7 +72,7 @@ export function MoodStep({
         back={{ onClick: onBack }}
         hint={`${liked.length} of ${MAX_LIKES} · on your ${FLOORS[floor].name.toLowerCase()} floor`}
         next={{
-          label: "See my looks",
+          label: "Next: Starting look",
           onClick: onNext,
         }}
         issue={issue}

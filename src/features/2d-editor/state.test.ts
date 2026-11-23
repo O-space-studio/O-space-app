@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import layout from "@/lib/schema/samples/layout-2room-flexi.json";
 import { Layout } from "@/lib/schema";
+import { doorSwing, hitTest } from "./geometry";
 import { initialState, reducer, type EditorState } from "./state";
 
 const run = (state: EditorState, ...actions: Parameters<typeof reducer>[1][]) =>
@@ -74,6 +75,139 @@ assert.equal(
 );
 assert.equal(s.past.length, 0, "can't undo back into fixing");
 assert.ok(run(s, { type: "slide-wall", id: "w2", shift: 5 }).error);
+
+// A flat wall's thickness can only change while checking the plan...
+assert.ok(
+  run(s, { type: "set-wall-thickness", id: "w2", thickness: 12 }).error,
+  "thickness locked once confirmed",
+);
+// ...and going back to check it unlocks it again. Partitions keep theirs.
+const thick = run(
+  s,
+  { type: "reopen" },
+  { type: "set-wall-thickness", id: "w2", thickness: 12 },
+  { type: "set-wall-thickness", id: panel.id, thickness: 12 },
+);
+assert.equal(thick.error, null);
+assert.equal(thick.doc.walls.find((w) => w.id === "w2")?.thickness, 12);
+assert.equal(
+  thick.doc.walls.find((w) => w.id === panel.id)?.thickness,
+  panel.thickness,
+  "partition thickness is set",
+);
+
+// A door flips which end it hangs from, and which side it swings into,
+// even one from the plan, and the flips are saved with the layout.
+const door = s.doc.openings.find((o) => o.type === "door")!;
+const flipped = run(
+  s,
+  { type: "flip-door", id: door.id, flip: "hinge" },
+  { type: "flip-door", id: door.id, flip: "swing" },
+);
+assert.equal(flipped.error, null);
+const after = flipped.doc.openings.find((o) => o.id === door.id)!;
+assert.equal(after.hinge, door.hinge === "end" ? "start" : "end");
+assert.equal(after.swing, door.swing === "back" ? "front" : "back");
+assert.equal(
+  run(flipped, {
+    type: "flip-door",
+    id: door.id,
+    flip: "hinge",
+  }).doc.openings.find((o) => o.id === door.id)?.hinge,
+  door.hinge === "end" ? "end" : "start",
+  "flipping twice puts it back",
+);
+
+// A door is clickable over the whole quarter circle it sweeps, on the side
+// it opens into, and the other side once it's flipped.
+{
+  const swing = doorSwing(s.doc, door)!;
+  const into = (side: number) => ({
+    x:
+      swing.hinge.x +
+      ((swing.free.x - swing.hinge.x) / swing.width) * swing.width * 0.4 +
+      side * swing.n.x * swing.width * 0.4,
+    y:
+      swing.hinge.y +
+      ((swing.free.y - swing.hinge.y) / swing.width) * swing.width * 0.4 +
+      side * swing.n.y * swing.width * 0.4,
+  });
+  assert.deepEqual(hitTest(s.doc, into(1), 1), {
+    kind: "opening",
+    id: door.id,
+  });
+  assert.notDeepEqual(
+    hitTest(s.doc, into(-1), 1),
+    { kind: "opening", id: door.id },
+    "not on the side it doesn't open into",
+  );
+  const other = run(s, { type: "flip-door", id: door.id, flip: "swing" });
+  assert.deepEqual(hitTest(other.doc, into(-1), 1), {
+    kind: "opening",
+    id: door.id,
+  });
+}
+
+// A window stretches between two points along its wall, from either end.
+{
+  const win = s.doc.openings.find((o) => o.type === "window")!;
+  const open = run(s, { type: "reopen" });
+  const narrower = run(open, {
+    type: "resize-opening",
+    id: win.id,
+    from: win.offset + win.width,
+    to: win.offset + win.width / 2,
+  });
+  assert.equal(narrower.error, null);
+  const after = narrower.doc.openings.find((o) => o.id === win.id)!;
+  assert.ok(Math.abs(after.width - win.width / 2) < 1e-6, "half as wide");
+  assert.ok(
+    Math.abs(after.offset + after.width - (win.offset + win.width)) < 1e-6,
+    "the end not dragged stays put",
+  );
+}
+
+// A blank plan walks every part: its sizes first, then its own walls drawn
+// on Fix the plan, which lock like a read plan's once confirmed.
+{
+  const blank = run(initialState, { type: "new-blank" });
+  assert.equal(blank.phase, "review");
+  assert.ok(blank.blank && blank.checkSizes, "sizes to look over first");
+  const walled = run(
+    blank,
+    { type: "set-height", metres: 2.6 },
+    { type: "sizes-checked" },
+    {
+      type: "add-wall",
+      from: { x: 0, y: 0 },
+      to: { x: 400, y: 0 },
+      thickness: 8,
+    },
+  );
+  assert.equal(walled.error, null);
+  assert.equal(walled.doc.walls[0].origin, "imported", "the flat's own wall");
+  assert.equal(run(walled, { type: "confirm" }).phase, "edit");
+}
+
+// A template measured again can go back to its own size.
+{
+  const picked = run(initialState, {
+    type: "load-layout",
+    layout: Layout.parse({ ...layout, ceilingHeightM: 2.6 }),
+    template: true,
+  });
+  const own = picked.doc.scale;
+  assert.ok(picked.standardScale, "keeps the template's size");
+  const measured = run(picked, {
+    type: "set-scale",
+    scale: { metresPerUnit: 0.02, source: "user" },
+  });
+  assert.notEqual(measured.doc.scale, own);
+  assert.deepEqual(
+    run(measured, { type: "use-standard-scale" }).doc.scale,
+    own,
+  );
+}
 
 // Reopen does nothing before a plan is confirmed.
 assert.equal(run(initialState, { type: "reopen" }).phase, "empty");

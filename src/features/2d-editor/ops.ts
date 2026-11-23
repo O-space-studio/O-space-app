@@ -15,6 +15,7 @@ import {
   projectOnSegment,
   wallEnds,
   wallLength,
+  bodiesOverlap,
   wallsOverlap,
   type Vec,
 } from "./geometry";
@@ -200,6 +201,49 @@ export function addNode(doc: Doc, point: Vec): Op {
   return fail("Points can only go on a wall.");
 }
 
+const CLASH =
+  "That wall would run into another wall. End it on the wall's surface instead.";
+
+/** Whether two walls' bodies overlap in `doc`. Walls sharing a corner meet there. */
+function overlapIn(doc: Doc, wallId: string, otherId: string) {
+  const nodes = nodeMap(doc);
+  const w = doc.walls.find((x) => x.id === wallId);
+  const other = doc.walls.find((x) => x.id === otherId);
+  if (!w || !other) return false;
+  const ends = [other.from, other.to];
+  if (ends.includes(w.from) || ends.includes(w.to)) return false;
+  const a = nodes.get(w.from);
+  const b = nodes.get(w.to);
+  const c = nodes.get(other.from);
+  const d = nodes.get(other.to);
+  return (
+    !!a &&
+    !!b &&
+    !!c &&
+    !!d &&
+    bodiesOverlap(a, b, w.thickness, c, d, other.thickness)
+  );
+}
+
+/**
+ * Whether any of `walls`, in `after`, would run into another wall's body:
+ * through it, or alongside it inside its thickness. Only an overlap the
+ * change makes counts: one already there in `before` (a plan read from an
+ * image can overlap a little where its walls join) is left alone, so such a
+ * wall can still be moved to correct it. A new wall has no `before`.
+ */
+function clashes(before: Doc | null, after: Doc, walls: EditorWall[]) {
+  const ids = new Set(walls.map((w) => w.id));
+  return walls.some((w) =>
+    after.walls.some(
+      (other) =>
+        !ids.has(other.id) &&
+        overlapIn(after, w.id, other.id) &&
+        !(before && overlapIn(before, w.id, other.id)),
+    ),
+  );
+}
+
 export function addWall(
   doc: Doc,
   phase: Phase,
@@ -251,9 +295,15 @@ export function addWall(
     to: second.nodeId,
     thickness,
     origin: originFor(phase),
-    ...(phase === "review" ? { confidence: 1 } : {}),
+    // A wall of the flat's own, drawn while fixing the plan, is taken as
+    // structural until said otherwise; that's the safe guess.
+    ...(phase === "review"
+      ? { confidence: 1, kind: "structural" as const }
+      : {}),
   };
-  return ok({ ...next, walls: [...next.walls, wall] });
+  const added = { ...next, walls: [...next.walls, wall] };
+  if (clashes(null, added, [wall])) return fail(CLASH);
+  return ok(added);
 }
 
 function prune(doc: Doc): Doc {
@@ -574,6 +624,7 @@ export function slideWall(
       }
     }
   }
+  if (clashes(doc, next, run)) return fail(CLASH);
   return ok({ ...next, openings });
 }
 
@@ -616,6 +667,7 @@ export function moveNode(doc: Doc, phase: Phase, id: string, p: Vec): Op {
       placed.has(o.id) ? { ...o, offset: placed.get(o.id)! } : o,
     );
   }
+  if (clashes(doc, moved, touching)) return fail(CLASH);
   return ok({ ...moved, openings });
 }
 
@@ -697,6 +749,7 @@ export function setWallLength(
       return fail("That would run into another wall.");
     }
   }
+  if (clashes(doc, next, [wall])) return fail(CLASH);
   return ok(next);
 }
 
@@ -884,6 +937,19 @@ export const setOpeningWidth = (
   editOpening(doc, phase, id, (o) => ({
     centre: o.offset + o.width / 2,
     width,
+  }));
+
+/** Stretch an opening between two points along its wall, in either order. */
+export const resizeOpening = (
+  doc: Doc,
+  phase: Phase,
+  id: string,
+  from: number,
+  to: number,
+) =>
+  editOpening(doc, phase, id, () => ({
+    centre: (from + to) / 2,
+    width: Math.abs(to - from),
   }));
 
 export function deleteOpening(doc: Doc, phase: Phase, id: string): Op {

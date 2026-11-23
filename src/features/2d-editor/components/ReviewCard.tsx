@@ -1,8 +1,7 @@
 import { ScanSearch, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { Button } from "@/lib/ui/button";
-import { ISSUE_RING, IssueNote } from "@/lib/ui/step-nav";
-import { cn } from "@/lib/utils";
+import { IssueNote } from "@/lib/ui/step-nav";
 import { CONFIDENCE_MEDIUM, type Doc, type Selection } from "../types";
 import { Section } from "./Section";
 
@@ -33,6 +32,8 @@ export function ReviewCard({
   selection,
   onSelect,
   issue,
+  template = false,
+  blank = false,
 }: {
   doc: Doc;
   warnings: string[];
@@ -40,6 +41,10 @@ export function ReviewCard({
   onSelect: (s: Selection) => void;
   /** What to fix before the plan can be confirmed, once Next was pressed. */
   issue?: string | null;
+  /** The walls are a template's, not read from an image. */
+  template?: boolean;
+  /** A blank plan: the flat's own walls are drawn here by hand. */
+  blank?: boolean;
 }) {
   const uncertain = uncertainItems(doc);
   const current = uncertain.findIndex(
@@ -52,40 +57,39 @@ export function ReviewCard({
   return (
     <Section
       id="review-card"
-      title="Check the detected plan"
-      description="Compare the walls with your plan underneath. Fix anything that's off, then confirm the plan below. After that, structural walls stay where they are."
-      className={cn("rounded-lg bg-muted p-4", issue && ISSUE_RING)}
+      title="Fix the plan"
+      description={
+        blank
+          ? "Draw your flat's own walls: the outside walls and any you're keeping. Your new walls come next."
+          : template
+            ? "These are the template's walls. Drag any that differ in your flat."
+            : "Check each wall matches your flat. Drag any that are off."
+      }
+      step
     >
       {issue && <IssueNote>{issue}</IssueNote>}
-      <div className="flex flex-col gap-2">
-        <p className="text-sm">
-          {doc.walls.length} walls, {doc.openings.length} openings
-          {uncertain.length > 0
-            ? `, ${uncertain.length} flagged as uncertain.`
-            : ", none flagged."}
-        </p>
-        {uncertain.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            Red = low confidence, light red = medium.
+      {warnings.map((w) => (
+        <Alert key={w}>
+          <TriangleAlert />
+          <AlertDescription>{w}</AlertDescription>
+        </Alert>
+      ))}
+      {/* Only the parts the reader wasn't sure of need pointing out. */}
+      {next && (
+        <div className="flex flex-col items-start gap-2">
+          <p className="text-sm">
+            {uncertain.length} {uncertain.length === 1 ? "part" : "parts"} to
+            look at, in red.
           </p>
-        )}
-        {warnings.map((w) => (
-          <Alert key={w}>
-            <TriangleAlert />
-            <AlertDescription>{w}</AlertDescription>
-          </Alert>
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="outline"
-          disabled={!next}
-          onClick={() => next && onSelect({ kind: next.kind, id: next.id })}
-        >
-          <ScanSearch />
-          Next uncertain item
-        </Button>
-      </div>
+          <Button
+            variant="outline"
+            onClick={() => onSelect({ kind: next.kind, id: next.id })}
+          >
+            <ScanSearch />
+            Show {current < 0 ? "the first" : "the next"}
+          </Button>
+        </div>
+      )}
     </Section>
   );
 }

@@ -138,6 +138,13 @@ export const Opening = z.object({
   finish: z.string().min(1).optional(), // catalogue material id; doors only, painted white when absent
   // How far open, 0 (shut) to 1. When absent: shut in a room with an aircon, else open.
   open: z.number().min(0).max(1).optional(),
+  // Doors only. The end of the opening the leaf hangs from: "start" is the end
+  // nearer the wall's `from` node. "start" when absent.
+  hinge: z.enum(["start", "end"]).optional(),
+  // Doors only. The side of the wall the leaf swings into: "front" is the side
+  // the wall's normal (-u.y, u.x) points to, u running `from` to `to`.
+  // "front" when absent.
+  swing: z.enum(["front", "back"]).optional(),
 });
 
 /**

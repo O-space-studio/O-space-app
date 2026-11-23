@@ -146,9 +146,8 @@ export function LooksStep({
 
       <StepFooter
         back={{ onClick: onChangeLikes }}
-        hint="Next: your flat in 3D, with this look on your walls."
         next={{
-          label: "See it in my flat",
+          label: "Next: 3D visualiser",
           onClick: () => chosen && onChoose(chosen.id),
           href: chosen ? `/editor?view=3d&look=${chosen.id}` : undefined,
         }}

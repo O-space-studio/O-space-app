@@ -66,7 +66,7 @@ export function ConfirmPrice({
       <StepNav
         back={{ onClick: onBack }}
         next={{
-          label: "Continue to checkout",
+          label: "Next: Checkout",
           onClick: onContinue,
           issues: issue ? [issue] : [],
           issuesShown: shown,

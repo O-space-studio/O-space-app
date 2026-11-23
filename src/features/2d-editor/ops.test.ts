@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import type { WallKind } from "@/lib/schema";
 import {
   addOpening,
+  addWall,
   deleteOpening,
   deleteWall,
   doorSlots,
@@ -181,5 +182,50 @@ const scaled = reducer(reviewing, {
   scale: { metresPerUnit: 0.001, source: "user" },
 });
 assert.equal(reducer(scaled, { type: "confirm" }).phase, "edit");
+
+// New walls can't run into or through other walls (100 mm thick, at 1 mm a
+// unit). A wall across a room, from y=0 to y=2000 along x=0 and x=3000.
+{
+  const room = doc({ a: [0, 0], b: [3000, 0], c: [0, 2000], d: [3000, 2000] }, [
+    ["a", "b"],
+    ["c", "d"],
+  ]);
+  const draw = (from: [number, number], to: [number, number]) =>
+    addWall(room, "edit", {
+      from: { x: from[0], y: from[1] },
+      to: { x: to[0], y: to[1] },
+      thickness: 100,
+    });
+  // Straight through the top wall, out the other side.
+  assert.ok(!draw([1000, -500], [1000, 1000]).ok, "crossing is refused");
+  // Alongside the top wall, inside its thickness.
+  assert.ok(!draw([500, 40], [2500, 40]).ok, "inside a wall is refused");
+  // From one wall's surface to the other's.
+  assert.ok(draw([1000, 50], [1000, 1950]).ok, "surface to surface is fine");
+  // From one wall's centre line (it splits there) to the other's: a T.
+  assert.ok(draw([1000, 0], [1000, 2000]).ok, "a T-junction is fine");
+  // Alongside, just clear of its surface.
+  assert.ok(draw([500, 100], [2500, 100]).ok, "clear of a wall is fine");
+}
+
+// The flat's own walls, while fixing the plan: sliding one into its
+// neighbour is refused, but one that already overlapped it slightly (as a
+// read plan can) can still be moved to correct it.
+{
+  const pair = (gap: number) =>
+    doc({ a: [0, 0], b: [0, 1000], c: [gap, 0], d: [gap, 1000] }, [
+      ["a", "b", "imported", "non-structural"],
+      ["c", "d", "imported", "non-structural"],
+    ]);
+  assert.ok(
+    !slideWall(pair(300), "review", "w1", -250).ok,
+    "slid into its neighbour",
+  );
+  assert.ok(slideWall(pair(300), "review", "w1", -150).ok, "still clear");
+  assert.ok(
+    slideWall(pair(60), "review", "w1", 100).ok,
+    "an overlap from the plan can be corrected",
+  );
+}
 
 console.log("ops ok");

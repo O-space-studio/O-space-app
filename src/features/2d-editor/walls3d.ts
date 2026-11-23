@@ -81,6 +81,9 @@ export interface Door {
   thickness: number;
   /** Catalogue material id, or none for white paint. */
   finish?: string;
+  /** The end it hangs from, and the side it opens into, as on the plan. */
+  hinge?: "start" | "end";
+  swing?: "front" | "back";
 }
 
 export interface Scene3D {
@@ -202,6 +205,8 @@ export function buildScene(doc: Doc, lowPlan = false): Scene3D | null {
           height: head,
           thickness: wall.thickness * m,
           finish: o.finish,
+          hinge: o.hinge,
+          swing: o.swing,
         });
       } else if (o.origin === "user") {
         add(from, to, 0, height, true);

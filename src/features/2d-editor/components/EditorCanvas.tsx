@@ -23,6 +23,7 @@ import {
   hitTest,
   minWallLength,
   nearestWall,
+  pointOnWall,
   projectOnSegment,
   snapPoint,
   toMetres,
@@ -155,6 +156,8 @@ type Drag =
   | { kind: "eye" }
   | { kind: "node"; id: string; started: boolean }
   | { kind: "opening"; id: string; started: boolean }
+  /** Stretching a window by one end; `fixed` is where its other end stays. */
+  | { kind: "opening-end"; id: string; fixed: number; started: boolean }
   | {
       kind: "wall";
       id: string;
@@ -225,6 +228,8 @@ export function EditorCanvas({
   const [dragKind, setDragKind] = useState<Drag["kind"] | null>(null);
   const [slidingWall, setSlidingWall] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
+  // Pressed on what's already selected: let go without dragging to deselect.
+  const reclick = useRef(false);
   const spaceHeld = useRef(false);
 
   useEffect(() => {
@@ -414,6 +419,34 @@ export function EditorCanvas({
     setDragKind("pan");
   };
 
+  /** The ends of the selected window, when it can be resized. */
+  const windowEnds = () => {
+    const o =
+      selection?.kind === "opening"
+        ? doc.openings.find((x) => x.id === selection.id)
+        : undefined;
+    if (!o || o.type !== "window" || isOpeningLocked(doc, phase, o)) {
+      return null;
+    }
+    const wall = doc.walls.find((w) => w.id === o.wallId);
+    const a = wall && pointOnWall(doc, wall, o.offset);
+    const b = wall && pointOnWall(doc, wall, o.offset + o.width);
+    if (!a || !b) return null;
+    return {
+      id: o.id,
+      start: { at: a.point, fixed: o.offset + o.width },
+      end: { at: b.point, fixed: o.offset },
+    };
+  };
+  /** The selected window's end under a point, if any. */
+  const windowEndAt = (p: Vec) => {
+    const w = windowEnds();
+    if (!w) return null;
+    const r = 9 / view.k;
+    const hit = [w.start, w.end].find((e) => dist(e.at, p) <= r);
+    return hit ? { id: w.id, fixed: hit.fixed } : null;
+  };
+
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button === 1 || e.button === 2 || spaceHeld.current) {
       startPan(e);
@@ -438,7 +471,18 @@ export function EditorCanvas({
     }
 
     if (tool === "select") {
+      // The ends of a selected window can be dragged to change its width.
+      const end = windowEndAt(world);
+      if (end) {
+        reclick.current = false;
+        drag.current = { kind: "opening-end", ...end, started: false };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDragKind("opening");
+        return;
+      }
       const hit = hitTest(doc, world, view.k, { nodes: true });
+      reclick.current =
+        !!hit && hit.kind === selection?.kind && hit.id === selection.id;
       onSelect(hit);
       if (!hit && analysis) {
         analysis.onEye(world);
@@ -582,6 +626,18 @@ export function EditorCanvas({
         d.started = true;
       }
       dispatch({ type: "move-node", id: d.id, x: world.x, y: world.y });
+    } else if (d.kind === "opening-end") {
+      const opening = doc.openings.find((o) => o.id === d.id);
+      const wall = opening && doc.walls.find((w) => w.id === opening.wallId);
+      const ends = wall && wallEnds(doc, wall);
+      if (!ends) return;
+      if (!d.started) {
+        dispatch({ type: "checkpoint" });
+        d.started = true;
+      }
+      const at =
+        projectOnSegment(world, ends[0], ends[1]).t * dist(ends[0], ends[1]);
+      dispatch({ type: "resize-opening", id: d.id, from: d.fixed, to: at });
     } else {
       const opening = doc.openings.find((o) => o.id === d.id);
       const wall = opening && doc.walls.find((w) => w.id === opening.wallId);
@@ -600,6 +656,12 @@ export function EditorCanvas({
   const endDrag = (e: React.PointerEvent<SVGSVGElement>) => {
     const d = drag.current;
     drag.current = null;
+    // A second click on the selection, not a drag, lets it go.
+    if (reclick.current && e.type === "pointerup") {
+      const moved = !!d && "started" in d && d.started;
+      if (!moved) onSelect(null);
+    }
+    reclick.current = false;
     setDragKind(null);
     setSlidingWall(null);
     // A dragged wall is placed where the press ended; a click keeps drawing.
@@ -954,6 +1016,23 @@ export function EditorCanvas({
               k={k}
             />
           )}
+          {/* Handles to drag a selected window wider or narrower. */}
+          {(() => {
+            const w = tool === "select" ? windowEnds() : null;
+            return (
+              w &&
+              [w.start, w.end].map((e, i) => (
+                <circle
+                  key={i}
+                  cx={e.at.x}
+                  cy={e.at.y}
+                  r={5 / k}
+                  strokeWidth={1.5 / k}
+                  className="cursor-ew-resize fill-card stroke-primary"
+                />
+              ))
+            );
+          })()}
           {selectedOpening && dragKind !== "opening" && (
             <OpeningDimensions
               doc={doc}

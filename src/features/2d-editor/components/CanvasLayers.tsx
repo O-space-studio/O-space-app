@@ -12,6 +12,7 @@ import {
   type WallFaces,
 } from "../faces";
 import {
+  doorSwing,
   EPS,
   formatMm,
   isAxisAligned,
@@ -79,6 +80,42 @@ interface Point {
 }
 
 const pt = (p: Point) => `${p.x},${p.y}`;
+
+/** A door's open leaf and the arc its free end sweeps, from `doorSwing`. */
+function DoorSwing({
+  swing,
+  line,
+  stroke,
+  k,
+}: {
+  swing: ReturnType<typeof doorSwing>;
+  line: number;
+  stroke: string;
+  k: number;
+}) {
+  if (!swing) return null;
+  const { hinge, free, n, width, sweep } = swing;
+  const open = { x: hinge.x + n.x * width, y: hinge.y + n.y * width };
+  return (
+    <>
+      <line
+        x1={hinge.x}
+        y1={hinge.y}
+        x2={open.x}
+        y2={open.y}
+        strokeWidth={line * 1.4}
+        className={stroke}
+      />
+      <path
+        d={`M ${pt(free)} A ${width} ${width} 0 0 ${sweep ? 1 : 0} ${pt(open)}`}
+        fill="none"
+        strokeWidth={line}
+        strokeDasharray={`${4 / k} ${3 / k}`}
+        className={stroke}
+      />
+    </>
+  );
+}
 
 function Label({ at, k, children }: { at: Vec; k: number; children: string }) {
   return (
@@ -269,27 +306,12 @@ export const OpeningShape = memo(function OpeningShape({
         />
       )}
       {opening.type === "door" ? (
-        <>
-          {/* open leaf and its swing */}
-          <line
-            x1={start.x}
-            y1={start.y}
-            x2={start.x + n.x * opening.width}
-            y2={start.y + n.y * opening.width}
-            strokeWidth={line * 1.4}
-            className={stroke}
-          />
-          <path
-            d={`M ${pt(end)} A ${opening.width} ${opening.width} 0 0 1 ${pt({
-              x: start.x + n.x * opening.width,
-              y: start.y + n.y * opening.width,
-            })}`}
-            fill="none"
-            strokeWidth={line}
-            strokeDasharray={`${4 / k} ${3 / k}`}
-            className={stroke}
-          />
-        </>
+        <DoorSwing
+          swing={doorSwing(doc, opening)}
+          line={line}
+          stroke={stroke}
+          k={k}
+        />
       ) : (
         <path
           d={[

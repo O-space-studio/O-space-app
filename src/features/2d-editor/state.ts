@@ -27,6 +27,7 @@ import {
   deleteWall,
   moveNode,
   moveOpening,
+  resizeOpening,
   nextId,
   paintSurface,
   removeStubs,
@@ -62,6 +63,17 @@ export interface EditorState {
    * walls, height, finishes, appliances) stays as it is.
    */
   reopened?: boolean;
+  /** The plan is an HDB flat template, so its sizes and walls are standard. */
+  template?: boolean;
+  /**
+   * A template's sizes are still to be looked over on Size & height, though
+   * they're filled in, so the user sees the steps and can change the height.
+   */
+  checkSizes?: boolean;
+  /** A blank plan: the flat's own walls are drawn by hand on Fix the plan. */
+  blank?: boolean;
+  /** A template's own scale, to go back to after measuring it again. */
+  standardScale?: Scale;
 }
 
 export const initialState: EditorState = {
@@ -77,7 +89,18 @@ export const initialState: EditorState = {
 
 export type Action =
   | { type: "load-draft"; draft: FloorplanDraft }
-  | { type: "load-layout"; layout: Layout }
+  | {
+      type: "load-layout";
+      layout: Layout;
+      /**
+       * An HDB flat template: opened for its sizes and walls to be looked
+       * over, filled in, before it's confirmed.
+       */
+      template?: boolean;
+    }
+  | { type: "sizes-checked" }
+  /** Put a template's own scale back, after measuring it again. */
+  | { type: "use-standard-scale" }
   | { type: "new-blank" }
   | { type: "confirm" }
   /** Unfreeze the flat's own walls of a confirmed plan, to correct them. */
@@ -99,6 +122,8 @@ export type Action =
     }
   | { type: "move-opening"; id: string; centre: number }
   | { type: "set-opening-width"; id: string; width: number }
+  /** Stretch an opening between two points along its wall (dragging an end). */
+  | { type: "resize-opening"; id: string; from: number; to: number }
   | { type: "move-node"; id: string; x: number; y: number }
   | { type: "slide-wall"; id: string; shift: number }
   | { type: "set-wall-length"; id: string; length: number }
@@ -132,8 +157,12 @@ export type Action =
   | { type: "set-door-finish"; id: string; material: string | null }
   /** `null` goes back to the default: shut in a room with an aircon, else open. */
   | { type: "set-opening-open"; id: string; open: number | null }
+  /** Hang a door from its other end, or have it swing into the other side. */
+  | { type: "flip-door"; id: string; flip: "hinge" | "swing" }
   /** What one of the flat's walls is built as: whether it can be hacked. While checking the plan only. */
   | { type: "set-wall-kind"; id: string; kind: WallKind }
+  /** A flat wall's thickness, in drawing units, while checking the plan. */
+  | { type: "set-wall-thickness"; id: string; thickness: number }
   | { type: "place-appliance"; appliance: Omit<Appliance, "id"> }
   | {
       type: "set-appliance";
@@ -223,6 +252,24 @@ function docFromDraft(draft: FloorplanDraft): Doc {
 }
 
 /** Walls that don't run north–south or east–west. Only a reader can make these. */
+/** The longest straight wall of a plan, as a scale reference: its ends and real length. */
+function longestWall(doc: Doc, metresPerUnit: number) {
+  const nodes = new Map(doc.nodes.map((n) => [n.id, n]));
+  let best: { a: Vec; b: Vec; length: number } | null = null;
+  for (const w of doc.walls) {
+    const a = nodes.get(w.from);
+    const b = nodes.get(w.to);
+    if (!a || !b) continue;
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!best || length > best.length) {
+      best = { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, length };
+    }
+  }
+  return best
+    ? { a: best.a, b: best.b, lengthM: best.length * metresPerUnit }
+    : undefined;
+}
+
 export function crookedWalls(doc: Doc) {
   const nodes = nodeMap(doc);
   return doc.walls.filter((w) => {
@@ -362,17 +409,64 @@ export function reducer(state: EditorState, action: Action): EditorState {
         ],
         reader: action.draft.reader,
         loadId: state.loadId + 1,
+        // Looked over on Size & height before anything else.
+        checkSizes: true,
       };
     }
-    case "load-layout":
+    case "load-layout": {
+      const loaded = removeStubs(docFromLayout(action.layout)).doc;
+      // A template's size is shown as the length of its longest wall, so
+      // the Size & height field has a real wall to show and change.
+      const sized =
+        action.template && loaded.scale && !loaded.scale.reference
+          ? {
+              ...loaded,
+              scale: {
+                ...loaded.scale,
+                reference: longestWall(loaded, loaded.scale.metresPerUnit),
+              },
+            }
+          : loaded;
       return {
         ...initialState,
-        phase: "edit",
-        doc: removeStubs(docFromLayout(action.layout)).doc,
+        // A template is walked through Size & height and Fix the plan,
+        // filled in. Confirming it then only freezes its walls.
+        ...(action.template
+          ? {
+              phase: "review",
+              reopened: true,
+              template: true,
+              checkSizes: true,
+              standardScale: sized.scale ?? undefined,
+            }
+          : { phase: "edit" }),
+        doc: sized,
         loadId: state.loadId + 1,
       };
+    }
+    case "sizes-checked":
+      return { ...state, checkSizes: false };
     case "new-blank":
-      return { ...initialState, phase: "edit", loadId: state.loadId + 1 };
+      // Nothing to measure on a blank plan: it's drawn in real sizes from the
+      // start, at a scale where the default wall thickness is 100 mm. It walks
+      // every part, its own walls drawn on Fix the plan, so they lock like a
+      // read plan's once confirmed.
+      return {
+        ...initialState,
+        phase: "review",
+        reopened: true,
+        blank: true,
+        checkSizes: true,
+        doc: { ...emptyDoc, scale: { metresPerUnit: 0.0125, source: "user" } },
+        loadId: state.loadId + 1,
+      };
+    case "use-standard-scale":
+      return state.standardScale
+        ? commit(state, {
+            ok: true,
+            doc: { ...doc, scale: state.standardScale },
+          })
+        : state;
     case "confirm":
       return confirm(state);
     case "reopen":
@@ -408,6 +502,11 @@ export function reducer(state: EditorState, action: Action): EditorState {
       );
     case "move-opening":
       return replace(state, moveOpening(doc, phase, action.id, action.centre));
+    case "resize-opening":
+      return replace(
+        state,
+        resizeOpening(doc, phase, action.id, action.from, action.to),
+      );
     case "set-opening-width":
       return commit(
         state,
@@ -522,6 +621,45 @@ export function reducer(state: EditorState, action: Action): EditorState {
           ...doc,
           openings: doc.openings.map((o) =>
             o.id === action.id ? { ...o, open: action.open ?? undefined } : o,
+          ),
+        },
+      });
+    case "flip-door":
+      // Like opening it, this doesn't change the plan, so plan doors flip too.
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          openings: doc.openings.map((o) =>
+            o.id !== action.id || o.type !== "door"
+              ? o
+              : action.flip === "hinge"
+                ? { ...o, hinge: o.hinge === "end" ? "start" : "end" }
+                : { ...o, swing: o.swing === "back" ? "front" : "back" },
+          ),
+        },
+      });
+    case "set-wall-thickness":
+      // Partitions are ö.Wall panels, a set thickness; the flat's own walls
+      // are corrected while checking the plan.
+      if (state.phase !== "review") {
+        return {
+          ...state,
+          error:
+            "Go back to Fix the plan to change the thickness of the flat’s walls.",
+        };
+      }
+      if (!(action.thickness > 0)) {
+        return { ...state, error: "A wall needs some thickness." };
+      }
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          walls: doc.walls.map((w) =>
+            w.id === action.id && w.origin === "imported"
+              ? { ...w, thickness: action.thickness }
+              : w,
           ),
         },
       });
@@ -695,24 +833,37 @@ export function reducer(state: EditorState, action: Action): EditorState {
 }
 
 /**
- * Everything to fix before the open part of the plan can go on, each with the
- * id of the element where it's fixed. Checking the plan needs the scale and
- * straight walls before it can be confirmed; once confirmed, the plan needs
- * the scale and the ceiling height.
+ * Everything to fix before the plan can go on, each with the id of the
+ * element where it's fixed and the part of the editor it belongs to: the
+ * scale and the ceiling height on Size & height ("size"), and straight walls
+ * before the read plan is confirmed ("check").
  */
 export function planIssues(state: EditorState) {
-  const issues: { id: string; message: string }[] = [];
+  const issues: { id: string; message: string; part: "size" | "check" }[] = [];
   if (state.phase === "empty") return issues;
   if (!state.doc.scale) {
-    issues.push({ id: "scale-status", message: "Set the scale." });
+    issues.push({
+      id: "scale-length",
+      message: "Click both ends of a wall you know on the plan.",
+      part: "size",
+    });
+  }
+  if (state.doc.ceilingHeightM === null) {
+    issues.push({
+      id: "ceiling",
+      message: "Add the ceiling height.",
+      part: "size",
+    });
   }
   if (state.phase === "review") {
     const crooked = crookedWalls(state.doc).length;
     if (crooked > 0) {
-      issues.push({ id: "review-card", message: crookedWarning(crooked) });
+      issues.push({
+        id: "review-card",
+        message: crookedWarning(crooked),
+        part: "check",
+      });
     }
-  } else if (state.doc.ceilingHeightM === null) {
-    issues.push({ id: "ceiling", message: "Add the ceiling height." });
   }
   return issues;
 }

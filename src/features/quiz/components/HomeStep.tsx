@@ -148,7 +148,7 @@ export function HomeStep({
       <StepFooter
         back={{ href: "/editor?view=analyse" }}
         next={{
-          label: "Next",
+          label: "Next: Rooms you like",
           onClick: onNext,
         }}
         issue={issue}
