@@ -1,9 +1,8 @@
 "use client";
 
 import { Check, CircleDashed, TriangleAlert, X } from "lucide-react";
-import Link from "next/link";
 import type { ReactNode } from "react";
-import { Button, buttonVariants } from "@/lib/ui/button";
+import { Button } from "@/lib/ui/button";
 import { Progress } from "@/lib/ui/progress";
 import { Separator } from "@/lib/ui/separator";
 import { Switch } from "@/lib/ui/switch";
@@ -352,10 +351,6 @@ export function CheckPanel({
 
       <Separator />
       {panels}
-
-      <Link href="/quiz" className={buttonVariants({ className: "mt-2" })}>
-        Next: pick your style
-      </Link>
     </div>
   );
 }

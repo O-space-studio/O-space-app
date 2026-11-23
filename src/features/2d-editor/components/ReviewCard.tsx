@@ -1,4 +1,4 @@
-import { Check, ScanSearch, TriangleAlert } from "lucide-react";
+import { ScanSearch, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { Button } from "@/lib/ui/button";
 import { CONFIDENCE_MEDIUM, type Doc, type Selection } from "../types";
@@ -30,13 +30,11 @@ export function ReviewCard({
   warnings,
   selection,
   onSelect,
-  onConfirm,
 }: {
   doc: Doc;
   warnings: string[];
   selection: Selection;
   onSelect: (s: Selection) => void;
-  onConfirm: () => void;
 }) {
   const uncertain = uncertainItems(doc);
   const current = uncertain.findIndex(
@@ -49,7 +47,7 @@ export function ReviewCard({
   return (
     <Section
       title="Check the detected plan"
-      description="Compare the walls with your plan underneath. Fix anything that's off, then confirm. After that, structural walls stay where they are."
+      description="Compare the walls with your plan underneath. Fix anything that's off, then confirm the plan below. After that, structural walls stay where they are."
       className="rounded-lg bg-muted p-4"
     >
       <div className="flex flex-col gap-2">
@@ -79,10 +77,6 @@ export function ReviewCard({
         >
           <ScanSearch />
           Next uncertain item
-        </Button>
-        <Button onClick={onConfirm}>
-          <Check />
-          Confirm floor plan
         </Button>
       </div>
     </Section>

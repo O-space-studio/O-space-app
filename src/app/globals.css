@@ -29,6 +29,8 @@
   --color-destructive: var(--destructive);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
+  --color-accent-strong-foreground: var(--accent-strong-foreground);
+  --color-accent-strong: var(--accent-strong);
   --color-muted-foreground: var(--muted-foreground);
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -85,6 +87,9 @@
   --muted-foreground: oklch(0.47 0.011 72.5); /* #5F5A54 neutral/600 */
   --accent: oklch(0.919 0.021 112.6); /* #E4E6D6 olive/100 */
   --accent-foreground: oklch(0.263 0.0015 197.1); /* #242525 neutral/900 */
+  /* The main action, such as Next: olive/700 on olive/100, about 5.8:1. */
+  --accent-strong: oklch(0.453 0.0495 117.1); /* #545A3A olive/700 */
+  --accent-strong-foreground: oklch(0.919 0.021 112.6); /* #E4E6D6 olive/100 */
   --destructive: oklch(0.5 0.182 29.5); /* #B42318 destructive/600 */
   --border: oklch(0.861 0.02 77.3); /* #D9D0C3 neutral/300 */
   --input: oklch(0.807 0.041 69.6); /* #D2BCA4 sand */
@@ -127,6 +132,9 @@
   --muted-foreground: oklch(0.76 0.016 75); /* #B7B0A6, not in Figma */
   --accent: oklch(0.453 0.0495 117.1); /* #545A3A olive/700 */
   --accent-foreground: oklch(0.919 0.021 112.6); /* #E4E6D6 olive/100 */
+  /* The main action, reversed for the dark theme. */
+  --accent-strong: oklch(0.919 0.021 112.6); /* #E4E6D6 olive/100 */
+  --accent-strong-foreground: oklch(0.453 0.0495 117.1); /* #545A3A olive/700 */
   --destructive: oklch(0.779 0.0839 28.3); /* #E8A399 destructive/200 */
   --border: oklch(0.97 0.007 88.6 / 12%); /* neutral/50 at 12% */
   --input: oklch(0.97 0.007 88.6 / 16%); /* neutral/50 at 16% */

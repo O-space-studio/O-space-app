@@ -1,8 +1,6 @@
 "use client";
 
-import { ArrowLeft } from "lucide-react";
 import Image from "next/image";
-import { Button } from "@/lib/ui/button";
 import {
   Card,
   CardContent,
@@ -29,10 +27,8 @@ const TABS: { kind: TemplateKind; label: string; note: string }[] = [
 /** The HDB flat templates, in a tab for each kind of flat. */
 export function TemplatePicker({
   onPick,
-  onBack,
 }: {
   onPick: (template: Template) => void;
-  onBack: () => void;
 }) {
   return (
     <Card className="pointer-events-auto max-h-full w-full max-w-xl overflow-y-auto">
@@ -90,9 +86,6 @@ export function TemplatePicker({
             </TabsContent>
           ))}
         </Tabs>
-        <Button variant="ghost" className="self-start" onClick={onBack}>
-          <ArrowLeft /> Back
-        </Button>
       </CardContent>
     </Card>
   );

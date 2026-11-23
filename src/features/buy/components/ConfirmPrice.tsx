@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/lib/ui/button";
+import { StepNav } from "@/lib/ui/step-nav";
 import type { Quote } from "../pricing";
-import { BottomBar } from "./BottomBar";
 import { quotedNames } from "./summary";
 import { SummaryRows } from "./SummaryRows";
 
@@ -47,24 +46,14 @@ export function ConfirmPrice({
         Prices exclude GST. If you change your design later, come back and
         confirm the new price.
       </p>
-      <BottomBar>
-        <Button
-          variant="outline"
-          size="lg"
-          className="rounded-full px-4"
-          onClick={onBack}
-        >
-          Back to breakdown
-        </Button>
-        <Button
-          size="lg"
-          className="rounded-full px-5"
-          disabled={!ok}
-          onClick={onContinue}
-        >
-          Continue to checkout
-        </Button>
-      </BottomBar>
+      <StepNav
+        back={{ onClick: onBack }}
+        next={{
+          label: "Continue to checkout",
+          onClick: onContinue,
+          blocked: ok ? null : "Tick the box above to confirm.",
+        }}
+      />
     </section>
   );
 }

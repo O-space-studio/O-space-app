@@ -22,6 +22,8 @@ import {
 } from "@/lib/ui/card";
 import { updateJourney } from "@/lib/journey";
 import { JourneyNav } from "@/lib/ui/journey-nav";
+import { StepNav, type NextAction } from "@/lib/ui/step-nav";
+import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { AIRCON_C, OUTDOOR_C, gridFor, type Wind } from "../airflow";
 import {
@@ -72,7 +74,7 @@ import {
   takeArrival,
 } from "../persist";
 import { parseEditorFile, type EditorFile } from "../schema";
-import { docToLayout, initialState, reducer } from "../state";
+import { docToLayout, initialState, quizBlocker, reducer } from "../state";
 import { loadTemplate, type Template } from "../templates";
 import {
   emptyDoc,
@@ -250,6 +252,7 @@ export function Editor2D() {
   } | null>(null);
   // Asking before unfreezing the flat's own walls (step 1b).
   const [askFixWalls, setAskFixWalls] = useState(false);
+  const [revisit, setRevisit] = useState<number | null>(null);
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
   const jsonInput = useRef<HTMLInputElement>(null);
@@ -733,21 +736,25 @@ export function Editor2D() {
     dispatch({ type: "undo" });
     setToast(null);
   };
-  // Correcting the flat's walls after the plan was confirmed.
-  const fixing = phase === "review" && !!state.reopened;
-  // The parts of the Editor step in the nav bar, always the same three.
+  // The parts of the Editor step in the nav bar, always the same four.
   // Scale & height counts as done when the plan came with them. Fixing the
-  // flat's walls is going back to checking it.
-  const labels = ["Plan", "Check the plan", "Scale & height"];
+  // flat's walls is going back to checking it. Your layout is drawing the
+  // partitions, once the plan is ready.
+  const labels = ["Plan", "Check the plan", "Scale & height", "Your layout"];
   const reached = phase === "empty" ? 0 : phase === "review" ? 1 : no3d ? 2 : 3;
   const overPlan = choosing || picking;
+  // A finished part gone back to, which the plan alone can't say. Only while
+  // editing, and never past what's reached.
+  const revisitAt =
+    phase === "edit" && revisit !== null && revisit <= reached ? revisit : null;
   const editorParts = {
     labels,
-    at: overPlan ? 0 : reached,
-    // Every part already done can be gone back to: Plan shows the start
-    // options again, Check unfreezes the flat's walls to correct them, and
-    // Scale & height brings up its card.
-    canSelect: (i: number) => (overPlan ? i > 0 && i <= reached : i < reached),
+    at: overPlan ? 0 : (revisitAt ?? reached),
+    // Every part reached can be gone to, from the bar or with Back and Next:
+    // Plan shows the start options again, Check unfreezes the flat's walls to
+    // correct them, Scale & height brings up its card, and Your layout goes
+    // back to drawing.
+    reached,
     onSelect: (i: number) => {
       setPicking(false);
       if (i === 0) {
@@ -756,7 +763,8 @@ export function Editor2D() {
       }
       setChoosing(false);
       if (overPlan) return;
-      if (i === 1 && phase === "edit") setAskFixWalls(true);
+      setRevisit(i === 2 ? 2 : null);
+      if (i === 1 && phase === "edit") fixWalls();
       if (i === 2) {
         selectTool("calibrate");
         document
@@ -1210,6 +1218,70 @@ export function Editor2D() {
       <NothingSelected />
     );
 
+  // The one Back and Next pair for whatever 2D part is showing. The 3D
+  // visualiser shows its own.
+  const blocker = quizBlocker(state);
+  const waitFor = (label: string): NextAction => ({
+    label,
+    blocked: blocker,
+    onBlocked: () => blocker && blocked(blocker),
+  });
+  const backPart: BackTarget = {
+    onClick: () => editorParts.onSelect(editorParts.at - 1),
+  };
+  const nav: { back: BackTarget; next: NextAction } | null = in3d
+    ? null
+    : picking
+      ? {
+          back: { onClick: () => setPicking(false) },
+          next: { label: "Next", blocked: "Pick a template." },
+        }
+      : phase === "empty" || choosing
+        ? {
+            back: { href: "/" },
+            next: choosing
+              ? { label: "Keep my plan", onClick: () => setChoosing(false) }
+              : { label: "Next", blocked: "Pick how to start." },
+          }
+        : inAnalyse
+          ? {
+              back: { onClick: () => setAnalysing(false) },
+              next: {
+                label: "Next: pick your style",
+                onClick: confirmQuiz ?? (() => router.push("/quiz")),
+              },
+            }
+          : editorParts.at === 1
+            ? {
+                back: backPart,
+                next: doc.scale
+                  ? {
+                      label: "Confirm plan",
+                      onClick: () => {
+                        dispatch({ type: "confirm" });
+                        setSelection(null);
+                      },
+                    }
+                  : waitFor("Confirm plan"),
+              }
+            : editorParts.at === 2
+              ? {
+                  back: backPart,
+                  next: blocker
+                    ? waitFor("Next")
+                    : {
+                        label: "Next: Your layout",
+                        onClick: () => setRevisit(null),
+                      },
+                }
+              : {
+                  back: backPart,
+                  next: {
+                    label: "Next: Check & improve",
+                    onClick: startAnalyse,
+                  },
+                };
+
   return (
     <TooltipProvider>
       <AlertDialog open={askFixWalls} onOpenChange={setAskFixWalls}>
@@ -1220,7 +1292,7 @@ export function Editor2D() {
             </AlertDialogTitle>
             <AlertDialogDescription>
               Only do this if the plan was read wrong. Your panel walls stay as
-              they are. Click Done when you&rsquo;ve finished.
+              they are. Click Confirm plan when you&rsquo;ve finished.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1340,10 +1412,7 @@ export function Editor2D() {
                 )}
               >
                 {picking ? (
-                  <TemplatePicker
-                    onPick={pickTemplate}
-                    onBack={() => setPicking(false)}
-                  />
+                  <TemplatePicker onPick={pickTemplate} />
                 ) : (
                   <Card className="pointer-events-auto w-full max-w-sm">
                     <CardHeader>
@@ -1374,14 +1443,6 @@ export function Editor2D() {
                       >
                         <FilePlus /> Start blank
                       </Button>
-                      {choosing && (
-                        <Button
-                          variant="ghost"
-                          onClick={() => setChoosing(false)}
-                        >
-                          Keep my current plan
-                        </Button>
-                      )}
                     </CardContent>
                   </Card>
                 )}
@@ -1470,22 +1531,10 @@ export function Editor2D() {
                 />
               </div>
             )}
-
-            {fixing && (
-              <div className="absolute inset-x-3 top-3 z-10 mx-auto flex max-w-xl items-center gap-3 rounded-xl bg-amber-50 px-3 py-2 text-sm shadow-sm ring-1 ring-amber-300">
-                <span className="flex-1">
-                  You&rsquo;re correcting the flat&rsquo;s own walls. Click Done
-                  when they match your home.
-                </span>
-                <Button size="sm" onClick={() => dispatch({ type: "confirm" })}>
-                  Done
-                </Button>
-              </div>
-            )}
           </main>
 
           {inAnalyse ? (
-            <aside className="flex max-h-[45vh] w-full shrink-0 flex-col gap-3 overflow-y-auto md:max-h-none md:w-80 lg:w-[22rem] [&>*]:shrink-0">
+            <aside className="flex max-h-[45vh] w-full shrink-0 flex-col gap-3 overflow-y-auto pb-24 md:max-h-none md:w-80 lg:w-[22rem] [&>*]:shrink-0">
               <CheckPanel
                 ideasShown={shownIdeas.length}
                 fixes={fixes}
@@ -1551,8 +1600,6 @@ export function Editor2D() {
               onSettings={(change) => setSettings((s) => ({ ...s, ...change }))}
               onSelect={setSelection}
               onSetScale={() => selectTool("calibrate")}
-              onBlocked={blocked}
-              onContinue={confirmQuiz}
             />
           )}
         </div>
@@ -1600,6 +1647,7 @@ export function Editor2D() {
           }}
         />
       </div>
+      {nav && <StepNav back={nav.back} next={nav.next} />}
     </TooltipProvider>
   );
 }

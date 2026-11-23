@@ -1,5 +1,5 @@
 import { FLOORS, SOFAS, type FloorId, type SofaId } from "@/lib/looks";
-import { NextButton, OptionTile, StepFooter, StepHeading } from "./parts";
+import { OptionTile, StepFooter, StepHeading } from "./parts";
 
 const EMPTY = "#F3EFE8";
 
@@ -131,12 +131,12 @@ export function HomeStep({
         ))}
       </div>
       <StepFooter
-        hint={floor ? undefined : "Pick a floor"}
-        next={
-          <NextButton onClick={onNext} disabled={!floor}>
-            Next
-          </NextButton>
-        }
+        back={{ href: "/editor?view=analyse" }}
+        next={{
+          label: "Next",
+          onClick: onNext,
+          blocked: floor ? null : "Pick a floor.",
+        }}
       />
     </>
   );

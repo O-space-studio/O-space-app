@@ -2,13 +2,13 @@
 
 import { Compass, Redo2, Undo2, Wind as WindIcon } from "lucide-react";
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type Dispatch } from "react";
 import type { Appliance, Socket } from "@/lib/schema";
 import { LOOKS } from "@/lib/looks";
 import { updateJourney, useJourney } from "@/lib/journey";
-import { Button, buttonVariants } from "@/lib/ui/button";
+import { Button } from "@/lib/ui/button";
 import { JourneyNav } from "@/lib/ui/journey-nav";
+import { StepNav } from "@/lib/ui/step-nav";
 import { cn } from "@/lib/utils";
 import { openness, placed, type Wind } from "../airflow";
 import { chartFor, fengShuiYear, remedy } from "../fengshui";
@@ -86,7 +86,13 @@ export function Visualiser({
   onDividers: (change: (dividers: RoomDivider[]) => RoomDivider[]) => void;
 }) {
   const journey = useJourney();
-  const [tab, setTab] = useState<Tab>("Walls");
+  const [tab, setTabState] = useState<Tab>("Walls");
+  // The furthest tab opened, so the nav bar shows which ones are explored.
+  const [reachedTab, setReachedTab] = useState(0);
+  const setTab = (next: Tab) => {
+    setTabState(next);
+    setReachedTab((r) => Math.max(r, TABS.indexOf(next)));
+  };
   const [picked, setPicked] = useState<Picked>(null);
   const [lowPlan, setLowPlan] = useState(false);
   const [lighting, setLighting] = useState<Lighting>("day");
@@ -306,6 +312,7 @@ export function Visualiser({
     setDrawing(null);
   };
 
+  const tabAt = TABS.indexOf(tab);
   const choose = (next: Tab) => {
     setTab(next);
     setDrawing(null);
@@ -354,8 +361,8 @@ export function Visualiser({
         current="3d"
         parts={{
           labels: [...TABS],
-          at: TABS.indexOf(tab),
-          canSelect: () => true,
+          at: tabAt,
+          reached: reachedTab,
           onSelect: (i) => choose(TABS[i]),
         }}
         actions={{ editor: onBack, analyse: onAnalyse }}
@@ -544,7 +551,7 @@ export function Visualiser({
           </div>
         </section>
 
-        <aside className="flex max-h-[50vh] w-full shrink-0 flex-col gap-3 overflow-y-auto lg:max-h-none lg:w-96 [&>*]:shrink-0">
+        <aside className="flex max-h-[50vh] w-full shrink-0 flex-col gap-3 overflow-y-auto pb-24 lg:max-h-none lg:w-96 [&>*]:shrink-0">
           <div
             role="tablist"
             aria-label="Customise"
@@ -677,15 +684,22 @@ export function Visualiser({
             )}
           </div>
           {tab === "Walls" && <PanelCard doc={doc} />}
-          <Link
-            href="/buy"
-            className={cn(
-              buttonVariants({ size: "lg" }),
-              "mt-auto h-11 w-full rounded-lg",
-            )}
-          >
-            See price breakdown
-          </Link>
+          {/* Back and Next step through the tabs, then on to the price. */}
+          <StepNav
+            back={
+              tabAt === 0
+                ? { href: "/quiz" }
+                : { onClick: () => choose(TABS[tabAt - 1]) }
+            }
+            next={
+              tabAt < TABS.length - 1
+                ? {
+                    label: `Next: ${TABS[tabAt + 1]}`,
+                    onClick: () => choose(TABS[tabAt + 1]),
+                  }
+                : { label: "Next: see your price", href: "/buy" }
+            }
+          />
         </aside>
       </div>
     </div>

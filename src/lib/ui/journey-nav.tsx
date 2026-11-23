@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { useJourney, type Journey } from "@/lib/journey";
+import { useEffect, type ReactNode } from "react";
+import { updateJourney, useJourney, type Journey } from "@/lib/journey";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
 
@@ -55,73 +55,107 @@ const STEPS: {
 ];
 
 /**
- * The parts of the current step and which one the user is on. `at` equal to
- * the number of parts means they're all done. With `onSelect`, the parts
- * `canSelect` allows can be clicked to go to them.
+ * The parts of the current step, which one the user is on, and the furthest
+ * one they've explored. `at` equal to the number of parts means they're all
+ * done. With `onSelect`, every explored part other than the current one can be
+ * clicked to go to it, backwards or forwards: the same rule on every step.
  */
 export interface StepParts {
   labels: string[];
   at: number;
-  canSelect?: (part: number) => boolean;
+  reached: number;
   onSelect?: (part: number) => void;
 }
 
 const BAR = "block h-[3px] rounded-full transition-colors";
-const RING = "ring-4 ring-[#d2bca4]/70 dark:ring-primary/30";
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
-/** The current step's bar, split into one segment per part. */
-function PartBars({ parts }: { parts: StepParts }) {
+/** A soft accent pill behind the line, marking the step you're on. */
+function OnPill({ children }: { children: ReactNode }) {
   return (
-    <span className="flex gap-1">
-      {parts.labels.map((label, i) => {
-        const bar = (
-          <span
-            aria-hidden="true"
-            className={cn(
-              BAR,
-              i <= parts.at ? "bg-primary" : "bg-border",
-              i === parts.at && RING,
-            )}
-          />
-        );
-        const open = parts.onSelect && i !== parts.at && !!parts.canSelect?.(i);
-        const done = i < parts.at;
-        return open ? (
-          <button
-            key={label}
-            type="button"
-            title={done ? `${label} ✓ (go back to it)` : label}
-            aria-label={done ? `Go back to ${label}` : `Go to ${label}`}
-            onClick={() => parts.onSelect?.(i)}
-            // A taller hit area than the thin bar it shows.
-            className={cn(
-              "-my-2 flex-1 rounded-sm py-2 hover:opacity-70",
-              FOCUS,
-            )}
-          >
-            {bar}
-          </button>
-        ) : (
-          <span
-            key={label}
-            className="flex-1"
-            title={done ? `${label} ✓` : label}
-          >
-            {bar}
-          </span>
-        );
-      })}
-    </span>
+    <div className="relative">
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-x-1.5 -top-1 h-[11px] rounded-full bg-accent ring-1 ring-ring/20"
+      />
+      <div className="relative">{children}</div>
+    </div>
   );
 }
 
 /**
- * The bar along the top of the journey pages: the logo, then one segment per
- * step, centred on the page. Done steps are brown, the current one is ringed
- * (or split into its parts), the rest are pale. Open steps can be clicked;
- * `actions` handles steps that live on the current page instead of a link.
+ * The current step's bar, split into one thin segment per part, each named
+ * underneath: brown once explored, olive for the part open now, pale until
+ * reached. Explored parts can be clicked to go there.
+ */
+function Segments({ parts }: { parts: StepParts }) {
+  return (
+    <OnPill>
+      <ol aria-label="Parts of this step" className="relative flex gap-1.5">
+        {parts.labels.map((label, i) => {
+          const now = i === parts.at;
+          const explored = i <= parts.reached;
+          const open = parts.onSelect && !now && explored;
+          const content = (
+            <>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  BAR,
+                  now ? "bg-ring" : explored ? "bg-primary" : "bg-border",
+                )}
+              />
+              <span
+                className={cn(
+                  "mt-2.5 block truncate text-xs",
+                  now
+                    ? "font-medium text-foreground"
+                    : explored
+                      ? "text-muted-foreground"
+                      : "text-muted-foreground/60",
+                  // On a phone, only the part open now keeps its name.
+                  !now && "max-sm:sr-only",
+                )}
+              >
+                {label}
+              </span>
+            </>
+          );
+          return (
+            <li key={label} className="min-w-0 flex-1" title={label}>
+              {open ? (
+                <button
+                  type="button"
+                  aria-label={
+                    i < parts.at ? `Go back to ${label}` : `Go to ${label}`
+                  }
+                  onClick={() => parts.onSelect?.(i)}
+                  className={cn(
+                    "block w-full rounded-sm text-left transition-opacity hover:opacity-70",
+                    FOCUS,
+                  )}
+                >
+                  {content}
+                </button>
+              ) : (
+                <div aria-current={now ? "step" : undefined}>{content}</div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </OnPill>
+  );
+}
+
+/**
+ * The one bar along the top of the journey pages: the logo, then one section
+ * per step, centred on the page, each a bar over its name. The current step
+ * is wider and its bar splits into its parts, each named underneath, with
+ * the step's own name below them. Explored steps are brown, the rest are pale. Open
+ * steps can be clicked to go to them; `actions` handles steps that live on
+ * the current page instead of a link.
  */
 export function JourneyNav({
   current,
@@ -134,7 +168,11 @@ export function JourneyNav({
 }) {
   const journey = useJourney();
   const at = STEPS.findIndex((s) => s.id === current);
-  const part = parts && (parts.labels[parts.at] ?? "Done");
+  // Opening a step explores it, and every step before it.
+  useEffect(() => {
+    updateJourney((j) => (j.stepReached >= at ? j : { ...j, stepReached: at }));
+  }, [at]);
+  const explored = Math.max(at, journey.stepReached);
   return (
     <header className="grid grid-cols-[auto_1fr] items-start gap-x-4 border-b border-border/70 bg-background px-4 pt-3 pb-2.5 sm:grid-cols-[1fr_minmax(0,56rem)_1fr] sm:gap-x-8 sm:px-6">
       <Link
@@ -145,7 +183,7 @@ export function JourneyNav({
         <Logo className="h-7 w-auto" />
       </Link>
       <nav aria-label="Your project" className="min-w-0">
-        <ol className="grid grid-cols-5 gap-2 sm:gap-3">
+        <ol className="flex items-start gap-2 sm:gap-3">
           {STEPS.map((step, i) => {
             const now = i === at;
             const locked = now ? null : step.locked(journey);
@@ -166,23 +204,29 @@ export function JourneyNav({
                 aria-hidden="true"
                 className={cn(
                   BAR,
-                  i <= at ? "bg-primary" : "bg-border",
-                  now && RING,
+                  // Explored steps are brown, the rest stay pale.
+                  now ? "bg-ring" : i <= explored ? "bg-primary" : "bg-border",
                 )}
               />
             );
 
             let item: ReactNode;
             if (now) {
-              // The current step isn't a link, so its parts can be buttons.
               item = (
                 <div aria-current="step" className="py-1">
-                  {parts ? <PartBars parts={parts} /> : bar}
-                  {label}
-                  <span className="block text-caption whitespace-nowrap text-muted-foreground">
-                    Step {i + 1} of {STEPS.length}
-                    {part && ` · ${part}`}
-                  </span>
+                  {parts ? (
+                    <>
+                      <Segments parts={parts} />
+                      <span className="mt-0.5 block truncate text-caption text-muted-foreground">
+                        {step.label}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <OnPill>{bar}</OnPill>
+                      {label}
+                    </>
+                  )}
                 </div>
               );
             } else if (locked) {
@@ -199,7 +243,7 @@ export function JourneyNav({
               );
             } else {
               const className = cn(
-                "block w-full rounded-sm py-1 text-left transition-opacity hover:opacity-80",
+                "block w-full rounded-sm py-1 text-left transition-opacity hover:opacity-70",
                 FOCUS,
               );
               const action = actions?.[step.id];
@@ -216,7 +260,14 @@ export function JourneyNav({
               );
             }
             return (
-              <li key={step.id} className="min-w-0">
+              <li
+                key={step.id}
+                className={cn(
+                  "min-w-0 transition-[flex-grow] duration-300",
+                  // The current step takes the room to name its parts.
+                  now ? "flex-[3]" : "flex-1",
+                )}
+              >
                 {item}
               </li>
             );

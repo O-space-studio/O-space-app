@@ -1,11 +1,8 @@
 "use client";
 
-import { ArrowRight } from "lucide-react";
-import Link from "next/link";
 import type { Dispatch, ReactNode } from "react";
-import { Button, buttonVariants } from "@/lib/ui/button";
 import { Separator } from "@/lib/ui/separator";
-import { quizBlocker, type Action, type EditorState } from "../state";
+import type { Action, EditorState } from "../state";
 import type { Selection, Settings } from "../types";
 import { PanelCard } from "./PanelCard";
 import { ReviewCard } from "./ReviewCard";
@@ -15,7 +12,7 @@ import { SettingsCard } from "./SettingsCard";
 /**
  * The panel docked beside the canvas. At the top, whatever is being worked
  * on: the selection, or the tool in use. Below it, the plan as a whole. At
- * the foot, the scale and the way on to the style quiz.
+ * the foot, the scale.
  */
 export function Inspector({
   state,
@@ -26,8 +23,6 @@ export function Inspector({
   onSettings,
   onSelect,
   onSetScale,
-  onBlocked,
-  onContinue,
 }: {
   state: EditorState;
   dispatch: Dispatch<Action>;
@@ -38,14 +33,8 @@ export function Inspector({
   onSettings: (change: Partial<Settings>) => void;
   onSelect: (selection: Selection) => void;
   onSetScale: () => void;
-  /** "Continue" was pressed before the plan was ready; says why. */
-  onBlocked: (reason: string) => void;
-  /** When set, "Continue" asks first instead of going straight to the quiz. */
-  onContinue?: () => void;
 }) {
   const { doc, phase } = state;
-  const blocker = quizBlocker(state);
-
   return (
     <aside
       aria-label="Selection properties"
@@ -66,10 +55,6 @@ export function Inspector({
                 warnings={state.warnings}
                 selection={selection}
                 onSelect={onSelect}
-                onConfirm={() => {
-                  dispatch({ type: "confirm" });
-                  onSelect(null);
-                }}
               />
             )}
             {context}
@@ -86,39 +71,14 @@ export function Inspector({
       </div>
 
       {phase !== "empty" && (
-        <footer className="flex flex-col gap-3 border-t p-5">
+        // Room at the foot for the floating Back and Next.
+        <footer className="flex flex-col gap-3 border-t p-5 pb-24">
           <ScaleStatus doc={doc} onSetScale={onSetScale} />
           <p className="text-center text-xs text-muted-foreground">
             {phase === "edit"
               ? "Changes save automatically"
               : "Your plan saves once it's confirmed"}
           </p>
-          {blocker ? (
-            <Button
-              size="lg"
-              aria-disabled="true"
-              className="h-11 bg-muted text-muted-foreground hover:bg-muted"
-              onClick={() => onBlocked(blocker)}
-            >
-              Continue to style quiz <ArrowRight />
-            </Button>
-          ) : onContinue ? (
-            <Button size="lg" className="h-11" onClick={onContinue}>
-              Continue to style quiz <ArrowRight />
-            </Button>
-          ) : (
-            <Link
-              href="/quiz"
-              className={buttonVariants({ size: "lg", className: "h-11" })}
-            >
-              Continue to style quiz <ArrowRight />
-            </Link>
-          )}
-          {blocker && (
-            <p className="text-center text-xs text-muted-foreground">
-              {blocker}
-            </p>
-          )}
         </footer>
       )}
     </aside>

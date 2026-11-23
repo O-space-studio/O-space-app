@@ -3,14 +3,14 @@
 import { CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition, type ReactNode } from "react";
-import { Button, buttonVariants } from "@/lib/ui/button";
+import { buttonVariants } from "@/lib/ui/button";
+import { StepNav } from "@/lib/ui/step-nav";
 import { Input } from "@/lib/ui/input";
 import { Label } from "@/lib/ui/label";
 import { cn } from "@/lib/utils";
 import type { Quote } from "../pricing";
 import { CheckoutInput } from "../schema";
 import { placeOrder } from "../server/actions";
-import { BottomBar } from "./BottomBar";
 import { quotedNames } from "./summary";
 import { SummaryRows } from "./SummaryRows";
 
@@ -268,27 +268,19 @@ export function CheckoutForm({
         </aside>
       </div>
 
-      <BottomBar>
-        <Button
-          variant="outline"
-          size="lg"
-          className="rounded-full px-4"
-          onClick={onBack}
-        >
-          Back
-        </Button>
-        <span role="status" className="text-sm text-destructive">
-          {bad ? "Fix the highlighted fields" : ""}
-        </span>
-        <Button
-          size="lg"
-          className="rounded-full px-5"
-          disabled={sending}
-          onClick={submit}
-        >
-          {sending ? "Sending…" : "Place order"}
-        </Button>
-      </BottomBar>
+      <StepNav
+        back={{ onClick: onBack }}
+        hint={
+          <span role="status" className="text-sm text-destructive">
+            {bad ? "Fix the highlighted fields" : ""}
+          </span>
+        }
+        next={{
+          label: sending ? "Sending…" : "Place order",
+          onClick: submit,
+          pending: sending,
+        }}
+      />
     </section>
   );
 }

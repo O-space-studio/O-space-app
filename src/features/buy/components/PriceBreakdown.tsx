@@ -1,10 +1,9 @@
 "use client";
 
-import { ChevronDown, ChevronLeft } from "lucide-react";
-import Link from "next/link";
+import { ChevronDown } from "lucide-react";
 import { useState } from "react";
-import { Button, buttonVariants } from "@/lib/ui/button";
-import { cn } from "@/lib/utils";
+import { Button } from "@/lib/ui/button";
+import { StepNav } from "@/lib/ui/step-nav";
 import { formatSgd, type PriceLine, type Quote } from "../pricing";
 import { groupSummary } from "./summary";
 
@@ -25,7 +24,7 @@ export function PriceBreakdown({
   const allOpen = quote.groups.every((g) => open[g.id]);
   const n = quote.quoted.length;
   return (
-    <section className="flex flex-col gap-4 pb-6">
+    <section className="flex flex-col gap-4 pb-28">
       <div>
         <h1 className="font-heading text-h1">Your price</h1>
         <p className="mt-1 text-muted-foreground">
@@ -137,20 +136,10 @@ export function PriceBreakdown({
         lines. Finish area is rounded up to 0.1 sqm.
       </p>
 
-      <div className="flex justify-between gap-3">
-        <Link
-          href="/editor?view=3d"
-          className={cn(
-            buttonVariants({ variant: "outline", size: "lg" }),
-            "rounded-full px-4",
-          )}
-        >
-          <ChevronLeft /> Back to 3D
-        </Link>
-        <Button size="lg" className="h-11 rounded-lg px-5" onClick={onContinue}>
-          Confirm price
-        </Button>
-      </div>
+      <StepNav
+        back={{ href: "/editor?view=3d" }}
+        next={{ label: "Confirm price", onClick: onContinue }}
+      />
     </section>
   );
 }

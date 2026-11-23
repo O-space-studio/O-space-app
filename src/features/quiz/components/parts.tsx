@@ -1,6 +1,6 @@
-import { ArrowRight } from "lucide-react";
-import Link from "next/link";
 import type { ReactNode } from "react";
+import type { BackTarget } from "@/lib/ui/back-button";
+import { StepNav, type NextAction } from "@/lib/ui/step-nav";
 import { cn } from "@/lib/utils";
 
 /** How a step's text rises in when it appears (none for reduced motion). */
@@ -47,52 +47,7 @@ export function StepHeading({
   );
 }
 
-const PILL = cn(
-  "group inline-flex items-center gap-2.5 rounded-full bg-primary px-[26px] py-[11px] text-base font-medium text-primary-foreground shadow-[0_10px_24px_-12px_rgba(72,44,37,0.5)] transition-[background-color,filter,opacity] duration-300 hover:brightness-[0.88] disabled:pointer-events-none disabled:opacity-40",
-  FOCUS,
-);
-
-const Arrow = () => (
-  <ArrowRight
-    aria-hidden="true"
-    className="size-[18px] transition-transform duration-[350ms] group-hover:translate-x-1"
-  />
-);
-
-/** The brown pill that moves the quiz on. A link when given `href`; `onClick` runs either way. */
-export function NextButton({
-  children,
-  onClick,
-  disabled,
-  href,
-}: {
-  children: ReactNode;
-  onClick?: () => void;
-  disabled?: boolean;
-  href?: string;
-}) {
-  if (href && !disabled) {
-    return (
-      <Link href={href} onClick={onClick} className={PILL}>
-        {children}
-        <Arrow />
-      </Link>
-    );
-  }
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={PILL}
-    >
-      {children}
-      <Arrow />
-    </button>
-  );
-}
-
-/** A quiet text button, for Back and Change. */
+/** A quiet text button, for Change. */
 export function TextButton({
   children,
   onClick,
@@ -148,25 +103,20 @@ export function OptionTile({
   );
 }
 
-/** The step's footer: Back on the left, a hint and the next button on the right. */
+/**
+ * The step's footer: the shared Back and Next pair, with a hint beside Next.
+ * While Next is blocked, its reason shows instead of the hint.
+ */
 export function StepFooter({
   back,
   hint,
   next,
 }: {
-  back?: ReactNode;
+  back: BackTarget;
   hint?: ReactNode;
-  next: ReactNode;
+  next: NextAction;
 }) {
   return (
-    <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-border/60 pt-5">
-      <div className="flex items-center gap-4">{back}</div>
-      <div className="ml-auto flex items-center gap-4">
-        {hint && (
-          <span className="text-caption text-muted-foreground">{hint}</span>
-        )}
-        {next}
-      </div>
-    </div>
+    <StepNav back={back} hint={next.blocked ? undefined : hint} next={next} />
   );
 }
