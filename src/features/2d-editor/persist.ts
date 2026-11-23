@@ -25,22 +25,47 @@ function saveFails() {
 }
 
 /**
- * Save a plan, dropping the traced image if the browser runs out of room.
- * Says whether it was saved: false when storage is full or blocked, or the
- * layout doesn't save yet.
+ * The plan's image (the uploaded floor plan, often megabytes) is kept under
+ * its own key and only written when it changes, so the frequent saves of the
+ * plan itself stay small and never hold the page up.
+ */
+const IMAGE_KEY = "ospace:plan-image";
+/** Stands in for the image in the saved plan; `loadPlan` puts it back. */
+const IMAGE_REF = "ospace:plan-image";
+/** The image last written, so an unchanged one isn't written again. */
+let savedImage: string | null | undefined;
+
+/** Keep the plan's image, unless it's the one kept already. Says if it's kept. */
+function saveImage(src: string | undefined) {
+  if ((src ?? null) === savedImage) return true;
+  try {
+    if (src) localStorage.setItem(IMAGE_KEY, src);
+    else localStorage.removeItem(IMAGE_KEY);
+    savedImage = src ?? null;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Save a plan. Its image is kept apart (see `IMAGE_KEY`); if the browser has
+ * no room for it, the plan is saved without it. Says whether the plan was
+ * saved: false when storage is full or blocked, or the layout doesn't save
+ * yet.
  */
 export function savePlan(doc: Doc): boolean {
   try {
     if (saveFails()) throw new Error("Saving is set to fail (?save=fail).");
     const layout = docToLayout(doc);
-    try {
-      localStorage.setItem(KEY, JSON.stringify(layout));
-    } catch {
-      localStorage.setItem(
-        KEY,
-        JSON.stringify({ ...layout, underlay: undefined }),
-      );
-    }
+    const { underlay } = layout;
+    const stored = !underlay
+      ? layout
+      : saveImage(underlay.src)
+        ? { ...layout, underlay: { ...underlay, src: IMAGE_REF } }
+        : { ...layout, underlay: undefined };
+    if (!underlay) saveImage(undefined);
+    localStorage.setItem(KEY, JSON.stringify(stored));
     return true;
   } catch {
     // Storage full or blocked: keep editing, and say it isn't saved.
@@ -103,7 +128,9 @@ export function loadRooms(): SavedRooms {
 export function clearPlan() {
   try {
     localStorage.removeItem(KEY);
+    localStorage.removeItem(IMAGE_KEY);
     localStorage.removeItem(ROOMS_KEY);
+    savedImage = null;
   } catch {
     // Storage blocked: nothing was saved to forget.
   }
@@ -114,7 +141,14 @@ export function loadPlan(): Layout | null {
   try {
     const text = localStorage.getItem(KEY);
     if (!text) return null;
-    const file = parseEditorFile(text);
+    const json: { underlay?: { src?: string } } = JSON.parse(text);
+    // Put the image kept apart back in its place, or go without it.
+    if (json.underlay?.src === IMAGE_REF) {
+      const src = localStorage.getItem(IMAGE_KEY);
+      json.underlay = src ? { ...json.underlay, src } : undefined;
+      savedImage = src;
+    }
+    const file = parseEditorFile(JSON.stringify(json));
     return file.kind === "layout" ? file.layout : null;
   } catch {
     return null;
