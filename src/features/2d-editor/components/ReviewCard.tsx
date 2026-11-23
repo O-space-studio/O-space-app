@@ -33,6 +33,7 @@ export function ReviewCard({
   onSelect,
   issue,
   template = false,
+  blank = false,
 }: {
   doc: Doc;
   warnings: string[];
@@ -42,6 +43,8 @@ export function ReviewCard({
   issue?: string | null;
   /** The walls are a template's, not read from an image. */
   template?: boolean;
+  /** A blank plan: the flat's own walls are drawn here by hand. */
+  blank?: boolean;
 }) {
   const uncertain = uncertainItems(doc);
   const current = uncertain.findIndex(
@@ -56,9 +59,11 @@ export function ReviewCard({
       id="review-card"
       title="Fix the plan"
       description={
-        template
-          ? "These are the template's walls. Drag any that differ in your flat."
-          : "Check each wall matches your flat. Drag any that are off."
+        blank
+          ? "Draw your flat's own walls: the outside walls and any you're keeping. Your new walls come next."
+          : template
+            ? "These are the template's walls. Drag any that differ in your flat."
+            : "Check each wall matches your flat. Drag any that are off."
       }
       step
     >

@@ -70,6 +70,10 @@ export interface EditorState {
    * they're filled in, so the user sees the steps and can change the height.
    */
   checkSizes?: boolean;
+  /** A blank plan: the flat's own walls are drawn by hand on Fix the plan. */
+  blank?: boolean;
+  /** A template's own scale, to go back to after measuring it again. */
+  standardScale?: Scale;
 }
 
 export const initialState: EditorState = {
@@ -95,6 +99,8 @@ export type Action =
       template?: boolean;
     }
   | { type: "sizes-checked" }
+  /** Put a template's own scale back, after measuring it again. */
+  | { type: "use-standard-scale" }
   | { type: "new-blank" }
   | { type: "confirm" }
   /** Unfreeze the flat's own walls of a confirmed plan, to correct them. */
@@ -385,6 +391,8 @@ export function reducer(state: EditorState, action: Action): EditorState {
         ],
         reader: action.draft.reader,
         loadId: state.loadId + 1,
+        // Looked over on Size & height before anything else.
+        checkSizes: true,
       };
     }
     case "load-layout":
@@ -398,6 +406,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
               reopened: true,
               template: true,
               checkSizes: true,
+              standardScale: action.layout.scale ?? undefined,
             }
           : { phase: "edit" }),
         doc: removeStubs(docFromLayout(action.layout)).doc,
@@ -407,13 +416,25 @@ export function reducer(state: EditorState, action: Action): EditorState {
       return { ...state, checkSizes: false };
     case "new-blank":
       // Nothing to measure on a blank plan: it's drawn in real sizes from the
-      // start, at a scale where the default wall thickness is 100 mm.
+      // start, at a scale where the default wall thickness is 100 mm. It walks
+      // every part, its own walls drawn on Fix the plan, so they lock like a
+      // read plan's once confirmed.
       return {
         ...initialState,
-        phase: "edit",
+        phase: "review",
+        reopened: true,
+        blank: true,
+        checkSizes: true,
         doc: { ...emptyDoc, scale: { metresPerUnit: 0.0125, source: "user" } },
         loadId: state.loadId + 1,
       };
+    case "use-standard-scale":
+      return state.standardScale
+        ? commit(state, {
+            ok: true,
+            doc: { ...doc, scale: state.standardScale },
+          })
+        : state;
     case "confirm":
       return confirm(state);
     case "reopen":

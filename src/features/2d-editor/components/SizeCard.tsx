@@ -85,6 +85,8 @@ export function SizeCard({
   doc,
   dispatch,
   canMeasure,
+  kind,
+  onStandard,
   measuring,
   onMeasure,
   ruler,
@@ -97,8 +99,12 @@ export function SizeCard({
 }: {
   doc: Doc;
   dispatch: Dispatch<Action>;
-  /** The plan is from an image, so its size comes from measuring a wall. */
+  /** There's a wall or an image on the plan to measure. */
   canMeasure: boolean;
+  /** Where the plan came from, which says where its size came from. */
+  kind: "upload" | "template" | "blank";
+  /** Go back to a template's own size, after measuring it again. */
+  onStandard?: () => void;
   /** Measuring a wall now: clicks on the plan mark its ends. */
   measuring: boolean;
   onMeasure: (on: boolean) => void;
@@ -125,59 +131,78 @@ export function SizeCard({
       }
       step
     >
-      {canMeasure && (
-        <div
-          id="scale-measure"
-          tabIndex={-1}
-          className="flex flex-col items-start gap-3 outline-none"
-        >
-          <p className="text-sm">
-            {doc.scale
-              ? `Size set ${SCALE_SOURCES[doc.scale.source]}.`
-              : "We need one real length to size your plan."}
-          </p>
-          {measuring ? (
-            <>
-              <p className="text-sm text-muted-foreground">
-                Click both ends of a wall whose length you know, e.g. one with a
-                length printed on the plan.
-              </p>
-              {drawn && (
-                <HintField
-                  // A fresh field for each line drawn, so it takes the focus.
-                  key={`${drawn.a.x},${drawn.a.y},${drawn.b!.x},${drawn.b!.y}`}
-                  id="scale-length"
-                  label="Length of that wall (mm)"
-                  placeholder="e.g. 3200"
-                  hint="Use the length printed on your plan, in mm."
-                  error={scaleIssue}
-                  inputMode="numeric"
-                  autoFocus
-                  value={mm}
-                  onChange={(e) => onMm(e.target.value.replace(/[^\d.]/g, ""))}
-                  onKeyDown={(e) => {
-                    e.stopPropagation();
-                    if (e.key === "Enter") onApply();
-                  }}
-                />
-              )}
-              <Button variant="ghost" onClick={() => onMeasure(false)}>
-                <X /> Cancel measuring
-              </Button>
-            </>
-          ) : (
+      <div
+        id="scale-measure"
+        tabIndex={-1}
+        className="flex flex-col items-start gap-3 outline-none"
+      >
+        <p className="text-sm">
+          {kind === "blank" &&
+          doc.scale?.source === "user" &&
+          !doc.scale.reference
+            ? "Drawn in real sizes."
+            : onStandard
+              ? "Size set from a wall you measured."
+              : kind === "template"
+                ? "Size set from the template."
+                : doc.scale
+                  ? `Size set ${SCALE_SOURCES[doc.scale.source]}.`
+                  : "We need one real length to size your plan."}
+        </p>
+        {measuring ? (
+          <>
+            <p className="text-sm text-muted-foreground">
+              Click both ends of a wall whose length you know, e.g. one with a
+              length printed on the plan.
+            </p>
+            {drawn && (
+              <HintField
+                // A fresh field for each line drawn, so it takes the focus.
+                key={`${drawn.a.x},${drawn.a.y},${drawn.b!.x},${drawn.b!.y}`}
+                id="scale-length"
+                label="Length of that wall (mm)"
+                placeholder="e.g. 3200"
+                hint="Use the length printed on your plan, in mm."
+                error={scaleIssue}
+                inputMode="numeric"
+                autoFocus
+                value={mm}
+                onChange={(e) => onMm(e.target.value.replace(/[^\d.]/g, ""))}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Enter") onApply();
+                }}
+              />
+            )}
+            <Button variant="ghost" onClick={() => onMeasure(false)}>
+              <X /> Cancel measuring
+            </Button>
+          </>
+        ) : (
+          <div className="flex flex-wrap gap-2">
             <Button
               variant={doc.scale ? "outline" : "default"}
+              disabled={!canMeasure}
               onClick={() => onMeasure(true)}
             >
               <RulerIcon /> Measure a wall you know
             </Button>
-          )}
-          {!measuring && scaleIssue && (
-            <p className="text-sm text-destructive">{scaleIssue}</p>
-          )}
-        </div>
-      )}
+            {onStandard && (
+              <Button variant="ghost" onClick={onStandard}>
+                Use the template&apos;s size
+              </Button>
+            )}
+          </div>
+        )}
+        {!canMeasure && (
+          <p className="text-xs text-muted-foreground">
+            Draw a wall first to measure it.
+          </p>
+        )}
+        {!measuring && scaleIssue && (
+          <p className="text-sm text-destructive">{scaleIssue}</p>
+        )}
+      </div>
       <HintField
         key={doc.ceilingHeightM ?? "none"}
         id="ceiling"

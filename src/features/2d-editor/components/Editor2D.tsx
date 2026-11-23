@@ -296,7 +296,8 @@ export function Editor2D() {
     !!doc.underlay || doc.walls.some((w) => w.origin === "imported");
   // Size & height measures a wall on the plan, the only tool there.
   // A template is exactly to scale, so there's nothing to measure either.
-  const canMeasure = partAt === 1 && measurable && !state.template;
+  // Any plan with a wall or an image can be measured again on Size & height.
+  const canMeasure = partAt === 1 && measurable;
   // Clicks on the plan mark a wall's ends only once the button says so.
   const measuring = canMeasure && measuringOn;
   const tool: Tool = measuring
@@ -1243,7 +1244,8 @@ export function Editor2D() {
     updateRuler(null);
     setScaleMm("");
   };
-  const partKey = planPart ? "plan" : inAnalyse ? "analyse" : editorParts.at;
+  // Which part of which plan, so an earlier plan's issues never show on a new one.
+  const partKey = `${state.loadId}:${planPart ? "plan" : inAnalyse ? "analyse" : editorParts.at}`;
   const partIssues: StepIssue[] = planPart
     ? choosing
       ? []
@@ -1334,6 +1336,12 @@ export function Editor2D() {
         doc={doc}
         dispatch={dispatch}
         canMeasure={canMeasure}
+        kind={state.blank ? "blank" : state.template ? "template" : "upload"}
+        onStandard={
+          state.standardScale && doc.scale !== state.standardScale
+            ? () => dispatch({ type: "use-standard-scale" })
+            : undefined
+        }
         measuring={measuring}
         onMeasure={measure}
         ruler={ruler}
@@ -1352,6 +1360,7 @@ export function Editor2D() {
         onSelect={setSelection}
         issue={issueFor("review-card")}
         template={!!state.template}
+        blank={!!state.blank}
       />
     ) : editorParts.at === 3 ? (
       <LayoutCard doc={doc} />

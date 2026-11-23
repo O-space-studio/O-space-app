@@ -167,6 +167,48 @@ assert.equal(
   );
 }
 
+// A blank plan walks every part: its sizes first, then its own walls drawn
+// on Fix the plan, which lock like a read plan's once confirmed.
+{
+  const blank = run(initialState, { type: "new-blank" });
+  assert.equal(blank.phase, "review");
+  assert.ok(blank.blank && blank.checkSizes, "sizes to look over first");
+  const walled = run(
+    blank,
+    { type: "set-height", metres: 2.6 },
+    { type: "sizes-checked" },
+    {
+      type: "add-wall",
+      from: { x: 0, y: 0 },
+      to: { x: 400, y: 0 },
+      thickness: 8,
+    },
+  );
+  assert.equal(walled.error, null);
+  assert.equal(walled.doc.walls[0].origin, "imported", "the flat's own wall");
+  assert.equal(run(walled, { type: "confirm" }).phase, "edit");
+}
+
+// A template measured again can go back to its own size.
+{
+  const picked = run(initialState, {
+    type: "load-layout",
+    layout: Layout.parse({ ...layout, ceilingHeightM: 2.6 }),
+    template: true,
+  });
+  const own = picked.doc.scale;
+  assert.ok(picked.standardScale, "keeps the template's size");
+  const measured = run(picked, {
+    type: "set-scale",
+    scale: { metresPerUnit: 0.02, source: "user" },
+  });
+  assert.notEqual(measured.doc.scale, own);
+  assert.deepEqual(
+    run(measured, { type: "use-standard-scale" }).doc.scale,
+    own,
+  );
+}
+
 // Reopen does nothing before a plan is confirmed.
 assert.equal(run(initialState, { type: "reopen" }).phase, "empty");
 
