@@ -204,32 +204,44 @@ export function addNode(doc: Doc, point: Vec): Op {
 const CLASH =
   "That wall would run into another wall. End it on the wall's surface instead.";
 
-/**
- * Whether any of the user's `walls` would run into another wall's body:
- * through it, or alongside it inside its thickness. Walls sharing a corner
- * meet there, which is fine. The flat's own walls aren't checked, since a
- * plan read from an image can already overlap a little where they join.
- */
-function clashes(doc: Doc, walls: EditorWall[]) {
+/** Whether two walls' bodies overlap in `doc`. Walls sharing a corner meet there. */
+function overlapIn(doc: Doc, wallId: string, otherId: string) {
   const nodes = nodeMap(doc);
+  const w = doc.walls.find((x) => x.id === wallId);
+  const other = doc.walls.find((x) => x.id === otherId);
+  if (!w || !other) return false;
+  const ends = [other.from, other.to];
+  if (ends.includes(w.from) || ends.includes(w.to)) return false;
+  const a = nodes.get(w.from);
+  const b = nodes.get(w.to);
+  const c = nodes.get(other.from);
+  const d = nodes.get(other.to);
+  return (
+    !!a &&
+    !!b &&
+    !!c &&
+    !!d &&
+    bodiesOverlap(a, b, w.thickness, c, d, other.thickness)
+  );
+}
+
+/**
+ * Whether any of `walls`, in `after`, would run into another wall's body:
+ * through it, or alongside it inside its thickness. Only an overlap the
+ * change makes counts: one already there in `before` (a plan read from an
+ * image can overlap a little where its walls join) is left alone, so such a
+ * wall can still be moved to correct it. A new wall has no `before`.
+ */
+function clashes(before: Doc | null, after: Doc, walls: EditorWall[]) {
   const ids = new Set(walls.map((w) => w.id));
-  for (const w of walls) {
-    if (w.origin !== "user") continue;
-    const a = nodes.get(w.from);
-    const b = nodes.get(w.to);
-    if (!a || !b) continue;
-    for (const other of doc.walls) {
-      if (ids.has(other.id)) continue;
-      const ends = [other.from, other.to];
-      if (ends.includes(w.from) || ends.includes(w.to)) continue;
-      const c = nodes.get(other.from);
-      const d = nodes.get(other.to);
-      if (c && d && bodiesOverlap(a, b, w.thickness, c, d, other.thickness)) {
-        return true;
-      }
-    }
-  }
-  return false;
+  return walls.some((w) =>
+    after.walls.some(
+      (other) =>
+        !ids.has(other.id) &&
+        overlapIn(after, w.id, other.id) &&
+        !(before && overlapIn(before, w.id, other.id)),
+    ),
+  );
 }
 
 export function addWall(
@@ -286,7 +298,7 @@ export function addWall(
     ...(phase === "review" ? { confidence: 1 } : {}),
   };
   const added = { ...next, walls: [...next.walls, wall] };
-  if (clashes(added, [wall])) return fail(CLASH);
+  if (clashes(null, added, [wall])) return fail(CLASH);
   return ok(added);
 }
 
@@ -608,7 +620,7 @@ export function slideWall(
       }
     }
   }
-  if (clashes(next, run)) return fail(CLASH);
+  if (clashes(doc, next, run)) return fail(CLASH);
   return ok({ ...next, openings });
 }
 
@@ -651,7 +663,7 @@ export function moveNode(doc: Doc, phase: Phase, id: string, p: Vec): Op {
       placed.has(o.id) ? { ...o, offset: placed.get(o.id)! } : o,
     );
   }
-  if (clashes(moved, touching)) return fail(CLASH);
+  if (clashes(doc, moved, touching)) return fail(CLASH);
   return ok({ ...moved, openings });
 }
 
@@ -733,7 +745,7 @@ export function setWallLength(
       return fail("That would run into another wall.");
     }
   }
-  if (clashes(next, [wall])) return fail(CLASH);
+  if (clashes(doc, next, [wall])) return fail(CLASH);
   return ok(next);
 }
 

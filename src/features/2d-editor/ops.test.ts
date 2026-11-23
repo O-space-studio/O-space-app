@@ -208,4 +208,24 @@ assert.equal(reducer(scaled, { type: "confirm" }).phase, "edit");
   assert.ok(draw([500, 100], [2500, 100]).ok, "clear of a wall is fine");
 }
 
+// The flat's own walls, while fixing the plan: sliding one into its
+// neighbour is refused, but one that already overlapped it slightly (as a
+// read plan can) can still be moved to correct it.
+{
+  const pair = (gap: number) =>
+    doc({ a: [0, 0], b: [0, 1000], c: [gap, 0], d: [gap, 1000] }, [
+      ["a", "b", "imported", "non-structural"],
+      ["c", "d", "imported", "non-structural"],
+    ]);
+  assert.ok(
+    !slideWall(pair(300), "review", "w1", -250).ok,
+    "slid into its neighbour",
+  );
+  assert.ok(slideWall(pair(300), "review", "w1", -150).ok, "still clear");
+  assert.ok(
+    slideWall(pair(60), "review", "w1", 100).ok,
+    "an overlap from the plan can be corrected",
+  );
+}
+
 console.log("ops ok");
