@@ -68,8 +68,8 @@ import {
   savePlan,
   takeArrival,
 } from "../persist";
-import { parseEditorFile, type EditorFile } from "../schema";
-import { docToLayout, initialState, planIssues, reducer } from "../state";
+import type { EditorFile } from "../schema";
+import { initialState, planIssues, reducer } from "../state";
 import { lengthProblem, measureScale } from "../scale";
 import { loadTemplate, type Template } from "../templates";
 import {
@@ -174,17 +174,6 @@ function hintFor(tool: Tool, drawing: boolean, scaleKnown: boolean) {
   }
 }
 
-function download(filename: string, text: string) {
-  const url = URL.createObjectURL(
-    new Blob([text], { type: "application/json" }),
-  );
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 export function Editor2D() {
   const [state, dispatch] = useReducer(reducer, initialState);
   const [chosenTool, setTool] = useState<Tool>("select");
@@ -264,7 +253,6 @@ export function Editor2D() {
   );
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
-  const jsonInput = useRef<HTMLInputElement>(null);
   const planInput = useRef<HTMLInputElement>(null);
   const readAbort = useRef<AbortController | null>(null);
   const undoKeys = useUndoKeys();
@@ -975,7 +963,6 @@ export function Editor2D() {
   const pickTemplate = (template: Template) =>
     replacePlan(() => open(loadTemplate(template), true));
   const uploadPlan = () => replacePlan(() => planInput.current?.click());
-  const openFile = () => replacePlan(() => jsonInput.current?.click());
 
   const newBlank = () => {
     setChoosing(false);
@@ -991,14 +978,6 @@ export function Editor2D() {
     setRuler(null);
     setDrawFrom(null);
     notify(null);
-  };
-
-  const openJson = async (file: File) => {
-    try {
-      open(parseEditorFile(await file.text()));
-    } catch (e) {
-      notify(e instanceof Error ? e.message : "Couldn't open that file.");
-    }
   };
 
   /**
@@ -1063,17 +1042,6 @@ export function Editor2D() {
     } finally {
       if (readAbort.current === abort) readAbort.current = null;
       setReading(false);
-    }
-  };
-
-  const exportLayout = () => {
-    try {
-      download(
-        "floor-plan-layout.json",
-        JSON.stringify(docToLayout(doc), null, 2),
-      );
-    } catch (e) {
-      notify(e instanceof Error ? e.message : "Couldn't export the layout.");
     }
   };
 
@@ -1394,17 +1362,7 @@ export function Editor2D() {
             }}
           />
         )}
-        <Toolbar
-          phase={phase}
-          onChangeTemplate={() => setChoosing(true)}
-          onUpload={uploadPlan}
-          onOpenFile={openFile}
-          onNewBlank={() => replacePlan(newBlank)}
-          onExport={exportLayout}
-          view="2d"
-          no3d={no3d}
-          onView={switchView}
-        />
+        <Toolbar phase={phase} view="2d" no3d={no3d} onView={switchView} />
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 md:flex-row">
           <main
@@ -1655,17 +1613,6 @@ export function Editor2D() {
           )}
         </div>
 
-        <input
-          ref={jsonInput}
-          type="file"
-          accept=".json,application/json"
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) void openJson(file);
-            e.target.value = "";
-          }}
-        />
         <input
           ref={planInput}
           type="file"

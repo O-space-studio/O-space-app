@@ -225,6 +225,8 @@ export function EditorCanvas({
   const [dragKind, setDragKind] = useState<Drag["kind"] | null>(null);
   const [slidingWall, setSlidingWall] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
+  // Pressed on what's already selected: let go without dragging to deselect.
+  const reclick = useRef(false);
   const spaceHeld = useRef(false);
 
   useEffect(() => {
@@ -439,6 +441,8 @@ export function EditorCanvas({
 
     if (tool === "select") {
       const hit = hitTest(doc, world, view.k, { nodes: true });
+      reclick.current =
+        !!hit && hit.kind === selection?.kind && hit.id === selection.id;
       onSelect(hit);
       if (!hit && analysis) {
         analysis.onEye(world);
@@ -600,6 +604,12 @@ export function EditorCanvas({
   const endDrag = (e: React.PointerEvent<SVGSVGElement>) => {
     const d = drag.current;
     drag.current = null;
+    // A second click on the selection, not a drag, lets it go.
+    if (reclick.current && e.type === "pointerup") {
+      const moved = !!d && "started" in d && d.started;
+      if (!moved) onSelect(null);
+    }
+    reclick.current = false;
     setDragKind(null);
     setSlidingWall(null);
     // A dragged wall is placed where the press ended; a click keeps drawing.

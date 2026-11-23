@@ -4,13 +4,7 @@ import { ChevronRight, LoaderCircle, Upload } from "lucide-react";
 import Image from "next/image";
 import { useState } from "react";
 import { Button } from "@/lib/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/lib/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/lib/ui/card";
 import { ISSUE_RING, IssueNote } from "@/lib/ui/step-nav";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/lib/ui/tabs";
 import { cn } from "@/lib/utils";
@@ -19,18 +13,15 @@ import { TEMPLATES, type Template, type TemplateKind } from "../templates";
 /** The kinds of plan the reader can read. */
 const READABLE = ["image/png", "image/jpeg"];
 
-const TABS: { kind: TemplateKind; label: string; note: string }[] = [
-  {
-    kind: "default",
-    label: "Standard",
-    note: "Laid out as built, with the bedroom walls in place.",
-  },
-  {
-    kind: "white",
-    label: "White flat",
-    note: "Most bedroom walls left out, so you can place your own.",
-  },
+const TABS: { kind: TemplateKind; label: string }[] = [
+  { kind: "default", label: "Standard" },
+  { kind: "white", label: "White flat" },
 ];
+
+/** The most templates in one tab, so every tab is as tall as the fullest. */
+const MOST = Math.max(
+  ...TABS.map(({ kind }) => TEMPLATES.filter((t) => t.kind === kind).length),
+);
 
 /**
  * The Plan part of the editor: upload a floor plan, or start from an HDB
@@ -70,10 +61,6 @@ export function StartPage({
       <Card>
         <CardHeader>
           <CardTitle>Upload your floor plan</CardTitle>
-          <CardDescription>
-            Have a plan from your developer or agent? We&apos;ll detect the
-            walls.
-          </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-1 flex-col gap-3">
           <div
@@ -132,9 +119,6 @@ export function StartPage({
       <Card>
         <CardHeader>
           <CardTitle>Start from a template</CardTitle>
-          <CardDescription>
-            Pick the flat closest to yours, then fine-tune it.
-          </CardDescription>
         </CardHeader>
         <CardContent>
           <Tabs defaultValue="default" className="gap-3">
@@ -151,7 +135,6 @@ export function StartPage({
                 value={tab.kind}
                 className="flex flex-col gap-3"
               >
-                <p className="text-xs text-muted-foreground">{tab.note}</p>
                 <div className="grid grid-cols-2 gap-3">
                   {TEMPLATES.filter((t) => t.kind === tab.kind).map((t) => (
                     <button
@@ -180,6 +163,24 @@ export function StartPage({
                       </span>
                     </button>
                   ))}
+                  {/* Empty places, so a shorter tab keeps the same height. */}
+                  {Array.from(
+                    {
+                      length:
+                        MOST -
+                        TEMPLATES.filter((t) => t.kind === tab.kind).length,
+                    },
+                    (_, i) => (
+                      <span
+                        key={`empty-${i}`}
+                        aria-hidden="true"
+                        className="invisible flex flex-col rounded-xl border"
+                      >
+                        <span className="block aspect-4/3" />
+                        <span className="px-3 py-2.5 text-sm">&nbsp;</span>
+                      </span>
+                    ),
+                  )}
                 </div>
               </TabsContent>
             ))}

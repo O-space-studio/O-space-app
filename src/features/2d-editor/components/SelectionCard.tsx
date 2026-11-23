@@ -59,13 +59,14 @@ const PLAN_SIDE: Record<Facing, string> = {
 const KIND_LABEL: Record<WallKind, string> = {
   structural: "Structural",
   "non-structural": "Non-structural",
-  "gable-end": "Gable end (outer wall)",
+  "gable-end": "Outer end wall",
 };
 /** What each kind of wall means for changing it. */
 const KIND_NOTE: Record<WallKind, string> = {
   structural: "Holds the building up, so it can't be hacked or moved.",
   "non-structural": "Can be hacked or moved.",
-  "gable-end": "The outer end wall of the block. It can't be hacked.",
+  "gable-end":
+    'The outside wall at the end of your block (a "gable end" on HDB plans). It can\'t be hacked.',
 };
 const WALL_KINDS = Object.keys(KIND_LABEL) as WallKind[];
 
@@ -93,10 +94,12 @@ interface Props {
 /** What the inspector shows when nothing is selected. */
 export function NothingSelected() {
   return (
-    <p className="flex items-start gap-2 text-sm text-muted-foreground">
-      <MousePointer2 className="mt-0.5 size-4 shrink-0" strokeWidth={1.6} />
-      Select a wall, door or window on the plan to edit it.
-    </p>
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center text-muted-foreground">
+      <MousePointer2 className="size-5" strokeWidth={1.6} />
+      <p className="max-w-56 text-sm">
+        Select a wall, door or window on the plan to edit it.
+      </p>
+    </div>
   );
 }
 
