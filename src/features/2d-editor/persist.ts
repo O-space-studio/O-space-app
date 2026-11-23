@@ -80,6 +80,16 @@ export function loadRooms(): SavedRooms {
 }
 
 /** The saved plan, or null when there is none or it no longer parses. */
+/** Forget the saved plan and rooms: a new plan starts the project over. */
+export function clearPlan() {
+  try {
+    sessionStorage.removeItem(KEY);
+    sessionStorage.removeItem(ROOMS_KEY);
+  } catch {
+    // Storage blocked: nothing was saved to forget.
+  }
+}
+
 export function loadPlan(): Layout | null {
   try {
     const text = sessionStorage.getItem(KEY);

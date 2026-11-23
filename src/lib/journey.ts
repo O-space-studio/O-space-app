@@ -83,6 +83,11 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
+/** Forget the whole journey: a new plan starts the project over. */
+export function resetJourney() {
+  updateJourney(() => EMPTY);
+}
+
 /** The journey so far. Empty on the server and on the first render. */
 export function useJourney(): Journey {
   return useSyncExternalStore(subscribe, read, () => EMPTY);

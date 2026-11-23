@@ -14,7 +14,7 @@ import {
 import { FloorplanDraft } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { Card, CardContent } from "@/lib/ui/card";
-import { updateJourney, useJourney } from "@/lib/journey";
+import { resetJourney, updateJourney, useJourney } from "@/lib/journey";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { StepNav, type NextAction, type StepIssue } from "@/lib/ui/step-nav";
 import type { BackTarget } from "@/lib/ui/back-button";
@@ -62,6 +62,7 @@ import { isovist, seeThrough } from "../isovist";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
 import {
+  clearPlan,
   loadPlan,
   loadRooms,
   saveRooms,
@@ -1018,9 +1019,18 @@ export function Editor2D() {
   };
 
   /** Run something that replaces the plan, asking first if it has partitions. */
+  /**
+   * Run something that starts a new plan. Over a plan already there, it asks
+   * first, and starting over erases the whole project: the plan, its rooms,
+   * the quiz answers and the design.
+   */
   const replacePlan = (run: () => void) => {
-    if (hasPartitions) setPending(() => run);
-    else run();
+    if (phase === "empty") return run();
+    setPending(() => () => {
+      clearPlan();
+      resetJourney();
+      run();
+    });
   };
 
   const pickTemplate = (template: Template) =>
