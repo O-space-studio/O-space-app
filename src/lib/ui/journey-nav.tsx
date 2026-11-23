@@ -78,59 +78,66 @@ const FOCUS =
  */
 function Segments({ parts }: { parts: StepParts }) {
   return (
-    <ol aria-label="Parts of this step" className="flex gap-1.5">
-      {parts.labels.map((label, i) => {
-        const now = i === parts.at;
-        const explored = i <= parts.reached;
-        const open = parts.onSelect && !now && explored;
-        const content = (
-          <>
-            <span
-              aria-hidden="true"
-              className={cn(
-                BAR,
-                now ? "bg-ring" : explored ? "bg-primary" : "bg-border",
-              )}
-            />
-            <span
-              className={cn(
-                "mt-2.5 block truncate text-xs",
-                now
-                  ? "font-medium text-foreground"
-                  : explored
-                    ? "text-muted-foreground"
-                    : "text-muted-foreground/60",
-                // On a phone, only the part open now keeps its name.
-                !now && "max-sm:sr-only",
-              )}
-            >
-              {label}
-            </span>
-          </>
-        );
-        return (
-          <li key={label} className="min-w-0 flex-1" title={label}>
-            {open ? (
-              <button
-                type="button"
-                aria-label={
-                  i < parts.at ? `Go back to ${label}` : `Go to ${label}`
-                }
-                onClick={() => parts.onSelect?.(i)}
+    <div className="relative">
+      {/* A soft accent pill behind the line marks the step you're on. */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-x-1.5 -top-1 h-[11px] rounded-full bg-accent ring-1 ring-ring/20"
+      />
+      <ol aria-label="Parts of this step" className="relative flex gap-1.5">
+        {parts.labels.map((label, i) => {
+          const now = i === parts.at;
+          const explored = i <= parts.reached;
+          const open = parts.onSelect && !now && explored;
+          const content = (
+            <>
+              <span
+                aria-hidden="true"
                 className={cn(
-                  "block w-full rounded-sm text-left transition-opacity hover:opacity-70",
-                  FOCUS,
+                  BAR,
+                  now ? "bg-ring" : explored ? "bg-primary" : "bg-border",
+                )}
+              />
+              <span
+                className={cn(
+                  "mt-2.5 block truncate text-xs",
+                  now
+                    ? "font-medium text-foreground"
+                    : explored
+                      ? "text-muted-foreground"
+                      : "text-muted-foreground/60",
+                  // On a phone, only the part open now keeps its name.
+                  !now && "max-sm:sr-only",
                 )}
               >
-                {content}
-              </button>
-            ) : (
-              <div aria-current={now ? "step" : undefined}>{content}</div>
-            )}
-          </li>
-        );
-      })}
-    </ol>
+                {label}
+              </span>
+            </>
+          );
+          return (
+            <li key={label} className="min-w-0 flex-1" title={label}>
+              {open ? (
+                <button
+                  type="button"
+                  aria-label={
+                    i < parts.at ? `Go back to ${label}` : `Go to ${label}`
+                  }
+                  onClick={() => parts.onSelect?.(i)}
+                  className={cn(
+                    "block w-full rounded-sm text-left transition-opacity hover:opacity-70",
+                    FOCUS,
+                  )}
+                >
+                  {content}
+                </button>
+              ) : (
+                <div aria-current={now ? "step" : undefined}>{content}</div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 
@@ -198,11 +205,7 @@ export function JourneyNav({
             let item: ReactNode;
             if (now) {
               item = (
-                // A soft accent tint marks the whole step you're on.
-                <div
-                  aria-current="step"
-                  className="-mx-2 rounded-lg bg-accent/60 px-2 py-1 ring-1 ring-ring/15"
-                >
+                <div aria-current="step" className="py-1">
                   {parts ? (
                     <>
                       <Segments parts={parts} />
