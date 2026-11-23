@@ -89,6 +89,54 @@ function ThicknessField({
 }
 
 /**
+ * The ceiling height, in metres. Saved when the field loses focus or on
+ * Enter; left empty, it's cleared.
+ */
+export function CeilingField({
+  doc,
+  dispatch,
+  issue,
+}: {
+  doc: Doc;
+  dispatch: Dispatch<Action>;
+  /** The ceiling height is still to add, and Next was pressed. */
+  issue?: string | null;
+}) {
+  return (
+    <Field data-invalid={!!issue || undefined}>
+      <FieldLabel htmlFor="ceiling">Ceiling height (m)</FieldLabel>
+      <Input
+        key={doc.ceilingHeightM ?? "none"}
+        id="ceiling"
+        aria-invalid={!!issue || undefined}
+        type="number"
+        inputMode="decimal"
+        min="0"
+        step="0.05"
+        placeholder="e.g. 2.6"
+        defaultValue={doc.ceilingHeightM ?? ""}
+        onBlur={(e) => {
+          const text = e.target.value.trim();
+          const metres = text === "" ? null : Number(text);
+          if (metres !== null && !(Number.isFinite(metres) && metres > 0))
+            return;
+          if (metres !== doc.ceilingHeightM)
+            dispatch({ type: "set-height", metres });
+        }}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      />
+      {issue ? (
+        <FieldError>{issue}</FieldError>
+      ) : (
+        <FieldDescription>
+          Needed for the 3D view and the style quiz.
+        </FieldDescription>
+      )}
+    </Field>
+  );
+}
+
+/**
  * Settings for the plan as a whole. Showing lengths and the floor plan image
  * are switches along the top of the canvas instead.
  */
@@ -98,6 +146,7 @@ export function SettingsCard({
   onSettings,
   dispatch,
   ceilingIssue,
+  hideCeiling = false,
 }: {
   doc: Doc;
   settings: Settings;
@@ -105,6 +154,8 @@ export function SettingsCard({
   dispatch: Dispatch<Action>;
   /** The ceiling height is still to add, and Next was pressed. */
   ceilingIssue?: string | null;
+  /** The ceiling height shows in its own card instead, on Scale & height. */
+  hideCeiling?: boolean;
 }) {
   const { scale } = doc;
 
@@ -117,36 +168,9 @@ export function SettingsCard({
           onChange={(thickness) => onSettings({ thickness })}
         />
 
-        <Field data-invalid={!!ceilingIssue || undefined}>
-          <FieldLabel htmlFor="ceiling">Ceiling height (m)</FieldLabel>
-          <Input
-            key={doc.ceilingHeightM ?? "none"}
-            id="ceiling"
-            aria-invalid={!!ceilingIssue || undefined}
-            type="number"
-            inputMode="decimal"
-            min="0"
-            step="0.05"
-            placeholder="e.g. 2.6"
-            defaultValue={doc.ceilingHeightM ?? ""}
-            onBlur={(e) => {
-              const text = e.target.value.trim();
-              const metres = text === "" ? null : Number(text);
-              if (metres !== null && !(Number.isFinite(metres) && metres > 0))
-                return;
-              if (metres !== doc.ceilingHeightM)
-                dispatch({ type: "set-height", metres });
-            }}
-            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-          />
-          {ceilingIssue ? (
-            <FieldError>{ceilingIssue}</FieldError>
-          ) : (
-            <FieldDescription>
-              Needed for the 3D view and the style quiz.
-            </FieldDescription>
-          )}
-        </Field>
+        {!hideCeiling && (
+          <CeilingField doc={doc} dispatch={dispatch} issue={ceilingIssue} />
+        )}
 
         {doc.underlay && (
           <Field>
