@@ -694,6 +694,29 @@ export function reducer(state: EditorState, action: Action): EditorState {
   }
 }
 
+/**
+ * Everything to fix before the open part of the plan can go on, each with the
+ * id of the element where it's fixed. Checking the plan needs the scale and
+ * straight walls before it can be confirmed; once confirmed, the plan needs
+ * the scale and the ceiling height.
+ */
+export function planIssues(state: EditorState) {
+  const issues: { id: string; message: string }[] = [];
+  if (state.phase === "empty") return issues;
+  if (!state.doc.scale) {
+    issues.push({ id: "scale-status", message: "Set the scale." });
+  }
+  if (state.phase === "review") {
+    const crooked = crookedWalls(state.doc).length;
+    if (crooked > 0) {
+      issues.push({ id: "review-card", message: crookedWarning(crooked) });
+    }
+  } else if (state.doc.ceilingHeightM === null) {
+    issues.push({ id: "ceiling", message: "Add the ceiling height." });
+  }
+  return issues;
+}
+
 /** What still stands between the plan and the style quiz, or null when nothing does. */
 export function quizBlocker(state: EditorState) {
   if (state.phase === "empty") return "Open a floor plan first.";
