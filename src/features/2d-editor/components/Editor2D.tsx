@@ -1,6 +1,6 @@
 "use client";
 
-import { FilePlus, LayoutTemplate, LoaderCircle, Upload } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   useCallback,
@@ -13,22 +13,10 @@ import {
 } from "react";
 import { FloorplanDraft } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/lib/ui/card";
+import { Card, CardContent } from "@/lib/ui/card";
 import { updateJourney } from "@/lib/journey";
 import { JourneyNav } from "@/lib/ui/journey-nav";
-import {
-  ISSUE_RING,
-  IssueNote,
-  StepNav,
-  type NextAction,
-  type StepIssue,
-} from "@/lib/ui/step-nav";
+import { StepNav, type NextAction, type StepIssue } from "@/lib/ui/step-nav";
 import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { AIRCON_C, OUTDOOR_C, gridFor, type Wind } from "../airflow";
@@ -123,7 +111,7 @@ import { PanelCard } from "./PanelCard";
 import { ReplaceDialog } from "./ReplaceDialog";
 import { NoWallDialog } from "./NoWallDialog";
 import { NothingSelected, SelectionCard } from "./SelectionCard";
-import { TemplatePicker } from "./TemplatePicker";
+import { StartPage } from "./StartPage";
 import { Toast, type ToastMessage } from "./Toast";
 import { Toolbar, type View } from "./Toolbar";
 import { ToolPalette } from "./ToolPalette";
@@ -210,8 +198,6 @@ export function Editor2D() {
   const [airIn3d, setAirIn3d] = useState(false);
   // Showing the start options again (from the nav bar) over the current plan.
   const [choosing, setChoosing] = useState(false);
-  // The template card, from the start options or the File menu.
-  const [picking, setPicking] = useState(false);
   // What will replace the plan once the user says that's all right.
   const [pending, setPending] = useState<(() => void) | null>(null);
   // Asking whether to go on to the style quiz without a partition wall.
@@ -287,7 +273,7 @@ export function Editor2D() {
   const sized = !!doc.scale && doc.ceilingHeightM !== null;
   const reached =
     phase === "empty" ? 0 : !sized ? 1 : phase === "review" ? 2 : 3;
-  const overPlan = choosing || picking;
+  const overPlan = choosing;
   // A finished part gone back to, which the plan alone can't say. Only on
   // the plan it was chosen on, and never past what's reached.
   const revisitAt =
@@ -785,7 +771,6 @@ export function Editor2D() {
     // back to drawing.
     reached,
     onSelect: (part: number) => {
-      setPicking(false);
       if (part === 0) {
         setChoosing(true);
         return;
@@ -859,7 +844,6 @@ export function Editor2D() {
 
   const open = (file: EditorFile) => {
     setChoosing(false);
-    setPicking(false);
     setTags([]);
     setDividers([]);
     setSplitting(false);
@@ -976,7 +960,6 @@ export function Editor2D() {
 
   const newBlank = () => {
     setChoosing(false);
-    setPicking(false);
     setTags([]);
     setDividers([]);
     setSplitting(false);
@@ -1243,32 +1226,23 @@ export function Editor2D() {
     updateRuler(null);
     setScaleMm("");
   };
-  const partKey = picking
-    ? "template"
-    : planPart
-      ? "plan"
-      : inAnalyse
-        ? "analyse"
-        : editorParts.at;
-  const partIssues: StepIssue[] = picking
-    ? [{ id: "template-picker", message: "Pick a template." }]
-    : planPart
-      ? choosing
-        ? []
-        : [
-            {
-              id: "start-options",
-              message:
-                "Pick how to start: a template, your own plan, or blank.",
-            },
-          ]
-      : inAnalyse
-        ? []
-        : editorParts.at === 1
-          ? sizeIssues
-          : editorParts.at === 2
-            ? planIssues(state).filter((i) => i.part === "check")
-            : [];
+  const partKey = planPart ? "plan" : inAnalyse ? "analyse" : editorParts.at;
+  const partIssues: StepIssue[] = planPart
+    ? choosing
+      ? []
+      : [
+          {
+            id: "start-options",
+            message: "Upload your floor plan, or pick a template.",
+          },
+        ]
+    : inAnalyse
+      ? []
+      : editorParts.at === 1
+        ? sizeIssues
+        : editorParts.at === 2
+          ? planIssues(state).filter((i) => i.part === "check")
+          : [];
   const issuesShown = issuesShownFor === partKey;
   const shownIssues = issuesShown ? partIssues : [];
   const issueFor = (id: string) =>
@@ -1284,57 +1258,52 @@ export function Editor2D() {
   };
   const nav: { back?: BackTarget; next: NextAction } | null = in3d
     ? null
-    : picking
+    : planPart
       ? {
-          back: { onClick: () => setPicking(false) },
-          next: withIssues({ label: "Next" }),
+          next: choosing
+            ? { label: "Keep my plan", onClick: () => setChoosing(false) }
+            : withIssues({ label: "Next" }),
         }
-      : planPart
+      : inAnalyse
         ? {
-            next: choosing
-              ? { label: "Keep my plan", onClick: () => setChoosing(false) }
-              : withIssues({ label: "Next" }),
+            back: { onClick: () => setAnalysing(false) },
+            next: {
+              label: "Next: pick your style",
+              onClick: confirmQuiz ?? (() => router.push("/quiz")),
+            },
           }
-        : inAnalyse
+        : editorParts.at === 1
           ? {
-              back: { onClick: () => setAnalysing(false) },
-              next: {
-                label: "Next: pick your style",
-                onClick: confirmQuiz ?? (() => router.push("/quiz")),
-              },
+              back: backPart,
+              next: withIssues({
+                label:
+                  phase === "review"
+                    ? "Next: Check the plan"
+                    : "Next: Your layout",
+                onClick: () => {
+                  applyScale();
+                  setRevisit(null);
+                },
+              }),
             }
-          : editorParts.at === 1
+          : editorParts.at === 2
             ? {
                 back: backPart,
                 next: withIssues({
-                  label:
-                    phase === "review"
-                      ? "Next: Check the plan"
-                      : "Next: Your layout",
+                  label: "Confirm plan",
                   onClick: () => {
-                    applyScale();
-                    setRevisit(null);
+                    dispatch({ type: "confirm" });
+                    setSelection(null);
                   },
                 }),
               }
-            : editorParts.at === 2
-              ? {
-                  back: backPart,
-                  next: withIssues({
-                    label: "Confirm plan",
-                    onClick: () => {
-                      dispatch({ type: "confirm" });
-                      setSelection(null);
-                    },
-                  }),
-                }
-              : {
-                  back: backPart,
-                  next: {
-                    label: "Next: Check & improve",
-                    onClick: startAnalyse,
-                  },
-                };
+            : {
+                back: backPart,
+                next: {
+                  label: "Next: Check & improve",
+                  onClick: startAnalyse,
+                },
+              };
 
   // The card at the top of the panel for the open part.
   const stepCard =
@@ -1404,7 +1373,7 @@ export function Editor2D() {
         )}
         <Toolbar
           phase={phase}
-          onChangeTemplate={() => setPicking(true)}
+          onChangeTemplate={() => setChoosing(true)}
           onUpload={uploadPlan}
           onOpenFile={openFile}
           onNewBlank={() => replacePlan(newBlank)}
@@ -1491,56 +1460,15 @@ export function Editor2D() {
                     "pointer-events-auto z-10 bg-background/70 backdrop-blur-sm",
                 )}
               >
-                {picking ? (
-                  <TemplatePicker
-                    onPick={pickTemplate}
-                    issue={issueFor("template-picker")}
-                  />
-                ) : (
-                  <Card
-                    id="start-options"
-                    tabIndex={-1}
-                    className={cn(
-                      "pointer-events-auto w-full max-w-sm outline-none",
-                      issueFor("start-options") && ISSUE_RING,
-                    )}
-                  >
-                    <CardHeader>
-                      <CardTitle>Open a floor plan</CardTitle>
-                      <CardDescription>
-                        Start from an HDB flat template, upload your own floor
-                        plan, or start from scratch.
-                        {choosing && " Picking one replaces your current plan."}
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent className="flex flex-col gap-2">
-                      <Button onClick={() => setPicking(true)}>
-                        <LayoutTemplate /> Start with a template
-                      </Button>
-                      <Button
-                        variant="outline"
-                        disabled={reading}
-                        onClick={uploadPlan}
-                      >
-                        <Upload />{" "}
-                        {reading
-                          ? "Reading floor plan…"
-                          : "Upload a floor plan"}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        onClick={() => replacePlan(newBlank)}
-                      >
-                        <FilePlus /> Start blank
-                      </Button>
-                      {issueFor("start-options") && (
-                        <IssueNote className="mt-1">
-                          {issueFor("start-options")}
-                        </IssueNote>
-                      )}
-                    </CardContent>
-                  </Card>
-                )}
+                <StartPage
+                  reading={reading}
+                  onBrowse={uploadPlan}
+                  onFile={(file) => replacePlan(() => void readPlan(file))}
+                  onPick={pickTemplate}
+                  onBlank={() => replacePlan(newBlank)}
+                  onNotice={notify}
+                  issue={issueFor("start-options")}
+                />
               </div>
             )}
 
