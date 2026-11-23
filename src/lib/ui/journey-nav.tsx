@@ -71,6 +71,19 @@ const BAR = "block h-[3px] rounded-full transition-colors";
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
+/** A soft accent pill behind the line, marking the step you're on. */
+function OnPill({ children }: { children: ReactNode }) {
+  return (
+    <div className="relative">
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-x-1.5 -top-1 h-[11px] rounded-full bg-accent ring-1 ring-ring/20"
+      />
+      <div className="relative">{children}</div>
+    </div>
+  );
+}
+
 /**
  * The current step's bar, split into one thin segment per part, each named
  * underneath: brown once explored, olive for the part open now, pale until
@@ -78,12 +91,7 @@ const FOCUS =
  */
 function Segments({ parts }: { parts: StepParts }) {
   return (
-    <div className="relative">
-      {/* A soft accent pill behind the line marks the step you're on. */}
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute -inset-x-1.5 -top-1 h-[11px] rounded-full bg-accent ring-1 ring-ring/20"
-      />
+    <OnPill>
       <ol aria-label="Parts of this step" className="relative flex gap-1.5">
         {parts.labels.map((label, i) => {
           const now = i === parts.at;
@@ -137,7 +145,7 @@ function Segments({ parts }: { parts: StepParts }) {
           );
         })}
       </ol>
-    </div>
+    </OnPill>
   );
 }
 
@@ -215,7 +223,7 @@ export function JourneyNav({
                     </>
                   ) : (
                     <>
-                      {bar}
+                      <OnPill>{bar}</OnPill>
                       {label}
                     </>
                   )}
