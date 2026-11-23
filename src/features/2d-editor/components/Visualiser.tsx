@@ -697,7 +697,7 @@ export function Visualiser({
                     label: `Next: ${TABS[tabAt + 1]}`,
                     onClick: () => choose(TABS[tabAt + 1]),
                   }
-                : { label: "Next: see your price", href: "/buy" }
+                : { label: "Next: Buy / price", href: "/buy" }
             }
           />
         </aside>

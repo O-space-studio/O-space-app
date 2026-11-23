@@ -138,7 +138,7 @@ export function PriceBreakdown({
 
       <StepNav
         back={{ href: "/editor?view=3d" }}
-        next={{ label: "Confirm price", onClick: onContinue }}
+        next={{ label: "Next: Confirm price", onClick: onContinue }}
       />
     </section>
   );

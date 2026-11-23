@@ -81,7 +81,7 @@ import {
   type Settings,
   type Tool,
 } from "../types";
-import { CanvasChips } from "./CanvasChips";
+import { CanvasChips, Legend } from "./CanvasChips";
 import { fromFloor, toFloor } from "../walls3d";
 import {
   EditorCanvas,
@@ -146,12 +146,15 @@ const TOOL_KEYS: Record<string, Tool> = {
   c: "calibrate",
 };
 
+/**
+ * What to do with the tool in hand, for the tools that need saying. Selecting
+ * and moving around need no hint: the side panel says to click a wall.
+ */
 function hintFor(tool: Tool, drawing: boolean, scaleKnown: boolean) {
   switch (tool) {
     case "select":
-      return "Click a wall, door or window to edit it. Drag a wall to slide it, its ends to resize it. Drag empty space to pan, scroll to zoom.";
     case "move":
-      return "Drag to move around the plan. Scroll to zoom.";
+      return null;
     case "wall":
       return drawing
         ? "Click where the wall ends, or type its length. It snaps to 90° and 150 mm panel steps. Ending on a wall finishes; Esc stops."
@@ -1212,8 +1215,8 @@ export function Editor2D() {
         onNotice={notify}
       />
     ) : (
-      // Only while drawing the layout: elsewhere the part's card says what to do.
-      editorParts.at === 3 && <NothingSelected />
+      // Checking the plan and drawing the layout both start from a wall.
+      editorParts.at >= 2 && <NothingSelected />
     );
 
   // The one Back and Next pair for whatever 2D part is showing. The 3D
@@ -1278,13 +1281,13 @@ export function Editor2D() {
       ? {
           next: choosing
             ? { label: "Keep my plan", onClick: () => setChoosing(false) }
-            : withIssues({ label: "Next" }),
+            : withIssues({ label: "Next: Scale & height" }),
         }
       : inAnalyse
         ? {
             back: { onClick: () => setAnalysing(false) },
             next: {
-              label: "Next: pick your style",
+              label: "Next: Quiz",
               onClick: confirmQuiz ?? (() => router.push("/quiz")),
             },
           }
@@ -1307,7 +1310,8 @@ export function Editor2D() {
             ? {
                 back: backPart,
                 next: withIssues({
-                  label: "Confirm plan",
+                  // Confirms the plan on the way.
+                  label: "Next: Your layout",
                   onClick: () => {
                     dispatch({ type: "confirm" });
                     setSelection(null);
@@ -1360,7 +1364,7 @@ export function Editor2D() {
             </AlertDialogTitle>
             <AlertDialogDescription>
               Only do this if the plan was read wrong. Your panel walls stay as
-              they are. Click Confirm plan when you&rsquo;ve finished.
+              they are. Press Next when you&rsquo;ve finished.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1448,11 +1452,15 @@ export function Editor2D() {
             {/* Along the top: what to do now, then the canvas switches. */}
             {phase !== "empty" && !inAnalyse && (
               <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-col-reverse items-start gap-2 @3xl:flex-row @3xl:justify-between">
-                <p className="max-w-md rounded-2xl border bg-card px-3.5 py-1.5 text-xs text-muted-foreground shadow-xs">
-                  {hintFor(tool, !!drawFrom, !!doc.scale)}
-                </p>
+                {hintFor(tool, !!drawFrom, !!doc.scale) ? (
+                  <p className="max-w-md rounded-2xl border bg-card px-3.5 py-1.5 text-xs text-muted-foreground shadow-xs">
+                    {hintFor(tool, !!drawFrom, !!doc.scale)}
+                  </p>
+                ) : (
+                  <span />
+                )}
                 {!in3d && (
-                  <div className="pointer-events-auto self-end">
+                  <div className="pointer-events-auto flex flex-col items-end gap-2 self-end">
                     <CanvasChips
                       showLengths={settings.showDimensions}
                       canShowLengths={!!doc.scale}
@@ -1469,6 +1477,7 @@ export function Editor2D() {
                         dispatch({ type: "set-underlay-opacity", opacity })
                       }
                     />
+                    <Legend />
                   </div>
                 )}
               </div>

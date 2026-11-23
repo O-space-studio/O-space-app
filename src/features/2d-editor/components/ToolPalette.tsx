@@ -107,30 +107,40 @@ export function ToolPalette({
         );
       })}
       <span aria-hidden="true" className="mx-1.5 h-8 w-px shrink-0 bg-border" />
-      <WithTip tip={`Undo (${undoKeys})`}>
+      <WithTip
+        tip={
+          <>
+            Undo <Kbd>{undoKeys}</Kbd>
+          </>
+        }
+      >
         <button
           type="button"
           aria-keyshortcuts="Control+Z Meta+Z"
           disabled={!canUndo}
           onClick={onUndo}
-          className={cn(BUTTON, "gap-0 [&_svg]:mb-0.5 [&_svg]:size-4")}
+          className={BUTTON}
         >
           <Undo2 />
           Undo
-          <span className="text-xs text-muted-foreground">{undoKeys}</span>
         </button>
       </WithTip>
-      <WithTip tip={`Redo (${redoKeys})`}>
+      <WithTip
+        tip={
+          <>
+            Redo <Kbd>{redoKeys}</Kbd>
+          </>
+        }
+      >
         <button
           type="button"
           aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z"
           disabled={!canRedo}
           onClick={onRedo}
-          className={cn(BUTTON, "gap-0 [&_svg]:mb-0.5 [&_svg]:size-4")}
+          className={BUTTON}
         >
           <Redo2 />
           Redo
-          <span className="text-xs text-muted-foreground">{redoKeys}</span>
         </button>
       </WithTip>
     </div>

@@ -483,6 +483,20 @@ export function SelectionCard({
   // ------------------------------------------------------- doors and windows
   if (opening) {
     const host = doc.walls.find((w) => w.id === opening.wallId);
+    // The flip arrows turn with the door's wall, so "along" and "across"
+    // point the way they do on the plan.
+    const hostEnds = host && wallEnds(doc, host);
+    const wallTurn = hostEnds
+      ? Math.round(
+          (Math.atan2(
+            hostEnds[1].y - hostEnds[0].y,
+            hostEnds[1].x - hostEnds[0].x,
+          ) *
+            180) /
+            Math.PI,
+        )
+      : 0;
+    const turnWithWall = { rotate: `${wallTurn}deg` };
     const locked = isOpeningLocked(doc, phase, opening);
     const onPartition = host?.origin === "user";
     const width = mmOf(opening.width);
@@ -585,7 +599,7 @@ export function SelectionCard({
                   dispatch({ type: "flip-door", id: opening.id, flip: "swing" })
                 }
               >
-                <ArrowUpDown /> Flip side
+                <ArrowUpDown style={turnWithWall} /> Flip side
               </Button>
               <Button
                 variant="outline"
@@ -594,7 +608,7 @@ export function SelectionCard({
                   dispatch({ type: "flip-door", id: opening.id, flip: "hinge" })
                 }
               >
-                <ArrowLeftRight /> Flip hinge
+                <ArrowLeftRight style={turnWithWall} /> Flip hinge
               </Button>
             </div>
           </Group>

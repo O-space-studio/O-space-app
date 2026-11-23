@@ -131,6 +131,19 @@ function KeyLegend() {
   );
 }
 
+/** What the lines on the plan mean, always open under the canvas switches. */
+export function Legend() {
+  return (
+    <section
+      aria-label="Legend"
+      className="w-56 rounded-xl border bg-card p-3 shadow-xs"
+    >
+      <h2 className="mb-2.5 text-xs font-medium">Legend</h2>
+      <KeyLegend />
+    </section>
+  );
+}
+
 /** The switches along the top right of the canvas. */
 export function CanvasChips({
   showLengths,
@@ -184,16 +197,6 @@ export function CanvasChips({
         </span>
         Show wall lengths
       </button>
-
-      <Popover>
-        <PopoverTrigger className={cn(CHIP, "data-popup-open:bg-accent")}>
-          Key
-          <ChevronDown />
-        </PopoverTrigger>
-        <PopoverContent align="end" className="w-64">
-          <KeyLegend />
-        </PopoverContent>
-      </Popover>
 
       {hasUnderlay && (
         <Popover>
