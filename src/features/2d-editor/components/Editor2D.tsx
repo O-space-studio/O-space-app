@@ -251,6 +251,7 @@ export function Editor2D() {
   } | null>(null);
   // Asking before unfreezing the flat's own walls (step 1b).
   const [askFixWalls, setAskFixWalls] = useState(false);
+  const [revisit, setRevisit] = useState<number | null>(null);
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
   const jsonInput = useRef<HTMLInputElement>(null);
@@ -736,18 +737,24 @@ export function Editor2D() {
   };
   // Correcting the flat's walls after the plan was confirmed.
   const fixing = phase === "review" && !!state.reopened;
-  // The parts of the Editor step in the nav bar, always the same three.
+  // The parts of the Editor step in the nav bar, always the same four.
   // Scale & height counts as done when the plan came with them. Fixing the
-  // flat's walls is going back to checking it.
-  const labels = ["Plan", "Check the plan", "Scale & height"];
+  // flat's walls is going back to checking it. Your layout is drawing the
+  // partitions, once the plan is ready.
+  const labels = ["Plan", "Check the plan", "Scale & height", "Your layout"];
   const reached = phase === "empty" ? 0 : phase === "review" ? 1 : no3d ? 2 : 3;
   const overPlan = choosing || picking;
+  // A finished part gone back to, which the plan alone can't say. Only while
+  // editing, and never past what's reached.
+  const revisitAt =
+    phase === "edit" && revisit !== null && revisit <= reached ? revisit : null;
   const editorParts = {
     labels,
-    at: overPlan ? 0 : reached,
-    // Every part already done can be gone back to: Plan shows the start
-    // options again, Check unfreezes the flat's walls to correct them, and
-    // Scale & height brings up its card.
+    at: overPlan ? 0 : (revisitAt ?? reached),
+    // Every part reached can be gone to, from the bar or with Back and Next:
+    // Plan shows the start options again, Check unfreezes the flat's walls to
+    // correct them, Scale & height brings up its card, and Your layout goes
+    // back to drawing.
     reached,
     onSelect: (i: number) => {
       setPicking(false);
@@ -757,7 +764,8 @@ export function Editor2D() {
       }
       setChoosing(false);
       if (overPlan) return;
-      if (i === 1 && phase === "edit") setAskFixWalls(true);
+      setRevisit(i === 2 ? 2 : null);
+      if (i === 1 && phase === "edit") fixWalls();
       if (i === 2) {
         selectTool("calibrate");
         document
