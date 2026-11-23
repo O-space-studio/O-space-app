@@ -295,7 +295,7 @@ export function JourneyNav({
             {saved === true && (
               <Check aria-hidden="true" className="size-3.5 text-ring" />
             )}
-            {saved === true ? "All changes saved" : saved}
+            {saved === true ? "Saved on this device" : saved}
           </span>
         )}
         {backTo &&

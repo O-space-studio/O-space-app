@@ -3,8 +3,8 @@ import { z } from "zod";
 import { FLOORS, LOOKS, SOFAS, type FloorId, type SofaId } from "./looks";
 
 /**
- * How far the user has got through a project, kept in this browser tab so
- * every step can see it: whether the plan is ready, the quiz answers, and
+ * How far the user has got through a project, kept in this browser on this
+ * device (so it outlasts closing the tab), where every step can see it: whether the plan is ready, the quiz answers, and
  * the look they picked. It decides which steps of the nav bar are open.
  */
 const KEY = "ospace:journey";
@@ -57,7 +57,7 @@ const listeners = new Set<() => void>();
 function read(): Journey {
   if (cache) return cache;
   try {
-    const text = sessionStorage.getItem(KEY);
+    const text = localStorage.getItem(KEY);
     cache = text ? parseJourney(JSON.parse(text)) : EMPTY;
   } catch {
     cache = EMPTY;
@@ -71,9 +71,9 @@ export function updateJourney(change: (current: Journey) => Journey) {
   if (next === cache) return;
   cache = next;
   try {
-    sessionStorage.setItem(KEY, JSON.stringify(next));
+    localStorage.setItem(KEY, JSON.stringify(next));
   } catch {
-    // Storage blocked: the journey still works until the tab is closed.
+    // Storage blocked: the journey still works while the page is open.
   }
   for (const listener of listeners) listener();
 }

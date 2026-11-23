@@ -6,8 +6,9 @@ import { docToLayout } from "./state";
 import type { Doc } from "./types";
 
 /**
- * The plan is kept in this browser tab while the user visits other steps
- * (the style quiz), so the editor can pick up where they left off.
+ * The plan is kept in this browser, on this device, so the editor picks up
+ * where the user left off: after visiting other steps, and after closing the
+ * tab or the browser.
  */
 const KEY = "ospace:plan";
 
@@ -16,9 +17,9 @@ export function savePlan(doc: Doc) {
   try {
     const layout = docToLayout(doc);
     try {
-      sessionStorage.setItem(KEY, JSON.stringify(layout));
+      localStorage.setItem(KEY, JSON.stringify(layout));
     } catch {
-      sessionStorage.setItem(
+      localStorage.setItem(
         KEY,
         JSON.stringify({ ...layout, underlay: undefined }),
       );
@@ -28,7 +29,7 @@ export function savePlan(doc: Doc) {
   }
 }
 
-/** What the user said about each room, kept beside the plan in this tab. */
+/** What the user said about each room, kept beside the plan. */
 const ROOMS_KEY = "ospace:rooms";
 
 const Point = z.object({ x: z.number().finite(), y: z.number().finite() });
@@ -56,9 +57,9 @@ const NO_ROOMS: SavedRooms = { tags: [], dividers: [] };
 
 export function saveRooms(rooms: SavedRooms) {
   try {
-    sessionStorage.setItem(ROOMS_KEY, JSON.stringify(rooms));
+    localStorage.setItem(ROOMS_KEY, JSON.stringify(rooms));
   } catch {
-    // Storage blocked: the tags last until the tab closes.
+    // Storage blocked: the tags last while the page is open.
   }
 }
 
@@ -68,7 +69,7 @@ export function saveRooms(rooms: SavedRooms) {
  */
 export function loadRooms(): SavedRooms {
   try {
-    const text = sessionStorage.getItem(ROOMS_KEY);
+    const text = localStorage.getItem(ROOMS_KEY);
     if (!text) return NO_ROOMS;
     const data: unknown = JSON.parse(text);
     return Array.isArray(data)
@@ -79,20 +80,20 @@ export function loadRooms(): SavedRooms {
   }
 }
 
-/** The saved plan, or null when there is none or it no longer parses. */
 /** Forget the saved plan and rooms: a new plan starts the project over. */
 export function clearPlan() {
   try {
-    sessionStorage.removeItem(KEY);
-    sessionStorage.removeItem(ROOMS_KEY);
+    localStorage.removeItem(KEY);
+    localStorage.removeItem(ROOMS_KEY);
   } catch {
     // Storage blocked: nothing was saved to forget.
   }
 }
 
+/** The saved plan, or null when there is none or it no longer parses. */
 export function loadPlan(): Layout | null {
   try {
-    const text = sessionStorage.getItem(KEY);
+    const text = localStorage.getItem(KEY);
     if (!text) return null;
     const file = parseEditorFile(text);
     return file.kind === "layout" ? file.layout : null;

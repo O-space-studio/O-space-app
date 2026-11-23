@@ -42,8 +42,8 @@ function readPlan(): PriceInput | null {
 }
 
 export function BuyFlow() {
-  // The plan lives in this tab's sessionStorage, so it can only be read
-  // after the page has loaded in the browser.
+  // The plan lives in the browser's storage, so it can only be read after
+  // the page has loaded in the browser.
   const [input, setInput] = useState<PriceInput | null | undefined>(undefined);
   /* eslint-disable react-hooks/set-state-in-effect */
   // A layout effect, so the page paints with the plan rather than blank first.
