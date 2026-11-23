@@ -14,12 +14,10 @@ const Journey = z.object({
   /** The furthest step of the nav bar opened, counted from 0 (the editor). */
   stepReached: z.number().int().min(0).max(4).catch(0),
   /**
-   * The furthest part opened within the editor, the 3D visualiser and the
-   * buy step, so going back never loses the way forward, even after leaving
-   * the page and coming back.
+   * The furthest part opened within the editor and the buy step, so going
+   * back never loses the way forward, even after leaving the page.
    */
   editorReached: z.number().int().min(0).max(3).catch(0),
-  visualiserReached: z.number().int().min(0).max(4).catch(0),
   buyReached: z.number().int().min(0).max(2).catch(0),
   quiz: z
     .object({

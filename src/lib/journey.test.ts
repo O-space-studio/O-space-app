@@ -9,7 +9,6 @@ const older = parseJourney({ planReady: true, stepReached: 2 });
 assert.equal(older.planReady, true);
 assert.equal(older.stepReached, 2);
 assert.equal(older.editorReached, 0);
-assert.equal(older.visualiserReached, 0);
 assert.equal(older.buyReached, 0);
 
 // What's out of range is let go, not kept.
@@ -18,9 +17,6 @@ assert.equal(odd.editorReached, 0);
 assert.equal(odd.buyReached, 0);
 
 // What's kept comes back.
-assert.equal(
-  parseJourney({ editorReached: 3, visualiserReached: 4 }).visualiserReached,
-  4,
-);
+assert.equal(parseJourney({ editorReached: 3, buyReached: 2 }).buyReached, 2);
 
 console.log("journey ok");
