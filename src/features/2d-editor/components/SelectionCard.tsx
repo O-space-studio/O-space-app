@@ -83,12 +83,12 @@ interface Props {
 }
 
 /** What the inspector shows when nothing is selected. */
-export function NothingSelected({ hint }: { hint?: string }) {
+export function NothingSelected() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center text-muted-foreground">
       <MousePointer2 className="size-5" strokeWidth={1.6} />
       <p className="max-w-56 text-sm">
-        {hint ?? "Select a wall, door or window on the plan to edit it."}
+        Select a wall, door or window on the plan to edit it.
       </p>
     </div>
   );
@@ -336,7 +336,7 @@ export function SelectionCard({
       >
         {phase === "review" ? (
           <Group
-            label="Built as"
+            label="Type of wall"
             note={wall.kind ? KIND_NOTE[wall.kind] : undefined}
           >
             <ToggleGroup
@@ -349,7 +349,7 @@ export function SelectionCard({
                   kind: v[0] as WallKind,
                 })
               }
-              aria-label="What the wall is built as"
+              aria-label="Type of wall"
               className="flex-wrap"
             >
               {WALL_KINDS.map((k) => (
@@ -361,7 +361,7 @@ export function SelectionCard({
           </Group>
         ) : (
           wall.kind && (
-            <Row label="Type">
+            <Row label="Type of wall">
               {KIND_LABEL[wall.kind]}
               {canHack(wall) ? " (can be hacked)" : ""}
             </Row>

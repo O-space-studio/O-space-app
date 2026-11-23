@@ -151,8 +151,8 @@ const TOOL_KEYS: Record<string, Tool> = {
  * and moving around need no hint: the side panel says to click a wall.
  */
 /**
- * What to do with the tool in hand, in one line, shown in the side panel
- * while nothing is selected. Selecting and moving around need none.
+ * What to do with the tool in hand, in one line, shown just above the
+ * toolbar where the eye already is. Selecting and moving around need none.
  */
 function toolHint(tool: Tool, drawing: boolean, scaleKnown: boolean) {
   switch (tool) {
@@ -247,7 +247,8 @@ export function Editor2D() {
     loadId: number;
   } | null>(null);
   // The real length typed for the line drawn on Size & height, in mm.
-  const [scaleMm, setScaleMm] = useState("");
+  // A wall length typed on Size & height, in mm; null until something is.
+  const [scaleMm, setScaleMm] = useState<string | null>(null);
   // Measuring a wall on Size & height, started with its button.
   const [measuringOn, setMeasuringOn] = useState(false);
   // The part whose issues are showing, after Next was pressed on it.
@@ -294,13 +295,12 @@ export function Editor2D() {
   // blank one is drawn in real sizes, so it has nothing to measure or check.
   const measurable =
     !!doc.underlay || doc.walls.some((w) => w.origin === "imported");
-  // Size & height measures a wall on the plan, the only tool there.
-  // A template is exactly to scale, so there's nothing to measure either.
-  // Any plan with a wall or an image can be measured again on Size & height.
+  // Any plan with a wall or an image can be measured on Size & height,
+  // where the wall it was sized from shows on the plan.
   const canMeasure = partAt === 1 && measurable;
-  // Clicks on the plan mark a wall's ends only once the button says so.
+  // Clicks on the plan mark a new wall's ends only once the button says so.
   const measuring = canMeasure && measuringOn;
-  const tool: Tool = measuring
+  const tool: Tool = canMeasure
     ? "calibrate"
     : chosenTool === "calibrate"
       ? "select"
@@ -1195,11 +1195,7 @@ export function Editor2D() {
       />
     ) : (
       // Checking the plan and drawing the layout both start from a wall.
-      editorParts.at >= 2 && (
-        <NothingSelected
-          hint={toolHint(tool, !!drawFrom, !!doc.scale) ?? undefined}
-        />
-      )
+      editorParts.at >= 2 && <NothingSelected />
     );
 
   // The one Back and Next pair for whatever 2D part is showing. The 3D
@@ -1208,41 +1204,56 @@ export function Editor2D() {
   const planPart = phase === "empty" || choosing;
   // On Size & height, the line drawn on the plan and its typed length make
   // the scale, set when Next is pressed (or Enter in the field).
+  // The wall the size is worked out from: a new one being measured, or the
+  // one it was last set from, whose length can be typed again.
+  const reference = doc.scale?.reference;
+  const scaleLine =
+    measuring && ruler?.b
+      ? ruler
+      : !measuring && reference
+        ? { a: reference.a, b: reference.b }
+        : null;
   const scaleIssue = !canMeasure
     ? null
     : measuring && ruler?.b
-      ? lengthProblem(scaleMm)
-      : doc.scale
-        ? null
-        : measuring
-          ? "Click both ends of a wall whose length you know."
-          : "Measure a wall you know to size your plan.";
+      ? lengthProblem(scaleMm ?? "")
+      : measuring
+        ? "Click both ends of a wall whose length you know."
+        : !doc.scale
+          ? "Measure a wall you know to size your plan."
+          : scaleMm !== null
+            ? lengthProblem(scaleMm)
+            : null;
   const sizeIssues: StepIssue[] = [
     ...(scaleIssue
       ? [
           {
-            id: measuring && ruler?.b ? "scale-length" : "scale-measure",
+            id: scaleLine ? "scale-length" : "scale-measure",
             message: scaleIssue,
           },
         ]
       : []),
     ...planIssues(state).filter((i) => i.id === "ceiling"),
   ];
-  /** Set the scale from the line drawn on the plan, when there is one. */
+  /**
+   * Set the size from the wall's length as typed: a new wall just measured,
+   * or the one it was set from with a different length. The wall and its
+   * length then stay in view, ready to change again.
+   */
   const applyScale = () => {
-    if (!measuring || !ruler?.b) return;
-    const result = measureScale(doc, ruler, scaleMm);
+    if (!scaleLine || scaleMm === null) return;
+    const result = measureScale(doc, scaleLine, scaleMm);
     if ("error" in result) return;
     dispatch({ type: "set-scale", scale: result.scale });
     updateRuler(null);
-    setScaleMm("");
+    setScaleMm(null);
     setMeasuringOn(false);
   };
-  /** Start or stop measuring a wall for the plan's size. */
+  /** Start or stop measuring a different wall for the plan's size. */
   const measure = (on: boolean) => {
     setMeasuringOn(on);
     updateRuler(null);
-    setScaleMm("");
+    setScaleMm(null);
   };
   // Which part of which plan, so an earlier plan's issues never show on a new one.
   const partKey = `${state.loadId}:${planPart ? "plan" : inAnalyse ? "analyse" : editorParts.at}`;
@@ -1434,7 +1445,8 @@ export function Editor2D() {
               selection={selection}
               onSelect={setSelection}
               ruler={ruler}
-              onRuler={updateRuler}
+              // On Size & height, clicks mark a wall only while measuring.
+              onRuler={canMeasure && !measuring ? () => {} : updateRuler}
               drawFrom={drawFrom}
               onDrawFrom={setDrawFrom}
               partition={placement}
@@ -1531,6 +1543,19 @@ export function Editor2D() {
               </div>
             )}
 
+            {/* The tool in hand's one line, above the toolbar; a message
+                from the editor takes its place while it shows. */}
+            {!shownToast &&
+              !onPlan &&
+              !inAnalyse &&
+              editorParts.at >= 2 &&
+              toolHint(tool, !!drawFrom, !!doc.scale) && (
+                <div className="pointer-events-none absolute inset-x-3 bottom-36 flex justify-center @3xl:bottom-24">
+                  <p className="max-w-md rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs">
+                    {toolHint(tool, !!drawFrom, !!doc.scale)}
+                  </p>
+                </div>
+              )}
             <Toast
               toast={shownToast}
               undoKeys={undoKeys.undo}

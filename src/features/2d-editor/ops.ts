@@ -295,7 +295,11 @@ export function addWall(
     to: second.nodeId,
     thickness,
     origin: originFor(phase),
-    ...(phase === "review" ? { confidence: 1 } : {}),
+    // A wall of the flat's own, drawn while fixing the plan, is taken as
+    // structural until said otherwise; that's the safe guess.
+    ...(phase === "review"
+      ? { confidence: 1, kind: "structural" as const }
+      : {}),
   };
   const added = { ...next, walls: [...next.walls, wall] };
   if (clashes(null, added, [wall])) return fail(CLASH);

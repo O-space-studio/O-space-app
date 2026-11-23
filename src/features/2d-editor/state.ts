@@ -252,6 +252,24 @@ function docFromDraft(draft: FloorplanDraft): Doc {
 }
 
 /** Walls that don't run north–south or east–west. Only a reader can make these. */
+/** The longest straight wall of a plan, as a scale reference: its ends and real length. */
+function longestWall(doc: Doc, metresPerUnit: number) {
+  const nodes = new Map(doc.nodes.map((n) => [n.id, n]));
+  let best: { a: Vec; b: Vec; length: number } | null = null;
+  for (const w of doc.walls) {
+    const a = nodes.get(w.from);
+    const b = nodes.get(w.to);
+    if (!a || !b) continue;
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!best || length > best.length) {
+      best = { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, length };
+    }
+  }
+  return best
+    ? { a: best.a, b: best.b, lengthM: best.length * metresPerUnit }
+    : undefined;
+}
+
 export function crookedWalls(doc: Doc) {
   const nodes = nodeMap(doc);
   return doc.walls.filter((w) => {
@@ -395,7 +413,20 @@ export function reducer(state: EditorState, action: Action): EditorState {
         checkSizes: true,
       };
     }
-    case "load-layout":
+    case "load-layout": {
+      const loaded = removeStubs(docFromLayout(action.layout)).doc;
+      // A template's size is shown as the length of its longest wall, so
+      // the Size & height field has a real wall to show and change.
+      const sized =
+        action.template && loaded.scale && !loaded.scale.reference
+          ? {
+              ...loaded,
+              scale: {
+                ...loaded.scale,
+                reference: longestWall(loaded, loaded.scale.metresPerUnit),
+              },
+            }
+          : loaded;
       return {
         ...initialState,
         // A template is walked through Size & height and Fix the plan,
@@ -406,12 +437,13 @@ export function reducer(state: EditorState, action: Action): EditorState {
               reopened: true,
               template: true,
               checkSizes: true,
-              standardScale: action.layout.scale ?? undefined,
+              standardScale: sized.scale ?? undefined,
             }
           : { phase: "edit" }),
-        doc: removeStubs(docFromLayout(action.layout)).doc,
+        doc: sized,
         loadId: state.loadId + 1,
       };
+    }
     case "sizes-checked":
       return { ...state, checkSizes: false };
     case "new-blank":
