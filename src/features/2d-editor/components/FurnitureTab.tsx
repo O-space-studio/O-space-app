@@ -115,7 +115,7 @@ export function FurnitureTab({
               onClick={() => onPick({ kind: "furniture", id: f.id })}
               className={cn(
                 "mb-2 flex w-full items-center justify-between gap-2.5 rounded-xl border bg-card px-3.5 py-2.5 text-left",
-                chosen?.id === f.id && "border-2 border-ring",
+                chosen?.id === f.id && "border-2 border-primary",
               )}
             >
               <span className="flex items-center gap-2.5">

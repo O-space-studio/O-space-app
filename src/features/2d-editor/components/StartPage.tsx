@@ -84,7 +84,7 @@ export function StartPage({
             }}
             className={cn(
               "flex min-h-72 flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed bg-muted/50 p-6 text-center transition-colors",
-              over && "border-ring bg-accent/60",
+              over && "border-primary bg-muted",
             )}
           >
             <span className="flex size-11 items-center justify-center rounded-full border bg-card">

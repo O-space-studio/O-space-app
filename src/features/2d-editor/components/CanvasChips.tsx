@@ -9,7 +9,7 @@ import { Slider } from "@/lib/ui/slider";
 import { Switch } from "@/lib/ui/switch";
 
 const CHIP =
-  "inline-flex h-9 shrink-0 items-center gap-2 rounded-full border bg-card px-3.5 text-xs whitespace-nowrap shadow-xs transition-colors outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4";
+  "inline-flex h-9 shrink-0 items-center gap-2 rounded-full border bg-card px-3.5 text-xs whitespace-nowrap shadow-xs transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4";
 
 /** One line of the key: a small drawing of the thing, then what it is. */
 function KeyRow({ swatch, children }: { swatch: ReactNode; children: string }) {
@@ -181,13 +181,13 @@ export function CanvasChips({
         disabled={!canShowLengths}
         title={canShowLengths ? undefined : "Set the scale to see lengths"}
         onClick={() => onShowLengths(!lengthsOn)}
-        className={cn(CHIP, "aria-pressed:bg-accent")}
+        className={cn(CHIP, "aria-pressed:bg-muted")}
       >
         <span
           aria-hidden="true"
           className={cn(
             "flex size-3.5 items-center justify-center rounded-sm border",
-            lengthsOn && "border-ring bg-ring text-background",
+            lengthsOn && "border-primary bg-primary text-primary-foreground",
           )}
         >
           {lengthsOn && <Check strokeWidth={3} className="size-2.5!" />}
@@ -197,7 +197,7 @@ export function CanvasChips({
 
       {hasUnderlay && (
         <Popover>
-          <PopoverTrigger className={cn(CHIP, "data-popup-open:bg-accent")}>
+          <PopoverTrigger className={cn(CHIP, "data-popup-open:bg-muted")}>
             <ImageIcon />
             Floor plan image
             <ChevronDown />

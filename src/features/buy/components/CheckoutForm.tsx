@@ -146,7 +146,7 @@ export function CheckoutForm({
   if (reference) {
     return (
       <section className="mx-auto flex max-w-xl flex-col items-center gap-4 py-10 text-center">
-        <CircleCheck aria-hidden="true" className="size-12 text-ring" />
+        <CircleCheck aria-hidden="true" className="size-12 text-primary" />
         <h1 className="font-heading text-h1">Order sent for review</h1>
         <p className="text-muted-foreground">
           Your reference is <b className="text-foreground">{reference}</b>. The

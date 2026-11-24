@@ -61,7 +61,7 @@ export function PlugsTab({
               onClick={() => onPlacing(placing === type ? null : type)}
               className={cn(
                 "flex flex-col items-center gap-1.5 rounded-xl border bg-card px-3 py-3 text-center text-sm",
-                placing === type && "border-2 border-ring",
+                placing === type && "border-2 border-primary",
               )}
             >
               <Icon className="size-6" aria-hidden="true" />
@@ -91,7 +91,7 @@ export function PlugsTab({
             key={s.id}
             className={cn(
               "mb-2 flex items-center gap-2 rounded-xl border bg-card py-1.5 pr-1.5 pl-3.5",
-              on && "border-2 border-ring",
+              on && "border-2 border-primary",
             )}
           >
             <button

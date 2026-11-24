@@ -46,7 +46,7 @@ function Finish({
       onClick={() => onPick(id)}
       className={cn(
         "relative flex flex-col overflow-hidden rounded-xl border bg-card pb-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-        on ? "border-2 border-ring" : "hover:border-foreground/40",
+        on ? "border-2 border-primary" : "hover:border-foreground/40",
       )}
     >
       <span
@@ -72,7 +72,7 @@ function Finish({
         />
       )}
       {on && (
-        <span className="absolute top-2.5 right-2.5 flex size-5 items-center justify-center rounded-full bg-ring text-xs text-primary-foreground">
+        <span className="absolute top-2.5 right-2.5 flex size-5 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">
           ✓
         </span>
       )}

@@ -138,7 +138,7 @@ function PanelStrip({ pieces }: { pieces: WallPiece[] }) {
           title={`${p.kind === "gap" ? "Not covered" : p.kind === "panel" ? "Panel" : p.kind === "door" ? "Door" : "Glass"}: ${formatMmNumber(p.mm)} mm`}
           className={cn(
             "flex h-7 min-w-0 basis-0 items-center justify-center overflow-hidden rounded-sm border text-xs",
-            p.kind === "panel" && "border-ring bg-accent",
+            p.kind === "panel" && "border-primary/40 bg-muted",
             p.kind === "door" && "border-dashed border-primary text-primary",
             p.kind === "glass" && "border-foreground bg-card",
             p.kind === "gap" &&
@@ -267,9 +267,7 @@ export function SelectionCard({
       return (
         <Section
           title="Partition wall"
-          badge={
-            <Badge className="bg-accent text-accent-foreground">ö.Wall</Badge>
-          }
+          badge={<Badge variant="secondary">ö.Wall</Badge>}
           description="Added by you. Drag it to slide it, or drag its ends."
         >
           {joinedBothEnds(doc, wall) ? (
@@ -547,9 +545,7 @@ export function SelectionCard({
             >
               <div className="flex h-10 items-center justify-between gap-2 rounded-lg bg-muted px-3 text-sm">
                 <span>{formatMmNumber(OPENING_PANEL_MM)} mm</span>
-                <Badge className="bg-accent text-accent-foreground">
-                  ö.Wall door module
-                </Badge>
+                <Badge variant="secondary">ö.Wall door module</Badge>
               </div>
             </Group>
           ) : locked || width === null ? (

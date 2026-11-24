@@ -67,7 +67,7 @@ export function FloorsTab({
             onClick={() => onRoom(key)}
             className={cn(
               "flex items-center gap-1.5 rounded-full border bg-background px-3 py-1.5 text-[13px]",
-              room === key && "border-ring bg-ring text-primary-foreground",
+              room === key && "border-primary bg-muted",
             )}
           >
             {color && (
@@ -97,7 +97,7 @@ export function FloorsTab({
               className={cn(
                 "relative flex flex-col overflow-hidden rounded-xl border bg-card pb-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
                 on(p.floor)
-                  ? "border-2 border-ring"
+                  ? "border-2 border-primary"
                   : "hover:border-foreground/40",
               )}
             >
@@ -107,7 +107,7 @@ export function FloorsTab({
               />
               <b className="px-2.5 text-[13px] font-medium">{p.name}</b>
               {on(p.floor) && (
-                <span className="absolute top-2.5 right-2.5 flex size-5 items-center justify-center rounded-full bg-ring text-xs text-primary-foreground">
+                <span className="absolute top-2.5 right-2.5 flex size-5 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">
                   ✓
                 </span>
               )}
