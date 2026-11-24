@@ -1,12 +1,60 @@
 "use client";
 
-import { TriangleAlert } from "lucide-react";
-import { useMemo } from "react";
+import { ChevronUp, TriangleAlert } from "lucide-react";
+import { useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
+import { cn } from "@/lib/utils";
 import { OPENING_PANEL_MM, PANEL_STEP_MM } from "../geometry";
 import { PANEL_WIDTHS_MM, countPanels } from "../panels";
 import type { Doc } from "../types";
 import { Section } from "./Section";
+
+/**
+ * The ö.Wall summary pinned at the foot of New walls' panel: one line of
+ * panel counts, always in view, opening to the full breakdown.
+ */
+export function WallSummary({ doc }: { doc: Doc }) {
+  const [open, setOpen] = useState(false);
+  const count = useMemo(() => countPanels(doc), [doc]);
+  const warn = !!count && (count.gapMm > 0 || count.crosses > 0);
+  return (
+    <div className="flex flex-col">
+      {open && (
+        <div className="max-h-72 overflow-y-auto border-b p-5">
+          <PanelCard doc={doc} />
+        </div>
+      )}
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-2 px-5 py-3 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+      >
+        <span className="font-medium">ö.Wall</span>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground tabular-nums">
+          {count
+            ? PANEL_WIDTHS_MM.map((w) => `${w} × ${count.panels[w] ?? 0}`).join(
+                " · ",
+              )
+            : "Set the scale to count panels"}
+        </span>
+        {warn && (
+          <TriangleAlert
+            aria-label="Something to check"
+            className="size-4 shrink-0 text-amber-600"
+          />
+        )}
+        <ChevronUp
+          aria-hidden="true"
+          className={cn(
+            "size-4 shrink-0 transition-transform",
+            !open && "rotate-180",
+          )}
+        />
+      </button>
+    </div>
+  );
+}
 
 /** What it takes to build the walls the user drew: panels, openings and joints. */
 export function PanelCard({ doc }: { doc: Doc }) {

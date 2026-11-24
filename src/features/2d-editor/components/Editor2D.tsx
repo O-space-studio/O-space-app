@@ -1844,7 +1844,6 @@ export function Editor2D() {
               card={stepCard}
               context={context}
               part={editorParts.at}
-              selected={!!selection}
             />
           )}
         </div>

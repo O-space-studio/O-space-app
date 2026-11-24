@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { Separator } from "@/lib/ui/separator";
 import type { EditorState } from "../state";
-import { PanelCard } from "./PanelCard";
+import { WallSummary } from "./PanelCard";
 
 /**
  * The panel docked beside the canvas. At the top, the card for the part of
@@ -15,7 +15,6 @@ export function Inspector({
   card,
   context,
   part,
-  selected = false,
 }: {
   state: EditorState;
   /** The open part's card: sizes, checking the plan, or the layout. */
@@ -24,11 +23,6 @@ export function Inspector({
   context: ReactNode;
   /** The part of the editor that's open, as in the nav bar. */
   part: number;
-  /**
-   * Something on the plan is selected: on New walls the panel then shows
-   * only it, in place of the overview.
-   */
-  selected?: boolean;
 }) {
   const { doc, phase } = state;
   return (
@@ -48,16 +42,15 @@ export function Inspector({
             {card && part !== 1 && context && <Separator />}
             {/* Size & height is only its card; the layout adds its panels. */}
             {part !== 1 && context}
-            {/* The ö.Wall summary, always there on New walls. */}
-            {part === 3 && !selected && (
-              <>
-                <Separator />
-                <PanelCard doc={doc} />
-              </>
-            )}
           </>
         )}
       </div>
+      {/* The ö.Wall summary, pinned at the foot of New walls, always in view. */}
+      {part === 3 && phase !== "empty" && (
+        <footer className="shrink-0 border-t">
+          <WallSummary doc={doc} />
+        </footer>
+      )}
     </aside>
   );
 }
