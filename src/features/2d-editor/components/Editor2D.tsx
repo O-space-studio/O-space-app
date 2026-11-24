@@ -115,7 +115,6 @@ import { NoWallDialog } from "./NoWallDialog";
 import { NothingSelected, SelectionCard } from "./SelectionCard";
 import { StartPage } from "./StartPage";
 import { Toast, type ToastMessage } from "./Toast";
-import { Toolbar, type View } from "./Toolbar";
 import { ToolPalette } from "./ToolPalette";
 import { useUndoKeys } from "./useIsMac";
 import { useAirflow } from "./useAirflow";
@@ -129,6 +128,9 @@ const HINT_ANALYSE =
 /** The next free divider id: d1, d2, … */
 const nextDividerId = (ds: { id: string }[]) =>
   `d${Math.max(0, ...ds.map((d) => Number(d.id.slice(1)) || 0)) + 1}`;
+
+/** The plan in 2D, or in 3D (the visualiser, reached from the progress bar). */
+type View = "2d" | "3d";
 
 const INITIAL_SETTINGS: Settings = {
   showDimensions: false,
@@ -1560,10 +1562,6 @@ export function Editor2D() {
               buy: leaveFor(() => router.push("/buy")),
             }}
           />
-        )}
-        {/* The Plan part is only the start page, on a plain background. */}
-        {!onPlan && (
-          <Toolbar phase={phase} view="2d" no3d={no3d} onView={switchView} />
         )}
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 md:flex-row">
