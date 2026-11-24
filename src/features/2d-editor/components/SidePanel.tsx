@@ -48,11 +48,10 @@ export function SidePanel({
     }
   };
   return (
-    <aside
-      aria-label={label}
+    <div
       style={{ "--panel-w": `${width}px` } as CSSProperties}
       className={cn(
-        "relative flex max-h-[55vh] w-full shrink-0 flex-col overflow-hidden rounded-xl border bg-card md:max-h-none md:w-(--panel-w)",
+        "relative flex max-h-[55vh] w-full shrink-0 md:max-h-none md:w-(--panel-w)",
         className,
       )}
     >
@@ -84,12 +83,24 @@ export function SidePanel({
           setWidth(next);
           keep(next);
         }}
-        className="absolute inset-y-0 left-0 z-10 hidden w-1.5 cursor-col-resize transition-colors outline-none hover:bg-primary/20 focus-visible:bg-primary/30 md:block"
-      />
-      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5">
-        {children}
+        // Over the gutter to the panel's left, so it's easy to grab; a thin
+        // grip line shows while it's hovered, focused or dragged.
+        className="group absolute inset-y-0 -left-4 z-10 hidden w-4 cursor-col-resize justify-center outline-none md:flex"
+      >
+        <span
+          aria-hidden="true"
+          className="my-auto h-12 w-1 rounded-full bg-transparent transition-colors group-hover:bg-primary/40 group-focus-visible:bg-primary/60 group-active:bg-primary/60"
+        />
       </div>
-      {footer && <footer className="shrink-0 border-t">{footer}</footer>}
-    </aside>
+      <aside
+        aria-label={label}
+        className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card"
+      >
+        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5">
+          {children}
+        </div>
+        {footer && <footer className="shrink-0 border-t">{footer}</footer>}
+      </aside>
+    </div>
   );
 }
