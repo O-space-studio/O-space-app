@@ -50,7 +50,7 @@ export function FloorsTab({
 
   return (
     <>
-      <h3 className="mb-2.5 text-[17px] font-semibold">Floors</h3>
+      <h3 className="mb-2.5 text-h4">Floors</h3>
       <div className="mb-2 flex flex-wrap gap-1.5">
         {[
           { key: "all" as const, label: "All rooms", color: null },
@@ -66,7 +66,7 @@ export function FloorsTab({
             aria-pressed={room === key}
             onClick={() => onRoom(key)}
             className={cn(
-              "flex items-center gap-1.5 rounded-full border bg-background px-3 py-1.5 text-[13px]",
+              "flex items-center gap-1.5 rounded-full border bg-background px-3 py-1.5 text-sm",
               room === key && "border-primary bg-muted",
             )}
           >
@@ -80,7 +80,7 @@ export function FloorsTab({
           </button>
         ))}
       </div>
-      <p className="mb-3 text-[13px] text-muted-foreground">
+      <p className="mb-3 text-sm text-muted-foreground">
         {room === "all"
           ? "Applies to every room. Pick a room to change just its floor, or click a floor in the 3D view."
           : `Applies to ${found?.rooms[room]?.name ?? "this room"} only.`}{" "}
@@ -105,7 +105,7 @@ export function FloorsTab({
                 className="m-1.5 mb-2 block h-[74px] rounded-lg ring-1 ring-foreground/5"
                 style={{ backgroundColor: p.floor.color }}
               />
-              <b className="px-2.5 text-[13px] font-medium">{p.name}</b>
+              <b className="px-2.5 text-sm font-medium">{p.name}</b>
               {on(p.floor) && (
                 <span className="absolute top-2.5 right-2.5 flex size-5 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">
                   ✓
@@ -114,7 +114,7 @@ export function FloorsTab({
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2 py-4 text-[13px] text-muted-foreground">
+        <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
           <ColourInput
             key={`${room}-${shown[0]?.color}`}
             value={shown[0]?.color ?? "#d9d2c6"}

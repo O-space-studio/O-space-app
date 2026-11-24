@@ -132,7 +132,7 @@ export function AirflowCard({
             ))}
           </div>
         </div>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           {heat === "temp" && temp != null
             ? `Blue ${AIRCON_C} °C to red ${OUTDOOR_C} °C.`
             : "Blue still to red at 1.5 m/s or more."}
@@ -187,7 +187,7 @@ export function AirflowCard({
           </dl>
         )}
         {airflow && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             {airflow.settling && "Settling… "}Fresh air is how many times an
             hour outdoor air replaces the air indoors. More is fresher; an
             aircon room wants it low.

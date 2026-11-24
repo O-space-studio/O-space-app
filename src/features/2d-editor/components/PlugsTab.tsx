@@ -44,8 +44,8 @@ export function PlugsTab({
   };
   return (
     <>
-      <h3 className="mb-2.5 text-[17px] font-semibold">Plugs</h3>
-      <p className="mb-3 text-[13px] text-muted-foreground">
+      <h3 className="mb-2.5 text-h4">Plugs</h3>
+      <p className="mb-3 text-sm text-muted-foreground">
         {placing
           ? `Now click a wall to place a ${SOCKET_NAMES[placing]} socket.`
           : "Tap a kind, then tap a wall to place it."}
@@ -74,11 +74,11 @@ export function PlugsTab({
         })}
       </div>
 
-      <p className="mb-2 text-xs font-medium text-muted-foreground">
+      <p className="mb-2 text-sm font-medium text-muted-foreground">
         On your walls · {sockets.length}
       </p>
       {sockets.length === 0 && (
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           None yet. While you are on this tab, placed sockets show with a green
           pad on the wall to make them easy to find.
         </p>
@@ -119,7 +119,7 @@ export function PlugsTab({
           </div>
         );
       })}
-      <p className="mt-3 text-[13px] text-muted-foreground">
+      <p className="mt-3 text-sm text-muted-foreground">
         Drag a placed socket in the 3D view to move it along the walls.
         {sockets.length
           ? ` Sockets clip into 600mm power tracks: ${tracks} ${tracks === 1 ? "track" : "tracks"} so far. Sockets on the same wall, at about the same height and within 600mm of each other share one.`

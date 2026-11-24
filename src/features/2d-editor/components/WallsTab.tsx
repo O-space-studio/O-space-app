@@ -61,8 +61,8 @@ function Finish({
           className="size-full object-cover"
         />
       </span>
-      <b className="px-2.5 text-[13px] font-medium">{m.name}</b>
-      <small className="px-2.5 text-xs text-muted-foreground">
+      <b className="px-2.5 text-sm font-medium">{m.name}</b>
+      <small className="px-2.5 text-sm text-muted-foreground">
         {price(from)}
       </small>
       {suits && (
@@ -105,7 +105,7 @@ function Group({
       <summary className="flex cursor-pointer list-none items-center justify-between gap-2.5 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">
         <span className="flex flex-col">
           {title}
-          <small className="text-xs font-normal text-muted-foreground">
+          <small className="text-sm font-normal text-muted-foreground">
             {ids.length} finishes · {note}
           </small>
         </span>
@@ -224,16 +224,16 @@ export function WallsTab({
 
   return (
     <>
-      <h3 className="mb-2.5 text-[17px] font-semibold">Wall finishes</h3>
+      <h3 className="mb-2.5 text-h4">Wall finishes</h3>
       <input
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Search all finishes"
         aria-label="Search finishes"
-        className="w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-[15px] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
       />
-      <div className="mt-2 mb-0.5 flex items-center justify-between text-[13px] text-muted-foreground">
+      <div className="mt-2 mb-0.5 flex items-center justify-between text-sm text-muted-foreground">
         <span>
           Applying to: <b className="text-foreground">{applying}</b>
         </span>
@@ -259,13 +259,13 @@ export function WallsTab({
         </span>
       </div>
       {!door && all.length === 0 && (
-        <p className="py-2 text-[13px] text-muted-foreground">
+        <p className="py-2 text-sm text-muted-foreground">
           Walls from your plan can&apos;t take a finish. Draw a wall in the
           editor, then come back to finish it.
         </p>
       )}
       {suggest && !door && chosen.length > 0 && (
-        <p className="py-2 text-[13px] text-muted-foreground">
+        <p className="py-2 text-sm text-muted-foreground">
           <span className="mr-1 inline-block size-2 rounded-full bg-emerald-500" />
           Dotted finishes suit the{" "}
           {DIRECTION_NAMES[suggest.palace].toLowerCase()} area this year.{" "}
@@ -273,7 +273,7 @@ export function WallsTab({
         </p>
       )}
       {blocked && (
-        <p className="py-2 text-[13px] text-muted-foreground">
+        <p className="py-2 text-sm text-muted-foreground">
           That wall is part of your plan, so it can&apos;t take a finish. Pick a
           wall you drew.
         </p>
@@ -316,7 +316,7 @@ export function WallsTab({
           </Button>
         )}
         <div className="mt-4 flex flex-col gap-1.5 pb-4">
-          <p className="text-xs font-medium text-muted-foreground">
+          <p className="text-sm font-medium text-muted-foreground">
             Paint on bare walls
           </p>
           <div className="flex flex-wrap items-center gap-1.5">

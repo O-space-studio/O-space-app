@@ -231,11 +231,11 @@ function StarGrid({
               slot === s.slot && "ring-2 ring-primary",
             )}
           >
-            <span className="text-[10px] font-medium tracking-wide">
+            <span className="text-xs font-medium tracking-wide">
               {s.palace === "C" ? "Centre" : s.palace}
             </span>
             <span className="text-xl leading-none font-semibold">{s.star}</span>
-            <span className="text-[10px]">
+            <span className="text-xs">
               {s.missing ? "Missing" : star.good ? "Good" : "Bad"}
             </span>
           </button>
@@ -323,7 +323,7 @@ function SectorAdvice({
               </button>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             {sector.walls.length === 0
               ? "No walls you drew cross this area, and only walls you drew can take a finish."
               : face
@@ -409,7 +409,7 @@ export function FengShuiCard({
               </Button>
             </div>
             {chart.margin < WARN_DEG && (
-              <p className="text-xs text-amber-700 dark:text-amber-300">
+              <p className="text-sm text-amber-700 dark:text-amber-300">
                 North sits near the line between two areas, so a small error in
                 the reading moves every star. Check it if they look wrong.
               </p>
@@ -425,7 +425,7 @@ export function FengShuiCard({
               </Button>
               <div className="text-center">
                 <p className="font-medium">{year}</p>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-sm text-muted-foreground">
                   From {when(liChun(year))} to {when(liChun(year + 1))}
                 </p>
               </div>
@@ -439,7 +439,7 @@ export function FengShuiCard({
               </Button>
             </div>
             {outOfPeriod && (
-              <p className="text-xs text-amber-700 dark:text-amber-300">
+              <p className="text-sm text-amber-700 dark:text-amber-300">
                 Good and bad stars here are as read in Period {PERIOD.number} (
                 {PERIOD.years[0]} to {PERIOD.years[1]}). Outside it, some stars
                 change.

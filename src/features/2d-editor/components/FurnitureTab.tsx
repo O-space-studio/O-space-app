@@ -66,8 +66,8 @@ export function FurnitureTab({
 
   return (
     <>
-      <h3 className="mb-2.5 text-[17px] font-semibold">Furniture</h3>
-      <p className="mb-3 text-[13px] text-muted-foreground">
+      <h3 className="mb-2.5 text-h4">Furniture</h3>
+      <p className="mb-3 text-sm text-muted-foreground">
         {found
           ? `Tap a piece to add it to ${found.rooms[Math.min(room, found.rooms.length - 1)].name}. Drag it in the 3D view to move it, and use Rotate to turn it any angle.`
           : "Add walls that close a room first, then furniture can go in it."}{" "}
@@ -88,7 +88,7 @@ export function FurnitureTab({
                 <Icon className="size-6 shrink-0" aria-hidden="true" />
                 <span>
                   {FURNITURE[kind].name}
-                  <small className="block text-xs text-muted-foreground">
+                  <small className="block text-sm text-muted-foreground">
                     {FURNITURE[kind].w} × {FURNITURE[kind].d} m
                   </small>
                 </span>
@@ -97,13 +97,11 @@ export function FurnitureTab({
           })}
         </div>
 
-        <p className="mt-4 mb-2 text-xs font-medium text-muted-foreground">
+        <p className="mt-4 mb-2 text-sm font-medium text-muted-foreground">
           In your home · {pieces.length}
         </p>
         {pieces.length === 0 && (
-          <p className="text-[13px] text-muted-foreground">
-            Nothing added yet.
-          </p>
+          <p className="text-sm text-muted-foreground">Nothing added yet.</p>
         )}
         {pieces.map((f) => {
           const Icon = FURNITURE_ICON[f.type];
@@ -138,7 +136,7 @@ export function FurnitureTab({
 
         {chosen && (
           <div className="mt-3 border-t pt-3 pb-4">
-            <p className="mb-2 text-[13px] text-muted-foreground">
+            <p className="mb-2 text-sm text-muted-foreground">
               Colour · {FURNITURE[chosen.type].name}
             </p>
             <div className="mb-3 flex flex-wrap gap-1.5">
@@ -159,7 +157,7 @@ export function FurnitureTab({
                 />
               ))}
             </div>
-            <p className="mb-2 text-[13px] text-muted-foreground">
+            <p className="mb-2 text-sm text-muted-foreground">
               Rotate · {chosen.turnDeg}°
             </p>
             <div className="mb-3 flex items-center gap-2">

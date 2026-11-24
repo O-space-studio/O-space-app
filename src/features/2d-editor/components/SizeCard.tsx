@@ -200,7 +200,7 @@ export function SizeCard({
           )}
         </div>
         {!canMeasure && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             Draw a wall first to measure it.
           </p>
         )}

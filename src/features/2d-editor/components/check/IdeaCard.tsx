@@ -48,7 +48,7 @@ export function IdeaCard({
   return (
     <div className="flex w-full flex-col gap-2.5 rounded-xl bg-background/95 p-3 text-sm shadow-lg ring-1 ring-foreground/10 backdrop-blur">
       <div className="flex items-center gap-1">
-        <span className="text-xs text-muted-foreground">
+        <span className="text-sm text-muted-foreground">
           Idea {index + 1} of {ideas.length}
         </span>
         <Button
@@ -84,7 +84,7 @@ export function IdeaCard({
         <p className="text-base font-medium">{idea.title}</p>
       </div>
       {(idea.knock || idea.airChange !== undefined) && (
-        <ul className="flex flex-col gap-0.5 text-xs">
+        <ul className="flex flex-col gap-0.5 text-sm">
           {idea.knock && (
             <li className="rounded-md bg-amber-50 px-2 py-1 text-amber-950 ring-1 ring-amber-300 dark:bg-amber-950 dark:text-amber-50">
               Knocks down the non-structural wall between {idea.knock.joins} and{" "}
@@ -108,12 +108,12 @@ export function IdeaCard({
           <span className="font-medium">{p.name}</span>
           {p.facts && (
             <>
-              <span className="text-xs">
+              <span className="text-sm">
                 {p.facts.areaM2.toFixed(1)} m² · fits {p.facts.fits.join(", ")}
                 {" · "}
                 {p.facts.window ? "window" : "no window"}
               </span>
-              <span className="text-xs text-muted-foreground">
+              <span className="text-sm text-muted-foreground">
                 {p.facts.why}
               </span>
             </>
@@ -122,7 +122,7 @@ export function IdeaCard({
       ))}
       {idea.facts && (
         <>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
             <dt className="text-muted-foreground">Size</dt>
             <dd>{idea.facts.areaM2.toFixed(1)} m²</dd>
             <dt className="text-muted-foreground">Fits</dt>
@@ -140,7 +140,7 @@ export function IdeaCard({
             <dt className="text-muted-foreground">Panels</dt>
             <dd>{panels(variant.panelsDelta)}</dd>
           </dl>
-          <p className="rounded-md bg-muted px-2 py-1.5 text-xs">
+          <p className="rounded-md bg-muted px-2 py-1.5 text-sm">
             <span className="font-medium">Why here: </span>
             {idea.facts.why}
           </p>
@@ -196,7 +196,7 @@ export function IdeaCard({
             >
               {STYLE_LABEL[v.style]}
               {v.style === idea.recommended && (
-                <Badge className="h-4 px-1.5 text-[10px]">Recommended</Badge>
+                <Badge className="h-4 px-1.5 text-xs">Recommended</Badge>
               )}
             </ToggleGroupItem>
           ))}
@@ -215,7 +215,7 @@ export function IdeaCard({
           Not now
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-sm text-muted-foreground">
         Shown on the plan. You can undo after applying.
       </p>
     </div>

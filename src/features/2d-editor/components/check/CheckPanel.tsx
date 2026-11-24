@@ -45,7 +45,7 @@ export function CheckPanel({
         step
       />
       <section className="flex flex-col gap-2" aria-label="To fix">
-        <h3 className="font-medium">
+        <h3 className="text-h4">
           {!goals
             ? "Checking your rooms…"
             : toFix.length
@@ -53,7 +53,7 @@ export function CheckPanel({
               : "Nothing to fix"}
         </h3>
         {goals && !toFix.length && fixes[0] && (
-          <p className="text-xs text-muted-foreground">{fixes[0].why}</p>
+          <p className="text-sm text-muted-foreground">{fixes[0].why}</p>
         )}
         <ul className="flex flex-col gap-1.5">
           {toFix.map((f) => (
@@ -65,7 +65,7 @@ export function CheckPanel({
                 <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
                 <div className="flex flex-col gap-0.5">
                   <span className="font-medium">{f.title}</span>
-                  <span className="text-xs text-muted-foreground">{f.why}</span>
+                  <span className="text-sm text-muted-foreground">{f.why}</span>
                 </div>
               </div>
               {f.actionLabel && (
@@ -83,7 +83,7 @@ export function CheckPanel({
           ))}
         </ul>
         {pending > 0 && (
-          <p className="text-xs text-muted-foreground">Checking fresh air…</p>
+          <p className="text-sm text-muted-foreground">Checking fresh air…</p>
         )}
       </section>
     </div>

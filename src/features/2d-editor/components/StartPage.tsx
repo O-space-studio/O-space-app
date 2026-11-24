@@ -101,11 +101,11 @@ export function StartPage({
             </p>
             {!reading && (
               <>
-                <span className="text-xs text-muted-foreground">or</span>
+                <span className="text-sm text-muted-foreground">or</span>
                 <Button variant="outline" onClick={onBrowse}>
                   Browse files
                 </Button>
-                <span className="text-xs text-muted-foreground">
+                <span className="text-sm text-muted-foreground">
                   JPG or PNG
                 </span>
               </>
@@ -173,7 +173,7 @@ export function StartPage({
                       <span className="flex items-center justify-between gap-2 px-3 py-2.5 text-sm">
                         <span>
                           {t.rooms}-room flat
-                          <span className="ml-1.5 text-xs text-muted-foreground">
+                          <span className="ml-1.5 text-sm text-muted-foreground">
                             {t.areaM2} m²
                           </span>
                         </span>

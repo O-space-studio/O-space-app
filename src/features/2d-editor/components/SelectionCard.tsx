@@ -120,7 +120,7 @@ function DeleteButton({
 
 function LockNote({ children }: { children: string }) {
   return (
-    <p className="flex items-start gap-2.5 text-xs text-muted-foreground">
+    <p className="flex items-start gap-2.5 text-sm text-muted-foreground">
       <Lock className="mt-px size-4 shrink-0" />
       {children}
     </p>
@@ -137,7 +137,7 @@ function PanelStrip({ pieces }: { pieces: WallPiece[] }) {
           style={{ flexGrow: p.mm }}
           title={`${p.kind === "gap" ? "Not covered" : p.kind === "panel" ? "Panel" : p.kind === "door" ? "Door" : "Glass"}: ${formatMmNumber(p.mm)} mm`}
           className={cn(
-            "flex h-7 min-w-0 basis-0 items-center justify-center overflow-hidden rounded-sm border text-xs",
+            "flex h-7 min-w-0 basis-0 items-center justify-center overflow-hidden rounded-sm border text-sm",
             p.kind === "panel" && "border-primary/40 bg-muted",
             p.kind === "door" && "border-dashed border-primary text-primary",
             p.kind === "glass" && "border-foreground bg-card",
@@ -574,7 +574,7 @@ export function SelectionCard({
                     className="flex h-11 flex-1 flex-col items-center justify-center rounded-md border border-transparent text-sm leading-tight outline-none hover:bg-card/60 focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:border-primary aria-pressed:bg-card"
                   >
                     {mm}
-                    <span className="text-xs text-muted-foreground">{use}</span>
+                    <span className="text-sm text-muted-foreground">{use}</span>
                   </button>
                 ))}
               </div>
@@ -687,7 +687,7 @@ export function SelectionCard({
   return (
     <Section title={about[0]} description={about[1]}>
       {!removal.ok && role !== "end" && (
-        <p className="text-xs text-muted-foreground">{removal.error}</p>
+        <p className="text-sm text-muted-foreground">{removal.error}</p>
       )}
       {removal.ok && (
         <DeleteButton onClick={onDelete}>Delete point</DeleteButton>
