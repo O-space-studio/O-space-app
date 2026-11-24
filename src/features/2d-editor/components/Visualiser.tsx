@@ -35,6 +35,7 @@ import { FloorsTab, type FloorRoom } from "./FloorsTab";
 import { FurnitureTab } from "./FurnitureTab";
 import { OpeningCard } from "./OpeningCard";
 import { PanelCard } from "./PanelCard";
+import { SidePanel } from "./SidePanel";
 import { PlugsTab } from "./PlugsTab";
 import { RoomMinimap } from "./RoomMinimap";
 import { RoomsTab } from "./RoomsTab";
@@ -548,7 +549,7 @@ export function Visualiser({
           </div>
         </section>
 
-        <aside className="flex max-h-[50vh] w-full shrink-0 flex-col gap-3 overflow-y-auto lg:max-h-none lg:w-96 [&>*]:shrink-0">
+        <SidePanel label="Finish your design">
           <Tabs value={tab} onValueChange={(v) => choose(v as Tab)}>
             <TabsList aria-label="Customise" className="w-full">
               {TABS.map((t) => (
@@ -674,7 +675,7 @@ export function Visualiser({
             back={{ href: "/quiz" }}
             next={{ label: "Next: Buy / price", href: "/buy" }}
           />
-        </aside>
+        </SidePanel>
       </div>
     </div>
   );

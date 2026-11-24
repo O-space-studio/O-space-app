@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Separator } from "@/lib/ui/separator";
 import type { EditorState } from "../state";
 import { WallSummary } from "./PanelCard";
+import { SidePanel } from "./SidePanel";
 
 /**
  * The panel docked beside the canvas. At the top, the card for the part of
@@ -26,31 +27,26 @@ export function Inspector({
 }) {
   const { doc, phase } = state;
   return (
-    <aside
-      aria-label="Selection properties"
-      className="flex max-h-[55vh] w-full shrink-0 flex-col overflow-hidden rounded-xl border bg-card md:max-h-none md:w-80 lg:w-[22rem]"
+    <SidePanel
+      label="Selection properties"
+      // The ö.Wall summary, pinned at the foot of New walls, always in view.
+      footer={
+        part === 3 && phase !== "empty" ? <WallSummary doc={doc} /> : undefined
+      }
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5">
-        {phase === "empty" ? (
-          <p className="text-sm text-muted-foreground">
-            Open a floor plan to begin: start with a template, upload a plan, or
-            start blank.
-          </p>
-        ) : (
-          <>
-            {card}
-            {card && part !== 1 && context && <Separator />}
-            {/* Size & height is only its card; the layout adds its panels. */}
-            {part !== 1 && context}
-          </>
-        )}
-      </div>
-      {/* The ö.Wall summary, pinned at the foot of New walls, always in view. */}
-      {part === 3 && phase !== "empty" && (
-        <footer className="shrink-0 border-t">
-          <WallSummary doc={doc} />
-        </footer>
+      {phase === "empty" ? (
+        <p className="text-sm text-muted-foreground">
+          Open a floor plan to begin: start with a template, upload a plan, or
+          start blank.
+        </p>
+      ) : (
+        <>
+          {card}
+          {card && part !== 1 && context && <Separator />}
+          {/* Size & height is only its card; the layout adds its panels. */}
+          {part !== 1 && context}
+        </>
       )}
-    </aside>
+    </SidePanel>
   );
 }

@@ -4,6 +4,7 @@ import { Check, CircleDashed, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/lib/ui/button";
 import type { Fix } from "../../fixes";
 import { goalsMet, type RoomGoal } from "../../roomGoals";
+import { Section } from "../Section";
 
 /** A goal met, not met, or still being worked out. */
 export function GoalMark({ met }: { met: boolean | null }) {
@@ -37,7 +38,12 @@ export function CheckPanel({
   const pending = goals ? goalsMet(goals).pending : 0;
 
   return (
-    <div className="flex flex-col gap-4 text-sm">
+    <div className="flex flex-col gap-6 text-sm">
+      <Section
+        title="Check & improve"
+        description="What could work better in your home, and a way to fix each."
+        step
+      />
       <section className="flex flex-col gap-2" aria-label="To fix">
         <h3 className="font-medium">
           {!goals

@@ -111,6 +111,7 @@ import {
 import { Inspector } from "./Inspector";
 import { LayoutCard } from "./LayoutCard";
 import { NewWallsPanel } from "./NewWallsPanel";
+import { SidePanel } from "./SidePanel";
 import { ReviewCard } from "./ReviewCard";
 import { SizeCard } from "./SizeCard";
 import { LengthBox } from "./LengthBox";
@@ -1830,14 +1831,14 @@ export function Editor2D() {
           </main>
 
           {inAnalyse ? (
-            <aside className="flex max-h-[45vh] w-full shrink-0 flex-col gap-3 overflow-y-auto md:max-h-none md:w-80 lg:w-[22rem] [&>*]:shrink-0">
+            <SidePanel label="Check & improve">
               <CheckPanel
                 fixes={fixes}
                 onFix={runFix}
                 goals={goals}
                 busy={ideas.status === "running"}
               />
-            </aside>
+            </SidePanel>
           ) : onPlan ? null : (
             <Inspector
               state={state}
