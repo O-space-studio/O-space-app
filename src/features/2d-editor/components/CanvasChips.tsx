@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, Image as ImageIcon, Sparkles } from "lucide-react";
+import { Check, ChevronDown, Image as ImageIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "cn";
 import { Popover, PopoverContent, PopoverTrigger } from "@/lib/ui/popover";
@@ -165,16 +165,6 @@ export function CanvasChips({
   const lengthsOn = showLengths && canShowLengths;
   return (
     <div className="flex flex-wrap items-start justify-end gap-2">
-      {/* Placeholder: the backend team wires this up to suggest partitions and doors. */}
-      <button
-        type="button"
-        className={CHIP}
-        title="Suggest where partition walls and doors could go"
-      >
-        <Sparkles />
-        Suggest layout
-      </button>
-
       <button
         type="button"
         aria-pressed={lengthsOn}
