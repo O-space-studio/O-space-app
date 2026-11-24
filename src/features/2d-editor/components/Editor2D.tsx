@@ -688,6 +688,17 @@ export function Editor2D() {
       eye: inAnalyse ? eye : null,
       isovist: inAnalyse ? eyeView : null,
       onEye: inAnalyse ? setEye : undefined,
+      // On New walls, clicking a room's floor opens it to name.
+      onFloor:
+        designing && !goalPicking && !splitting && grid && roomMap
+          ? (at: Vec) => {
+              const f = toFloor(airDoc, at);
+              const k = f ? grid.at(f.x, f.y) : -1;
+              setPickedRoom(
+                k >= 0 && roomMap.id[k] >= 0 ? roomMap.id[k] : null,
+              );
+            }
+          : undefined,
       rooms: infos.flatMap((info) => {
         const at = fromFloor(airDoc, { x: info.anchor.x, y: info.anchor.z });
         const mine = goals?.filter((g) => g.room === info.room) ?? [];
@@ -721,6 +732,8 @@ export function Editor2D() {
   }, [
     roomsOn,
     inAnalyse,
+    designing,
+    roomMap,
     overlay,
     day,
     arrows,
