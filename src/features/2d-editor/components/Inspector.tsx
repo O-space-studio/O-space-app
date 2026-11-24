@@ -15,6 +15,7 @@ export function Inspector({
   card,
   context,
   part,
+  selected = false,
 }: {
   state: EditorState;
   /** The open part's card: sizes, checking the plan, or the layout. */
@@ -23,6 +24,11 @@ export function Inspector({
   context: ReactNode;
   /** The part of the editor that's open, as in the nav bar. */
   part: number;
+  /**
+   * Something on the plan is selected: on New walls the panel then shows
+   * only it, in place of the overview.
+   */
+  selected?: boolean;
 }) {
   const { doc, phase } = state;
   return (
@@ -44,7 +50,7 @@ export function Inspector({
             {/* Size & height is only its card; the layout adds its panels. */}
             {part !== 1 && context}
             {/* The ö.Wall summary, always there on New walls. */}
-            {part === 3 && (
+            {part === 3 && !selected && (
               <>
                 <Separator />
                 <PanelCard doc={doc} />

@@ -124,7 +124,8 @@ export interface AnalysisLayer {
   eye: Vec | null;
   isovist: Isovist | null;
   /** A click or drag on open floor moves the eye there. */
-  onEye: (at: Vec) => void;
+  /** Look from a spot on the plan; only Check & improve has the eye. */
+  onEye?: (at: Vec) => void;
   /** Each room's name chip, in drawing units. */
   rooms: {
     name: string;
@@ -487,7 +488,7 @@ export function EditorCanvas({
       reclick.current =
         !!hit && hit.kind === selection?.kind && hit.id === selection.id;
       onSelect(hit);
-      if (!hit && analysis) {
+      if (!hit && analysis?.onEye) {
         analysis.onEye(world);
         drag.current = { kind: "eye" };
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -616,7 +617,7 @@ export function EditorCanvas({
         ty: d.view.ty + e.clientY - d.y,
       });
     } else if (d.kind === "eye") {
-      analysis?.onEye(world);
+      analysis?.onEye?.(world);
     } else if (d.kind === "draw") {
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) >= DRAG_PX) {
         d.started = true;

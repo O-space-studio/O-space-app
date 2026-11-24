@@ -1,20 +1,11 @@
-import type { Doc } from "../types";
 import { Section } from "./Section";
 
-/**
- * The New walls part of the editor: what to do there, then how many
- * partitions are drawn. The tools are in the toolbar on the canvas.
- */
-export function LayoutCard({ doc }: { doc: Doc }) {
-  const drawn = doc.walls.filter((w) => w.origin === "user").length;
+/** The heading of the New walls part of the editor, and what it's for. */
+export function LayoutCard() {
   return (
     <Section
       title="New walls"
-      description={
-        drawn === 0
-          ? "Draw the walls, doors and windows you want to add."
-          : `${drawn} partition ${drawn === 1 ? "wall" : "walls"} drawn.`
-      }
+      description="Define open zones, generate layout ideas, or draw modular ö.Wall partitions (150 mm steps)."
       step
     />
   );
