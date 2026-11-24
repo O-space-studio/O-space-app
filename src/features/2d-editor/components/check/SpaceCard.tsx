@@ -54,7 +54,7 @@ export function SpaceCard({
     <div className="flex flex-col gap-2.5">
       {others.length > 0 && (
         <div className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground">
+          <span className="text-sm text-muted-foreground">
             Fitting together with
           </span>
           <ul className="flex flex-wrap gap-1">
@@ -72,11 +72,11 @@ export function SpaceCard({
               </li>
             ))}
           </ul>
-          <span className="text-xs text-muted-foreground">And this one:</span>
+          <span className="text-sm text-muted-foreground">And this one:</span>
         </div>
       )}
       <div className="flex flex-col gap-1">
-        <span className="text-xs text-muted-foreground">What kind</span>
+        <span className="text-sm text-muted-foreground">What kind</span>
         <ToggleGroup
           value={[space.kind]}
           onValueChange={(v) =>
@@ -97,13 +97,13 @@ export function SpaceCard({
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <span className="text-xs text-muted-foreground">
+        <span className="text-sm text-muted-foreground">
           {KIND_LABEL[space.kind].about}.
         </span>
       </div>
 
       <div className="flex flex-col gap-1">
-        <span className="text-xs text-muted-foreground">What for</span>
+        <span className="text-sm text-muted-foreground">What for</span>
         <div className="flex flex-wrap gap-1">
           {PURPOSES.map((p) => (
             <Button
@@ -120,7 +120,7 @@ export function SpaceCard({
       </div>
 
       <div className="flex flex-col gap-1">
-        <span className="text-xs text-muted-foreground">How big</span>
+        <span className="text-sm text-muted-foreground">How big</span>
         <div className="flex flex-col gap-1">
           {SPACE_SIZES.map((size) => {
             const on = space.size === size;
@@ -131,7 +131,7 @@ export function SpaceCard({
                 aria-pressed={on}
                 onClick={() => onSpace({ size })}
                 className={cn(
-                  "flex items-baseline gap-2 rounded-md border px-2 py-1.5 text-left text-xs hover:bg-muted",
+                  "flex items-baseline gap-2 rounded-md border px-2 py-1.5 text-left text-sm hover:bg-muted",
                   on && "border-primary bg-muted",
                 )}
               >
@@ -145,7 +145,7 @@ export function SpaceCard({
         </div>
       </div>
 
-      <label className="flex items-center justify-between gap-2 text-xs">
+      <label className="flex items-center justify-between gap-2 text-sm">
         <span>
           Allow knocking down walls
           <span className="block text-muted-foreground">

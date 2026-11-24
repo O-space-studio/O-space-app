@@ -41,10 +41,10 @@ export function RoomsTab({
 }) {
   return (
     <>
-      <h3 className="mb-2.5 text-[17px] font-semibold">Rooms</h3>
+      <h3 className="mb-2.5 text-h4">Rooms</h3>
       <div className="min-h-0 flex-1 overflow-y-auto pr-2">
         {!found && (
-          <p className="text-[13px] text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             No rooms yet. Rooms appear once walls close a space.
           </p>
         )}
@@ -64,7 +64,7 @@ export function RoomsTab({
                   )}
                 >
                   <span className="font-medium">{r.name}</span>
-                  <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+                  <span className="ml-auto text-sm text-muted-foreground tabular-nums">
                     {r.areaM2.toFixed(1)} m²
                   </span>
                 </button>
@@ -96,7 +96,7 @@ export function RoomsTab({
           aria-label="Missing a room"
         >
           <h4 className="font-sans text-sm font-semibold">Missing a room?</h4>
-          <p className="text-[13px] text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             {drawing
               ? drawing.started
                 ? "Now click on the floor where the boundary ends."

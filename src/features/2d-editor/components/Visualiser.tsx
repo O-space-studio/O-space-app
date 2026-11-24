@@ -7,6 +7,8 @@ import type { Appliance, Socket } from "@/lib/schema";
 import { LOOKS } from "@/lib/looks";
 import { updateJourney, useJourney } from "@/lib/journey";
 import { Button } from "@/lib/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { STEP_BAR_SPACE, StepNav } from "@/lib/ui/step-nav";
 import { cn } from "@/lib/utils";
@@ -33,6 +35,7 @@ import { FloorsTab, type FloorRoom } from "./FloorsTab";
 import { FurnitureTab } from "./FurnitureTab";
 import { OpeningCard } from "./OpeningCard";
 import { PanelCard } from "./PanelCard";
+import { SidePanel } from "./SidePanel";
 import { PlugsTab } from "./PlugsTab";
 import { RoomMinimap } from "./RoomMinimap";
 import { RoomsTab } from "./RoomsTab";
@@ -389,30 +392,28 @@ export function Visualiser({
               <Redo2 />
             </Button>
           </div>
-          <div
-            className="flex flex-wrap gap-1.5"
-            role="group"
+          <ToggleGroup
             aria-label="Starting look"
+            className="flex-wrap"
+            value={journey.look ? [journey.look] : []}
+            onValueChange={(v) => {
+              const id = v[0];
+              if (!id) return;
+              dispatch({ type: "apply-look", lookId: id });
+              updateJourney((j) => ({ ...j, look: id }));
+            }}
           >
             {LOOKS.map((l) => (
-              <button
+              <ToggleGroupItem
                 key={l.id}
-                type="button"
-                aria-pressed={journey.look === l.id}
-                onClick={() => {
-                  dispatch({ type: "apply-look", lookId: l.id });
-                  updateJourney((j) => ({ ...j, look: l.id }));
-                }}
-                className={cn(
-                  "rounded-full border bg-background px-3 py-1.5 text-[13px]",
-                  journey.look === l.id &&
-                    "border-ring bg-ring text-primary-foreground",
-                )}
+                value={l.id}
+                variant="outline"
+                size="sm"
               >
                 {l.name}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
           <div className="relative min-h-80 flex-1 overflow-hidden rounded-2xl border bg-card">
             <View3D
               doc={shown}
@@ -548,28 +549,16 @@ export function Visualiser({
           </div>
         </section>
 
-        <aside className="flex max-h-[50vh] w-full shrink-0 flex-col gap-3 overflow-y-auto lg:max-h-none lg:w-96 [&>*]:shrink-0">
-          <div
-            role="tablist"
-            aria-label="Customise"
-            className="flex gap-1 rounded-full border bg-card p-1"
-          >
-            {TABS.map((t) => (
-              <button
-                key={t}
-                type="button"
-                role="tab"
-                aria-selected={tab === t}
-                onClick={() => choose(t)}
-                className={cn(
-                  "flex-1 rounded-full px-3 py-1.5 text-sm",
-                  tab === t && "bg-ring text-primary-foreground",
-                )}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
+        <SidePanel label="Finish your design">
+          <Tabs value={tab} onValueChange={(v) => choose(v as Tab)}>
+            <TabsList aria-label="Customise" className="w-full">
+              {TABS.map((t) => (
+                <TabsTrigger key={t} value={t}>
+                  {t}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
           {showFengShui && (
             <FengShuiCard
               doc={doc}
@@ -686,7 +675,7 @@ export function Visualiser({
             back={{ href: "/quiz" }}
             next={{ label: "Next: Buy / price", href: "/buy" }}
           />
-        </aside>
+        </SidePanel>
       </div>
     </div>
   );

@@ -84,7 +84,7 @@ export function StartPage({
             }}
             className={cn(
               "flex min-h-72 flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed bg-muted/50 p-6 text-center transition-colors",
-              over && "border-ring bg-accent/60",
+              over && "border-primary bg-muted",
             )}
           >
             <span className="flex size-11 items-center justify-center rounded-full border bg-card">
@@ -101,11 +101,11 @@ export function StartPage({
             </p>
             {!reading && (
               <>
-                <span className="text-xs text-muted-foreground">or</span>
+                <span className="text-sm text-muted-foreground">or</span>
                 <Button variant="outline" onClick={onBrowse}>
                   Browse files
                 </Button>
-                <span className="text-xs text-muted-foreground">
+                <span className="text-sm text-muted-foreground">
                   JPG or PNG
                 </span>
               </>
@@ -173,7 +173,7 @@ export function StartPage({
                       <span className="flex items-center justify-between gap-2 px-3 py-2.5 text-sm">
                         <span>
                           {t.rooms}-room flat
-                          <span className="ml-1.5 text-xs text-muted-foreground">
+                          <span className="ml-1.5 text-sm text-muted-foreground">
                             {t.areaM2} m²
                           </span>
                         </span>

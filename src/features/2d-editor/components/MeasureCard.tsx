@@ -51,11 +51,11 @@ export function MeasureCard({
             </Button>
           </span>
         </div>
-        <p className="text-xs text-muted-foreground">{describeLine(line)}.</p>
+        <p className="text-sm text-muted-foreground">{describeLine(line)}.</p>
 
         {placement ? (
           <>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-sm text-muted-foreground">
               A new wall here would start with its near face at the end of this
               measurement (shown dashed), so the space you measured stays
               exactly this size.
@@ -78,7 +78,7 @@ export function MeasureCard({
           </>
         ) : (
           onFace && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-sm text-muted-foreground">
               A wall can&apos;t start here: it would run off the end of the wall
               or into a door or window.
             </p>

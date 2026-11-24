@@ -73,7 +73,7 @@ export function Group({
         {aside && <span className="text-muted-foreground">{aside}</span>}
       </div>
       {children}
-      {note && <p className="text-xs text-muted-foreground">{note}</p>}
+      {note && <p className="text-sm text-muted-foreground">{note}</p>}
     </div>
   );
 }

@@ -39,7 +39,7 @@ export function RoomFields({
         />
       </label>
       {info.fromPlan && (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Named from the label on your plan.
         </p>
       )}

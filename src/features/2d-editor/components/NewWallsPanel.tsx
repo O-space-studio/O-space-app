@@ -113,8 +113,8 @@ export function NewWallsPanel({
         className="flex flex-col gap-1.5"
         aria-label="Rooms and virtual boundaries"
       >
-        <h3 className="font-medium">Rooms & virtual boundaries</h3>
-        <p className="text-xs text-muted-foreground">
+        <h3 className="text-h4">Rooms & virtual boundaries</h3>
+        <p className="text-sm text-muted-foreground">
           Click a room here or on the plan to name it and say what it needs. If
           two spaces show as one, draw a boundary across the opening: it marks
           the room, it isn&rsquo;t a wall.
@@ -144,12 +144,12 @@ export function NewWallsPanel({
                     <span className="size-3.5 shrink-0" />
                   )}
                   <span className="font-medium">{info.name}</span>
-                  <span className="text-xs text-muted-foreground tabular-nums">
+                  <span className="text-sm text-muted-foreground tabular-nums">
                     {s ? `${s.areaM2.toFixed(1)} m²` : ""}
                   </span>
                   <span
                     className={cn(
-                      "ml-auto text-xs",
+                      "ml-auto text-sm",
                       missed ? "text-amber-700" : "text-muted-foreground",
                     )}
                   >
@@ -199,8 +199,8 @@ export function NewWallsPanel({
       <Separator />
 
       <section className="flex flex-col gap-2" aria-label="Add a space">
-        <h3 className="font-medium">Add a space</h3>
-        <p className="text-xs text-muted-foreground">
+        <h3 className="text-h4">Add a space</h3>
+        <p className="text-sm text-muted-foreground">
           Say what you&rsquo;d like and how big. We show the best spots in your
           rooms, with furniture drawn in and why each spot suits it. Only ö.Wall
           partitions are built, never the flat&rsquo;s walls.
@@ -234,13 +234,13 @@ export function NewWallsPanel({
         </div>
         {running && (
           <Progress value={Math.round(state.progress * 100)}>
-            <span className="text-xs text-muted-foreground">
+            <span className="text-sm text-muted-foreground">
               Trying layouts for you…
             </span>
           </Progress>
         )}
         {stale && state.status === "done" && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             Your plan has changed since. Pick again for fresh ideas.
           </p>
         )}
@@ -279,14 +279,14 @@ function RoomDetails({
     <div className="mt-1 mb-2 flex flex-col gap-2 rounded-lg border p-2">
       <RoomFields info={info} onChange={onChange} />
       {info.planMerged && info.alsoMarked ? (
-        <p className="rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-950 ring-1 ring-amber-300 dark:bg-amber-950 dark:text-amber-50">
+        <p className="rounded-md bg-amber-50 px-2 py-1.5 text-sm text-amber-950 ring-1 ring-amber-300 dark:bg-amber-950 dark:text-amber-50">
           Your plan shows {info.alsoMarked.join(", ").toLowerCase()} all in this
           one space, so some walls or doors were probably missed. Go back to
           Existing walls to add them.
         </p>
       ) : (
         info.alsoMarked && (
-          <p className="rounded-md bg-muted px-2 py-1.5 text-xs">
+          <p className="rounded-md bg-muted px-2 py-1.5 text-sm">
             Your plan also marks {info.alsoMarked.join(" and ").toLowerCase()}{" "}
             here. Draw a room boundary where it ends, so we can judge it on its
             own.
@@ -316,7 +316,7 @@ function RoomDetails({
               </Button>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             Out of sight: a guest at the front door, or anyone walking to the
             bathroom or living room, can&rsquo;t see where the bed or desk goes
             (a door you can shut counts). In view: you can see into it from the
@@ -345,14 +345,14 @@ function RoomDetails({
               </span>
               <span className="flex flex-col">
                 <span>{g.label}</span>
-                <span className="text-xs text-muted-foreground">
+                <span className="text-sm text-muted-foreground">
                   {g.detail}
                 </span>
                 {g.eye && (
                   <Button
                     variant="link"
                     size="sm"
-                    className="h-auto self-start p-0 text-xs"
+                    className="h-auto self-start p-0 text-sm"
                     onClick={() => onShowSight(g.eye!)}
                   >
                     Show what they see
