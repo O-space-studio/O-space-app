@@ -14,7 +14,7 @@ import {
 import { FloorplanDraft } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { Card, CardContent } from "@/lib/ui/card";
-import { updateJourney } from "@/lib/journey";
+import { resetJourney, updateJourney, useJourney } from "@/lib/journey";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { StepNav, type NextAction, type StepIssue } from "@/lib/ui/step-nav";
 import type { BackTarget } from "@/lib/ui/back-button";
@@ -62,6 +62,7 @@ import { isovist, seeThrough } from "../isovist";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
 import {
+  clearPlan,
   loadPlan,
   loadRooms,
   saveRooms,
@@ -177,6 +178,8 @@ function toolHint(tool: Tool, drawing: boolean, scaleKnown: boolean) {
 
 export function Editor2D() {
   const [state, dispatch] = useReducer(reducer, initialState);
+  // How far the project has got, kept for this browser tab.
+  const journey = useJourney();
   const [chosenTool, setTool] = useState<Tool>("select");
   const [selection, setSelection] = useState<Selection>(null);
   const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS);
@@ -778,11 +781,10 @@ export function Editor2D() {
   const editorParts = {
     labels,
     at: partAt,
-    // Every part reached can be gone to, from the bar or with Back and Next:
-    // Plan shows the start options again, Size & height measures again,
-    // Check unfreezes the flat's walls to correct them, and Your new walls goes
-    // back to drawing.
-    reached,
+    // Every part opened before can be gone to again, back or forward, from
+    // the bar or "Return to": what the plan allows, or further if it got
+    // there before going back.
+    reached: Math.max(reached, journey.editorReached),
     onSelect: (part: number) => {
       if (part === 0) {
         setChoosing(true);
@@ -790,11 +792,53 @@ export function Editor2D() {
       }
       setChoosing(false);
       if (overPlan) return;
-      // A blank plan has nothing to check, so before its layout come its sizes.
-      const i = part === 2 && !measurable ? 1 : part;
-      if (i === 2 && phase === "edit") fixWalls();
-      setRevisit(i === 1 ? { part: 1, loadId: state.loadId } : null);
+      if (part > partAt) {
+        goForward(part);
+        return;
+      }
+      // Back: Fix the plan unfreezes the flat's walls to correct them; Size
+      // & height opens to measure again.
+      if (part === 2 && phase === "edit") fixWalls();
+      setRevisit(part === 1 ? { part: 1, loadId: state.loadId } : null);
     },
+  };
+
+  /**
+   * Forward to a part reached before, doing on the way what Next would:
+   * setting the sizes, then confirming the plan. If something on the way
+   * still needs fixing, it stops there and shows what, as Next does.
+   */
+  const goForward = (part: number) => {
+    const showAt = (at: number) => {
+      setRevisit(at === 1 ? { part: 1, loadId: state.loadId } : null);
+      setIssuesShownFor(`${state.loadId}:${at}`);
+      return false;
+    };
+    if (partAt <= 1) {
+      if (sizeIssues.length > 0) return showAt(1);
+      applyScale();
+      if (state.checkSizes) dispatch({ type: "sizes-checked" });
+      setMeasuringOn(false);
+    }
+    // A confirmed plan is fixed again by unfreezing its walls.
+    if (part === 2 && phase === "edit") fixWalls();
+    if (part === 3 && phase === "review") {
+      if (planIssues(state).some((i) => i.part === "check")) return showAt(2);
+      dispatch({ type: "confirm" });
+      setSelection(null);
+    }
+    setRevisit(null);
+    return true;
+  };
+
+  /**
+   * Leave the editor for a later step, first finishing its parts the way
+   * Next would (sizes, then confirming the plan), so the later steps get
+   * the finished plan. Stays, showing what to fix, if something isn't done.
+   */
+  const leaveFor = (go: () => void) => () => {
+    if (phase !== "empty" && partAt < 3 && !goForward(3)) return;
+    go();
   };
 
   const updateRuler = (next: Ruler | null) => {
@@ -856,6 +900,7 @@ export function Editor2D() {
   };
 
   const open = (file: EditorFile, template = false) => {
+    startOver();
     setChoosing(false);
     setTags([]);
     setDividers([]);
@@ -911,26 +956,71 @@ export function Editor2D() {
   }, [notify]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // Keep the confirmed plan in this tab, so it survives the other steps.
-  // Debounced: a drag changes the doc on every pointer move, and each save
-  // serialises the whole plan, traced image included.
+  // Keep the plan in this browser, so it survives the other steps and
+  // closing the tab. Saved after every finished input (anything that adds
+  // an undo step, or the end of a drag), a second after any other change,
+  // and straight away on Next, the Save button and leaving the page. A drag
+  // in progress changes the plan on every move but isn't saved until it ends.
   const unsaved = useRef<Doc | null>(null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The plan as last saved, and whether that save failed, for the status
+  // beside the bar: saving while the plan differs, then saved or not.
+  const [savedDoc, setSavedDoc] = useState<Doc | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
+  // Saving on request, shown even when nothing has changed.
+  const [savingNow, setSavingNow] = useState(false);
+  // Saved while confirmed, and while a confirmed plan is opened again to fix
+  // its walls, so going back never stops saving.
+  const saving = phase === "edit" || !!state.reopened;
+  const writeSave = useCallback((plan: Doc) => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    setSaveFailed(!savePlan(plan));
+    setSavedDoc(plan);
+    unsaved.current = null;
+  }, []);
+  /** Save now, showing "Saving…" first so the status always moves. */
+  const saveNow = () => {
+    if (!saving) return;
+    const plan = doc;
+    setSavingNow(true);
+    // Two frames: the status paints "Saving…" before the save runs.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        writeSave(plan);
+        setSavingNow(false);
+      }),
+    );
+  };
+  const undoSteps = state.past.length;
+  const lastSteps = useRef(undoSteps);
   useEffect(() => {
-    if (phase !== "edit") return;
+    if (!saving) return;
     unsaved.current = doc;
-    const t = setTimeout(() => {
-      savePlan(doc);
-      unsaved.current = null;
-    }, 300);
-    return () => clearTimeout(t);
-  }, [doc, phase]);
-  // Leaving the editor mid-wait still saves the last change.
-  useEffect(
-    () => () => {
+    // A finished input adds an undo step: save on the next frame. Anything
+    // else waits for a second's quiet.
+    const finished = undoSteps !== lastSteps.current;
+    lastSteps.current = undoSteps;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => writeSave(doc), finished ? 16 : 1000);
+  }, [doc, saving, undoSteps, writeSave]);
+  // Leaving the page or switching away saves what's waiting.
+  useEffect(() => {
+    const flush = () => {
+      if (unsaved.current) writeSave(unsaved.current);
+    };
+    const onHide = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", flush);
+      // Leaving the editor for another step saves too.
       if (unsaved.current) savePlan(unsaved.current);
-    },
-    [],
-  );
+    };
+  }, [writeSave]);
   useEffect(() => saveRooms({ tags, dividers }), [tags, dividers]);
 
   // Open the quiz in the nav bar once the plan is ready for it. Skipped until
@@ -940,6 +1030,16 @@ export function Editor2D() {
     if (state.loadId === 0) return;
     updateJourney((j) => (j.planReady === planReady ? j : { ...j, planReady }));
   }, [planReady, state.loadId]);
+
+  // The furthest part of the editor opened, kept with the journey so the way
+  // forward outlasts going back, and leaving the page. A new plan starts over.
+  useEffect(() => {
+    if (state.loadId === 0 || partAt === 0) return;
+    updateJourney((j) =>
+      j.editorReached >= partAt ? j : { ...j, editorReached: partAt },
+    );
+  }, [partAt, state.loadId]);
+  const startOver = () => updateJourney((j) => ({ ...j, editorReached: 0 }));
 
   // The way on to the quiz, from the nav bar or the Inspector: straight there
   // with a partition, or asking first without one.
@@ -961,9 +1061,18 @@ export function Editor2D() {
   };
 
   /** Run something that replaces the plan, asking first if it has partitions. */
+  /**
+   * Run something that starts a new plan. Over a plan already there, it asks
+   * first, and starting over erases the whole project: the plan, its rooms,
+   * the quiz answers and the design.
+   */
   const replacePlan = (run: () => void) => {
-    if (hasPartitions) setPending(() => run);
-    else run();
+    if (phase === "empty") return run();
+    setPending(() => () => {
+      clearPlan();
+      resetJourney();
+      run();
+    });
   };
 
   const pickTemplate = (template: Template) =>
@@ -971,6 +1080,7 @@ export function Editor2D() {
   const uploadPlan = () => replacePlan(() => planInput.current?.click());
 
   const newBlank = () => {
+    startOver();
     setChoosing(false);
     setTags([]);
     setDividers([]);
@@ -1150,6 +1260,14 @@ export function Editor2D() {
         canRedo={state.future.length > 0}
         onBack={() => switchView("2d")}
         onAnalyse={startAnalyse}
+        onSave={saveNow}
+        saved={
+          saveFailed
+            ? { warn: "Not saved: your browser's storage is full or blocked" }
+            : savingNow || savedDoc !== doc
+              ? "Saving…"
+              : true
+        }
         startWithAir={airIn3d}
         tags={tags}
         onTags={setTags}
@@ -1400,6 +1518,14 @@ export function Editor2D() {
         {inAnalyse ? (
           <JourneyNav
             current="analyse"
+            onSave={saveNow}
+            saved={
+              saveFailed
+                ? {
+                    warn: "Not saved: your browser's storage is full or blocked",
+                  }
+                : saving
+            }
             actions={{
               editor: () => setAnalysing(false),
               quiz: confirmQuiz,
@@ -1410,10 +1536,28 @@ export function Editor2D() {
           <JourneyNav
             current="editor"
             parts={editorParts}
+            onSave={phase === "empty" ? undefined : saveNow}
+            cantSave={
+              saving ? null : "Your plan saves once Fix the plan is done."
+            }
+            saved={
+              phase === "empty"
+                ? null
+                : !saving
+                  ? "Saved once you finish Fix the plan"
+                  : saveFailed
+                    ? {
+                        warn: "Not saved: your browser's storage is full or blocked",
+                      }
+                    : savingNow || savedDoc !== doc
+                      ? "Saving…"
+                      : true
+            }
             actions={{
-              analyse: startAnalyse,
-              quiz: confirmQuiz,
-              "3d": () => switchView("3d"),
+              analyse: leaveFor(startAnalyse),
+              quiz: leaveFor(confirmQuiz ?? (() => router.push("/quiz"))),
+              "3d": leaveFor(() => switchView("3d")),
+              buy: leaveFor(() => router.push("/buy")),
             }}
           />
         )}
@@ -1451,6 +1595,7 @@ export function Editor2D() {
               onDrawFrom={setDrawFrom}
               partition={placement}
               onNotice={notify}
+              onDragEnd={saveNow}
               analysis={canvasAnalysis}
               toolbar={
                 phase !== "empty" &&
@@ -1712,7 +1857,21 @@ export function Editor2D() {
           }}
         />
       </div>
-      {nav && <StepNav back={nav.back} next={nav.next} />}
+      {nav && (
+        <StepNav
+          back={nav.back}
+          // Next saves before it moves on.
+          next={{
+            ...nav.next,
+            onClick:
+              nav.next.onClick &&
+              (() => {
+                saveNow();
+                nav.next.onClick?.();
+              }),
+          }}
+        />
+      )}
     </TooltipProvider>
   );
 }

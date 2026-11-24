@@ -184,6 +184,8 @@ interface Props {
   /** Where a new wall would go from the current measurement, if anywhere. */
   partition: Placement | null;
   onNotice: (message: string | null) => void;
+  /** A drag on the plan finished: a finished input, worth saving. */
+  onDragEnd?: () => void;
   analysis?: AnalysisLayer;
   /** The editing tools, shown centred along the bottom, beside the zoom controls. */
   toolbar?: ReactNode;
@@ -213,6 +215,7 @@ export function EditorCanvas({
   onDrawFrom,
   partition,
   onNotice,
+  onDragEnd,
   analysis,
   toolbar,
   ref,
@@ -664,6 +667,7 @@ export function EditorCanvas({
     reclick.current = false;
     setDragKind(null);
     setSlidingWall(null);
+    if (d && "started" in d && d.started) onDragEnd?.();
     // A dragged wall is placed where the press ended; a click keeps drawing.
     if (d?.kind === "draw" && d.started && drawFrom && e.type === "pointerup") {
       finishWall(nav.toWorld(e.clientX, e.clientY), drawFrom, false);

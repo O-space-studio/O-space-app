@@ -1,16 +1,23 @@
 "use client";
 
+import { ArrowRight, Check } from "lucide-react";
 import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
 import { updateJourney, useJourney, type Journey } from "@/lib/journey";
 import { cn } from "@/lib/utils";
+import { Button } from "./button";
 import { Logo } from "./logo";
 
 export type JourneyStep = "editor" | "analyse" | "quiz" | "3d" | "buy";
 
+const EDITOR_FIRST =
+  "Finish the editor first: every part of it, up to Your new walls.";
+const QUIZ_FIRST = "Finish the quiz first: pick a starting look.";
+
 /**
- * The steps of a project, in order. Each opens once the one before is done;
- * `locked` says what's still needed, or null when the step is open.
+ * The steps of a project, in order. A step opens only once every step before
+ * it is done, all its parts included; `locked` says what's still needed, or
+ * null when the step is open.
  */
 const STEPS: {
   id: JourneyStep;
@@ -20,37 +27,36 @@ const STEPS: {
 }[] = [
   { id: "editor", label: "Editor", href: "/editor", locked: () => null },
   {
-    // Optional: the quiz opens with the plan, whether or not this was visited.
+    // Optional, so it never holds the later steps up.
     id: "analyse",
     label: "Check & improve",
     href: "/editor?view=analyse",
-    locked: (j) => (j.planReady ? null : "Finish your plan first."),
+    locked: (j) => (j.planReady ? null : EDITOR_FIRST),
   },
   {
     id: "quiz",
     label: "Quiz",
     href: "/quiz",
-    locked: (j) =>
-      j.planReady
-        ? null
-        : "Finish your plan first: confirm it, then set the scale and ceiling height.",
+    locked: (j) => (j.planReady ? null : EDITOR_FIRST),
   },
   {
     id: "3d",
     label: "3D visualiser",
     href: "/editor?view=3d",
-    locked: (j) =>
-      !j.planReady
-        ? "Finish your plan first."
-        : !j.look
-          ? "Pick a starting look in the quiz first."
-          : null,
+    locked: (j) => (!j.planReady ? EDITOR_FIRST : !j.look ? QUIZ_FIRST : null),
   },
   {
     id: "buy",
     label: "Buy / price",
     href: "/buy",
-    locked: (j) => (j.planReady ? null : "Finish your plan first."),
+    locked: (j) =>
+      !j.planReady
+        ? EDITOR_FIRST
+        : !j.look
+          ? QUIZ_FIRST
+          : j.stepReached < 3
+            ? "Look at your design in the 3D visualiser first."
+            : null,
   },
 ];
 
@@ -114,8 +120,6 @@ function Segments({ parts }: { parts: StepParts }) {
                     : explored
                       ? "text-muted-foreground"
                       : "text-muted-foreground/60",
-                  // On a phone, only the part open now keeps its name.
-                  !now && "max-sm:sr-only",
                 )}
               >
                 {label}
@@ -151,9 +155,8 @@ function Segments({ parts }: { parts: StepParts }) {
 
 /**
  * The one bar along the top of the journey pages: the logo, then one section
- * per step, centred on the page, each a bar over its name. The current step
- * is wider and its bar splits into its parts, each named underneath, with
- * the step's own name below them. Explored steps are brown, the rest are pale. Open
+ * per step, centred on the page, each named above its bar. The current step
+ * is wider and its bar splits into its parts, each named underneath. Explored steps are brown, the rest are pale. Open
  * steps can be clicked to go to them; `actions` handles steps that live on
  * the current page instead of a link.
  */
@@ -161,10 +164,23 @@ export function JourneyNav({
   current,
   parts,
   actions,
+  saved = true,
+  onSave,
+  cantSave,
 }: {
   current: JourneyStep;
   parts?: StepParts;
   actions?: Partial<Record<JourneyStep, () => void>>;
+  /**
+   * Whether the work is saved: true for "Saved on this device", a note
+   * (like "Saving…" or why it isn't saved yet), a warning when saving
+   * failed, or null to say nothing (no work yet).
+   */
+  saved?: boolean | string | { warn: string } | null;
+  /** Save now, from a Save button beside the status. */
+  onSave?: () => void;
+  /** Why it can't be saved yet, which disables the Save button. */
+  cantSave?: string | null;
 }) {
   const journey = useJourney();
   const at = STEPS.findIndex((s) => s.id === current);
@@ -173,6 +189,25 @@ export function JourneyNav({
     updateJourney((j) => (j.stepReached >= at ? j : { ...j, stepReached: at }));
   }, [at]);
   const explored = Math.max(at, journey.stepReached);
+
+  // Behind the furthest point reached, a link straight back to it: a later
+  // step reached before, or else a later part of this one.
+  const furthest = STEPS[journey.stepReached];
+  const backTo: { label: string; go: () => void; href?: string } | null =
+    journey.stepReached > at && furthest && !furthest.locked(journey)
+      ? {
+          label: furthest.label,
+          go: actions?.[furthest.id] ?? (() => {}),
+          href: actions?.[furthest.id] ? undefined : furthest.href,
+        }
+      : parts?.onSelect &&
+          parts.at < parts.reached &&
+          parts.reached < parts.labels.length
+        ? {
+            label: parts.labels[parts.reached],
+            go: () => parts.onSelect?.(parts.reached),
+          }
+        : null;
   return (
     <header className="grid grid-cols-[auto_1fr] items-start gap-x-4 border-b border-border/70 bg-background px-4 pt-3 pb-2.5 sm:grid-cols-[1fr_minmax(0,56rem)_1fr] sm:gap-x-8 sm:px-6">
       <Link
@@ -190,10 +225,8 @@ export function JourneyNav({
             const label = (
               <span
                 className={cn(
-                  "mt-2.5 block truncate text-sm max-sm:overflow-visible",
+                  "mb-2.5 block truncate text-sm",
                   now ? "font-medium text-foreground" : "text-muted-foreground",
-                  // On a phone, only the current step keeps its label.
-                  !now && "max-sm:sr-only",
                 )}
               >
                 {step.label}
@@ -214,19 +247,8 @@ export function JourneyNav({
             if (now) {
               item = (
                 <div aria-current="step" className="py-1">
-                  {parts ? (
-                    <>
-                      <Segments parts={parts} />
-                      <span className="mt-0.5 block truncate text-caption text-muted-foreground">
-                        {step.label}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <OnPill>{bar}</OnPill>
-                      {label}
-                    </>
-                  )}
+                  {label}
+                  {parts ? <Segments parts={parts} /> : <OnPill>{bar}</OnPill>}
                 </div>
               );
             } else if (locked) {
@@ -236,8 +258,8 @@ export function JourneyNav({
                   title={locked}
                   className="block cursor-not-allowed py-1 opacity-60"
                 >
-                  {bar}
                   {label}
+                  {bar}
                   <span className="sr-only">: {locked}</span>
                 </span>
               );
@@ -249,13 +271,13 @@ export function JourneyNav({
               const action = actions?.[step.id];
               item = action ? (
                 <button type="button" onClick={action} className={className}>
-                  {bar}
                   {label}
+                  {bar}
                 </button>
               ) : (
                 <Link href={step.href!} className={className}>
-                  {bar}
                   {label}
+                  {bar}
                 </Link>
               );
             }
@@ -274,6 +296,65 @@ export function JourneyNav({
           })}
         </ol>
       </nav>
+      {/* Whether the work is kept, and the way back to the furthest point. */}
+      <div className="flex flex-col items-end gap-1 justify-self-end pt-1 text-xs">
+        <span className="flex items-center gap-2">
+          {saved && (
+            <span
+              role="status"
+              className={cn(
+                "flex items-center gap-1.5",
+                typeof saved === "object"
+                  ? "text-destructive"
+                  : "text-muted-foreground",
+              )}
+            >
+              {saved === true && (
+                <Check aria-hidden="true" className="size-3.5 text-ring" />
+              )}
+              {saved === true
+                ? "Saved on this device"
+                : typeof saved === "object"
+                  ? saved.warn
+                  : saved}
+            </span>
+          )}
+          {onSave && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!!cantSave}
+              title={cantSave ?? undefined}
+              onClick={onSave}
+            >
+              Save
+            </Button>
+          )}
+        </span>
+        {backTo &&
+          (backTo.href ? (
+            <Link
+              href={backTo.href}
+              className={cn(
+                "flex items-center gap-1 rounded-sm font-medium text-foreground underline-offset-4 hover:underline",
+                FOCUS,
+              )}
+            >
+              Return to {backTo.label} <ArrowRight className="size-3.5" />
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={backTo.go}
+              className={cn(
+                "flex items-center gap-1 rounded-sm font-medium text-foreground underline-offset-4 hover:underline",
+                FOCUS,
+              )}
+            >
+              Return to {backTo.label} <ArrowRight className="size-3.5" />
+            </button>
+          ))}
+      </div>
     </header>
   );
 }

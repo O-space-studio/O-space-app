@@ -11,7 +11,7 @@ import {
   AlertDialogTitle,
 } from "@/lib/ui/alert-dialog";
 
-/** Asks before something new replaces a plan the user has drawn on. */
+/** Asks before a new plan replaces the current one, erasing the whole project. */
 export function ReplaceDialog({
   open,
   onCancel,
@@ -30,16 +30,17 @@ export function ReplaceDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Replace your current plan?</AlertDialogTitle>
+          <AlertDialogTitle>Start a new plan?</AlertDialogTitle>
           <AlertDialogDescription>
-            The partition walls you&rsquo;ve drawn will be removed, and this
+            This erases everything in your current project: your plan, the walls
+            you&rsquo;ve added, your quiz answers and your design. It
             can&rsquo;t be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Keep my plan</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={onReplace}>
-            Replace plan
+            Erase and start new
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { useJourney } from "@/lib/journey";
+import { updateJourney, useJourney } from "@/lib/journey";
 import { LOOKS } from "@/lib/looks";
 import { buttonVariants } from "@/lib/ui/button";
 import { JourneyNav } from "@/lib/ui/journey-nav";
@@ -21,8 +21,8 @@ const STEPS = ["Your price", "Confirm price", "Checkout"];
 export function BuyPage({ input }: { input: PriceInput | null }) {
   const journey = useJourney();
   const [step, setStep] = useState(0);
-  // The furthest step reached, so going back doesn't lose the way forward.
-  const [reached, setReached] = useState(0);
+  // The furthest step reached, kept with the journey so it outlasts the page.
+  const reached = journey.buyReached;
   const quote = useMemo(
     () => input && priceDesign(input, PRICE_LIST, materialName),
     [input],
@@ -31,7 +31,9 @@ export function BuyPage({ input }: { input: PriceInput | null }) {
   const designName = look ? look.name : "Your design";
   const go = (next: number) => {
     setStep(next);
-    setReached((r) => Math.max(r, next));
+    updateJourney((j) =>
+      j.buyReached >= next ? j : { ...j, buyReached: next },
+    );
     window.scrollTo(0, 0);
   };
   return (

@@ -62,6 +62,8 @@ export function Visualiser({
   canRedo,
   onBack,
   onAnalyse,
+  onSave,
+  saved,
   startWithAir = false,
   tags,
   onTags,
@@ -76,6 +78,9 @@ export function Visualiser({
   onBack: () => void;
   /** On to the Analyse step. */
   onAnalyse: () => void;
+  /** Save the plan now, and how saving is going, for the bar. */
+  onSave: () => void;
+  saved: boolean | string | { warn: string };
   /** Open with the airflow showing (from the Check panel's fan fix). */
   startWithAir?: boolean;
   /** Room names and types, shared with Check & improve. */
@@ -86,13 +91,9 @@ export function Visualiser({
   onDividers: (change: (dividers: RoomDivider[]) => RoomDivider[]) => void;
 }) {
   const journey = useJourney();
-  const [tab, setTabState] = useState<Tab>("Walls");
-  // The furthest tab opened, so the nav bar shows which ones are explored.
-  const [reachedTab, setReachedTab] = useState(0);
-  const setTab = (next: Tab) => {
-    setTabState(next);
-    setReachedTab((r) => Math.max(r, TABS.indexOf(next)));
-  };
+  // The panel's tab: what's being finished. One step of the journey, not
+  // a part of it, so the tabs can be used in any order.
+  const [tab, setTab] = useState<Tab>("Walls");
   const [picked, setPicked] = useState<Picked>(null);
   const [lowPlan, setLowPlan] = useState(false);
   const [lighting, setLighting] = useState<Lighting>("day");
@@ -312,7 +313,6 @@ export function Visualiser({
     setDrawing(null);
   };
 
-  const tabAt = TABS.indexOf(tab);
   const choose = (next: Tab) => {
     setTab(next);
     setDrawing(null);
@@ -359,13 +359,9 @@ export function Visualiser({
     <div className="flex h-dvh flex-col bg-background">
       <JourneyNav
         current="3d"
-        parts={{
-          labels: [...TABS],
-          at: tabAt,
-          reached: reachedTab,
-          onSelect: (i) => choose(TABS[i]),
-        }}
         actions={{ editor: onBack, analyse: onAnalyse }}
+        onSave={onSave}
+        saved={saved}
       />
       <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 lg:flex-row">
         <section className="flex min-h-96 min-w-0 flex-1 flex-col gap-3">
@@ -686,19 +682,8 @@ export function Visualiser({
           {tab === "Walls" && <PanelCard doc={doc} />}
           {/* Back and Next step through the tabs, then on to the price. */}
           <StepNav
-            back={
-              tabAt === 0
-                ? { href: "/quiz" }
-                : { onClick: () => choose(TABS[tabAt - 1]) }
-            }
-            next={
-              tabAt < TABS.length - 1
-                ? {
-                    label: `Next: ${TABS[tabAt + 1]}`,
-                    onClick: () => choose(TABS[tabAt + 1]),
-                  }
-                : { label: "Next: Buy / price", href: "/buy" }
-            }
+            back={{ href: "/quiz" }}
+            next={{ label: "Next: Buy / price", href: "/buy" }}
           />
         </aside>
       </div>

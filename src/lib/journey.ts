@@ -3,8 +3,8 @@ import { z } from "zod";
 import { FLOORS, LOOKS, SOFAS, type FloorId, type SofaId } from "./looks";
 
 /**
- * How far the user has got through a project, kept in this browser tab so
- * every step can see it: whether the plan is ready, the quiz answers, and
+ * How far the user has got through a project, kept in this browser on this
+ * device (so it outlasts closing the tab), where every step can see it: whether the plan is ready, the quiz answers, and
  * the look they picked. It decides which steps of the nav bar are open.
  */
 const KEY = "ospace:journey";
@@ -13,6 +13,12 @@ const Journey = z.object({
   planReady: z.boolean().catch(false),
   /** The furthest step of the nav bar opened, counted from 0 (the editor). */
   stepReached: z.number().int().min(0).max(4).catch(0),
+  /**
+   * The furthest part opened within the editor and the buy step, so going
+   * back never loses the way forward, even after leaving the page.
+   */
+  editorReached: z.number().int().min(0).max(3).catch(0),
+  buyReached: z.number().int().min(0).max(2).catch(0),
   quiz: z
     .object({
       /** The quiz screen the user is on, and the furthest one reached. */
@@ -38,7 +44,10 @@ const Journey = z.object({
 });
 export type Journey = z.infer<typeof Journey>;
 
-const EMPTY: Journey = Journey.parse({});
+/** The journey from what was stored, keeping what's valid and defaulting the rest. */
+export const parseJourney = (stored: unknown): Journey => Journey.parse(stored);
+
+const EMPTY: Journey = parseJourney({});
 
 let cache: Journey | null = null;
 const listeners = new Set<() => void>();
@@ -46,8 +55,8 @@ const listeners = new Set<() => void>();
 function read(): Journey {
   if (cache) return cache;
   try {
-    const text = sessionStorage.getItem(KEY);
-    cache = text ? Journey.parse(JSON.parse(text)) : EMPTY;
+    const text = localStorage.getItem(KEY);
+    cache = text ? parseJourney(JSON.parse(text)) : EMPTY;
   } catch {
     cache = EMPTY;
   }
@@ -60,9 +69,9 @@ export function updateJourney(change: (current: Journey) => Journey) {
   if (next === cache) return;
   cache = next;
   try {
-    sessionStorage.setItem(KEY, JSON.stringify(next));
+    localStorage.setItem(KEY, JSON.stringify(next));
   } catch {
-    // Storage blocked: the journey still works until the tab is closed.
+    // Storage blocked: the journey still works while the page is open.
   }
   for (const listener of listeners) listener();
 }
@@ -70,6 +79,11 @@ export function updateJourney(change: (current: Journey) => Journey) {
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+/** Forget the whole journey: a new plan starts the project over. */
+export function resetJourney() {
+  updateJourney(() => EMPTY);
 }
 
 /** The journey so far. Empty on the server and on the first render. */

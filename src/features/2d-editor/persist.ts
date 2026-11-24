@@ -6,29 +6,74 @@ import { docToLayout } from "./state";
 import type { Doc } from "./types";
 
 /**
- * The plan is kept in this browser tab while the user visits other steps
- * (the style quiz), so the editor can pick up where they left off.
+ * The plan is kept in this browser, on this device, so the editor picks up
+ * where the user left off: after visiting other steps, and after closing the
+ * tab or the browser.
  */
 const KEY = "ospace:plan";
 
-/** Save a confirmed plan. Drops the traced image if the tab runs out of room. */
-export function savePlan(doc: Doc) {
+/**
+ * For testing only, in development: with `?save=fail` in the address bar,
+ * every save fails, so the "Not saved" status can be seen.
+ */
+function saveFails() {
+  return (
+    process.env.NODE_ENV === "development" &&
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("save") === "fail"
+  );
+}
+
+/**
+ * The plan's image (the uploaded floor plan, often megabytes) is kept under
+ * its own key and only written when it changes, so the frequent saves of the
+ * plan itself stay small and never hold the page up.
+ */
+const IMAGE_KEY = "ospace:plan-image";
+/** Stands in for the image in the saved plan; `loadPlan` puts it back. */
+const IMAGE_REF = "ospace:plan-image";
+/** The image last written, so an unchanged one isn't written again. */
+let savedImage: string | null | undefined;
+
+/** Keep the plan's image, unless it's the one kept already. Says if it's kept. */
+function saveImage(src: string | undefined) {
+  if ((src ?? null) === savedImage) return true;
   try {
-    const layout = docToLayout(doc);
-    try {
-      sessionStorage.setItem(KEY, JSON.stringify(layout));
-    } catch {
-      sessionStorage.setItem(
-        KEY,
-        JSON.stringify({ ...layout, underlay: undefined }),
-      );
-    }
+    if (src) localStorage.setItem(IMAGE_KEY, src);
+    else localStorage.removeItem(IMAGE_KEY);
+    savedImage = src ?? null;
+    return true;
   } catch {
-    // Storage blocked, or a layout that doesn't save yet: keep editing without it.
+    return false;
   }
 }
 
-/** What the user said about each room, kept beside the plan in this tab. */
+/**
+ * Save a plan. Its image is kept apart (see `IMAGE_KEY`); if the browser has
+ * no room for it, the plan is saved without it. Says whether the plan was
+ * saved: false when storage is full or blocked, or the layout doesn't save
+ * yet.
+ */
+export function savePlan(doc: Doc): boolean {
+  try {
+    if (saveFails()) throw new Error("Saving is set to fail (?save=fail).");
+    const layout = docToLayout(doc);
+    const { underlay } = layout;
+    const stored = !underlay
+      ? layout
+      : saveImage(underlay.src)
+        ? { ...layout, underlay: { ...underlay, src: IMAGE_REF } }
+        : { ...layout, underlay: undefined };
+    if (!underlay) saveImage(undefined);
+    localStorage.setItem(KEY, JSON.stringify(stored));
+    return true;
+  } catch {
+    // Storage full or blocked: keep editing, and say it isn't saved.
+    return false;
+  }
+}
+
+/** What the user said about each room, kept beside the plan. */
 const ROOMS_KEY = "ospace:rooms";
 
 const Point = z.object({ x: z.number().finite(), y: z.number().finite() });
@@ -56,9 +101,9 @@ const NO_ROOMS: SavedRooms = { tags: [], dividers: [] };
 
 export function saveRooms(rooms: SavedRooms) {
   try {
-    sessionStorage.setItem(ROOMS_KEY, JSON.stringify(rooms));
+    localStorage.setItem(ROOMS_KEY, JSON.stringify(rooms));
   } catch {
-    // Storage blocked: the tags last until the tab closes.
+    // Storage blocked: the tags last while the page is open.
   }
 }
 
@@ -68,7 +113,7 @@ export function saveRooms(rooms: SavedRooms) {
  */
 export function loadRooms(): SavedRooms {
   try {
-    const text = sessionStorage.getItem(ROOMS_KEY);
+    const text = localStorage.getItem(ROOMS_KEY);
     if (!text) return NO_ROOMS;
     const data: unknown = JSON.parse(text);
     return Array.isArray(data)
@@ -79,12 +124,31 @@ export function loadRooms(): SavedRooms {
   }
 }
 
+/** Forget the saved plan and rooms: a new plan starts the project over. */
+export function clearPlan() {
+  try {
+    localStorage.removeItem(KEY);
+    localStorage.removeItem(IMAGE_KEY);
+    localStorage.removeItem(ROOMS_KEY);
+    savedImage = null;
+  } catch {
+    // Storage blocked: nothing was saved to forget.
+  }
+}
+
 /** The saved plan, or null when there is none or it no longer parses. */
 export function loadPlan(): Layout | null {
   try {
-    const text = sessionStorage.getItem(KEY);
+    const text = localStorage.getItem(KEY);
     if (!text) return null;
-    const file = parseEditorFile(text);
+    const json: { underlay?: { src?: string } } = JSON.parse(text);
+    // Put the image kept apart back in its place, or go without it.
+    if (json.underlay?.src === IMAGE_REF) {
+      const src = localStorage.getItem(IMAGE_KEY);
+      json.underlay = src ? { ...json.underlay, src } : undefined;
+      savedImage = src;
+    }
+    const file = parseEditorFile(JSON.stringify(json));
     return file.kind === "layout" ? file.layout : null;
   } catch {
     return null;
@@ -110,7 +174,15 @@ export function takeArrival(): Arrival {
     look: params.get("look") ?? undefined,
   });
   if (params.has("view") || params.has("look")) {
-    window.history.replaceState(null, "", window.location.pathname);
+    // Anything else in the address (like ?save=fail) stays.
+    params.delete("view");
+    params.delete("look");
+    const rest = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      window.location.pathname + (rest ? `?${rest}` : ""),
+    );
   }
   return arrival;
 }
