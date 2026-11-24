@@ -2,7 +2,6 @@
 
 import {
   AppWindow,
-  CircleDot,
   DoorOpen,
   Move,
   MousePointer2,
@@ -23,7 +22,6 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: ReactElement }[] =
     { tool: "select", label: "Select", key: "V", icon: <MousePointer2 /> },
     { tool: "move", label: "Move", key: "H", icon: <Move /> },
     { tool: "wall", label: "Wall", key: "W", icon: <PenLine /> },
-    { tool: "node", label: "Point", key: "P", icon: <CircleDot /> },
     { tool: "door", label: "Door", key: "D", icon: <DoorOpen /> },
     { tool: "window", label: "Window", key: "N", icon: <AppWindow /> },
     { tool: "measure", label: "Measure", key: "M", icon: <Ruler /> },
@@ -32,7 +30,6 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: ReactElement }[] =
 const DESCRIBE: Partial<Record<Tool, string>> = {
   move: "Move around the plan",
   wall: "Draw a partition wall",
-  node: "Add a point to a wall",
 };
 
 const BUTTON =
@@ -87,34 +84,34 @@ export function ToolPalette({
       aria-label="Editing tools"
       className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border bg-card p-1.5 shadow-md"
     >
-      {TOOLS.filter(
-        ({ tool: t }) => !(partitions && (t === "window" || t === "node")),
-      ).map(({ tool: t, label: name, key, icon }) => {
-        const label = partitions && t === "wall" ? "Partition wall" : name;
-        const needsScale = onlyScale || (t === "measure" && !scaleKnown);
-        return (
-          <WithTip
-            key={t}
-            tip={
-              <>
-                {DESCRIBE[t] ?? label} <Kbd>{key}</Kbd>
-                {needsScale && <span>· set the scale first</span>}
-              </>
-            }
-          >
-            <button
-              type="button"
-              aria-pressed={tool === t}
-              aria-keyshortcuts={key}
-              onClick={() => onTool(t)}
-              className={cn(BUTTON, needsScale && "opacity-50")}
+      {TOOLS.filter(({ tool: t }) => !(partitions && t === "window")).map(
+        ({ tool: t, label: name, key, icon }) => {
+          const label = partitions && t === "wall" ? "Partition wall" : name;
+          const needsScale = onlyScale || (t === "measure" && !scaleKnown);
+          return (
+            <WithTip
+              key={t}
+              tip={
+                <>
+                  {DESCRIBE[t] ?? label} <Kbd>{key}</Kbd>
+                  {needsScale && <span>· set the scale first</span>}
+                </>
+              }
             >
-              {icon}
-              {label}
-            </button>
-          </WithTip>
-        );
-      })}
+              <button
+                type="button"
+                aria-pressed={tool === t}
+                aria-keyshortcuts={key}
+                onClick={() => onTool(t)}
+                className={cn(BUTTON, needsScale && "opacity-50")}
+              >
+                {icon}
+                {label}
+              </button>
+            </WithTip>
+          );
+        },
+      )}
       <span aria-hidden="true" className="mx-1.5 h-8 w-px shrink-0 bg-border" />
       <WithTip
         tip={

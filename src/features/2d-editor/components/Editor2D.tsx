@@ -150,7 +150,6 @@ const TOOL_KEYS: Record<string, Tool> = {
   w: "wall",
   d: "door",
   n: "window",
-  p: "node",
   m: "measure",
   c: "calibrate",
 };
@@ -169,8 +168,6 @@ function toolHint(tool: Tool, drawing: boolean, scaleKnown: boolean) {
       return drawing
         ? "Click where the wall ends, or type its length. Esc stops."
         : "Click where a wall starts, then where it ends. Type a length for an exact size.";
-    case "node":
-      return "Click a wall to add a point you can start a new wall from.";
     case "door":
       return "Click a dashed slot on your walls, or a non-structural wall.";
     case "window":
@@ -1276,7 +1273,7 @@ export function Editor2D() {
       } else if (TOOL_KEYS[key] && !inAnalyse) {
         const next = TOOL_KEYS[key];
         // New walls has no window or point tools; they're for the flat's walls.
-        if (partAt === 3 && (next === "window" || next === "node")) return;
+        if (partAt === 3 && next === "window") return;
         selectTool(next);
       }
     };
