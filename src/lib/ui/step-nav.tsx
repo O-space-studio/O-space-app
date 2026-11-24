@@ -79,7 +79,8 @@ export const ISSUE_RING =
   "rounded-xl ring-2 ring-destructive/50 ring-offset-2 ring-offset-background";
 
 const SIZE = "h-11 rounded-full px-6 text-base";
-const NEXT = cn(buttonVariants({ variant: "accent" }), SIZE);
+// A set width for most labels, so Back beside it stays put as they change.
+const NEXT = cn(buttonVariants({ variant: "accent" }), SIZE, "min-w-60");
 
 /**
  * The accent Next button, a link when given `href`. It always looks
@@ -138,9 +139,9 @@ export const STEP_BAR_SPACE = "pb-16";
 
 /**
  * The Back and Next pair for whichever part of the journey is showing, in a
- * slim bar along the foot of the page: Back on the left, Next (in the accent
- * colour) on the right, with an optional hint beside Next. Next sits on its
- * own, so its label never moves Back. Once Next has been pressed with issues
+ * slim bar along the foot of the page: Back beside Next (in the accent
+ * colour) at the right, with an optional hint before them. Next keeps a set
+ * width, so its label doesn't move Back. Once Next has been pressed with issues
  * left, how many takes the hint's place. Pages keep `STEP_BAR_SPACE` clear at
  * their foot, so the bar covers nothing. Show one per screen.
  *
@@ -164,8 +165,7 @@ export function StepNav({
       aria-label="Back and next"
       className="fixed inset-x-0 bottom-0 z-40 flex h-16 items-center gap-4 border-t bg-background px-4 sm:px-6"
     >
-      {back && <BackButton className={SIZE} {...back} />}
-      <div className="ml-auto flex min-w-0 items-center gap-4">
+      <div className="ml-auto flex min-w-0 items-center gap-3">
         {issues > 0 ? (
           <p role="alert" className="text-sm text-destructive">
             Fix {issues} {issues === 1 ? "thing" : "things"} first
@@ -177,6 +177,7 @@ export function StepNav({
             </span>
           )
         )}
+        {back && <BackButton className={SIZE} {...back} />}
         <NextButton {...next} />
       </div>
     </nav>,
