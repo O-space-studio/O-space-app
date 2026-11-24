@@ -71,6 +71,19 @@ function KeyLegend() {
       </KeyRow>
       <KeyRow
         swatch={
+          <path
+            d="M1 7h28"
+            strokeWidth="2"
+            strokeDasharray="5 3"
+            strokeLinecap="round"
+            className="stroke-violet-500"
+          />
+        }
+      >
+        Virtual room boundary
+      </KeyRow>
+      <KeyRow
+        swatch={
           <rect
             x="0.75"
             y="3.5"

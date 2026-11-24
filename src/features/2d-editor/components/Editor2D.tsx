@@ -779,7 +779,7 @@ export function Editor2D() {
     dispatch({ type: "undo" });
     setToast(null);
   };
-  const labels = ["Plan", "Size & height", "Fix the plan", "Your new walls"];
+  const labels = ["Plan", "Size & height", "Existing walls", "New walls"];
   const editorParts = {
     labels,
     at: partAt,
@@ -798,7 +798,7 @@ export function Editor2D() {
         goForward(part);
         return;
       }
-      // Back: Fix the plan unfreezes the flat's walls to correct them; Size
+      // Back: Existing walls unfreezes the flat's walls to correct them; Size
       // & height opens to measure again.
       if (part === 2 && phase === "edit") fixWalls();
       setRevisit(part === 1 ? { part: 1, loadId: state.loadId } : null);
@@ -1243,7 +1243,10 @@ export function Editor2D() {
       } else if (key === "f") {
         canvas.current?.fit();
       } else if (TOOL_KEYS[key] && !inAnalyse) {
-        selectTool(TOOL_KEYS[key]);
+        const next = TOOL_KEYS[key];
+        // New walls has no window or point tools; they're for the flat's walls.
+        if (partAt === 3 && (next === "window" || next === "node")) return;
+        selectTool(next);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1312,6 +1315,9 @@ export function Editor2D() {
         onTool={selectTool}
         onScaleFromWall={scaleFromWall}
         onNotice={notify}
+        onEditExisting={
+          editorParts.at === 3 ? () => editorParts.onSelect(2) : undefined
+        }
       />
     ) : (
       // Checking the plan and drawing the layout both start from a wall.
@@ -1428,8 +1434,8 @@ export function Editor2D() {
               next: withIssues({
                 label:
                   phase === "review"
-                    ? "Next: Fix the plan"
-                    : "Next: Your new walls",
+                    ? "Next: Existing walls"
+                    : "Next: New walls",
                 onClick: () => {
                   applyScale();
                   if (state.checkSizes) dispatch({ type: "sizes-checked" });
@@ -1443,7 +1449,7 @@ export function Editor2D() {
                 back: backPart,
                 next: withIssues({
                   // Confirms the plan on the way.
-                  label: "Next: Your new walls",
+                  label: "Confirm existing walls",
                   onClick: () => {
                     dispatch({ type: "confirm" });
                     setSelection(null);
@@ -1540,13 +1546,15 @@ export function Editor2D() {
             parts={editorParts}
             onSave={phase === "empty" ? undefined : saveNow}
             cantSave={
-              saving ? null : "Your plan saves once Fix the plan is done."
+              saving
+                ? null
+                : "Your plan saves once you confirm its existing walls."
             }
             saved={
               phase === "empty"
                 ? null
                 : !saving
-                  ? "Saved once you finish Fix the plan"
+                  ? "Saved once you confirm your existing walls"
                   : saveFailed
                     ? {
                         warn: "Not saved: your browser's storage is full or blocked",
@@ -1604,6 +1612,7 @@ export function Editor2D() {
                     tool={tool}
                     scaleKnown={!!doc.scale}
                     onlyScale={measuring}
+                    partitions={editorParts.at === 3}
                     onTool={selectTool}
                     canUndo={state.past.length > 0}
                     canRedo={state.future.length > 0}

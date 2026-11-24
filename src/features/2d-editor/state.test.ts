@@ -168,7 +168,7 @@ assert.equal(
 }
 
 // A blank plan walks every part: its sizes first, then its own walls drawn
-// on Fix the plan, which lock like a read plan's once confirmed.
+// on Existing walls, which lock like a read plan's once confirmed.
 {
   const blank = run(initialState, { type: "new-blank" });
   assert.equal(blank.phase, "review");

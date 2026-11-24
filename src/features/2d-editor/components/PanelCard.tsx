@@ -11,7 +11,6 @@ import { Section } from "./Section";
 /** What it takes to build the walls the user drew: panels, openings and joints. */
 export function PanelCard({ doc }: { doc: Doc }) {
   const count = useMemo(() => countPanels(doc), [doc]);
-  if (!doc.walls.some((w) => w.origin === "user")) return null;
 
   const rows: [string, number][] = count
     ? [
@@ -28,8 +27,8 @@ export function PanelCard({ doc }: { doc: Doc }) {
 
   return (
     <Section
-      title="Panels for your partitions"
-      description="Counted from the walls you drew, largest panels first."
+      title="ö.Wall summary"
+      description="Panels for your partitions, counted as you draw."
     >
       <div className="flex flex-col gap-2 text-sm">
         {!count ? (
@@ -40,7 +39,8 @@ export function PanelCard({ doc }: { doc: Doc }) {
           <>
             <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
               {rows
-                .filter(([, n]) => n > 0)
+                // The panel sizes always show, from 0; the rest once used.
+                .filter(([label, n]) => n > 0 || label.endsWith("mm panel"))
                 .map(([label, n]) => (
                   <div key={label} className="contents">
                     <dt className="text-muted-foreground">{label}</dt>
