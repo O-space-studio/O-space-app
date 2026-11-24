@@ -57,7 +57,7 @@ export function ReviewCard({
   return (
     <Section
       id="review-card"
-      title="Fix the plan"
+      title="Existing walls"
       description={
         blank
           ? "Draw your flat's own walls: the outside walls and any you're keeping. Your new walls come next."

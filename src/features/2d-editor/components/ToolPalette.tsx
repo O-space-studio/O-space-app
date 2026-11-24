@@ -58,6 +58,7 @@ export function ToolPalette({
   tool,
   scaleKnown,
   onlyScale = false,
+  partitions = false,
   onTool,
   canUndo,
   canRedo,
@@ -68,6 +69,11 @@ export function ToolPalette({
   scaleKnown: boolean;
   /** The plan needs its scale before anything else, so every tool waits. */
   onlyScale?: boolean;
+  /**
+   * New walls: only the tools for ö.Wall partitions, with the wall tool
+   * named for them. Windows and points belong to the flat's own walls.
+   */
+  partitions?: boolean;
   onTool: (tool: Tool) => void;
   canUndo: boolean;
   canRedo: boolean;
@@ -81,7 +87,10 @@ export function ToolPalette({
       aria-label="Editing tools"
       className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border bg-card p-1.5 shadow-md"
     >
-      {TOOLS.map(({ tool: t, label, key, icon }) => {
+      {TOOLS.filter(
+        ({ tool: t }) => !(partitions && (t === "window" || t === "node")),
+      ).map(({ tool: t, label: name, key, icon }) => {
+        const label = partitions && t === "wall" ? "Partition wall" : name;
         const needsScale = onlyScale || (t === "measure" && !scaleKnown);
         return (
           <WithTip
