@@ -8,7 +8,7 @@ import { LOOKS } from "@/lib/looks";
 import { updateJourney, useJourney } from "@/lib/journey";
 import { Button } from "@/lib/ui/button";
 import { JourneyNav } from "@/lib/ui/journey-nav";
-import { StepNav } from "@/lib/ui/step-nav";
+import { STEP_BAR_SPACE, StepNav } from "@/lib/ui/step-nav";
 import { cn } from "@/lib/utils";
 import { openness, placed, type Wind } from "../airflow";
 import { chartFor, fengShuiYear, remedy } from "../fengshui";
@@ -356,7 +356,8 @@ export function Visualiser({
   }, [dispatch]);
 
   return (
-    <div className="flex h-dvh flex-col bg-background">
+    // The foot is kept clear for the Back and Next bar.
+    <div className={cn("flex h-dvh flex-col bg-background", STEP_BAR_SPACE)}>
       <JourneyNav
         current="3d"
         actions={{ editor: onBack, analyse: onAnalyse }}
@@ -547,7 +548,7 @@ export function Visualiser({
           </div>
         </section>
 
-        <aside className="flex max-h-[50vh] w-full shrink-0 flex-col gap-3 overflow-y-auto pb-24 lg:max-h-none lg:w-96 [&>*]:shrink-0">
+        <aside className="flex max-h-[50vh] w-full shrink-0 flex-col gap-3 overflow-y-auto lg:max-h-none lg:w-96 [&>*]:shrink-0">
           <div
             role="tablist"
             aria-label="Customise"

@@ -16,7 +16,12 @@ import { Button } from "@/lib/ui/button";
 import { Card, CardContent } from "@/lib/ui/card";
 import { resetJourney, updateJourney, useJourney } from "@/lib/journey";
 import { JourneyNav } from "@/lib/ui/journey-nav";
-import { StepNav, type NextAction, type StepIssue } from "@/lib/ui/step-nav";
+import {
+  STEP_BAR_SPACE,
+  StepNav,
+  type NextAction,
+  type StepIssue,
+} from "@/lib/ui/step-nav";
 import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { AIRCON_C, OUTDOOR_C, gridFor, type Wind } from "../airflow";
@@ -1580,7 +1585,8 @@ export function Editor2D() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      <div className="flex h-dvh flex-col bg-background">
+      {/* The foot is kept clear for the Back and Next bar. */}
+      <div className={cn("flex h-dvh flex-col bg-background", STEP_BAR_SPACE)}>
         {inAnalyse ? (
           <JourneyNav
             current="analyse"
@@ -1824,7 +1830,7 @@ export function Editor2D() {
           </main>
 
           {inAnalyse ? (
-            <aside className="flex max-h-[45vh] w-full shrink-0 flex-col gap-3 overflow-y-auto pb-24 md:max-h-none md:w-80 lg:w-[22rem] [&>*]:shrink-0">
+            <aside className="flex max-h-[45vh] w-full shrink-0 flex-col gap-3 overflow-y-auto md:max-h-none md:w-80 lg:w-[22rem] [&>*]:shrink-0">
               <CheckPanel
                 fixes={fixes}
                 onFix={runFix}

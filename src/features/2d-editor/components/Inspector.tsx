@@ -36,8 +36,7 @@ export function Inspector({
       aria-label="Selection properties"
       className="flex max-h-[55vh] w-full shrink-0 flex-col overflow-hidden rounded-xl border bg-card md:max-h-none md:w-80 lg:w-[22rem]"
     >
-      {/* Room at the foot for the floating Back and Next. */}
-      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5 pb-24">
+      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5">
         {phase === "empty" ? (
           <p className="text-sm text-muted-foreground">
             Open a floor plan to begin: start with a template, upload a plan, or

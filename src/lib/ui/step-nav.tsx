@@ -133,12 +133,16 @@ function useMounted() {
   );
 }
 
+/** The height the Back/Next bar takes at the foot of every page. */
+export const STEP_BAR_SPACE = "pb-16";
+
 /**
- * The Back and Next pair for whichever part of the journey is showing,
- * floating in the bottom right corner of every page: Back, then Next in the
- * accent colour, with an optional hint before them. Once Next has been
- * pressed with issues left, a line above it says how many. Show one per
- * screen.
+ * The Back and Next pair for whichever part of the journey is showing, in a
+ * slim bar along the foot of the page: Back on the left, Next (in the accent
+ * colour) on the right, with an optional hint beside Next. Next sits on its
+ * own, so its label never moves Back. Once Next has been pressed with issues
+ * left, how many takes the hint's place. Pages keep `STEP_BAR_SPACE` clear at
+ * their foot, so the bar covers nothing. Show one per screen.
  *
  * It's placed on the page body, so a blurred card around it can't pin it in
  * place (a backdrop filter traps fixed positioning inside it).
@@ -154,30 +158,26 @@ export function StepNav({
   hint?: ReactNode;
 }) {
   if (!useMounted()) return null;
+  const issues = next.issuesShown ? (next.issues?.length ?? 0) : 0;
   return createPortal(
     <nav
       aria-label="Back and next"
-      className="fixed inset-x-4 bottom-4 z-40 flex flex-col items-end gap-1.5 sm:inset-x-auto sm:right-6 sm:bottom-6"
+      className="fixed inset-x-0 bottom-0 z-40 flex h-16 items-center gap-4 border-t bg-background px-4 sm:px-6"
     >
-      {next.issuesShown && !!next.issues?.length && (
-        <p
-          role="alert"
-          className="rounded-full border border-destructive/30 bg-card px-3 py-1 text-sm text-destructive shadow-sm"
-        >
-          Fix {next.issues.length}{" "}
-          {next.issues.length === 1 ? "thing" : "things"} first
-        </p>
-      )}
-      <div className="flex w-full items-center gap-2 rounded-full border bg-card p-1.5 shadow-lg sm:w-auto">
-        {hint && (
-          <span className="hidden max-w-64 truncate px-3 text-sm text-muted-foreground sm:block">
-            {hint}
-          </span>
+      {back && <BackButton className={SIZE} {...back} />}
+      <div className="ml-auto flex min-w-0 items-center gap-4">
+        {issues > 0 ? (
+          <p role="alert" className="text-sm text-destructive">
+            Fix {issues} {issues === 1 ? "thing" : "things"} first
+          </p>
+        ) : (
+          hint && (
+            <span className="hidden truncate text-sm text-muted-foreground sm:block">
+              {hint}
+            </span>
+          )
         )}
-        {back && <BackButton className={SIZE} {...back} />}
-        <span className="ml-auto">
-          <NextButton {...next} />
-        </span>
+        <NextButton {...next} />
       </div>
     </nav>,
     document.body,
