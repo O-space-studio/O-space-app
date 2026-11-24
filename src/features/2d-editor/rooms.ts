@@ -18,9 +18,6 @@ import type { Floor } from "@/lib/schema";
  * saved against a point inside a room, so they survive the walls moving.
  */
 
-/** Smaller than this and it's a cupboard or a gap, not a room. */
-const MIN_AREA_M2 = 1.5;
-
 export interface Room {
   /** "Room 1", "Room 2"…, from the top left of the plan. */
   name: string;
@@ -66,27 +63,12 @@ export function detectRooms(
 }
 
 function find(grid: Grid, cut: Uint8Array | null): Rooms | null {
-  const { nx, n, nb, solid, gate, out, cell } = grid;
-  /** Open floor indoors, not a wall, an opening or a room boundary. */
-  const open = (k: number) =>
-    !solid[k] && gate[k] < 0 && out[k] < 0 && !(cut && cut[k]);
-  const raw = new Int32Array(n).fill(-1);
-  const cells: number[][] = [];
-  for (let start = 0; start < n; start++) {
-    if (raw[start] >= 0 || !open(start)) continue;
-    const id = cells.length;
-    const list = [start];
-    raw[start] = id;
-    for (let h = 0; h < list.length; h++) {
-      for (let s = 0; s < 4; s++) {
-        const m = nb[list[h] * 4 + s];
-        if (m < 0 || raw[m] >= 0 || !open(m)) continue;
-        raw[m] = id;
-        list.push(m);
-      }
-    }
-    cells.push(list);
-  }
+  const { nx, n, nb, solid, out, cell } = grid;
+  // The same split as the editor's room list and Check & improve, so a room
+  // here is a room there, with the same name.
+  const split = analysisRooms(grid, cut);
+  const cells: number[][] = Array.from({ length: split.count }, () => []);
+  for (let k = 0; k < n; k++) if (split.id[k] >= 0) cells[split.id[k]].push(k);
 
   const m2 = cell * cell;
   const kept = cells
@@ -113,7 +95,6 @@ function find(grid: Grid, cut: Uint8Array | null): Rooms | null {
         bounds: { minX, maxX, minY, maxY },
       };
     })
-    .filter((r) => r.areaM2 >= MIN_AREA_M2)
     // Top to bottom in bands about 2 m tall, then left to right.
     .sort(
       (a, b) =>

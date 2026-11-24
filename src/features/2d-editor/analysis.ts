@@ -20,8 +20,18 @@ import { buildScene, toFloor } from "./walls3d";
  * `gridFor`, so their cells line up one to one.
  */
 
-/** Pieces of open floor smaller than this are slivers or ledges, not rooms. */
-const MIN_ROOM_M2 = 1.5;
+/**
+ * Pieces of open floor smaller than this are slivers or ledges, not rooms.
+ * Small enough to keep a store room or household shelter (often about
+ * 1.2 × 1.2 m inside).
+ */
+const MIN_ROOM_M2 = 0.8;
+/**
+ * A piece under this size is only a room if it's at least `MIN_SMALL_SIDE_M`
+ * across: a store room is, a service duct or a gap between walls isn't.
+ */
+const SMALL_ROOM_M2 = 1.5;
+const MIN_SMALL_SIDE_M = 0.9;
 
 /** A value per cell on the slice grid, with its range over the indoor cells. */
 export interface CellField {
@@ -109,8 +119,13 @@ export function rooms(g: Grid, cut: Uint8Array | null = null): Rooms {
     let tail = 0;
     queue[tail++] = s;
     id[s] = room;
+    let [minI, maxI, minJ, maxJ] = [g.nx, -1, g.n, -1];
     while (head < tail) {
       const k = queue[head++];
+      const i = k % g.nx;
+      const j = (k - i) / g.nx;
+      [minI, maxI] = [Math.min(minI, i), Math.max(maxI, i)];
+      [minJ, maxJ] = [Math.min(minJ, j), Math.max(maxJ, j)];
       for (let e = k * 4; e < k * 4 + 4; e++) {
         const m = g.nb[e];
         if (m < 0 || id[m] !== -1 || !open(m)) continue;
@@ -118,7 +133,12 @@ export function rooms(g: Grid, cut: Uint8Array | null = null): Rooms {
         queue[tail++] = m;
       }
     }
-    if (tail * cellM2 >= MIN_ROOM_M2) {
+    const area = tail * cellM2;
+    const side = Math.min(maxI - minI + 1, maxJ - minJ + 1) * g.cell;
+    if (
+      area >= SMALL_ROOM_M2 ||
+      (area >= MIN_ROOM_M2 && side >= MIN_SMALL_SIDE_M)
+    ) {
       areaM2.push(tail * cellM2);
     } else {
       // Too small to be a room: unlabel it, but don't let it be found again.
