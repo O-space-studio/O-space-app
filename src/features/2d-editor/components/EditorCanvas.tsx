@@ -126,6 +126,8 @@ export interface AnalysisLayer {
   /** A click or drag on open floor moves the eye there. */
   /** Look from a spot on the plan; only Check & improve has the eye. */
   onEye?: (at: Vec) => void;
+  /** A click (not a drag) on empty floor with Select, in drawing units. */
+  onFloor?: (at: Vec) => void;
   /** Each room's name chip, in drawing units. */
   rooms: {
     name: string;
@@ -153,7 +155,14 @@ export interface AnalysisLayer {
 }
 
 type Drag =
-  | { kind: "pan"; x: number; y: number; view: View }
+  | {
+      kind: "pan";
+      x: number;
+      y: number;
+      view: View;
+      /** Pressed on empty floor with Select: a click there picks the room. */
+      floor?: boolean;
+    }
   | { kind: "eye" }
   | { kind: "node"; id: string; started: boolean }
   | { kind: "opening"; id: string; started: boolean }
@@ -495,6 +504,7 @@ export function EditorCanvas({
         setDragKind("eye");
       } else if (!hit) {
         startPan(e);
+        if (drag.current?.kind === "pan") drag.current.floor = true;
       } else if (hit.kind === "node") {
         const locked = doc.walls.some(
           (w) =>
@@ -669,6 +679,15 @@ export function EditorCanvas({
     setDragKind(null);
     setSlidingWall(null);
     if (d && "started" in d && d.started) onDragEnd?.();
+    // A click on empty floor, not a pan, picks what's there.
+    if (
+      d?.kind === "pan" &&
+      d.floor &&
+      e.type === "pointerup" &&
+      Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_PX
+    ) {
+      analysis?.onFloor?.(nav.toWorld(e.clientX, e.clientY));
+    }
     // A dragged wall is placed where the press ended; a click keeps drawing.
     if (d?.kind === "draw" && d.started && drawFrom && e.type === "pointerup") {
       finishWall(nav.toWorld(e.clientX, e.clientY), drawFrom, false);
