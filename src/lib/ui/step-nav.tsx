@@ -43,13 +43,31 @@ export function useStepIssues(key: string | number) {
   return { shown: shownFor === key, show: () => setShownFor(key) };
 }
 
-/** Scroll to an issue's element and focus it, once the issues have shown. */
+/**
+ * Scroll to an issue's element and focus it, once the issues have shown,
+ * then pulse a soft red glow on it so the eye finds it. No pulse for people
+ * who've asked for less motion.
+ */
 function jumpTo(id: string) {
   requestAnimationFrame(() => {
     const el = document.getElementById(id);
     if (!el) return;
     el.scrollIntoView({ behavior: "smooth", block: "center" });
     el.focus({ preventScroll: true });
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const glow =
+      "0 0 0 6px color-mix(in oklch, var(--destructive) 35%, transparent)";
+    const none = "0 0 0 0 transparent";
+    // After the scroll settles, twice.
+    el.animate(
+      [{ boxShadow: none }, { boxShadow: glow }, { boxShadow: none }],
+      {
+        duration: 500,
+        delay: 300,
+        iterations: 2,
+        easing: "ease-in-out",
+      },
+    );
   });
 }
 
@@ -142,7 +160,7 @@ export const STEP_BAR_SPACE = "pb-16";
  * slim bar along the foot of the page: Back beside Next (in the accent
  * colour) at the right, with an optional hint before them. Next keeps a set
  * width, so its label doesn't move Back. Once Next has been pressed with issues
- * left, how many takes the hint's place. Pages keep `STEP_BAR_SPACE` clear at
+ * left, the first of them, by name, takes the hint's place. Pages keep `STEP_BAR_SPACE` clear at
  * their foot, so the bar covers nothing. Show one per screen.
  *
  * It's placed on the page body, so a blurred card around it can't pin it in
@@ -159,16 +177,31 @@ export function StepNav({
   hint?: ReactNode;
 }) {
   if (!useMounted()) return null;
-  const issues = next.issuesShown ? (next.issues?.length ?? 0) : 0;
+  const issues = next.issuesShown ? (next.issues ?? []) : [];
+  const first = issues[0];
   return createPortal(
     <nav
       aria-label="Back and next"
       className="fixed inset-x-0 bottom-0 z-40 flex h-16 items-center gap-4 border-t bg-background px-4 sm:px-6"
     >
       <div className="ml-auto flex min-w-0 items-center gap-3">
-        {issues > 0 ? (
-          <p role="alert" className="text-sm text-destructive">
-            Fix {issues} {issues === 1 ? "thing" : "things"} first
+        {first ? (
+          // What to fix, by name: click it to be taken there again.
+          <p
+            role="alert"
+            className="flex items-center gap-1.5 text-sm text-destructive"
+          >
+            <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
+            <button
+              type="button"
+              onClick={() => jumpTo(first.id)}
+              className="truncate rounded-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              {first.message}
+            </button>
+            {issues.length > 1 && (
+              <span className="shrink-0">and {issues.length - 1} more</span>
+            )}
           </p>
         ) : (
           hint && (
