@@ -2,7 +2,7 @@
 
 import { Minus, Plus } from "lucide-react";
 import type { ReactNode } from "react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { Button } from "@/lib/ui/button";
 import { Input } from "@/lib/ui/input";
 

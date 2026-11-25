@@ -253,4 +253,11 @@ assert.equal(surfaceAtHit(withDoor, [-1, 2.7, 0], [0, 1, 0]), null); // the top
 assert.equal(surfaceAtHit(withDoor, [-1, 1, 0.5], [0, 0, 1]), null); // in the air
 assert.ok(!canFinish(surfaceAtHit(plan, [-1, 1, -0.05], [0, 0, -1])!));
 
+// Scenes are reused while the geometry is the same, and rebuilt when it changes.
+const built = buildScene(withDoor);
+assert.equal(buildScene(withDoor), built);
+assert.equal(buildScene({ ...withDoor, furniture: [] }), built);
+assert.notEqual(buildScene({ ...withDoor, walls: [...withDoor.walls] }), built);
+assert.notEqual(buildScene(withDoor, true), built);
+
 console.log("walls3d ok");

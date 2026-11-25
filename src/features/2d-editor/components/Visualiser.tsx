@@ -40,7 +40,7 @@ import { PlugsTab } from "./PlugsTab";
 import { RoomMinimap } from "./RoomMinimap";
 import { RoomsTab } from "./RoomsTab";
 import { useAirflow } from "./useAirflow";
-import type { FengShuiView, Heat } from "./View3D";
+import type { FengShuiView, Heat } from "../scene3d";
 import { WallsTab } from "./WallsTab";
 
 // three.js only loads once someone opens the 3D view.

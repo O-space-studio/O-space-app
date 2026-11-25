@@ -2,7 +2,7 @@
 
 import { Check, ChevronDown, Image as ImageIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/lib/ui/popover";
 import { Label } from "@/lib/ui/label";
 import { Slider } from "@/lib/ui/slider";
