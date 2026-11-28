@@ -50,15 +50,15 @@ function Finish({
       )}
     >
       <span
-        className="m-1.5 mb-2 block h-[74px] overflow-hidden rounded-lg ring-1 ring-foreground/5"
+        className="relative m-1.5 mb-2 block h-[74px] overflow-hidden rounded-lg ring-1 ring-foreground/5"
         style={{ backgroundColor: m.color }}
       >
         <Image
           src={`/${m.swatch}`}
           alt=""
-          width={160}
-          height={74}
-          className="size-full object-cover"
+          fill
+          sizes="160px"
+          className="object-cover"
         />
       </span>
       <b className="px-2.5 text-sm font-medium">{m.name}</b>

@@ -118,12 +118,11 @@ function finishMaterial(id: string) {
     if (color) t.colorSpace = THREE.SRGBColorSpace;
     return t;
   };
-  const params: THREE.MeshPhysicalMaterialParameters = {
+  const params: THREE.MeshStandardMaterialParameters = {
     // A texture already carries the colour; tinting it would darken it.
     color: m.map ? "#ffffff" : m.color,
     roughness: series.roughness,
     metalness: series.metalness,
-    clearcoat: series.clearcoat ?? 0,
   };
   if (m.map) params.map = tile(m.map, true);
   if (m.normalMap) {
@@ -131,7 +130,7 @@ function finishMaterial(id: string) {
     params.normalScale = new THREE.Vector2().setScalar(series.normalScale ?? 1);
   }
   const material = series.clearcoat
-    ? new THREE.MeshPhysicalMaterial(params)
+    ? new THREE.MeshPhysicalMaterial({ ...params, clearcoat: series.clearcoat })
     : new THREE.MeshStandardMaterial(params);
   finishMaterials.set(id, material);
   return material;
@@ -1306,7 +1305,7 @@ export default function View3D({
     // Neutral tone mapping keeps the catalogue colours true while taming highlights.
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     anisotropy = renderer.capabilities.getMaxAnisotropy();
     el.appendChild(renderer.domElement);
 

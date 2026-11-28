@@ -310,15 +310,15 @@ function SectorAdvice({
                     material: m.id,
                   })
                 }
-                className="aspect-square overflow-hidden rounded-sm ring-1 ring-foreground/15 outline-none enabled:hover:ring-2 enabled:hover:ring-foreground/40 focus-visible:ring-2 focus-visible:ring-ring"
+                className="relative aspect-square overflow-hidden rounded-sm ring-1 ring-foreground/15 outline-none enabled:hover:ring-2 enabled:hover:ring-foreground/40 focus-visible:ring-2 focus-visible:ring-ring"
                 style={{ backgroundColor: m.color }}
               >
                 <Image
                   src={`/${m.swatch}`}
                   alt=""
-                  width={32}
-                  height={32}
-                  className="size-full object-cover"
+                  fill
+                  sizes="32px"
+                  className="object-cover"
                 />
               </button>
             ))}
