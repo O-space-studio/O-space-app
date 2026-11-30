@@ -44,7 +44,7 @@ const View3D = dynamic(() => import("./View3D"), {
 const STAGE_BAR =
   "rounded-xl bg-background/95 p-1 shadow-sm ring-1 ring-foreground/10 backdrop-blur";
 
-const TABS = ["Looks", "Walls", "Floors", "Plugs", "Furniture"] as const;
+const TABS = ["Your picks", "Walls", "Floors", "Plugs", "Furniture"] as const;
 type Tab = (typeof TABS)[number];
 
 /**
@@ -483,7 +483,7 @@ export function Visualiser({
             onRemoved={() => setPicked(null)}
           />
           <div className="flex min-h-0 flex-1 flex-col rounded-2xl border bg-card p-4">
-            {tab === "Looks" && <LooksTab dispatch={dispatch} />}
+            {tab === "Your picks" && <LooksTab dispatch={dispatch} />}
             {tab === "Walls" && (
               <WallsTab
                 doc={doc}

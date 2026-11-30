@@ -37,14 +37,14 @@ function Swatches({ ids }: { ids: string[] }) {
 }
 
 /**
- * Looks: the quiz's starting looks, each three real O.space finishes. Picking
+ * Your picks: the quiz's starting looks, each three real O.space finishes. Picking
  * one puts it on the walls you drew; the Walls tab fine-tunes from there.
  */
 export function LooksTab({ dispatch }: { dispatch: Dispatch<Action> }) {
   const journey = useJourney();
   return (
     <>
-      <h3 className="mb-2.5 text-h4">Looks</h3>
+      <h3 className="mb-2.5 text-h4">Your picks</h3>
       <p className="mb-3 text-sm text-muted-foreground">
         Each look is three O.space finishes. Pick one to put it on the walls you
         drew, then change any wall in Walls.
