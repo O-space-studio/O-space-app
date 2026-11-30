@@ -59,9 +59,11 @@ import type { CellField } from "../analysis";
 import type { Isovist } from "../isovist";
 import { dividerEnd } from "../roomTypes";
 import type { Placement } from "../partition";
+import type { ApplianceSpot } from "../placeAppliance";
 import type { Action, EditorState } from "../state";
 import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
 import {
+  ApplianceMarker,
   DimensionLine,
   DividerLine,
   DoorSlots,
@@ -146,6 +148,20 @@ export interface AnalysisLayer {
   onHover: ((at: Vec) => void) | null;
   /** When a search found nothing: the spots it tried, and why each failed. */
   rejected: { a: Vec; b: Vec; reason: string }[];
+  /** The aircons and fans on the plan, and which is selected; a click on one selects it. */
+  appliances: {
+    selected: string | null;
+    onSelect: (id: string | null) => void;
+  } | null;
+  /**
+   * While adding an aircon or fan: where a click would put it (null where it
+   * can't go), placing it, and what to say after a click where it can't.
+   */
+  placing: {
+    spotAt: (at: Vec) => ApplianceSpot | null;
+    onPlace: (spot: ApplianceSpot) => void;
+    miss: string;
+  } | null;
   /** A layout suggestion being looked at. */
   preview: {
     add: { a: Vec; b: Vec; thickness: number }[];
@@ -477,6 +493,14 @@ export function EditorCanvas({
       analysis.onDividerPoint(world);
       return;
     }
+    if (analysis?.placing) {
+      const spot = analysis.placing.spotAt(world);
+      if (spot) analysis.placing.onPlace(spot);
+      else onNotice(analysis.placing.miss);
+      return;
+    }
+    // Clicking anywhere else lets go of the aircon or fan.
+    if (analysis?.appliances?.selected) analysis.appliances.onSelect(null);
 
     if (tool === "move") {
       startPan(e);
@@ -745,8 +769,13 @@ export function EditorCanvas({
 
   // ---- what to draw on top of the document
   const hovered =
-    tool === "select" && hover && dragKind === null
+    tool === "select" && hover && dragKind === null && !analysis?.placing
       ? hitTest(doc, hover, view.k, { nodes: false })
+      : null;
+  // Where the aircon or fan being added would go.
+  const applianceGhost =
+    analysis?.placing && hover && dragKind === null
+      ? analysis.placing.spotAt(hover)
       : null;
   const snap =
     hover &&
@@ -854,7 +883,10 @@ export function EditorCanvas({
       ? "cursor-grabbing"
       : tool === "move"
         ? "cursor-grab"
-        : tool === "select" && !analysis?.divider && !analysis?.pickRoom
+        : tool === "select" &&
+            !analysis?.divider &&
+            !analysis?.pickRoom &&
+            !analysis?.placing
           ? "cursor-default"
           : "cursor-crosshair";
 
@@ -1004,6 +1036,20 @@ export function EditorCanvas({
               onSelect={() => analysis.onRoom(i)}
             />
           ))}
+          {analysis?.appliances &&
+            doc.appliances?.map((a) => (
+              <ApplianceMarker
+                key={a.id}
+                doc={doc}
+                appliance={a}
+                k={k}
+                selected={analysis.appliances?.selected === a.id}
+                onSelect={() => analysis.appliances?.onSelect(a.id)}
+              />
+            ))}
+          {applianceGhost && (
+            <ApplianceMarker doc={doc} appliance={applianceGhost} k={k} ghost />
+          )}
           <NodeDots
             doc={doc}
             k={k}

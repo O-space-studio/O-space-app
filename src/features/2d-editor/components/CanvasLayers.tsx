@@ -1,7 +1,9 @@
+import { AirVent, Fan } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 // Wall, opening, node and dimension layers are memo()ed: panning and hovering
 // re-render the canvas but leave their props unchanged.
-import type { AirField } from "../airflow";
+import type { Appliance } from "@/lib/schema";
+import { blowDir, type AirField } from "../airflow";
 import type { CellField } from "../analysis";
 import {
   faceLength,
@@ -34,6 +36,7 @@ import {
 } from "../types";
 import type { Isovist } from "../isovist";
 import { fromFloor } from "../walls3d";
+import { APPLIANCE_NAMES } from "./ApplianceCard";
 
 /**
  * Selection is brown with a sand fill, so it stands out from the dark plan
@@ -796,6 +799,125 @@ export function RoomLabel({
       >
         {text}
       </text>
+    </g>
+  );
+}
+
+/** Half an aircon's width along its wall, in metres. */
+const HALF_AIRCON_M = 0.4;
+/** How far round a ceiling fan stirs the air, in metres, drawn faintly. */
+const CEILING_FAN_M = 0.6;
+
+/**
+ * An aircon or fan on the plan: a badge with its icon and which way it
+ * blows. An aircon also shows its width along the wall; a ceiling fan, the
+ * floor it stirs. `ghost` is one about to be placed.
+ */
+export function ApplianceMarker({
+  doc,
+  appliance: a,
+  k,
+  selected = false,
+  ghost = false,
+  onSelect,
+}: {
+  doc: Doc;
+  appliance: Omit<Appliance, "id">;
+  k: number;
+  selected?: boolean;
+  ghost?: boolean;
+  onSelect?: () => void;
+}) {
+  const m = doc.scale?.metresPerUnit;
+  if (!m) return null;
+  const on = a.on !== false;
+  const dir = blowDir(a);
+  const r = 11 / k;
+  // An aircon's badge sits just off its wall, in the room.
+  const off = a.type === "aircon" ? r + 3 / k : 0;
+  const c = { x: a.x + dir.x * off, y: a.y + dir.y * off };
+  const Icon = a.type === "aircon" ? AirVent : Fan;
+  const icon = 14 / k;
+  const tone = !on
+    ? { fill: "fill-muted-foreground", stroke: "stroke-muted-foreground" }
+    : a.type === "aircon"
+      ? { fill: "fill-sky-600", stroke: "stroke-sky-600" }
+      : { fill: "fill-teal-600", stroke: "stroke-teal-600" };
+  // The way it blows: a short arrow off the badge.
+  const tail = { x: c.x + dir.x * (r + 2 / k), y: c.y + dir.y * (r + 2 / k) };
+  const head = { x: c.x + dir.x * (r + 14 / k), y: c.y + dir.y * (r + 14 / k) };
+  const side = { x: -dir.y * (4 / k), y: dir.x * (4 / k) };
+  const back = { x: head.x - dir.x * (5 / k), y: head.y - dir.y * (5 / k) };
+  return (
+    <g
+      opacity={ghost ? 0.6 : 1}
+      pointerEvents={ghost ? "none" : undefined}
+      className={onSelect ? "cursor-pointer" : undefined}
+      onPointerDown={
+        onSelect &&
+        ((e) => {
+          // Selecting it, not moving the eye or panning underneath.
+          e.stopPropagation();
+          onSelect();
+        })
+      }
+    >
+      <title>{`${APPLIANCE_NAMES[a.type]}${on ? "" : " (off)"}`}</title>
+      {a.type === "ceiling-fan" && (
+        <circle
+          cx={c.x}
+          cy={c.y}
+          r={CEILING_FAN_M / m}
+          strokeWidth={1.5 / k}
+          strokeDasharray={`${5 / k} ${4 / k}`}
+          className={`fill-teal-500/10 ${tone.stroke}`}
+        />
+      )}
+      {a.type === "aircon" && (
+        <line
+          x1={a.x - dir.y * (HALF_AIRCON_M / m)}
+          y1={a.y + dir.x * (HALF_AIRCON_M / m)}
+          x2={a.x + dir.y * (HALF_AIRCON_M / m)}
+          y2={a.y - dir.x * (HALF_AIRCON_M / m)}
+          strokeWidth={5 / k}
+          strokeLinecap="round"
+          className={tone.stroke}
+        />
+      )}
+      {on && a.type !== "ceiling-fan" && (
+        <g strokeWidth={2 / k} strokeLinecap="round" className={tone.stroke}>
+          <line x1={tail.x} y1={tail.y} x2={head.x} y2={head.y} />
+          <polyline
+            fill="none"
+            strokeLinejoin="round"
+            points={`${pt({ x: back.x + side.x, y: back.y + side.y })} ${pt(head)} ${pt({ x: back.x - side.x, y: back.y - side.y })}`}
+          />
+        </g>
+      )}
+      {selected && (
+        <circle
+          cx={c.x}
+          cy={c.y}
+          r={r + 3.5 / k}
+          strokeWidth={2 / k}
+          className="fill-none stroke-primary"
+        />
+      )}
+      <circle
+        cx={c.x}
+        cy={c.y}
+        r={r}
+        strokeWidth={1.5 / k}
+        className={`${tone.fill} stroke-background`}
+      />
+      <Icon
+        x={c.x - icon / 2}
+        y={c.y - icon / 2}
+        width={icon}
+        height={icon}
+        className="text-white"
+        aria-hidden
+      />
     </g>
   );
 }

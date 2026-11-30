@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { FloorplanDraft } from "@/lib/schema";
+import { FloorplanDraft, type Appliance } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { Card, CardContent } from "@/lib/ui/card";
 import { resetJourney, updateJourney, useJourney } from "@/lib/journey";
@@ -24,7 +24,7 @@ import {
 } from "@/lib/ui/step-nav";
 import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
-import { AIRCON_C, OUTDOOR_C, gridFor, type Wind } from "../airflow";
+import { AIRCON_C, OUTDOOR_C, gridFor, placed, type Wind } from "../airflow";
 import {
   dividerCells,
   doorsShut,
@@ -46,7 +46,7 @@ import {
   type RoomTag,
 } from "../roomTypes";
 import { cn } from "@/lib/utils";
-import { computeFaces } from "../faces";
+import { computeFaces, computeSurfaces } from "../faces";
 import { fromMetres, wallEnds, type Vec } from "../geometry";
 import { OWALL_THICKNESS_MM } from "../panels";
 import { GOALS, type GoalId } from "../goalPresets";
@@ -66,6 +66,7 @@ const seenCount = (seen: Uint8Array) =>
 import { isovist, seeThrough } from "../isovist";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
+import { airconSpot, fanSpot, type ApplianceSpot } from "../placeAppliance";
 import {
   clearPlan,
   loadPlan,
@@ -96,6 +97,7 @@ import {
 } from "./EditorCanvas";
 import { ColourKey } from "./check/ColourKey";
 import { CheckPanel } from "./check/CheckPanel";
+import { CoolingCard, type PlacedAppliance } from "./check/CoolingCard";
 import { IdeaCard } from "./check/IdeaCard";
 import { ViewSwitcher, type Overlay } from "./check/ViewSwitcher";
 import {
@@ -108,6 +110,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/lib/ui/alert-dialog";
+import { ApplianceCard, type Tuning } from "./ApplianceCard";
 import { Inspector } from "./Inspector";
 import { LayoutCard } from "./LayoutCard";
 import { NewWallsPanel } from "./NewWallsPanel";
@@ -196,8 +199,6 @@ export function Editor2D() {
   const [flipped, setFlipped] = useState(false);
   const [view, setView] = useState<View>("2d");
   const [wind, setWind] = useState<Wind>("N");
-  // Open the 3D view with its airflow on (the Check panel's fan fix).
-  const [airIn3d, setAirIn3d] = useState(false);
   // Showing the start options again (from the nav bar) over the current plan.
   const [choosing, setChoosing] = useState(false);
   // What will replace the plan once the user says that's all right.
@@ -209,6 +210,13 @@ export function Editor2D() {
   const [analysing, setAnalysing] = useState(false);
   const [eye, setEye] = useState<Vec | null>(null);
   const [overlay, setOverlay] = useState<Overlay>("footfall");
+  // Adding an aircon or fan in Check & improve; the one selected, and its
+  // slider being dragged.
+  const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
+  const [pickedAppliance, setPickedAppliance] = useState<string | null>(null);
+  const [tuning, setTuning] = useState<Tuning | null>(null);
+  // Points out the Coolness map once the first aircon unlocks it.
+  const [coolHint, setCoolHint] = useState(false);
   const [arrows, setArrows] = useState(true);
   // The space the user is describing in the Check panel.
   const [space, setSpace] = useState<Space>({
@@ -416,6 +424,44 @@ export function Editor2D() {
   }, [grid, roomMap, airDoc, infos, circ]);
   const seen = sight?.seen ?? null;
   const air = airflow?.current ?? null;
+  // The Coolness map needs an aircon's temperatures.
+  const hasCool = !!air?.temp;
+  // The hint waits for the first temperatures, then goes after 10 seconds.
+  const showCoolHint = coolHint && hasCool && inAnalyse;
+  useEffect(() => {
+    if (!showCoolHint) return;
+    const timer = setTimeout(() => setCoolHint(false), 10_000);
+    return () => clearTimeout(timer);
+  }, [showCoolHint]);
+  // The aircons and fans on the plan, each named by the room it acts in.
+  const placedAppliances = useMemo((): PlacedAppliance[] => {
+    const list = appliances ?? [];
+    const acting =
+      grid && roomsOn
+        ? placed(
+            { ...airDoc, appliances: list.map((a) => ({ ...a, on: true })) },
+            grid,
+          )
+        : [];
+    return list.map((a) => {
+      const k = acting.find((p) => p.a.id === a.id)?.k;
+      const room = k !== undefined && roomMap ? roomMap.id[k] : -1;
+      return {
+        id: a.id,
+        type: a.type,
+        on: a.on !== false,
+        room: room >= 0 ? (infos[room]?.name ?? null) : null,
+      };
+    });
+  }, [appliances, airDoc, grid, roomsOn, roomMap, infos]);
+  // Wall faces an aircon can hang on, while placing one.
+  const airconSurfaces = useMemo(
+    () =>
+      placing === "aircon"
+        ? computeSurfaces(airDoc, computeFaces(airDoc))
+        : null,
+    [placing, airDoc],
+  );
   const scores = useMemo(
     () =>
       grid && roomMap && visibility
@@ -624,6 +670,17 @@ export function Editor2D() {
     suggestions.clear();
   };
 
+  /** Put an aircon or fan on the plan, where Check & improve's click found room for it. */
+  const addAppliance = (spot: ApplianceSpot) => {
+    dispatch({ type: "place-appliance", appliance: spot });
+    setPlacing(null);
+    // The first aircon unlocks the Coolness map: point it out. A fan shows
+    // on the Airflow map straight away.
+    if (spot.type === "aircon") {
+      if (!hasCool) setCoolHint(true);
+    } else if (overlay !== "airflow") setOverlay("airflow");
+  };
+
   /** Do what a "what to fix" item says. */
   const runFix = (fix: Fix) => {
     const action = fix.action;
@@ -641,8 +698,9 @@ export function Editor2D() {
     } else if (action.kind === "open-window") {
       dispatch({ type: "set-opening-open", id: action.openingId, open: 1 });
     } else {
-      switchView("3d");
-      setAirIn3d(true);
+      // A fan goes on the plan, here in Check & improve.
+      setPickedAppliance(null);
+      setPlacing("floor-fan");
     }
   };
 
@@ -725,6 +783,8 @@ export function Editor2D() {
       furniture,
       onHover: goalPicking ? onHoverRoom : null,
       preview,
+      appliances: null,
+      placing: null,
     };
   }, [
     roomsOn,
@@ -759,6 +819,29 @@ export function Editor2D() {
   // rather than kept in the memo.
   const canvasAnalysis: AnalysisLayer | undefined = analysis && {
     ...analysis,
+    appliances: inAnalyse
+      ? {
+          selected: pickedAppliance,
+          onSelect: (id) => {
+            setPickedAppliance(id);
+            setTuning(null);
+          },
+        }
+      : null,
+    placing:
+      inAnalyse && placing && grid
+        ? {
+            spotAt: (at) =>
+              placing === "aircon"
+                ? airconSurfaces && airconSpot(airDoc, airconSurfaces, grid, at)
+                : fanSpot(airDoc, grid, placing, at),
+            onPlace: addAppliance,
+            miss:
+              placing === "aircon"
+                ? "Click near a wall inside your home to hang the aircon on it."
+                : "Click the floor inside your home to put the fan there.",
+          }
+        : null,
     pickRoom: goalPicking ? (at) => startIdeas(goalPicking, at) : null,
     onDividerPoint: (at: Vec) => {
       if (!dividerFrom) {
@@ -1078,7 +1161,6 @@ export function Editor2D() {
   const switchView = (next: View) => {
     setView(next);
     setAnalysing(false);
-    setAirIn3d(false);
     setSelection(null);
     setRuler(null);
     setDrawFrom(null);
@@ -1245,6 +1327,8 @@ export function Editor2D() {
         // The visualiser handles its own keys.
         return;
       } else if (key === "escape") {
+        setPlacing(null);
+        setPickedAppliance(null);
         setGoalPicking(null);
         setHoverRoom(-1);
         setSplitting(false);
@@ -1261,6 +1345,13 @@ export function Editor2D() {
         }
       } else if (key === "enter") {
         setDrawFrom(null);
+      } else if (
+        (key === "delete" || key === "backspace") &&
+        inAnalyse &&
+        pickedAppliance
+      ) {
+        dispatch({ type: "delete-appliance", id: pickedAppliance });
+        setPickedAppliance(null);
       } else if (key === "delete" || key === "backspace") {
         deleteSelected();
       } else if (tool === "wall" && drawFrom && /^[0-9.]$/.test(key)) {
@@ -1301,7 +1392,6 @@ export function Editor2D() {
               ? "Saving…"
               : true
         }
-        startWithAir={airIn3d}
         tags={tags}
         onTags={setTags}
         dividers={dividers}
@@ -1820,17 +1910,23 @@ export function Editor2D() {
                   hint={
                     goalPicking
                       ? `Click where${goalPicking === "space" ? ` the ${spaceName(space).toLowerCase()}` : GOALS[goalPicking].newRoomLabel ? ` the ${GOALS[goalPicking].newRoomLabel.toLowerCase()}` : ""} should go. Esc cancels.`
-                      : splitting
-                        ? "Click where the room starts, then where it ends. Esc cancels."
-                        : rejected.length
-                          ? "Dashed lines are spots we tried that don’t work: amber blocks the way through, purple is at a window, orange is at a door, grey is too small or an odd shape. Hover one to see why."
-                          : HINT_ANALYSE
+                      : placing && inAnalyse
+                        ? placing === "aircon"
+                          ? "Click near a wall inside your home to hang the aircon on it. Esc cancels."
+                          : "Click the floor inside your home to put the fan there. Esc cancels."
+                        : splitting
+                          ? "Click where the room starts, then where it ends. Esc cancels."
+                          : rejected.length
+                            ? "Dashed lines are spots we tried that don’t work: amber blocks the way through, purple is at a window, orange is at a door, grey is too small or an odd shape. Hover one to see why."
+                            : HINT_ANALYSE
                   }
                 />
                 <ViewSwitcher
                   overlay={overlay}
                   onOverlay={setOverlay}
-                  hasCool={!!air?.temp}
+                  hasCool={hasCool}
+                  coolHint={showCoolHint}
+                  onCoolHintClose={() => setCoolHint(false)}
                   wind={wind}
                   onWind={setWind}
                   arrows={arrows}
@@ -1847,7 +1943,43 @@ export function Editor2D() {
                 onFix={runFix}
                 goals={goals}
                 busy={ideas.status === "running"}
-              />
+              >
+                <CoolingCard
+                  placing={placing}
+                  onPlacing={(type) => {
+                    setPlacing(type);
+                    if (type) setPickedAppliance(null);
+                  }}
+                  appliances={placedAppliances}
+                  selected={pickedAppliance}
+                  onSelect={(id) => {
+                    setPlacing(null);
+                    setTuning(null);
+                    setPickedAppliance(pickedAppliance === id ? null : id);
+                  }}
+                  selectedCard={
+                    pickedAppliance && (
+                      <ApplianceCard
+                        doc={
+                          tuning
+                            ? {
+                                ...doc,
+                                appliances: doc.appliances?.map((a) =>
+                                  a.id === tuning.id ? { ...a, ...tuning } : a,
+                                ),
+                              }
+                            : doc
+                        }
+                        picked={{ kind: "appliance", id: pickedAppliance }}
+                        dispatch={dispatch}
+                        onTune={setTuning}
+                        onRemoved={() => setPickedAppliance(null)}
+                      />
+                    )
+                  }
+                  air={air}
+                />
+              </CheckPanel>
             </SidePanel>
           ) : onPlan ? null : (
             <Inspector
