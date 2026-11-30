@@ -30,6 +30,10 @@ import {
   doorsShut,
   exposureField,
   fieldFromAir,
+  cooling,
+  fieldFromComfort,
+  roomComfort,
+  type CoolMode,
   fieldFromSeen,
   roomScores,
   rooms,
@@ -98,6 +102,8 @@ import {
 import { ColourKey } from "./check/ColourKey";
 import { CheckPanel } from "./check/CheckPanel";
 import { CoolingCard, type PlacedAppliance } from "./check/CoolingCard";
+import { CoolModeCard } from "./check/CoolModeCard";
+import { RoomCoolCard } from "./check/RoomCoolCard";
 import { IdeaCard } from "./check/IdeaCard";
 import { ViewSwitcher, type Overlay } from "./check/ViewSwitcher";
 import {
@@ -131,8 +137,14 @@ import { useVisibility } from "./useVisibility";
 import { useSuggestions } from "./useSuggestions";
 import { Visualiser } from "./Visualiser";
 
+/** The feels-like scale's cool end: a breeze in an aircon room feels this cool, or near it. */
+const FEELS_MIN_C = AIRCON_C - 5;
+
 const HINT_ANALYSE =
   "Click anywhere to see what you’d see standing there. Drag one of your own walls to try another layout.";
+/** The other lenses have no eye: dragging the floor moves the plan instead. */
+const HINT_ANALYSE_PAN =
+  "Drag to move around the plan. Drag one of your own walls to try another layout.";
 
 /** The next free divider id: d1, d2, … */
 const nextDividerId = (ds: { id: string }[]) =>
@@ -215,8 +227,10 @@ export function Editor2D() {
   const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
   const [pickedAppliance, setPickedAppliance] = useState<string | null>(null);
   const [tuning, setTuning] = useState<Tuning | null>(null);
-  // Points out the Coolness map once the first aircon unlocks it.
+  // Points out the Coolness map once the first aircon or fan unlocks it.
   const [coolHint, setCoolHint] = useState(false);
+  // The Coolness map: how warm it feels (the default), or the air's own temperature.
+  const [coolMode, setCoolMode] = useState<CoolMode>("feels");
   const [arrows, setArrows] = useState(true);
   // The space the user is describing in the Check panel.
   const [space, setSpace] = useState<Space>({
@@ -383,10 +397,12 @@ export function Editor2D() {
     () => (roomsOn ? gridFor(airDoc) : null),
     [roomsOn, airDoc],
   );
+  // Only "Seen from where you sit" looks from the eye; the other lenses pan.
+  const eyeOn = inAnalyse && overlay === "seen";
   const eyeView = useMemo(() => {
-    const at = grid && eye && toFloor(airDoc, eye);
+    const at = eyeOn && grid && eye && toFloor(airDoc, eye);
     return grid && at ? isovist(grid, at.x, at.y) : null;
-  }, [grid, eye, airDoc]);
+  }, [eyeOn, grid, eye, airDoc]);
   const roomMap = useMemo(
     () => (grid ? rooms(grid, dividerCells(grid, airDoc, dividers)) : null),
     [grid, airDoc, dividers],
@@ -424,8 +440,20 @@ export function Editor2D() {
   }, [grid, roomMap, airDoc, infos, circ]);
   const seen = sight?.seen ?? null;
   const air = airflow?.current ?? null;
-  // The Coolness map needs an aircon's temperatures.
-  const hasCool = !!air?.temp;
+  // The Coolness map needs an aircon's temperatures, or a fan's breeze to
+  // feel cooler in.
+  const hasCool = cooling(air);
+  const coolRange = useMemo(
+    (): [number, number] =>
+      coolMode === "feels" ? [FEELS_MIN_C, OUTDOOR_C] : [AIRCON_C, OUTDOOR_C],
+    [coolMode],
+  );
+  // Each room's air, for its card on the Coolness lens.
+  const comfortByRoom = useMemo(
+    () =>
+      inAnalyse && hasCool && air && roomMap ? roomComfort(air, roomMap) : null,
+    [inAnalyse, hasCool, air, roomMap],
+  );
   // The hint waits for the first temperatures, then goes after 10 seconds.
   const showCoolHint = coolHint && hasCool && inAnalyse;
   useEffect(() => {
@@ -454,13 +482,10 @@ export function Editor2D() {
       };
     });
   }, [appliances, airDoc, grid, roomsOn, roomMap, infos]);
-  // Wall faces an aircon can hang on, while placing one.
+  // Wall faces an aircon can hang on, for placing or dragging one.
   const airconSurfaces = useMemo(
-    () =>
-      placing === "aircon"
-        ? computeSurfaces(airDoc, computeFaces(airDoc))
-        : null,
-    [placing, airDoc],
+    () => (inAnalyse ? computeSurfaces(airDoc, computeFaces(airDoc)) : null),
+    [inAnalyse, airDoc],
   );
   const scores = useMemo(
     () =>
@@ -674,11 +699,16 @@ export function Editor2D() {
   const addAppliance = (spot: ApplianceSpot) => {
     dispatch({ type: "place-appliance", appliance: spot });
     setPlacing(null);
-    // The first aircon unlocks the Coolness map: point it out. A fan shows
-    // on the Airflow map straight away.
-    if (spot.type === "aircon") {
-      if (!hasCool) setCoolHint(true);
-    } else if (overlay !== "airflow") setOverlay("airflow");
+    // The first aircon or fan unlocks the Coolness map: point it out. A fan
+    // also shows on the Airflow map straight away.
+    if (!hasCool) setCoolHint(true);
+    if (
+      spot.type !== "aircon" &&
+      overlay !== "airflow" &&
+      overlay !== "coolness"
+    ) {
+      setOverlay("airflow");
+    }
   };
 
   /** Do what a "what to fix" item says. */
@@ -725,7 +755,9 @@ export function Editor2D() {
           : overlay === "airflow"
             ? air && fieldFromAir(air, "speed")
             : overlay === "coolness"
-              ? air && fieldFromAir(air, "temp")
+              ? hasCool && air
+                ? fieldFromComfort(air, coolMode)
+                : null
               : null;
     return {
       field: hoverField ?? field ?? null,
@@ -734,15 +766,16 @@ export function Editor2D() {
       range: hoverField
         ? [0, 1]
         : overlay === "coolness"
-          ? [AIRCON_C, OUTDOOR_C]
+          ? coolRange
           : overlay === "airflow"
             ? [0, 1.5]
             : undefined,
       scale: !hoverField && overlay === "airflow" ? "sqrt" : "linear",
       arrows: !hoverField && overlay === "airflow" && arrows ? air : null,
-      eye: inAnalyse ? eye : null,
-      isovist: inAnalyse ? eyeView : null,
-      onEye: inAnalyse ? setEye : undefined,
+      eye: eyeOn ? eye : null,
+      isovist: eyeOn ? eyeView : null,
+      // Without the eye, a press on open floor pans, as with Move.
+      onEye: eyeOn ? setEye : undefined,
       // On New walls, clicking a room's floor opens it to name.
       onFloor:
         designing && !goalPicking && !splitting && grid && roomMap
@@ -785,10 +818,15 @@ export function Editor2D() {
       preview,
       appliances: null,
       placing: null,
+      roomCard: null,
     };
   }, [
     roomsOn,
     inAnalyse,
+    eyeOn,
+    hasCool,
+    coolMode,
+    coolRange,
     designing,
     roomMap,
     overlay,
@@ -817,8 +855,20 @@ export function Editor2D() {
   // Picking a room, or finishing a boundary a fix asked for, starts a search
   // with the latest plan and settings, so they're attached each render
   // rather than kept in the memo.
+  const pickedInfo = selectedRoom !== null ? infos[selectedRoom] : undefined;
   const canvasAnalysis: AnalysisLayer | undefined = analysis && {
     ...analysis,
+    // On Check & improve, a room's label opens its numbers.
+    roomCard:
+      inAnalyse && pickedInfo ? (
+        <RoomCoolCard
+          name={pickedInfo.name}
+          comfort={comfortByRoom?.[pickedInfo.room] ?? null}
+          aircon={!!air?.temp}
+          mode={coolMode}
+          onClose={() => setPickedRoom(null)}
+        />
+      ) : null,
     appliances: inAnalyse
       ? {
           selected: pickedAppliance,
@@ -826,6 +876,22 @@ export function Editor2D() {
             setPickedAppliance(id);
             setTuning(null);
           },
+          // An aircon slides along the walls, never off them; a fan goes
+          // anywhere on open floor indoors.
+          spotFor: (id, at) => {
+            const a = appliances?.find((x) => x.id === id);
+            if (!a || !grid) return null;
+            return a.type === "aircon"
+              ? airconSurfaces && airconSpot(airDoc, airconSurfaces, grid, at)
+              : fanSpot(airDoc, grid, a.type, at);
+          },
+          // Only where it is: a floor fan keeps the way it's turned.
+          onMove: (id, spot) =>
+            dispatch({
+              type: "set-appliance",
+              id,
+              change: { x: spot.x, y: spot.y, facing: spot.facing },
+            }),
         }
       : null,
     placing:
@@ -1329,6 +1395,7 @@ export function Editor2D() {
       } else if (key === "escape") {
         setPlacing(null);
         setPickedAppliance(null);
+        if (inAnalyse) setPickedRoom(null);
         setGoalPicking(null);
         setHoverRoom(-1);
         setSplitting(false);
@@ -1907,6 +1974,8 @@ export function Editor2D() {
                   overlay={overlay}
                   isovist={eyeView}
                   homeM2={roomMap?.areaM2.reduce((a, b) => a + b, 0) ?? 0}
+                  coolMode={coolMode}
+                  coolRange={coolRange}
                   hint={
                     goalPicking
                       ? `Click where${goalPicking === "space" ? ` the ${spaceName(space).toLowerCase()}` : GOALS[goalPicking].newRoomLabel ? ` the ${GOALS[goalPicking].newRoomLabel.toLowerCase()}` : ""} should go. Esc cancels.`
@@ -1918,7 +1987,9 @@ export function Editor2D() {
                           ? "Click where the room starts, then where it ends. Esc cancels."
                           : rejected.length
                             ? "Dashed lines are spots we tried that don’t work: amber blocks the way through, purple is at a window, orange is at a door, grey is too small or an odd shape. Hover one to see why."
-                            : HINT_ANALYSE
+                            : eyeOn
+                              ? HINT_ANALYSE
+                              : HINT_ANALYSE_PAN
                   }
                 />
                 <ViewSwitcher
@@ -1978,6 +2049,16 @@ export function Editor2D() {
                     )
                   }
                   air={air}
+                />
+                <CoolModeCard
+                  mode={coolMode}
+                  onMode={(mode) => {
+                    setCoolMode(mode);
+                    // Picking how to read it means looking at it.
+                    setOverlay("coolness");
+                    setCoolHint(false);
+                  }}
+                  enabled={hasCool}
                 />
               </CheckPanel>
             </SidePanel>

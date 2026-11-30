@@ -1,4 +1,5 @@
 import { AIRCON_C, OUTDOOR_C, type AirField, type Grid } from "./airflow";
+import { COMFORT, adaptiveUpperC, feelsLike } from "./comfort";
 import { STILL_MS } from "./fluid";
 import { castRay, seeThrough, type VisField } from "./isovist";
 import {
@@ -70,6 +71,82 @@ export function fieldFromVis(v: VisField, key: "area" | "maxM" = "area") {
 export function fieldFromAir(a: AirField, key: "speed" | "temp" = "speed") {
   const values = key === "temp" ? a.temp : a.speed;
   return values ? withRange(a, values) : null;
+}
+
+/** What the Coolness map shows: how warm it feels, or the air's own temperature. */
+export type CoolMode = "feels" | "air";
+
+/**
+ * A cell's air temperature: without an aircon, the air indoors is taken as
+ * the air outside, so fans alone still show where they make it feel cooler.
+ */
+const airAt = (a: AirField, k: number) => (a.temp ? a.temp[k] : OUTDOOR_C);
+
+/** The humidity a cell's air is taken at: drier in a room with its aircon on. */
+const rhAt = (a: AirField, k: number) =>
+  a.airconRoom?.[k] ? COMFORT.rhAircon : COMFORT.rhNoAircon;
+
+/** How warm a cell feels, with its breeze (see `feelsLike`). */
+const feelsAt = (a: AirField, k: number) =>
+  feelsLike(airAt(a, k), a.speed[k], rhAt(a, k));
+
+/** Whether there's anything cooling the home: an aircon, or a fan's breeze. */
+export const cooling = (a: AirField | null) => !!a && (!!a.temp || a.fanOn);
+
+/** Air temperature, or how warm it feels with the breeze. */
+export function fieldFromComfort(a: AirField, mode: CoolMode) {
+  const values = new Float32Array(a.speed.length);
+  for (let k = 0; k < values.length; k++) {
+    if (!a.inside[k]) continue;
+    values[k] = mode === "feels" ? feelsAt(a, k) : airAt(a, k);
+  }
+  return withRange(a, values);
+}
+
+/** One room's air: its mean temperature, how warm it feels, and its breeze. */
+export interface RoomComfort {
+  airC: number;
+  feelsC: number;
+  breezeMs: number;
+  /** Whether it's a room with its aircon on (so its air is drier). */
+  aircon: boolean;
+  /** Without its aircon on: the warmest it can be and still be comfortable with its breeze (ASHRAE 55 adaptive model). */
+  comfortUpC: number | null;
+}
+
+/** Each room's air, by room index; null for a room with no cells. */
+export function roomComfort(a: AirField, r: Rooms): (RoomComfort | null)[] {
+  const sums = Array.from({ length: r.count }, () => ({
+    air: 0,
+    feels: 0,
+    breeze: 0,
+    cooled: 0,
+    n: 0,
+  }));
+  for (let k = 0; k < r.id.length; k++) {
+    const room = r.id[k];
+    if (room < 0 || !a.inside[k]) continue;
+    const s = sums[room];
+    s.air += airAt(a, k);
+    s.feels += feelsAt(a, k);
+    s.breeze += a.speed[k];
+    s.cooled += a.airconRoom?.[k] ?? 0;
+    s.n++;
+  }
+  return sums.map((s) =>
+    s.n
+      ? {
+          airC: s.air / s.n,
+          feelsC: s.feels / s.n,
+          breezeMs: s.breeze / s.n,
+          aircon: s.cooled > s.n / 2,
+          comfortUpC:
+            s.cooled > s.n / 2
+              ? null
+              : adaptiveUpperC(s.air / s.n, s.breeze / s.n),
+        }
+      : null,
+  );
 }
 
 export interface Rooms {
@@ -290,6 +367,16 @@ export interface RoomScore {
   stillShare: number | null;
   /** Mean temperature, when an aircon is on. */
   meanTempC: number | null;
+  /** How warm it feels on average, with the breeze, when an aircon or fan is on. */
+  feelsC: number | null;
+  /** Whether it's a room with its aircon on. */
+  aircon: boolean;
+  /**
+   * Without its aircon on, when an aircon or fan is on somewhere: the
+   * warmest it can be and still be comfortable, with its breeze (ASHRAE 55
+   * adaptive model), °C.
+   */
+  comfortUpC: number | null;
   /** Whether it has a door of its own it can shut (never the living room or a hallway). */
   hasDoor: boolean;
   /** Whether shutting its door is what makes it as private as wanted. */
@@ -330,6 +417,8 @@ export function roomScores(
     speed: 0,
     still: 0,
     temp: 0,
+    feels: 0,
+    cooled: 0,
   }));
   for (let k = 0; k < g.n; k++) {
     const room = r.id[k];
@@ -343,6 +432,8 @@ export function roomScores(
       s.speed += a.speed[k];
       if (a.speed[k] < STILL_MS) s.still++;
       if (a.temp) s.temp += a.temp[k];
+      if (cooling(a)) s.feels += feelsAt(a, k);
+      s.cooled += a.airconRoom?.[k] ?? 0;
     }
   }
   const floorM2 = r.areaM2.reduce((sum, x) => sum + x, 0);
@@ -378,6 +469,15 @@ export function roomScores(
       breezeMs: a && s.cells ? s.speed / s.cells : null,
       stillShare: a && s.cells ? s.still / s.cells : null,
       meanTempC: a?.temp && s.cells ? s.temp / s.cells : null,
+      feelsC: a && cooling(a) && s.cells ? s.feels / s.cells : null,
+      aircon: s.cooled > s.cells / 2,
+      comfortUpC:
+        a && cooling(a) && s.cells && s.cooled <= s.cells / 2
+          ? adaptiveUpperC(
+              a.temp ? s.temp / s.cells : OUTDOOR_C,
+              s.speed / s.cells,
+            )
+          : null,
       hasDoor,
       shutHelps,
       hasWindow: !!own?.windows.length,

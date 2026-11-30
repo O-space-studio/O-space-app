@@ -745,6 +745,17 @@ export function IsovistShape({
 }
 
 /** A room's name on the plan, as a chip that selects the room when clicked. */
+/** A room label's text and size, in drawing units at zoom `k`. */
+export function roomLabelSize(
+  name: string,
+  status: "ok" | "fix" | null,
+  k: number,
+) {
+  const mark = status === "ok" ? " ✓" : status === "fix" ? " !" : "";
+  const text = name + mark;
+  return { text, w: (text.length * 7 + 16) / k, h: 20 / k };
+}
+
 export function RoomLabel({
   at,
   name,
@@ -761,10 +772,7 @@ export function RoomLabel({
   k: number;
   onSelect: () => void;
 }) {
-  const mark = status === "ok" ? " ✓" : status === "fix" ? " !" : "";
-  const text = name + mark;
-  const w = (text.length * 7 + 16) / k;
-  const h = 20 / k;
+  const { text, w, h } = roomLabelSize(name, status, k);
   return (
     <g
       className="cursor-pointer"
@@ -809,6 +817,28 @@ const HALF_AIRCON_M = 0.4;
 const CEILING_FAN_M = 0.6;
 
 /**
+ * Where an aircon or fan's badge sits, in drawing units at zoom `k`: an
+ * aircon's just off its wall, in the room. `keepOut` are the circles a room
+ * label mustn't cover: the badge with its selection ring, and the tip of the
+ * arrow showing which way it blows.
+ */
+export function applianceBadge(a: Omit<Appliance, "id">, k: number) {
+  const dir = blowDir(a);
+  const r = 11 / k;
+  const off = a.type === "aircon" ? r + 3 / k : 0;
+  const c = { x: a.x + dir.x * off, y: a.y + dir.y * off };
+  const keepOut: { c: Vec; r: number }[] = [{ c, r: r + 3.5 / k }];
+  if (a.on !== false && a.type !== "ceiling-fan") {
+    const tip = r + 14 / k;
+    keepOut.push({
+      c: { x: c.x + dir.x * tip, y: c.y + dir.y * tip },
+      r: 5 / k,
+    });
+  }
+  return { dir, r, c, keepOut };
+}
+
+/**
  * An aircon or fan on the plan: a badge with its icon and which way it
  * blows. An aircon also shows its width along the wall; a ceiling fan, the
  * floor it stirs. `ghost` is one about to be placed.
@@ -819,23 +849,20 @@ export function ApplianceMarker({
   k,
   selected = false,
   ghost = false,
-  onSelect,
+  onPress,
 }: {
   doc: Doc;
   appliance: Omit<Appliance, "id">;
   k: number;
   selected?: boolean;
   ghost?: boolean;
-  onSelect?: () => void;
+  /** A left press on it: to select it and start dragging it. */
+  onPress?: (e: React.PointerEvent<SVGGElement>) => void;
 }) {
   const m = doc.scale?.metresPerUnit;
   if (!m) return null;
   const on = a.on !== false;
-  const dir = blowDir(a);
-  const r = 11 / k;
-  // An aircon's badge sits just off its wall, in the room.
-  const off = a.type === "aircon" ? r + 3 / k : 0;
-  const c = { x: a.x + dir.x * off, y: a.y + dir.y * off };
+  const { dir, r, c } = applianceBadge(a, k);
   const Icon = a.type === "aircon" ? AirVent : Fan;
   const icon = 14 / k;
   const tone = !on
@@ -852,13 +879,15 @@ export function ApplianceMarker({
     <g
       opacity={ghost ? 0.6 : 1}
       pointerEvents={ghost ? "none" : undefined}
-      className={onSelect ? "cursor-pointer" : undefined}
+      className={onPress ? "cursor-grab" : undefined}
       onPointerDown={
-        onSelect &&
+        onPress &&
         ((e) => {
-          // Selecting it, not moving the eye or panning underneath.
+          // Other buttons still pan the plan underneath.
+          if (e.button !== 0) return;
+          // Picking it up, not moving the eye or panning underneath.
           e.stopPropagation();
-          onSelect();
+          onPress(e);
         })
       }
     >

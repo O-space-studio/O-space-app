@@ -33,14 +33,16 @@ export const OVERLAYS: {
   {
     id: "airflow",
     label: "Airflow",
-    about: "Where the breeze goes when the windows are open.",
+    about:
+      "Where the breeze goes when the windows are open. A room with its aircon on keeps its doors and windows shut.",
     ends: ["Still air", "Strong breeze"],
   },
   {
     id: "coolness",
     label: "Coolness",
-    about: "How cool each spot stays with the aircon on.",
-    ends: ["Cool", "Warm"],
+    about:
+      "How cool each spot feels with your aircons and fans on: the breeze cools your skin, so moving air feels cooler than the air is. Click a room’s name for its numbers.",
+    ends: ["Feels cool", "Feels warm"],
   },
   { id: "none", label: "Off", about: "Just the plan.", ends: null },
 ];
@@ -55,8 +57,13 @@ const WIND_NAME: Record<Wind, string> = {
 const BAR =
   "rounded-xl bg-background/95 p-1 shadow-sm ring-1 ring-foreground/10 backdrop-blur";
 
+/** The Coolness map's other reading: the air's own temperature, with no breeze. */
+export const AIR_TEMP_ABOUT =
+  "The air’s actual temperature, before any breeze: fans move air but don’t cool it, so only an aircon changes this. Click a room’s name for its numbers.";
+export const AIR_TEMP_ENDS: [string, string] = ["Cool air", "Warm air"];
+
 /**
- * Over the Coolness button, once an aircon has been added: the map is ready
+ * Over the Coolness button, once an aircon or fan has been added: the map is ready
  * to look at. Editor2D closes it after a while; ✕ closes it now.
  */
 function CoolHint({
@@ -79,7 +86,7 @@ function CoolHint({
         <div className="flex items-start gap-2">
           <p className="flex-1">
             <span className="font-medium">Your coolness map is ready.</span> See
-            how cool each spot stays with the aircon on.
+            how cool each spot feels with your aircons and fans on.
           </p>
           <Button
             size="icon-xs"
@@ -119,7 +126,7 @@ export function ViewSwitcher({
   overlay: Overlay;
   onOverlay: (overlay: Overlay) => void;
   hasCool: boolean;
-  /** Point out the Coolness map, just unlocked by an aircon. */
+  /** Point out the Coolness map, just unlocked by an aircon or fan. */
   coolHint: boolean;
   onCoolHintClose: () => void;
   wind: Wind;
@@ -144,7 +151,7 @@ export function ViewSwitcher({
               disabled={o.id === "coolness" && !hasCool}
               title={
                 o.id === "coolness" && !hasCool
-                  ? "Add an aircon to see this"
+                  ? "Add an aircon or fan to see this"
                   : o.about
               }
             >

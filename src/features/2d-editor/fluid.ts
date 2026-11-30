@@ -3,6 +3,7 @@ import {
   COOL_C,
   OUTDOOR_C,
   WINDS,
+  airconRoomCells,
   gridFor,
   opennessOn,
   placed,
@@ -77,6 +78,41 @@ const COOL_SETTLED = 2e-4;
 /** And cooling stops after this long, in simulated seconds. */
 const MAX_COOL_S = 60 * 60;
 
+/**
+ * Bilinear sample of `f` at a point in cell units, from the cells where
+ * `open` is 1 only: walls and shut openings hold no air, so they neither heat
+ * nor cool what's carried past them. Null when none of the four is open.
+ */
+function sampleOpen(
+  f: Float32Array,
+  open: Uint8Array,
+  nx: number,
+  nz: number,
+  x: number,
+  y: number,
+) {
+  x = Math.min(Math.max(x, 0), nx - 1);
+  y = Math.min(Math.max(y, 0), nz - 1);
+  const i = Math.min(Math.floor(x), nx - 2);
+  const j = Math.min(Math.floor(y), nz - 2);
+  const a = x - i;
+  const b = y - j;
+  const k = j * nx + i;
+  let sum = 0;
+  let weight = 0;
+  const add = (c: number, w: number) => {
+    if (open[c] && w > 0) {
+      sum += w * f[c];
+      weight += w;
+    }
+  };
+  add(k, (1 - a) * (1 - b));
+  add(k + 1, a * (1 - b));
+  add(k + nx, (1 - a) * b);
+  add(k + nx + 1, a * b);
+  return weight > 0 ? sum / weight : null;
+}
+
 /** Bilinear sample of `f` at a point in cell units (cell centres on whole numbers). */
 function sample(f: Float32Array, nx: number, nz: number, x: number, y: number) {
   x = Math.min(Math.max(x, 0), nx - 1);
@@ -129,6 +165,8 @@ export class AirSim {
    * again everywhere else indoors.
    */
   private source = new Float32Array(0);
+  private airconRoom: Uint8Array | null = null;
+  private fanOn = false;
   private sinceChange = 0;
   /** Simulated seconds the temperature has run since the last change. */
   private coolS = 0;
@@ -206,6 +244,8 @@ export class AirSim {
         minZ + ((k - i) / nx + 0.5) * cell,
       ] as const;
     };
+    this.airconRoom = airconRoomCells(doc, g);
+    this.fanOn = placed(doc, g).some((p) => p.a.type !== "aircon");
     this.source = new Float32Array(n);
     let indoor = 0;
     for (let k = 0; k < n; k++) indoor += this.inside[k];
@@ -385,15 +425,27 @@ export class AirSim {
 
   /**
    * Temperature, with an aircon on: carried by the air, mixed, warmed
-   * through the walls, held at the set point at each outlet. Runs `tdt`
-   * seconds; returns the largest change in any cell.
+   * through the walls, held at the set point at each outlet. A ceiling fan's
+   * downdraft brings down the room's mixed air: the slice has no air above
+   * it, so the air landing under the hub takes the mean indoor temperature
+   * (otherwise it keeps its starting 32 °C and the fan spreads warm air).
+   * Runs `tdt` seconds; returns the largest change in any cell.
    */
   private heat(tdt: number) {
-    const { g, w, t, inside, held } = this;
+    const { g, w, t, inside, held, source } = this;
     const { n, cell, nb, out } = g;
     let change = 0;
     if (this.outlets.length) {
       this.coolS += tdt;
+      let sum = 0;
+      let count = 0;
+      for (let k = 0; k < n; k++) {
+        if (inside[k]) {
+          sum += t[k];
+          count++;
+        }
+      }
+      const mixed = count ? sum / count : OUTDOOR_C;
       this.advect(t, -1, tdt);
       const mix = Math.min(0.2, (tdt * MIX) / (cell * cell));
       const leak = Math.min(1, tdt * LEAK);
@@ -409,6 +461,9 @@ export class AirSim {
           }
           next += mix * m + (OUTDOOR_C - next) * leak;
         }
+        // Under a ceiling fan's hub, the air arriving from above.
+        if (inside[k] && source[k] > 0)
+          next += (mixed - next) * Math.min(1, (tdt * source[k]) / cell);
         t[k] = next;
         // Outlets are reset to the set point below, so don't count them.
         if (!held[k]) change = Math.max(change, Math.abs(next - before));
@@ -464,8 +519,10 @@ export class AirSim {
 
   /**
    * Back-traces every fluid cell along the current flow and samples `f`
-   * there, into `scratch`. Walls sample as `wall`, or as themselves when
-   * `wall` is -1 (temperature, so walls neither heat nor cool the air).
+   * there, into `scratch`. Walls sample as `wall`; or, when `wall` is -1
+   * (temperature), aren't sampled at all, so walls neither heat nor cool the
+   * air. (They hold the starting outdoor temperature, so sampling them would
+   * warm air moving along a wall, the faster the more.)
    */
   private advect(f: Float32Array, wall: number, dt = STEP_S) {
     const { g, u, v, fluid, scratch } = this;
@@ -480,7 +537,12 @@ export class AirSim {
       }
       const i = k % nx;
       const j = (k - i) / nx;
-      scratch[k] = sample(field, nx, nz, i - u[k] * steps, j - v[k] * steps);
+      const x = i - u[k] * steps;
+      const y = j - v[k] * steps;
+      scratch[k] =
+        wall === -1
+          ? (sampleOpen(f, fluid, nx, nz, x, y) ?? f[k])
+          : sample(field, nx, nz, x, y);
     }
   }
 
@@ -503,6 +565,8 @@ export class AirSim {
       vz: Float32Array.from(v),
       speed,
       temp: cooled ? Float32Array.from(t) : null,
+      airconRoom: this.airconRoom ? Uint8Array.from(this.airconRoom) : null,
+      fanOn: this.fanOn,
       ach: this.stats.ach,
       breezeMs: this.stats.breeze,
       stillShare: this.stats.still,

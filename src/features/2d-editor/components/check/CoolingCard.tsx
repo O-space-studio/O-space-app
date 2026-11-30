@@ -47,8 +47,8 @@ export function CoolingCard({
     <section className="flex flex-col gap-2" aria-label="Aircon and fans">
       <h3 className="text-h4">Aircon and fans</h3>
       <p className="text-sm text-muted-foreground">
-        Add an aircon to see the Coolness map, or a fan to see how it moves the
-        air. Aircons are set to {AIRCON_C} °C.
+        Add an aircon or fan to see the Coolness map: how cool each spot feels.
+        Aircons are set to {AIRCON_C} °C.
       </p>
       <div className="flex flex-wrap gap-1.5">
         <Button
@@ -115,6 +115,11 @@ export function CoolingCard({
             );
           })}
         </ul>
+      )}
+      {appliances.length > 0 && !placing && (
+        <p className="text-sm text-muted-foreground">
+          Drag one on the plan to move it. An aircon slides along the walls.
+        </p>
       )}
       {selectedCard}
       {temp != null && cool != null && (
