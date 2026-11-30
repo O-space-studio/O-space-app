@@ -86,7 +86,9 @@ import {
   type Selection,
   type Settings,
   type Tool,
+  type WallSide,
 } from "../types";
+import type { JointSpot } from "../outlineDoc";
 import { CanvasChips, Legend } from "./CanvasChips";
 import { fromFloor, toFloor } from "../walls3d";
 import {
@@ -162,12 +164,18 @@ const TOOL_KEYS: Record<string, Tool> = {
  * What to do with the tool in hand, in one line, shown just above the
  * toolbar where the eye already is. Selecting and moving around need none.
  */
-function toolHint(tool: Tool, drawing: boolean, scaleKnown: boolean) {
+function toolHint(
+  tool: Tool,
+  step: "thickness" | "length" | null,
+  scaleKnown: boolean,
+) {
   switch (tool) {
     case "wall":
-      return drawing
-        ? "Click where the wall ends, or type its length. Esc stops."
-        : "Click where a wall starts, then where it ends. Type a length for an exact size.";
+      return step === "thickness"
+        ? "Move to the side the wall's thickness goes, then click. Esc stops."
+        : step === "length"
+          ? "Click where the wall ends, or type its length. Esc stops."
+          : "Click open floor or a wall's face to start a wall. On an ö.Wall, click the + at its end or a spot along it for a joint; hold Alt to swap a panel for it.";
     case "door":
       return "Click a dashed slot on your walls, or a non-structural wall.";
     case "window":
@@ -190,6 +198,21 @@ export function Editor2D() {
   const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS);
   const [ruler, setRuler] = useState<Ruler | null>(null);
   const [drawFrom, setDrawFrom] = useState<Anchor | null>(null);
+  // The thickness picked for the wall being drawn, for the start it was picked at.
+  const [drawSide, setDrawSide] = useState<{
+    from: Anchor;
+    side: WallSide;
+  } | null>(null);
+  // Or the joint it starts from, for an ö.Wall joining another.
+  const [drawJoint, setDrawJoint] = useState<{
+    from: Anchor;
+    spot: JointSpot;
+  } | null>(null);
+  const drawStep: "thickness" | "length" | null = !drawFrom
+    ? null
+    : drawSide?.from === drawFrom || drawJoint?.from === drawFrom
+      ? "length"
+      : "thickness";
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [reading, setReading] = useState(false);
   // Which side of a measured mark a new wall goes; reset with each measurement.
@@ -1260,7 +1283,8 @@ export function Editor2D() {
           setSelection(null);
         }
       } else if (key === "enter") {
-        setDrawFrom(null);
+        // Enter takes the step in hand, as a click where the cursor is.
+        if (drawFrom) canvas.current?.confirmStep();
       } else if (key === "delete" || key === "backspace") {
         deleteSelected();
       } else if (tool === "wall" && drawFrom && /^[0-9.]$/.test(key)) {
@@ -1316,6 +1340,8 @@ export function Editor2D() {
     tool === "calibrate" ? null : tool === "wall" && drawFrom && doc.scale ? (
       <LengthBox
         inputRef={lengthInput}
+        step={drawStep ?? "length"}
+        thicknessSet={phase !== "review"}
         onPlace={(m) => {
           const problem = canvas.current?.placeWall(m) ?? null;
           // Back to the canvas, ready for the next wall in the chain.
@@ -1674,6 +1700,10 @@ export function Editor2D() {
               onRuler={canMeasure && !measuring ? () => {} : updateRuler}
               drawFrom={drawFrom}
               onDrawFrom={setDrawFrom}
+              drawSide={drawSide}
+              onDrawSide={setDrawSide}
+              drawJoint={drawJoint}
+              onDrawJoint={setDrawJoint}
               partition={placement}
               onNotice={notify}
               onDragEnd={saveNow}
@@ -1776,10 +1806,10 @@ export function Editor2D() {
               !onPlan &&
               !inAnalyse &&
               editorParts.at >= 2 &&
-              toolHint(tool, !!drawFrom, !!doc.scale) && (
+              toolHint(tool, drawStep, !!doc.scale) && (
                 <div className="pointer-events-none absolute inset-x-3 bottom-36 flex justify-center @3xl:bottom-24">
                   <p className="max-w-md rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs">
-                    {toolHint(tool, !!drawFrom, !!doc.scale)}
+                    {toolHint(tool, drawStep, !!doc.scale)}
                   </p>
                 </div>
               )}

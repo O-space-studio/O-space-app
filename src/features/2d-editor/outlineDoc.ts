@@ -1,0 +1,1115 @@
+import type { Node, WallKind } from "@/lib/schema";
+import {
+  AXIS_EPS,
+  EPS,
+  isAxisAligned,
+  minWallLength,
+  nodeMap,
+} from "./geometry";
+import {
+  analyse,
+  checkPlacement,
+  contact,
+  moveFace,
+  shapesOf,
+  subtract,
+  touches,
+  type Face,
+  type Rect,
+  type Shape,
+} from "./outline";
+import { isWallLocked, nextId, originFor, type Op } from "./ops";
+import type { Doc, EditorOpening, EditorWall, Origin, Phase } from "./types";
+
+/**
+ * The outline view of a `Doc`, and edits made through it.
+ *
+ * The document keeps its walls as centrelines between nodes (the saved
+ * format doesn't change). Here they become rectangles of material, joined
+ * into outlines per kind of wall; an edit changes the material of one shape,
+ * and only that shape's walls are rebuilt from its pieces. Walls nobody
+ * touched stay exactly as they were.
+ */
+
+// ------------------------------------------------------------------ groups
+
+/**
+ * Which walls join into one outline: same origin, same kind. Where walls of
+ * different groups overlap, the earlier group here keeps the material, so a
+ * partition always stops at the surface of a building wall.
+ */
+export const GROUPS = [
+  "imported:structural",
+  "imported:",
+  "imported:gable-end",
+  "imported:non-structural",
+  "user:",
+  "user:structural",
+  "user:gable-end",
+  "user:non-structural",
+] as const;
+
+export const groupOf = (wall: Pick<EditorWall, "origin" | "kind">) =>
+  `${wall.origin}:${wall.kind ?? ""}`;
+
+function splitGroup(group: string): { origin: Origin; kind?: WallKind } {
+  const [origin, kind] = group.split(":") as [Origin, string];
+  return kind ? { origin, kind: kind as WallKind } : { origin };
+}
+
+/** The group a wall drawn now goes in. */
+export function groupFor(phase: Phase) {
+  // A wall of the flat's own, drawn while fixing the plan, is taken as
+  // structural until said otherwise, as `addWall` does.
+  return phase === "review" ? "imported:structural" : `${originFor(phase)}:`;
+}
+
+/** Whether walls of a group can't be changed, by the usual rules. */
+export const isGroupLocked = (phase: Phase, group: string) =>
+  isWallLocked(phase, splitGroup(group));
+
+// ------------------------------------------------------------ walls -> rects
+
+type Axis = "x" | "y";
+
+/** Which way a wall runs: "x" east–west, "y" north–south. */
+const runOf = (
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+): Axis => (Math.abs(a.x - b.x) >= Math.abs(a.y - b.y) ? "x" : "y");
+
+/**
+ * The material of one wall: its centreline widened by its thickness, and
+ * carried on past an end by half the thickness of a wall meeting it there
+ * across the way, so the corner square is filled. Null for a crooked wall.
+ */
+function wallRect(doc: Doc, wall: EditorWall): Rect | null {
+  const nodes = nodeMap(doc);
+  const a = nodes.get(wall.from);
+  const b = nodes.get(wall.to);
+  if (!a || !b || !isAxisAligned(a, b)) return null;
+  const axis = runOf(a, b);
+  const cross: Axis = axis === "x" ? "y" : "x";
+  const reach = (nodeId: string) => {
+    let half = 0;
+    for (const w of doc.walls) {
+      if (w.id === wall.id || (w.from !== nodeId && w.to !== nodeId)) continue;
+      const p = nodes.get(w.from);
+      const q = nodes.get(w.to);
+      if (p && q && isAxisAligned(p, q) && runOf(p, q) !== axis) {
+        half = Math.max(half, w.thickness / 2);
+      }
+    }
+    return half;
+  };
+  const c = (a[cross] + b[cross]) / 2;
+  const [lo, loNode, hi, hiNode] =
+    a[axis] <= b[axis]
+      ? [a[axis], a.id, b[axis], b.id]
+      : [b[axis], b.id, a[axis], a.id];
+  const from = lo - reach(loNode);
+  const to = hi + reach(hiNode);
+  const t = wall.thickness / 2;
+  return axis === "x"
+    ? { x0: from, x1: to, y0: c - t, y1: c + t }
+    : { x0: c - t, x1: c + t, y0: from, y1: to };
+}
+
+/** A shape of the document: the outline, and which walls it was made from. */
+export interface DocShape extends Shape {
+  wallIds: string[];
+}
+
+/** Every shape in the document. Crooked walls belong to none. */
+export function docShapes(doc: Doc): DocShape[] {
+  const items = doc.walls.flatMap((w) => {
+    const rect = wallRect(doc, w);
+    return rect ? [{ rect, group: groupOf(w), id: w.id }] : [];
+  });
+  const groups = [...GROUPS] as string[];
+  for (const it of items) if (!groups.includes(it.group)) groups.push(it.group);
+  const { shapes, shapesUnder } = analyse(items, groups);
+  const out: DocShape[] = shapes.map((s) => ({ ...s, wallIds: [] }));
+  for (const it of items) {
+    // A wall belongs to the first shape of its group that it covers.
+    const [index] = shapesUnder(it.rect, it.group);
+    if (index !== undefined) out[index].wallIds.push(it.id);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------ rects -> walls
+
+interface Run {
+  piece: Rect;
+  axis: Axis;
+  /** Middle of the thickness, and the thickness. */
+  c: number;
+  t: number;
+  lo: number;
+  hi: number;
+  /** Where other walls join partway along, as coordinates along the run. */
+  joins: number[];
+}
+
+const span = (r: Rect, axis: Axis) =>
+  axis === "x" ? ([r.x0, r.x1] as const) : ([r.y0, r.y1] as const);
+
+/**
+ * Centreline walls for a shape's pieces. Each piece is one straight wall
+ * (split where others join it partway). A piece ending on another's side
+ * reaches to that one's centreline, so they share a node, which is how the
+ * rest of the app sees a corner or a T; at a corner the piece that kept the
+ * corner square stops at the other's centreline too.
+ */
+function runsOf(pieces: Rect[]): Run[] {
+  const runs: Run[] = pieces.map((piece) => {
+    const w = piece.x1 - piece.x0;
+    const h = piece.y1 - piece.y0;
+    let axis: Axis = w >= h ? "x" : "y";
+    if (Math.abs(w - h) <= EPS) {
+      // A square piece runs the way its neighbours carry on from it.
+      const sideways = pieces.some(
+        (p) =>
+          p !== piece &&
+          contact(p, piece) === "edge" &&
+          (Math.abs(p.x1 - piece.x0) <= AXIS_EPS ||
+            Math.abs(p.x0 - piece.x1) <= AXIS_EPS),
+      );
+      axis = sideways ? "x" : "y";
+    }
+    const [c0, c1] = span(piece, axis === "x" ? "y" : "x");
+    const [lo, hi] = span(piece, axis);
+    return { piece, axis, c: (c0 + c1) / 2, t: c1 - c0, lo, hi, joins: [] };
+  });
+
+  // Ends that land on another piece's side reach on to its centreline.
+  const reach: { run: Run; end: "lo" | "hi"; to: number }[] = [];
+  for (const b of runs) {
+    for (const end of ["lo", "hi"] as const) {
+      const at = b[end];
+      let best: { run: Run; overlap: number } | null = null;
+      for (const a of runs) {
+        if (a === b) continue;
+        const [a0, a1] = span(a.piece, b.axis);
+        const touching =
+          end === "lo"
+            ? Math.abs(a1 - at) <= AXIS_EPS
+            : Math.abs(a0 - at) <= AXIS_EPS;
+        if (!touching) continue;
+        const [s0, s1] = span(a.piece, b.axis === "x" ? "y" : "x");
+        const overlap =
+          Math.min(s1, b.c + b.t / 2) - Math.max(s0, b.c - b.t / 2);
+        if (overlap > AXIS_EPS && (!best || overlap > best.overlap)) {
+          best = { run: a, overlap };
+        }
+      }
+      if (!best || best.run.axis === b.axis) continue;
+      reach.push({ run: b, end, to: best.run.c });
+      best.run.joins.push(b.c);
+    }
+  }
+  for (const r of reach) r.run[r.end] = r.to;
+
+  // A join flush with the end of a run is a corner: the run stops there.
+  for (const a of runs) {
+    const partway: number[] = [];
+    for (const s of a.joins) {
+      const joiner = runs.find(
+        (r) =>
+          r.axis !== a.axis &&
+          Math.abs(r.c - s) <= EPS &&
+          (r.lo === a.c || r.hi === a.c),
+      );
+      const half = joiner ? joiner.t / 2 : 0;
+      if (s - a.lo <= half + AXIS_EPS) a.lo = s;
+      else if (a.hi - s <= half + AXIS_EPS) a.hi = s;
+      else partway.push(s);
+    }
+    a.joins = partway;
+  }
+  return runs;
+}
+
+interface Built {
+  nodes: Node[];
+  walls: EditorWall[];
+}
+
+const pointKey = (x: number, y: number) =>
+  `${Math.round(x * 1e6) / 1e6}|${Math.round(y * 1e6) / 1e6}`;
+
+/** Walls and nodes for some shapes, reusing old ids where things didn't move. */
+function build(
+  shapes: Shape[],
+  old: { walls: EditorWall[]; nodes: Node[] },
+  taken: { walls: string[]; nodes: string[] },
+): Built {
+  const nodes = new Map<string, Node>();
+  // New ids steer clear of old ones too, so an old id is only ever reused
+  // for the thing it named.
+  const nodeIds = [...taken.nodes, ...old.nodes.map((n) => n.id)];
+  const wallIds = [...taken.walls, ...old.walls.map((w) => w.id)];
+  const reusedNodes = new Set<string>();
+  const oldNode = (x: number, y: number) =>
+    old.nodes.find((n) => Math.abs(n.x - x) <= EPS && Math.abs(n.y - y) <= EPS);
+  const nodeAt = (x: number, y: number) => {
+    const k = pointKey(x, y);
+    let n = nodes.get(k);
+    if (!n) {
+      const reuse = oldNode(x, y);
+      if (reuse && !reusedNodes.has(reuse.id)) {
+        // Unmoved: keep it exactly, not with rounding from the trip.
+        reusedNodes.add(reuse.id);
+        n = { id: reuse.id, x: reuse.x, y: reuse.y };
+        nodes.set(k, n);
+        return n;
+      }
+      const id = nextId("n", nodeIds);
+      nodeIds.push(id);
+      n = { id, x, y };
+      nodes.set(k, n);
+    }
+    return n;
+  };
+  const walls: EditorWall[] = [];
+  const oldWalls = new Map(old.walls.map((w) => [w.id, w]));
+  const oldNodes = new Map(old.nodes.map((n) => [n.id, n]));
+  const usedOld = new Set<string>();
+
+  for (const shape of shapes) {
+    const meta = splitGroup(shape.group);
+    for (const run of runsOf(shape.pieces)) {
+      const stops = [run.lo, ...run.joins.sort((p, q) => p - q), run.hi].filter(
+        (s, i, all) => i === 0 || s - all[i - 1] > EPS,
+      );
+      const at = (s: number) =>
+        run.axis === "x" ? nodeAt(s, run.c) : nodeAt(run.c, s);
+      for (let i = 1; i < stops.length; i++) {
+        let a = at(stops[i - 1]);
+        let b = at(stops[i]);
+        // Keep an old wall's id, direction and details where it's unchanged,
+        // or else where it carries on along the same line (made longer or
+        // shorter), so selections and references to it survive the edit.
+        const candidates = [...oldWalls.values()].filter(
+          (w) => !usedOld.has(w.id) && groupOf(w) === shape.group,
+        );
+        const near = (u?: Node, v?: Node) =>
+          !!u &&
+          !!v &&
+          Math.abs(u.x - v.x) <= EPS &&
+          Math.abs(u.y - v.y) <= EPS;
+        const overlap = (w: EditorWall) => {
+          const p = oldNodes.get(w.from);
+          const q = oldNodes.get(w.to);
+          if (!p || !q || runOf(p, q) !== run.axis) return 0;
+          const cross: Axis = run.axis === "x" ? "y" : "x";
+          if (Math.abs(p[cross] - run.c) > EPS) return 0;
+          const lo = Math.max(Math.min(p[run.axis], q[run.axis]), stops[i - 1]);
+          const hi = Math.min(Math.max(p[run.axis], q[run.axis]), stops[i]);
+          return hi - lo;
+        };
+        const same =
+          candidates.find((w) => {
+            const p = oldNodes.get(w.from);
+            const q = oldNodes.get(w.to);
+            return (near(p, a) && near(q, b)) || (near(p, b) && near(q, a));
+          }) ??
+          candidates
+            .map((w) => ({ w, len: overlap(w) }))
+            .filter((c) => c.len > EPS)
+            .sort((p, q) => q.len - p.len)[0]?.w;
+        if (same) {
+          usedOld.add(same.id);
+          // Same way round as it was.
+          const p = oldNodes.get(same.from)!;
+          const q = oldNodes.get(same.to)!;
+          const was = Math.sign(q[run.axis] - p[run.axis]);
+          if (was !== Math.sign(b[run.axis] - a[run.axis])) [a, b] = [b, a];
+          const thickness =
+            Math.abs(same.thickness - run.t) <= EPS ? same.thickness : run.t;
+          walls.push({ ...same, from: a.id, to: b.id, thickness });
+          continue;
+        }
+        const id = nextId("w", wallIds);
+        wallIds.push(id);
+        walls.push({
+          id,
+          from: a.id,
+          to: b.id,
+          thickness: run.t,
+          origin: meta.origin,
+          ...(meta.kind ? { kind: meta.kind } : {}),
+        });
+      }
+    }
+  }
+  return { nodes: [...nodes.values()], walls };
+}
+
+// --------------------------------------------------------------- openings
+
+/** Where an opening is on the drawing, independent of which wall holds it. */
+interface Placed {
+  opening: EditorOpening;
+  axis: Axis;
+  /** Across the wall: the old centreline. Along it: start and end. */
+  across: number;
+  from: number;
+  to: number;
+  hinge: { x: number; y: number };
+  /** The side the door swings into. */
+  swing: { x: number; y: number };
+}
+
+function place(doc: Doc, o: EditorOpening): Placed | null {
+  const nodes = nodeMap(doc);
+  const wall = doc.walls.find((w) => w.id === o.wallId);
+  const a = wall && nodes.get(wall.from);
+  const b = wall && nodes.get(wall.to);
+  if (!a || !b) return null;
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  if (len < EPS) return null;
+  const u = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+  const p = { x: a.x + u.x * o.offset, y: a.y + u.y * o.offset };
+  const q = { x: p.x + u.x * o.width, y: p.y + u.y * o.width };
+  const axis = runOf(a, b);
+  const n = { x: -u.y, y: u.x };
+  const back = o.swing === "back";
+  return {
+    opening: o,
+    axis,
+    across: axis === "x" ? (a.y + b.y) / 2 : (a.x + b.x) / 2,
+    from: Math.min(p[axis], q[axis]),
+    to: Math.max(p[axis], q[axis]),
+    hinge: o.hinge === "end" ? q : p,
+    swing: back ? { x: -n.x, y: -n.y } : n,
+  };
+}
+
+/** Put an opening back on whichever new wall now holds that stretch. */
+function replace(
+  placed: Placed,
+  walls: EditorWall[],
+  nodes: Map<string, Node>,
+): EditorOpening | null {
+  for (const w of walls) {
+    const a = nodes.get(w.from);
+    const b = nodes.get(w.to);
+    if (!a || !b || runOf(a, b) !== placed.axis) continue;
+    const cross: Axis = placed.axis === "x" ? "y" : "x";
+    const c = (a[cross] + b[cross]) / 2;
+    if (Math.abs(c - placed.across) > w.thickness / 2 + EPS) continue;
+    const lo = Math.min(a[placed.axis], b[placed.axis]);
+    const hi = Math.max(a[placed.axis], b[placed.axis]);
+    if (placed.from < lo - EPS || placed.to > hi + EPS) continue;
+    const forward = b[placed.axis] >= a[placed.axis];
+    const offset = forward
+      ? placed.from - a[placed.axis]
+      : a[placed.axis] - placed.to;
+    const start = forward ? placed.from : placed.to;
+    const hingeAlong = placed.hinge[placed.axis];
+    const hinge = Math.abs(hingeAlong - start) <= EPS ? "start" : "end";
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const n = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len };
+    const swing =
+      n.x * placed.swing.x + n.y * placed.swing.y >= 0 ? "front" : "back";
+    const o = placed.opening;
+    const out: EditorOpening = {
+      ...o,
+      wallId: w.id,
+      offset: Math.max(0, offset),
+    };
+    // Only doors hang and swing; keep the fields only where they say something.
+    delete out.hinge;
+    delete out.swing;
+    if (o.hinge !== undefined || hinge === "end") out.hinge = hinge;
+    if (o.swing !== undefined || swing === "back") out.swing = swing;
+    return out;
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------ edits
+
+const ok = (doc: Doc): Op => ({ ok: true, doc });
+const fail = (error: string): Op => ({ ok: false, error });
+
+const IN_THE_WAY =
+  "A door or window is in the way of the joint. Move it first.";
+
+/**
+ * A stretch of wall along `axis`, from `from` to `to`, whose thickness spans
+ * `c0`–`c1` across it; `by` is how far it moved along, for a shift.
+ */
+interface Stretch {
+  axis: Axis;
+  c0: number;
+  c1: number;
+  from: number;
+  to: number;
+  by: number;
+}
+
+/** Whether an opening is inside, or overlaps, a stretch of wall. */
+function holds(st: Stretch, placed: Placed, how: "inside" | "overlaps") {
+  if (placed.axis !== st.axis) return false;
+  if (placed.across < st.c0 - EPS || placed.across > st.c1 + EPS) return false;
+  return how === "inside"
+    ? placed.from >= st.from - EPS && placed.to <= st.to + EPS
+    : placed.from < st.to - EPS && placed.to > st.from + EPS;
+}
+
+const ACROSS_JOINT =
+  "A door or window would end up across a joint or off its wall. Move it first.";
+
+/**
+ * Swap the walls in `remove` for walls built from `rects` (all of `group`).
+ * Their doors and windows move onto the new walls; with `dropLost`, ones
+ * left with no wall go, otherwise the change is refused.
+ */
+export function rebuild(
+  doc: Doc,
+  remove: string[],
+  group: string,
+  rects: Rect[],
+  opts: {
+    dropLost?: boolean;
+    /** Stretches of wall that moved along themselves: their openings go too. */
+    shifts?: Stretch[];
+    /** Stretches where no opening may be, such as where a joint goes in. */
+    blocked?: Stretch[];
+  } = {},
+): Op {
+  const gone = new Set(remove);
+  const kept = doc.walls.filter((w) => !gone.has(w.id));
+  const oldWalls = doc.walls.filter((w) => gone.has(w.id));
+  // The shape's own nodes are rebuilt; any a kept wall still uses stay.
+  const keptNodeIds = new Set(kept.flatMap((w) => [w.from, w.to]));
+  const ownNodeIds = new Set(
+    oldWalls
+      .flatMap((w) => [w.from, w.to])
+      .filter((id) => !keptNodeIds.has(id)),
+  );
+  const keptNodes = doc.nodes.filter((n) => !ownNodeIds.has(n.id));
+  const oldNodes = doc.nodes.filter((n) => ownNodeIds.has(n.id));
+  const shapes = rects.length
+    ? shapesOf(
+        rects.map((rect) => ({ rect, group })),
+        [group],
+      )
+    : [];
+  const built = build(
+    shapes,
+    { walls: oldWalls, nodes: oldNodes },
+    { walls: kept.map((w) => w.id), nodes: keptNodes.map((n) => n.id) },
+  );
+  const nodes = [...keptNodes, ...built.nodes];
+  const nodesById = new Map(nodes.map((n) => [n.id, n]));
+  const openings: EditorOpening[] = [];
+  for (const o of doc.openings) {
+    if (!gone.has(o.wallId)) {
+      openings.push(o);
+      continue;
+    }
+    const placed = place(doc, o);
+    if (placed && opts.blocked?.some((b) => holds(b, placed, "overlaps"))) {
+      return fail(IN_THE_WAY);
+    }
+    const shift =
+      placed && opts.shifts?.find((m) => holds(m, placed, "inside"));
+    if (placed && shift) {
+      placed.from += shift.by;
+      placed.to += shift.by;
+      placed.hinge = {
+        ...placed.hinge,
+        [placed.axis]: placed.hinge[placed.axis] + shift.by,
+      };
+    }
+    const moved = placed && replace(placed, built.walls, nodesById);
+    if (moved) openings.push(moved);
+    else if (!opts.dropLost) return fail(ACROSS_JOINT);
+  }
+  return ok({ ...doc, nodes, walls: [...kept, ...built.walls], openings });
+}
+
+/** Shapes the problem is new in: a problem that was already there doesn't block an edit. */
+function newProblem(
+  before: Rect[] | null,
+  after: Rect[],
+  others: Shape[],
+): string | null {
+  const now = checkPlacement(after, others);
+  if (!now) return null;
+  return before && checkPlacement(before, others) === now ? null : now;
+}
+
+/**
+ * Add a rectangle of wall. It may touch other walls along a face, never
+ * overlap one, never meet one at a lone corner. Touching walls of the same
+ * kind join it into one outline.
+ */
+export function drawWall(doc: Doc, phase: Phase, rect: Rect): Op {
+  const min = minWallLength(doc);
+  if (rect.x1 - rect.x0 < min || rect.y1 - rect.y0 < min) {
+    return fail("That wall is too small.");
+  }
+  const group = groupFor(phase);
+  const shapes = docShapes(doc);
+  const problem = checkPlacement([rect], shapes);
+  if (problem) return fail(problem);
+  const joining = shapes.filter(
+    (s) => s.group === group && touches([rect], s.pieces),
+  );
+  if (group === PARTITIONS && joining.length) return fail(JOIN_ONLY);
+  return rebuild(
+    doc,
+    joining.flatMap((s) => s.wallIds),
+    group,
+    [rect, ...joining.flatMap((s) => s.pieces)],
+  );
+}
+
+/** Move one face of a shape, by its index in `docShapes(doc)`. */
+export function moveShapeFace(
+  doc: Doc,
+  phase: Phase,
+  shapeIndex: number,
+  face: Face,
+  by: number,
+): Op {
+  const shapes = docShapes(doc);
+  const shape = shapes[shapeIndex];
+  if (!shape) return fail("That wall no longer exists.");
+  if (isGroupLocked(phase, shape.group)) {
+    return fail("Structural walls from the floor plan can't be changed.");
+  }
+  const moved = moveFace(shape, face, by);
+  if (!moved.ok) return fail(moved.error);
+  const after = shapesOf(
+    moved.rects.map((rect) => ({ rect, group: shape.group })),
+    [shape.group],
+  );
+  if (after.length !== 1) return fail("That would split the wall in two.");
+  const min = minWallLength(doc);
+  if (after[0].pieces.some((p) => p.x1 - p.x0 < min || p.y1 - p.y0 < min)) {
+    return fail("That would make a wall too thin or too short.");
+  }
+  const others = shapes.filter((s) => s !== shape);
+  const problem = newProblem(shape.pieces, after[0].pieces, others);
+  if (problem) return fail(problem);
+  const joining = others.filter(
+    (s) => s.group === shape.group && touches(after[0].pieces, s.pieces),
+  );
+  if (shape.group === PARTITIONS && joining.length) return fail(JOIN_ONLY);
+  return rebuild(
+    doc,
+    [...shape.wallIds, ...joining.flatMap((s) => s.wallIds)],
+    shape.group,
+    [...after[0].pieces, ...joining.flatMap((s) => s.pieces)],
+  );
+}
+
+/**
+ * The shape a wall is part of, and the piece of it the wall is in: for an
+ * ö.Wall, the run of panels, not counting any joint at its ends.
+ */
+export function pieceOfWall(doc: Doc, shapes: DocShape[], wallId: string) {
+  const index = shapes.findIndex((s) => s.wallIds.includes(wallId));
+  const wall = doc.walls.find((w) => w.id === wallId);
+  const nodes = nodeMap(doc);
+  const a = wall && nodes.get(wall.from);
+  const b = wall && nodes.get(wall.to);
+  if (index < 0 || !a || !b) return null;
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const piece = blocksIn(shapes[index]).runs.find(
+    (p) =>
+      mid.x >= p.x0 - EPS &&
+      mid.x <= p.x1 + EPS &&
+      mid.y >= p.y0 - EPS &&
+      mid.y <= p.y1 + EPS,
+  );
+  return piece ? { index, shape: shapes[index], piece } : null;
+}
+
+/**
+ * Delete the piece of wall a wall is in: just that straight run, not the
+ * whole shape. Its doors and windows go with it; what's left re-joins.
+ */
+export function deletePiece(doc: Doc, phase: Phase, wallId: string): Op {
+  const shapes = docShapes(doc);
+  const found = pieceOfWall(doc, shapes, wallId);
+  if (!found) return fail("That wall no longer exists.");
+  if (isGroupLocked(phase, found.shape.group)) {
+    return fail("Structural walls from the floor plan can't be deleted.");
+  }
+  if (found.shape.group === PARTITIONS) {
+    return deleteRun(doc, shapes, found.shape, found.piece);
+  }
+  const gone = found.piece;
+  const rest = found.shape.pieces.filter((p) => p !== gone);
+  return rebuild(
+    doc,
+    found.shape.wallIds,
+    found.shape.group,
+    [...rest, ...cornersKept(gone, rest)],
+    { dropLost: true },
+  );
+}
+
+/**
+ * Make a wall `length` drawing units long, measured as before along its
+ * centreline, by moving the free end face of its piece: the end that
+ * touches no other wall (the far end when both are free). Null when the
+ * wall isn't part of an outline, for the old way to handle it.
+ */
+export function setPieceLength(
+  doc: Doc,
+  phase: Phase,
+  wallId: string,
+  length: number,
+): Op | null {
+  const shapes = docShapes(doc);
+  const found = pieceOfWall(doc, shapes, wallId);
+  const wall = doc.walls.find((w) => w.id === wallId);
+  const nodes = nodeMap(doc);
+  const a = wall && nodes.get(wall.from);
+  const b = wall && nodes.get(wall.to);
+  if (!found || !a || !b) return null;
+  if (isGroupLocked(phase, found.shape.group)) {
+    return fail("Structural walls from the floor plan can't be changed.");
+  }
+  const { piece, shape, index } = found;
+  const axis = runOf(a, b);
+  const others = around(shapes, shape, piece);
+  const touching = (edge: Rect) =>
+    others.some((p) => contact(p, edge) !== "none");
+  const ends = (
+    axis === "x"
+      ? [
+          { at: piece.x1, edge: { ...piece, x0: piece.x1 } },
+          { at: piece.x0, edge: { ...piece, x1: piece.x0 } },
+        ]
+      : [
+          { at: piece.y1, edge: { ...piece, y0: piece.y1 } },
+          { at: piece.y0, edge: { ...piece, y1: piece.y0 } },
+        ]
+  )
+    // The `to` end first, as walls have always grown from it.
+    .sort((p, q) => Math.abs(p.at - b[axis]) - Math.abs(q.at - b[axis]))
+    .filter((end) => !touching(end.edge));
+  const end = ends[0];
+  if (!end) {
+    return fail(
+      "Both ends of this wall join other walls. Drag the walls it joins to change its length.",
+    );
+  }
+  const faceAxis: Axis = axis;
+  const face = shape.faces.find(
+    (f) =>
+      f.axis === faceAxis &&
+      Math.abs(f.at - end.at) <= EPS &&
+      f.from <= (axis === "x" ? piece.y0 : piece.x0) + EPS &&
+      f.to >= (axis === "x" ? piece.y1 : piece.x1) - EPS,
+  );
+  if (!face) return fail("That wall's end has changed. Select it again.");
+  const now = Math.hypot(b.x - a.x, b.y - a.y);
+  return moveShapeFace(doc, phase, index, face, length - now);
+}
+
+/**
+ * The corner squares of a deleted piece that the walls running into them
+ * keep. In an L, whichever leg is longer holds the corner square; deleting
+ * it shouldn't shorten the other leg, so that leg gets the square back. A
+ * wall meeting the deleted one partway along (a T) just ends at its face.
+ */
+function cornersKept(gone: Rect, rest: Rect[]): Rect[] {
+  const near = (a: number, b: number) => Math.abs(a - b) <= AXIS_EPS;
+  const kept: Rect[] = [];
+  for (const q of rest) {
+    const across = q.x1 - q.x0 >= q.y1 - q.y0 ? "x" : "y";
+    if (across === "x") {
+      // q runs east–west and stops at the deleted piece's west or east side.
+      const touches = near(q.x1, gone.x0) || near(q.x0, gone.x1);
+      const atEnd = near(q.y0, gone.y0) || near(q.y1, gone.y1);
+      if (
+        touches &&
+        atEnd &&
+        q.y0 >= gone.y0 - AXIS_EPS &&
+        q.y1 <= gone.y1 + AXIS_EPS
+      ) {
+        kept.push({ x0: gone.x0, x1: gone.x1, y0: q.y0, y1: q.y1 });
+      }
+    } else {
+      const touches = near(q.y1, gone.y0) || near(q.y0, gone.y1);
+      const atEnd = near(q.x0, gone.x0) || near(q.x1, gone.x1);
+      if (
+        touches &&
+        atEnd &&
+        q.x0 >= gone.x0 - AXIS_EPS &&
+        q.x1 <= gone.x1 + AXIS_EPS
+      ) {
+        kept.push({ x0: q.x0, x1: q.x1, y0: gone.y0, y1: gone.y1 });
+      }
+    }
+  }
+  return kept;
+}
+
+// ---------------------------------------------------------- ö.Wall blocks
+
+/** The group ö.Wall partitions are drawn in. */
+export const PARTITIONS = "user:";
+
+export const JOIN_ONLY =
+  "ö.Walls join through joints: use the + at a wall's end, or click along it, to add one.";
+
+const axisOf = (r: Rect): Axis => (r.x1 - r.x0 >= r.y1 - r.y0 ? "x" : "y");
+const nearly = (a: number, b: number) => Math.abs(a - b) <= EPS;
+const sameRect = (p: Rect, q: Rect) =>
+  nearly(p.x0, q.x0) &&
+  nearly(p.y0, q.y0) &&
+  nearly(p.x1, q.x1) &&
+  nearly(p.y1, q.y1);
+
+/**
+ * An ö.Wall outline the way it's built, like building blocks: straight runs
+ * of panels, and joints (squares the wall's thickness) wherever runs turn or
+ * meet. Where one piece ends on another's side, the square of the other it
+ * lands on is a joint: a 90° adaptor at a corner, a T joint mid-run.
+ */
+export function blocksOf(pieces: Rect[]): { runs: Rect[]; joints: Rect[] } {
+  const joints: Rect[] = [];
+  for (const b of pieces) {
+    const along = axisOf(b);
+    for (const a of pieces) {
+      if (a === b || axisOf(a) === along) continue;
+      let square: Rect | null = null;
+      if (along === "y") {
+        const lands = nearly(b.y0, a.y1) || nearly(b.y1, a.y0);
+        if (lands && b.x0 >= a.x0 - EPS && b.x1 <= a.x1 + EPS) {
+          square = { x0: b.x0, x1: b.x1, y0: a.y0, y1: a.y1 };
+        }
+      } else {
+        const lands = nearly(b.x0, a.x1) || nearly(b.x1, a.x0);
+        if (lands && b.y0 >= a.y0 - EPS && b.y1 <= a.y1 + EPS) {
+          square = { x0: a.x0, x1: a.x1, y0: b.y0, y1: b.y1 };
+        }
+      }
+      const found = square;
+      if (found && !joints.some((j) => sameRect(j, found))) joints.push(found);
+    }
+  }
+  const runs = pieces.flatMap((p) =>
+    joints.reduce<Rect[]>(
+      (parts, j) => parts.flatMap((q) => subtract(q, j)),
+      [p],
+    ),
+  );
+  return { runs, joints };
+}
+
+/** The blocks a shape is made of: runs and joints for ö.Walls, pieces otherwise. */
+export const blocksIn = (shape: Shape) =>
+  shape.group === PARTITIONS
+    ? blocksOf(shape.pieces)
+    : { runs: shape.pieces, joints: [] as Rect[] };
+
+/** Everything around a run: other shapes' pieces, and its own shape's other blocks. */
+function around(shapes: Shape[], shape: Shape, run: Rect): Rect[] {
+  const { runs, joints } = blocksIn(shape);
+  return [
+    ...shapes.filter((s) => s !== shape).flatMap((s) => s.pieces),
+    ...runs.filter((r) => !sameRect(r, run)),
+    ...joints,
+  ];
+}
+
+/** A run's end edge, as a rectangle with no width. */
+function endEdge(run: Rect, axis: Axis, end: "lo" | "hi"): Rect {
+  const [lo, hi] = span(run, axis);
+  const at = end === "lo" ? lo : hi;
+  return axis === "x" ? { ...run, x0: at, x1: at } : { ...run, y0: at, y1: at };
+}
+
+const isFree = (edge: Rect, others: Rect[]) =>
+  !others.some((o) => contact(o, edge) !== "none");
+
+/** The ends of a run that touch nothing: where it can grow, or take a joint. */
+export function freeEnds(shapes: Shape[], shape: Shape, run: Rect) {
+  const axis = axisOf(run);
+  const others = around(shapes, shape, run);
+  return (["lo", "hi"] as const).filter((end) =>
+    isFree(endEdge(run, axis, end), others),
+  );
+}
+
+/** Where a joint goes into an ö.Wall run. */
+export interface JointSpot {
+  /** Index into `docShapes(doc)`. */
+  shapeIndex: number;
+  /** The run, as `blocksOf` gives it. */
+  run: Rect;
+  /** How far along the run (x or y): a panel boundary, or one of its ends. */
+  at: number;
+  /**
+   * `insert` keeps every panel and pushes the free end out by the joint;
+   * `replace` swaps one 150 mm panel for the joint, so the wall gets shorter.
+   */
+  mode: "insert" | "replace";
+}
+
+/** A planned joint: where it goes, and the shape's blocks with it in. */
+export interface JointPlan {
+  joint: Rect;
+  axis: Axis;
+  /** Across the run: its two faces. */
+  c0: number;
+  c1: number;
+  rects: Rect[];
+  shifts: Stretch[];
+  blocked: Stretch[];
+}
+
+/**
+ * How a run takes a joint at a spot. Only the free end of the run moves,
+ * along with the panels between it and the joint, so every run stays whole
+ * panels. Nothing else may be attached to the part that moves.
+ */
+export function planJoint(
+  shapes: Shape[],
+  spot: JointSpot,
+  panel: number,
+): ({ ok: true } & JointPlan) | { ok: false; error: string } {
+  const shape = shapes[spot.shapeIndex];
+  if (!shape || shape.group !== PARTITIONS) {
+    return { ok: false, error: "Joints only go on ö.Walls." };
+  }
+  const { runs, joints } = blocksOf(shape.pieces);
+  const run = runs.find((r) => sameRect(r, spot.run));
+  if (!run) {
+    return { ok: false, error: "That wall has changed. Pick the spot again." };
+  }
+  const axis = axisOf(run);
+  const cross: Axis = axis === "x" ? "y" : "x";
+  const [lo, hi] = span(run, axis);
+  const [c0, c1] = span(run, cross);
+  const t = c1 - c0;
+  const free = freeEnds(shapes, shape, run);
+  let at = Math.max(lo, Math.min(hi, spot.at));
+  const end: "lo" | "hi" | null = nearly(at, hi)
+    ? "hi"
+    : nearly(at, lo)
+      ? "lo"
+      : free.includes("hi")
+        ? "hi"
+        : free.includes("lo")
+          ? "lo"
+          : null;
+  if (!end) {
+    return {
+      ok: false,
+      error:
+        "Both ends of this wall are attached, so a joint can't go in without changing its length.",
+    };
+  }
+  if (!free.includes(end)) {
+    return {
+      ok: false,
+      error:
+        "This end of the wall is against something, so it can't move for a joint.",
+    };
+  }
+  const dir = end === "hi" ? 1 : -1;
+  if (spot.mode === "replace") {
+    // The panel on the moving side of the spot becomes the joint.
+    if (end === "hi" && at > hi - panel + EPS) at = hi - panel;
+    if (end === "lo" && at < lo + panel - EPS) at = lo + panel;
+    if (at < lo - EPS || at > hi + EPS) {
+      return {
+        ok: false,
+        error: "There isn't a whole panel there to swap for a joint.",
+      };
+    }
+  }
+  const cut = spot.mode === "replace" ? panel : 0;
+  const by = dir * (t - cut);
+  const along = (a: number, b: number): Rect => {
+    const [p, q] = a < b ? [a, b] : [b, a];
+    return axis === "x"
+      ? { x0: p, x1: q, y0: c0, y1: c1 }
+      : { x0: c0, x1: c1, y0: p, y1: q };
+  };
+  const joint = along(at, at + dir * t);
+  const head = end === "hi" ? along(lo, at) : along(at, hi);
+  const tailFrom = at + dir * cut;
+  const tailTo = end === "hi" ? hi : lo;
+  const tail = along(tailFrom, tailTo);
+  const tailLength = Math.abs(tailTo - tailFrom);
+  // The panels that move mustn't take anything with them.
+  if (tailLength > EPS) {
+    const own = [...runs.filter((r) => r !== run), ...joints];
+    if (own.some((o) => contact(o, tail) !== "none")) {
+      return {
+        ok: false,
+        error:
+          "Another wall joins further along, so a joint can't push past it.",
+      };
+    }
+  }
+  const shifted = (r: Rect): Rect =>
+    axis === "x"
+      ? { ...r, x0: r.x0 + by, x1: r.x1 + by }
+      : { ...r, y0: r.y0 + by, y1: r.y1 + by };
+  const [h0, h1] = span(head, axis);
+  const [s0, s1] = span(tail, axis);
+  return {
+    ok: true,
+    joint,
+    axis,
+    c0,
+    c1,
+    rects: [
+      ...runs.filter((r) => r !== run),
+      ...joints,
+      ...(h1 - h0 > EPS ? [head] : []),
+      ...(tailLength > EPS ? [shifted(tail)] : []),
+      joint,
+    ],
+    shifts: tailLength > EPS ? [{ axis, c0, c1, from: s0, to: s1, by }] : [],
+    blocked: [
+      {
+        axis,
+        c0,
+        c1,
+        from: Math.min(at, at + dir * cut),
+        to: Math.max(at, at + dir * cut),
+        by: 0,
+      },
+    ],
+  };
+}
+
+/** The new wall leaving a joint's free face on `side` of the run, `length` long. */
+export function legFrom(
+  plan: Pick<JointPlan, "joint" | "axis" | "c0" | "c1">,
+  side: 1 | -1,
+  length: number,
+): Rect {
+  const [j0, j1] = span(plan.joint, plan.axis);
+  const [p, q] =
+    side > 0 ? [plan.c1, plan.c1 + length] : [plan.c0 - length, plan.c0];
+  return plan.axis === "x"
+    ? { x0: j0, x1: j1, y0: p, y1: q }
+    : { x0: p, x1: q, y0: j0, y1: j1 };
+}
+
+/**
+ * Put a joint into an ö.Wall run and draw a new wall out of it: a corner at
+ * the run's end, a T partway along.
+ */
+export function addJointWall(
+  doc: Doc,
+  spot: JointSpot,
+  side: 1 | -1,
+  length: number,
+  panel: number,
+): Op {
+  if (length < panel - EPS) return fail("That wall is too short.");
+  const shapes = docShapes(doc);
+  const plan = planJoint(shapes, spot, panel);
+  if (!plan.ok) return fail(plan.error);
+  const shape = shapes[spot.shapeIndex];
+  const rects = [...plan.rects, legFrom(plan, side, length)];
+  const others = shapes.filter((s) => s !== shape);
+  const problem = newProblem(shape.pieces, rects, others);
+  if (problem) return fail(problem);
+  if (others.some((s) => s.group === PARTITIONS && touches(rects, s.pieces))) {
+    return fail(JOIN_ONLY);
+  }
+  return rebuild(doc, shape.wallIds, PARTITIONS, rects, {
+    shifts: plan.shifts,
+    blocked: plan.blocked,
+  });
+}
+
+/**
+ * Delete one run of an ö.Wall. A joint it leaves with one run or none goes
+ * too, so the other wall ends where its panels end. A joint left between two
+ * runs in line goes as well, and the run past it closes the gap, when its
+ * far end is free to move.
+ */
+function deleteRun(
+  doc: Doc,
+  shapes: DocShape[],
+  shape: DocShape,
+  run: Rect,
+): Op {
+  const { runs, joints } = blocksOf(shape.pieces);
+  const rest = runs.filter((r) => !sameRect(r, run));
+  const keptJoints: Rect[] = [];
+  const shifts: Stretch[] = [];
+  const moved = new Map<Rect, Rect>();
+  const elsewhere = shapes.filter((s) => s !== shape).flatMap((s) => s.pieces);
+  for (const j of joints) {
+    if (contact(j, run) !== "edge") {
+      keptJoints.push(j);
+      continue;
+    }
+    const attached = rest.filter((r) => contact(r, j) === "edge");
+    if (attached.length <= 1) continue;
+    const [a, b] = attached;
+    const axis = axisOf(a);
+    const [j0, j1] = span(j, axis);
+    const [a0] = span(a, axis);
+    const [b0] = span(b, axis);
+    // In line: the same way, one each side of the joint.
+    const inLine =
+      attached.length === 2 &&
+      axisOf(b) === axis &&
+      a0 < j0 !== b0 < j0 &&
+      nearly(
+        span(a, axis === "x" ? "y" : "x")[0],
+        span(j, axis === "x" ? "y" : "x")[0],
+      );
+    if (!inLine) {
+      keptJoints.push(j);
+      continue;
+    }
+    // Close the gap from whichever side is free to move.
+    const t = j1 - j0;
+    const mover = attached.find((r) => {
+      const [r0] = span(r, axis);
+      const far: "lo" | "hi" = r0 >= j1 - EPS ? "hi" : "lo";
+      const blocks = [
+        ...rest.filter((x) => x !== r),
+        ...joints.filter((x) => x !== j),
+      ];
+      const sideways = blocks.filter((x) => !attached.includes(x));
+      return (
+        isFree(endEdge(r, axis, far), [...elsewhere, ...blocks]) &&
+        !sideways.some((x) => contact(x, r) !== "none")
+      );
+    });
+    if (!mover) {
+      return fail(
+        "That would leave a joint in the middle of a straight wall, and neither side is free to close up. Shorten or delete a wall either side first.",
+      );
+    }
+    const [m0, m1] = span(mover, axis);
+    const by = m0 >= j1 - EPS ? -t : t;
+    const [c0, c1] = span(mover, axis === "x" ? "y" : "x");
+    moved.set(
+      mover,
+      axis === "x"
+        ? { ...mover, x0: mover.x0 + by, x1: mover.x1 + by }
+        : { ...mover, y0: mover.y0 + by, y1: mover.y1 + by },
+    );
+    shifts.push({ axis, c0, c1, from: m0, to: m1, by });
+  }
+  const rects = [...rest.map((r) => moved.get(r) ?? r), ...keptJoints];
+  return rebuild(doc, shape.wallIds, PARTITIONS, rects, {
+    dropLost: true,
+    shifts,
+  });
+}

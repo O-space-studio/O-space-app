@@ -32,7 +32,6 @@ import {
   addOpening,
   builtSpan,
   deleteNode,
-  isOpeningLocked,
   isWallLocked,
   nodeRole,
 } from "../ops";
@@ -183,7 +182,8 @@ function joinedBothEnds(doc: Doc, wall: EditorWall) {
   );
 }
 
-const JOINED_NOTE = "Joined at both ends: drag a corner to change it.";
+const JOINED_NOTE =
+  "Joined at both ends: drag the handles on the walls it joins to change it.";
 
 export function SelectionCard({
   doc,
@@ -268,7 +268,7 @@ export function SelectionCard({
         <Section
           title="Partition wall"
           badge={<Badge variant="secondary">ö.Wall</Badge>}
-          description="Added by you. Drag it to slide it, or drag its ends."
+          description="Added by you. Drag the handle at either end to change its length."
         >
           {joinedBothEnds(doc, wall) ? (
             <Group label="Length" note={JOINED_NOTE}>
@@ -358,7 +358,7 @@ export function SelectionCard({
 
     const description =
       phase === "review"
-        ? "Found by our AI. If it's off, slide it or drag its ends before you confirm the plan."
+        ? "Found by our AI. If it's off, drag the handles on its faces before you confirm the plan."
         : locked
           ? wall.kind
             ? "Structural, so it stays where it is."
@@ -517,7 +517,6 @@ export function SelectionCard({
         )
       : 0;
     const turnWithWall = { rotate: `${wallTurn}deg` };
-    const locked = isOpeningLocked(doc, phase, opening);
     const onPartition = host?.origin === "user";
     const width = mmOf(opening.width);
     const setWidth = (mm: number) =>
@@ -526,14 +525,11 @@ export function SelectionCard({
         id: opening.id,
         width: unitsOf(mm),
       });
-    // Only an opening in a structural wall is fixed, as it is in a real flat:
-    // moving or widening it would mean structural work. Everything else can
-    // change at any step.
-    const description = locked
-      ? opening.type === "door"
-        ? "In a structural wall, so it can't move or change size. You can still flip it or change its finish."
-        : "In a structural wall, so it can't move or change size."
-      : "Drag it along its wall to move it.";
+    // Any door or window can move, even in a structural wall: the plan may
+    // be wrong, and the user knows their flat. Plan ones can change width.
+    const description = onPartition
+      ? "Drag it along its wall to move it."
+      : "Drag it along its wall to move it, or drag its ends to change its width.";
 
     if (opening.type === "door") {
       return (
@@ -548,7 +544,7 @@ export function SelectionCard({
                 <Badge variant="secondary">ö.Wall door module</Badge>
               </div>
             </Group>
-          ) : locked || width === null ? (
+          ) : width === null ? (
             <Row label="Width">
               {width === null
                 ? "Set the scale to measure"
@@ -617,48 +613,44 @@ export function SelectionCard({
             </div>
           </Group>
           {confidence(opening.confidence)}
-          {!locked && (
-            <DeleteButton onClick={onDelete}>Delete door</DeleteButton>
-          )}
+          <DeleteButton onClick={onDelete}>Delete door</DeleteButton>
         </Section>
       );
     }
 
     return (
       <Section title="Window" description={description}>
-        {locked || width === null ? (
-          <Row label="Width">
-            {width === null
-              ? "Set the scale to measure"
-              : `${formatMmNumber(width)} mm`}
-          </Row>
+        {onPartition ? (
+          <Group
+            label="Width"
+            note={`Fixed at ${formatMmNumber(OPENING_PANEL_MM)} mm to match the real ö.Wall glass panel.`}
+          >
+            <div className="flex h-10 items-center justify-between gap-2 rounded-lg bg-muted px-3 text-sm">
+              <span>{formatMmNumber(OPENING_PANEL_MM)} mm</span>
+              <Badge variant="secondary">ö.Wall glass module</Badge>
+            </div>
+          </Group>
+        ) : width === null ? (
+          <Row label="Width">Set the scale to measure</Row>
         ) : (
           <Group
             label="Width"
             htmlFor="window-width-field"
-            note={
-              onPartition
-                ? `Glass comes in ${OPENING_PANEL_MM} mm panels.`
-                : "Steps by 100 mm"
-            }
+            note="Steps by 100 mm"
           >
             <MmField
               id="window-width-field"
               label="width"
               value={width}
-              step={onPartition ? OPENING_PANEL_MM : 100}
+              step={100}
               onCommit={(mm) =>
-                setWidth(
-                  onPartition ? mm : Math.max(100, Math.round(mm / 100) * 100),
-                )
+                setWidth(Math.max(100, Math.round(mm / 100) * 100))
               }
             />
           </Group>
         )}
         {confidence(opening.confidence)}
-        {!locked && (
-          <DeleteButton onClick={onDelete}>Delete window</DeleteButton>
-        )}
+        <DeleteButton onClick={onDelete}>Delete window</DeleteButton>
       </Section>
     );
   }

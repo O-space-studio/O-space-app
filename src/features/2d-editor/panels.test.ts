@@ -168,7 +168,7 @@ assert.deepEqual(countPanels(doc({ a: [0, 0], b: [1237, 0] }, [["a", "b"]])), {
 
 assert.equal(countPanels({ ...doc({}, []), scale: null }), null);
 
-// Openings on user walls come in whole 900 mm panels; plan walls keep any width.
+// Openings on user walls are exactly one 900 mm panel; plan walls keep any width.
 const docOf = (op: Op) => (assert.ok(op.ok, !op.ok ? op.error : ""), op.doc);
 const long = doc({ a: [0, 0], b: [5400, 0] }, [["a", "b"]]);
 const add = (d: Doc, type: "door" | "window", width: number) =>
@@ -179,7 +179,7 @@ assert.equal(glass.openings[0].width, 900);
 assert.equal(
   docOf(setOpeningWidth(glass, "edit", glass.openings[0].id, 1500)).openings[0]
     .width,
-  1800,
+  900,
 );
 assert.equal(
   docOf(setOpeningWidth(glass, "edit", glass.openings[0].id, 200)).openings[0]

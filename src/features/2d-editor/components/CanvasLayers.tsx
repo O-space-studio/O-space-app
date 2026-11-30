@@ -1,4 +1,5 @@
 import { memo, useMemo, useState } from "react";
+import { cn } from "cn";
 // Wall, opening, node and dimension layers are memo()ed: panning and hovering
 // re-render the canvas but leave their props unchanged.
 import type { AirField } from "../airflow";
@@ -21,7 +22,6 @@ import {
   toMetres,
   type Vec,
 } from "../geometry";
-import { nodeRole } from "../ops";
 import { wallPieces } from "../panels";
 import {
   CONFIDENCE_LOW,
@@ -368,34 +368,179 @@ export const SurfaceDimensions = memo(function SurfaceDimensions({
   );
 });
 
-export const NodeDots = memo(function NodeDots({
-  doc,
+/**
+ * The corners of wall outlines. They aren't dragged; they're where new walls
+ * can start, so they show while drawing and on the selected wall.
+ */
+export function CornerDots({
+  corners,
   k,
-  selectedId,
 }: {
-  doc: Doc;
+  corners: { p: Vec; reflex: boolean }[];
   k: number;
-  selectedId?: string;
 }) {
   return (
     <>
-      {doc.nodes.map((n) => (
+      {/* Shapes that touch share corners, so the position alone isn't unique. */}
+      {corners.map((c, i) => (
         <circle
-          key={n.id}
-          cx={n.x}
-          cy={n.y}
-          r={(n.id === selectedId ? 5.5 : 2.5) / k}
-          strokeWidth={1.5 / k}
+          key={i}
+          cx={c.p.x}
+          cy={c.p.y}
+          r={(c.reflex ? 2.5 : 3) / k}
+          strokeWidth={1 / k}
           className={
-            n.id === selectedId
-              ? `${ACCENT.fill} stroke-card`
-              : "fill-muted-foreground stroke-transparent"
+            c.reflex
+              ? "fill-card stroke-muted-foreground"
+              : "fill-muted-foreground stroke-card"
           }
+          pointerEvents="none"
         />
       ))}
     </>
   );
-});
+}
+
+/** The joints between ö.Wall runs: squares the wall's thickness. */
+export function JointSquares({
+  joints,
+  k,
+}: {
+  joints: { x0: number; y0: number; x1: number; y1: number }[];
+  k: number;
+}) {
+  return (
+    <>
+      {joints.map((j, i) => (
+        <rect
+          key={i}
+          x={j.x0}
+          y={j.y0}
+          width={j.x1 - j.x0}
+          height={j.y1 - j.y0}
+          strokeWidth={1 / k}
+          className="fill-amber-400/80 stroke-amber-700"
+          pointerEvents="none"
+        />
+      ))}
+    </>
+  );
+}
+
+/** A + past each free ö.Wall end, where a corner joint can be added. */
+export function JointPlus({ at, k }: { at: Vec[]; k: number }) {
+  const r = 6 / k;
+  return (
+    <>
+      {at.map((p, i) => (
+        <g key={i} pointerEvents="none">
+          <circle
+            cx={p.x}
+            cy={p.y}
+            r={r}
+            strokeWidth={1.25 / k}
+            className="fill-card stroke-amber-700"
+          />
+          <path
+            d={`M${p.x - r / 2} ${p.y}H${p.x + r / 2}M${p.x} ${p.y - r / 2}V${p.y + r / 2}`}
+            strokeWidth={1.25 / k}
+            className="stroke-amber-700"
+          />
+        </g>
+      ))}
+    </>
+  );
+}
+
+/** A handle in the middle of each face that can be dragged to move that face. */
+export function FaceHandles({
+  handles,
+  active,
+  k,
+}: {
+  handles: { at: Vec; out: Vec }[];
+  /** The handle being dragged or hovered, by index. */
+  active?: number;
+  k: number;
+}) {
+  const size = 9 / k;
+  return (
+    <>
+      {handles.map((h, i) => (
+        <rect
+          key={i}
+          x={h.at.x - size / 2}
+          y={h.at.y - size / 2}
+          width={size}
+          height={size}
+          rx={2 / k}
+          strokeWidth={1.5 / k}
+          className={cn(
+            h.out.x !== 0 ? "cursor-ew-resize" : "cursor-ns-resize",
+            i === active
+              ? `${ACCENT.fill} stroke-card`
+              : "fill-card stroke-primary",
+          )}
+        />
+      ))}
+    </>
+  );
+}
+
+/** The rectangle of wall being drawn; red where it can't go. */
+export function RectGhost({
+  rect,
+  valid,
+  k,
+}: {
+  rect: { x0: number; y0: number; x1: number; y1: number };
+  valid: boolean;
+  k: number;
+}) {
+  return (
+    <rect
+      x={rect.x0}
+      y={rect.y0}
+      width={rect.x1 - rect.x0}
+      height={rect.y1 - rect.y0}
+      strokeWidth={1.5 / k}
+      strokeDasharray={`${4 / k} ${3 / k}`}
+      className={
+        valid
+          ? "fill-ring/25 stroke-ring"
+          : "fill-destructive/20 stroke-destructive"
+      }
+      pointerEvents="none"
+    />
+  );
+}
+
+/** The piece of wall that's selected or under the cursor, outlined. */
+export function PieceOutline({
+  rect,
+  selected,
+  k,
+}: {
+  rect: { x0: number; y0: number; x1: number; y1: number };
+  selected: boolean;
+  k: number;
+}) {
+  return (
+    <rect
+      x={rect.x0}
+      y={rect.y0}
+      width={rect.x1 - rect.x0}
+      height={rect.y1 - rect.y0}
+      strokeWidth={(selected ? 2 : 1.5) / k}
+      className={
+        selected
+          ? "fill-primary/15 stroke-primary"
+          : "fill-primary/5 stroke-primary/60"
+      }
+      pointerEvents="none"
+    />
+  );
+}
 
 export function SnapMarker({
   at,
@@ -559,31 +704,6 @@ export function DimensionLine({
         </Label>
       )}
     </g>
-  );
-}
-
-/** The new wall being drawn, from the surface it leaves to where it ends. */
-export function WallGhost({
-  a,
-  b,
-  thickness,
-  k,
-}: {
-  a: Vec;
-  b: Vec;
-  thickness: number;
-  k: number;
-}) {
-  return (
-    <line
-      x1={a.x}
-      y1={a.y}
-      x2={b.x}
-      y2={b.y}
-      strokeWidth={Math.max(thickness, 2 / k)}
-      className="stroke-ring/45"
-      pointerEvents="none"
-    />
   );
 }
 
@@ -1050,43 +1170,6 @@ export function FlowArrows({
     </g>
   );
 }
-/**
- * Square handles on the free ends of the selected wall: drag one to make the
- * wall longer or shorter. Ends joined to other walls don't get one.
- */
-export function EndHandles({
-  doc,
-  wall,
-  k,
-}: {
-  doc: Doc;
-  wall: EditorWall;
-  k: number;
-}) {
-  const size = 12 / k;
-  return (
-    <>
-      {[wall.from, wall.to]
-        .filter((id) => nodeRole(doc, id) === "end")
-        .map((id) => doc.nodes.find((n) => n.id === id))
-        .filter((n) => !!n)
-        .map((n) => (
-          <rect
-            key={n.id}
-            x={n.x - size / 2}
-            y={n.y - size / 2}
-            width={size}
-            height={size}
-            rx={3 / k}
-            strokeWidth={2 / k}
-            className="fill-card stroke-primary"
-            pointerEvents="none"
-          />
-        ))}
-    </>
-  );
-}
-
 /** The places a door panel fits on a partition, as dashed targets with a plus. */
 export function DoorSlots({
   doc,
