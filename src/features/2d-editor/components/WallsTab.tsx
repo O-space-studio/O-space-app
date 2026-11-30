@@ -197,8 +197,9 @@ export function WallsTab({
       ? [
           {
             id: "picks",
-            title: "Your picks",
-            note: `Picked for ${look!.name}`,
+            // "Your picks" is the tab where the look is chosen.
+            title: "Picked for your look",
+            note: `From ${look!.name}`,
             ids: picks,
           },
         ]
