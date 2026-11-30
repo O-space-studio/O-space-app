@@ -1011,7 +1011,9 @@ export function RoomLabel({
           selected
             ? "fill-blue-500 stroke-blue-500"
             : status === "fix"
-              ? "fill-amber-50 stroke-amber-500"
+              ? // Amber is a fixed colour, so it needs its own dark shade
+                // (and text to match below), as the theme won't flip it.
+                "fill-amber-50 stroke-amber-500 dark:fill-amber-950"
               : "fill-background/90 stroke-foreground/20"
         }
       />
@@ -1021,7 +1023,13 @@ export function RoomLabel({
         fontSize={12 / k}
         textAnchor="middle"
         dominantBaseline="central"
-        className={selected ? "fill-white" : "fill-foreground"}
+        className={
+          selected
+            ? "fill-white"
+            : status === "fix"
+              ? "fill-amber-950 dark:fill-amber-50"
+              : "fill-foreground"
+        }
       >
         {text}
       </text>
