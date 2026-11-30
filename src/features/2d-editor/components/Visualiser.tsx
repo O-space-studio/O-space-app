@@ -1,11 +1,9 @@
 "use client";
 
-import { Compass, Redo2, Undo2, Wind as WindIcon } from "lucide-react";
+import { Compass, Wind as WindIcon } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState, type Dispatch } from "react";
 import type { Appliance, Socket } from "@/lib/schema";
-import { LOOKS } from "@/lib/looks";
-import { updateJourney, useJourney } from "@/lib/journey";
 import { Button } from "@/lib/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
 import { Toggle } from "@/lib/ui/toggle";
@@ -31,6 +29,7 @@ import { PlugsTab } from "./PlugsTab";
 import { RoomMinimap } from "./RoomMinimap";
 import { useAirflow } from "./useAirflow";
 import type { FengShuiView, Heat } from "./View3D";
+import { LooksTab } from "./LooksTab";
 import { WallsTab } from "./WallsTab";
 
 // three.js only loads once someone opens the 3D view.
@@ -45,7 +44,7 @@ const View3D = dynamic(() => import("./View3D"), {
 const STAGE_BAR =
   "rounded-xl bg-background/95 p-1 shadow-sm ring-1 ring-foreground/10 backdrop-blur";
 
-const TABS = ["Walls", "Floors", "Plugs", "Furniture"] as const;
+const TABS = ["Looks", "Walls", "Floors", "Plugs", "Furniture"] as const;
 type Tab = (typeof TABS)[number];
 
 /**
@@ -55,8 +54,6 @@ type Tab = (typeof TABS)[number];
 export function Visualiser({
   doc,
   dispatch,
-  canUndo,
-  canRedo,
   onBack,
   onAnalyse,
   onSave,
@@ -67,8 +64,6 @@ export function Visualiser({
 }: {
   doc: Doc;
   dispatch: Dispatch<Action>;
-  canUndo: boolean;
-  canRedo: boolean;
   /** Back to the 2D editor. */
   onBack: () => void;
   /** On to the Analyse step. */
@@ -83,7 +78,6 @@ export function Visualiser({
   /** Room boundaries from Check & improve, which split rooms here too. */
   dividers: RoomDivider[];
 }) {
-  const journey = useJourney();
   // The panel's tab: what's being finished. One step of the journey, not
   // a part of it, so the tabs can be used in any order.
   const [tab, setTab] = useState<Tab>("Walls");
@@ -311,53 +305,9 @@ export function Visualiser({
         saved={saved}
       />
       <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 lg:flex-row">
-        <section className="flex min-h-96 min-w-0 flex-1 flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="font-heading text-h2 mr-auto">
-              Explore your space in 3D
-            </h1>
-            <Button
-              variant="outline"
-              size="icon-sm"
-              aria-label="Undo"
-              disabled={!canUndo}
-              onClick={() => dispatch({ type: "undo" })}
-            >
-              <Undo2 />
-            </Button>
-            <Button
-              variant="outline"
-              size="icon-sm"
-              aria-label="Redo"
-              disabled={!canRedo}
-              onClick={() => dispatch({ type: "redo" })}
-            >
-              <Redo2 />
-            </Button>
-          </div>
-          <ToggleGroup
-            aria-label="Starting look"
-            className="flex-wrap"
-            value={journey.look ? [journey.look] : []}
-            onValueChange={(v) => {
-              const id = v[0];
-              if (!id) return;
-              dispatch({ type: "apply-look", lookId: id });
-              updateJourney((j) => ({ ...j, look: id }));
-            }}
-          >
-            {LOOKS.map((l) => (
-              <ToggleGroupItem
-                key={l.id}
-                value={l.id}
-                variant="outline"
-                size="sm"
-              >
-                {l.name}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <div className="relative min-h-80 flex-1 overflow-hidden rounded-2xl border bg-card">
+        <section className="flex min-h-96 min-w-0 flex-1 flex-col">
+          {/* No heading or looks above: the 3D view runs the full height, level with the panel. */}
+          <div className="relative min-h-80 flex-1 overflow-hidden rounded-xl border bg-card">
             <View3D
               doc={shown}
               open={opened}
@@ -533,6 +483,7 @@ export function Visualiser({
             onRemoved={() => setPicked(null)}
           />
           <div className="flex min-h-0 flex-1 flex-col rounded-2xl border bg-card p-4">
+            {tab === "Looks" && <LooksTab dispatch={dispatch} />}
             {tab === "Walls" && (
               <WallsTab
                 doc={doc}
