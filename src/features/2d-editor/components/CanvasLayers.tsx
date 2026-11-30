@@ -548,12 +548,12 @@ export function JointPlus({ at, k }: { at: Vec[]; k: number }) {
             cy={p.y}
             r={r}
             strokeWidth={1.25 / k}
-            className="fill-card stroke-amber-700"
+            className="fill-card stroke-amber-700 dark:stroke-amber-400"
           />
           <path
             d={`M${p.x - r / 2} ${p.y}H${p.x + r / 2}M${p.x} ${p.y - r / 2}V${p.y + r / 2}`}
             strokeWidth={1.25 / k}
-            className="stroke-amber-700"
+            className="stroke-amber-700 dark:stroke-amber-400"
           />
         </g>
       ))}
