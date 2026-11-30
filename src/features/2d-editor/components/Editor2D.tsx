@@ -1303,9 +1303,7 @@ export function Editor2D() {
         }
         startWithAir={airIn3d}
         tags={tags}
-        onTags={setTags}
         dividers={dividers}
-        onDividers={setDividers}
       />
     );
   }
