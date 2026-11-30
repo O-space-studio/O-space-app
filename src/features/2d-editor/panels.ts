@@ -5,7 +5,7 @@ import {
   toMetres,
   wallLength,
 } from "./geometry";
-import { builtSpan, nodeRole } from "./ops";
+import { builtSpan, isCapWall, nodeRole } from "./ops";
 import type { Doc, EditorWall } from "./types";
 
 /** Wall panel widths in mm, largest first. Every one is a whole number of 150 mm steps. */
@@ -27,8 +27,10 @@ export interface PanelCount {
   adaptors: number;
   /** Where three user walls meet. */
   tJoints: number;
-  /** Where four user walls meet. Too unusual to price, so the user checks it. */
+  /** Where four user walls meet. */
   crosses: number;
+  /** End caps: a joint on the end of just one wall. */
+  caps: number;
   /** Total leftover, under 150 mm per span, that no panel covers. */
   gapMm: number;
 }
@@ -63,7 +65,7 @@ export interface WallPiece {
  */
 export function wallPieces(doc: Doc, wall: EditorWall): WallPiece[] | null {
   const { scale } = doc;
-  if (!scale || wall.origin !== "user") return null;
+  if (!scale || wall.origin !== "user" || isCapWall(doc, wall)) return null;
   const { start, end } = builtSpan(doc, wall);
   const pieces: WallPiece[] = [];
   for (const span of solidSpans(doc, wall, wallLength(doc, wall))) {
@@ -105,10 +107,15 @@ export function countPanels(doc: Doc): PanelCount | null {
     adaptors: 0,
     tJoints: 0,
     crosses: 0,
+    caps: 0,
     gapMm: 0,
   };
 
   for (const wall of walls) {
+    if (isCapWall(doc, wall)) {
+      count.caps++;
+      continue;
+    }
     for (const piece of wallPieces(doc, wall) ?? []) {
       if (piece.kind === "panel") {
         count.panels[piece.mm] = (count.panels[piece.mm] ?? 0) + 1;

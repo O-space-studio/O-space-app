@@ -11,8 +11,11 @@ import { AXIS_EPS, nodeMap } from "./geometry";
 import { addWall } from "./ops";
 import {
   JOIN_ONLY,
+  addCap,
   addJointWall,
+  blocksIn,
   blocksOf,
+  openSides,
   deletePiece,
   docShapes,
   drawWall,
@@ -416,6 +419,187 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
   ]);
   assert.deepEqual(cross.joints, [r(700, 700, 800, 800)]);
   assert.equal(cross.runs.length, 4);
+}
+
+// End caps: a joint on the end of one run, and every joint's open sides.
+{
+  let doc = room();
+  const step = (op: ReturnType<typeof drawWall>) => {
+    assert.ok(op.ok, op.ok ? "" : op.error);
+    doc = op.doc;
+  };
+  step(drawWall(doc, "edit", { x0: 1450, y0: 100, x1: 1550, y1: 1600 }));
+  const partOf = (d: Doc) => {
+    const shapes = docShapes(d);
+    const index = shapes.findIndex((x) => x.group === "user:");
+    return { shapes, index, shape: shapes[index], ...blocksIn(shapes[index]) };
+  };
+  let p = partOf(doc);
+  // The + past the free end puts a cap there; the run keeps every panel.
+  step(
+    addCap(
+      doc,
+      { shapeIndex: p.index, run: p.runs[0], at: 1600, mode: "insert" },
+      PANEL,
+    ),
+  );
+  p = partOf(doc);
+  // Saved as its own wall, so it's still a cap when read back.
+  assert.deepEqual(p.caps, [{ x0: 1450, x1: 1550, y0: 1600, y1: 1700 }]);
+  assert.deepEqual(p.runs, [{ x0: 1450, x1: 1550, y0: 100, y1: 1600 }]);
+  let count = countPanels(doc)!;
+  assert.equal(count.caps, 1);
+  assert.equal(count.gapMm, 0);
+  assert.deepEqual(count.panels, { 900: 1, 600: 1 });
+  // A second cap on the same end is refused.
+  assert.equal(
+    addCap(
+      doc,
+      { shapeIndex: p.index, run: p.runs[0], at: 1600, mode: "insert" },
+      PANEL,
+    ).ok,
+    false,
+  );
+  // A cap's open sides are across its run, not straight on past it.
+  const capSides = openSides(p.shapes, p.shape, p.caps[0]);
+  assert.deepEqual(capSides.map((o) => `${o.axis}${o.side}`).sort(), [
+    "x-1",
+    "x1",
+  ]);
+
+  // A wall out of the cap's side: the cap becomes a 90° adaptor.
+  step(
+    addJointWall(
+      doc,
+      {
+        shapeIndex: p.index,
+        run: p.caps[0],
+        at: 0,
+        mode: "existing",
+        out: { axis: "x", side: 1 },
+      },
+      -1,
+      1200,
+      PANEL,
+    ),
+  );
+  p = partOf(doc);
+  assert.equal(p.caps.length, 0);
+  assert.deepEqual(p.joints, [{ x0: 1450, x1: 1550, y0: 1600, y1: 1700 }]);
+  count = countPanels(doc)!;
+  assert.equal(count.caps, 0);
+  assert.equal(count.adaptors, 1);
+  assert.equal(count.gapMm, 0);
+
+  // The corner joint's other open sides take more walls: a T, then a cross.
+  const cornerSides = openSides(p.shapes, p.shape, p.joints[0]);
+  assert.deepEqual(cornerSides.map((o) => `${o.axis}${o.side}`).sort(), [
+    "x-1",
+    "y1",
+  ]);
+  step(
+    addJointWall(
+      doc,
+      {
+        shapeIndex: p.index,
+        run: p.joints[0],
+        at: 0,
+        mode: "existing",
+        out: { axis: "y", side: 1 },
+      },
+      1,
+      600,
+      PANEL,
+    ),
+  );
+  assert.equal(countPanels(doc)!.tJoints, 1);
+  p = partOf(doc);
+  step(
+    addJointWall(
+      doc,
+      {
+        shapeIndex: p.index,
+        run: p.joints[0],
+        at: 0,
+        mode: "existing",
+        out: { axis: "x", side: -1 },
+      },
+      1,
+      450,
+      PANEL,
+    ),
+  );
+  count = countPanels(doc)!;
+  assert.equal(count.crosses, 1);
+  assert.equal(count.tJoints, 0);
+  assert.equal(count.gapMm, 0);
+}
+
+// A cap moves out with the end it's on, and goes when deleted.
+{
+  let doc = room();
+  const step = (op: ReturnType<typeof drawWall>) => {
+    assert.ok(op.ok, op.ok ? "" : op.error);
+    doc = op.doc;
+  };
+  step(drawWall(doc, "edit", { x0: 1450, y0: 100, x1: 1550, y1: 1600 }));
+  let shapes = docShapes(doc);
+  let index = shapes.findIndex((x) => x.group === "user:");
+  step(
+    addCap(
+      doc,
+      {
+        shapeIndex: index,
+        run: blocksIn(shapes[index]).runs[0],
+        at: 1600,
+        mode: "insert",
+      },
+      PANEL,
+    ),
+  );
+  shapes = docShapes(doc);
+  index = shapes.findIndex((x) => x.group === "user:");
+  const end = shapes[index].faces.find((f) => f.axis === "y" && f.at === 1700)!;
+  step(moveShapeFace(doc, "edit", index, end, 300));
+  shapes = docShapes(doc);
+  index = shapes.findIndex((x) => x.group === "user:");
+  assert.deepEqual(shapes[index].caps, [
+    { x0: 1450, x1: 1550, y0: 1900, y1: 2000 },
+  ]);
+  assert.equal(countPanels(doc)!.gapMm, 0);
+  // A T joint along the capped run pushes the cap out too.
+  step(
+    addJointWall(
+      doc,
+      {
+        shapeIndex: index,
+        run: blocksIn(shapes[index]).runs[0],
+        at: 1000,
+        mode: "insert",
+      },
+      1,
+      600,
+      PANEL,
+    ),
+  );
+  shapes = docShapes(doc);
+  index = shapes.findIndex((x) => x.group === "user:");
+  assert.deepEqual(shapes[index].caps, [
+    { x0: 1450, x1: 1550, y0: 2000, y1: 2100 },
+  ]);
+  assert.equal(countPanels(doc)!.gapMm, 0);
+  // Deleting the cap: the run ends at its last panel again.
+  const capWall = doc.walls.find((w) => {
+    const n = nodeMap(doc);
+    const a = n.get(w.from)!;
+    const b = n.get(w.to)!;
+    return w.origin === "user" && Math.hypot(b.x - a.x, b.y - a.y) === 100;
+  })!;
+  step(deletePiece(doc, "edit", capWall.id));
+  shapes = docShapes(doc);
+  assert.deepEqual(shapes.find((x) => x.group === "user:")!.caps, []);
+  assert.equal(countPanels(doc)!.caps, 0);
+  assert.equal(countPanels(doc)!.gapMm, 0);
 }
 
 console.log("outlineDoc ok");

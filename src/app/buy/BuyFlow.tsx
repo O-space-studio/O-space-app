@@ -35,6 +35,7 @@ function readPlan(): PriceInput | null {
     adaptors: count.adaptors,
     tJoints: count.tJoints,
     crosses: count.crosses,
+    caps: count.caps,
     finishes,
     tracks: packTracks(sockets, layout.scale.metresPerUnit).length,
     outlets: { threePin: of("3-pin"), usb: of("usb") },

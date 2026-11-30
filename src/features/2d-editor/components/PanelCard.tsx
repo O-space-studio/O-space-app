@@ -16,7 +16,7 @@ import { Section } from "./Section";
 export function WallSummary({ doc }: { doc: Doc }) {
   const [open, setOpen] = useState(false);
   const count = useMemo(() => countPanels(doc), [doc]);
-  const warn = !!count && (count.gapMm > 0 || count.crosses > 0);
+  const warn = !!count && count.gapMm > 0;
   return (
     <div className="flex flex-col">
       {open && (
@@ -70,6 +70,8 @@ export function PanelCard({ doc }: { doc: Doc }) {
         [`Glass panel (${OPENING_PANEL_MM} mm)`, count.glass],
         ["90° adaptor", count.adaptors],
         ["T joint", count.tJoints],
+        ["Cross joint", count.crosses],
+        ["End cap", count.caps],
       ]
     : [];
 
@@ -102,15 +104,6 @@ export function PanelCard({ doc }: { doc: Doc }) {
                 <AlertDescription>
                   {count.gapMm} mm isn&apos;t covered by panels, where walls end
                   off the {PANEL_STEP_MM} mm grid.
-                </AlertDescription>
-              </Alert>
-            )}
-            {count.crosses > 0 && (
-              <Alert>
-                <TriangleAlert />
-                <AlertDescription>
-                  {count.crosses} place{count.crosses > 1 ? "s" : ""} where four
-                  walls cross. Check those joints by hand.
                 </AlertDescription>
               </Alert>
             )}

@@ -28,8 +28,10 @@ export interface PriceInput {
   adaptors: number;
   /** Where three walls meet. */
   tJoints: number;
-  /** Where four walls meet. Always quoted separately. */
+  /** Where four walls meet. */
   crosses: number;
+  /** End caps: a joint on the end of one wall. */
+  caps: number;
   /** Finished wall area per catalogue material id, in square metres. */
   finishes: { material: string; areaSqm: number }[];
   /** 600 mm power tracks, and the outlets clipped into them. */
@@ -45,6 +47,8 @@ export interface PriceList {
   middleCoreMm: Record<number, Record<number, number | null>>;
   adaptor: number | null;
   tJoint: number | null;
+  crossJoint: number | null;
+  cap: number | null;
   door: number | null;
   powerTrack: number | null;
   threePinSocket: number | null;
@@ -180,7 +184,8 @@ export function priceDesign(
         : []),
     line("90° adaptor, corners", input.adaptors, "each", prices.adaptor),
     line("T-joint", input.tJoints, "each", prices.tJoint),
-    line("4-way joint", input.crosses, "each", null),
+    line("Cross joint", input.crosses, "each", prices.crossJoint),
+    line("End cap", input.caps, "each", prices.cap),
   ]);
 
   const skins = group(

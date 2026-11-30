@@ -44,6 +44,7 @@ import {
 } from "./ops";
 import type { Rect } from "./outline";
 import {
+  addCap,
   addJointWall,
   deletePiece,
   docShapes,
@@ -133,6 +134,8 @@ export type Action =
   | { type: "draw-wall"; rect: Rect }
   /** A joint into an ö.Wall, and a new wall out of it on `side` of the run. */
   | { type: "joint-wall"; spot: JointSpot; side: 1 | -1; length: number }
+  /** An end cap on an ö.Wall run's free end. */
+  | { type: "add-cap"; spot: JointSpot }
   | {
       type: "add-opening";
       wallId: string;
@@ -365,6 +368,30 @@ function replace(state: EditorState, op: Op): EditorState {
   return { ...state, doc: op.doc, error: null };
 }
 
+/**
+ * Like `replace`, for a door or window being dragged: when it hasn't moved
+ * (an ö.Wall door only moves a whole panel at a time), the state stays the
+ * same object, so nothing that depends on the plan works it out again.
+ */
+function replaceOpenings(state: EditorState, op: Op): EditorState {
+  const before = state.doc.openings;
+  const same =
+    op.ok &&
+    !state.error &&
+    op.doc.walls === state.doc.walls &&
+    op.doc.openings.length === before.length &&
+    op.doc.openings.every((o, i) => {
+      const b = before[i];
+      return (
+        o.id === b.id &&
+        o.wallId === b.wallId &&
+        o.offset === b.offset &&
+        o.width === b.width
+      );
+    });
+  return same ? state : replace(state, op);
+}
+
 function confirm(state: EditorState): EditorState {
   // Sizes are only right once the scale is known, so it comes first.
   if (!state.doc.scale) {
@@ -532,9 +559,12 @@ export function reducer(state: EditorState, action: Action): EditorState {
         }),
       );
     case "move-opening":
-      return replace(state, moveOpening(doc, phase, action.id, action.centre));
+      return replaceOpenings(
+        state,
+        moveOpening(doc, phase, action.id, action.centre),
+      );
     case "resize-opening":
-      return replace(
+      return replaceOpenings(
         state,
         resizeOpening(doc, phase, action.id, action.from, action.to),
       );
@@ -729,6 +759,14 @@ export function reducer(state: EditorState, action: Action): EditorState {
       });
     case "draw-wall":
       return commit(state, drawWall(doc, phase, action.rect));
+    case "add-cap":
+      if (!doc.scale) {
+        return { ...state, error: "Set the scale before adding joints." };
+      }
+      return commit(
+        state,
+        addCap(doc, action.spot, fromMetres(doc.scale, PANEL_STEP_MM / 1000)),
+      );
     case "joint-wall":
       if (!doc.scale) {
         return { ...state, error: "Set the scale before adding joints." };

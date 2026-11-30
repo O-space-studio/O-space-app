@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useId, useMemo, useState } from "react";
 import { cn } from "cn";
 // Wall, opening, node and dimension layers are memo()ed: panning and hovering
 // re-render the canvas but leave their props unchanged.
@@ -33,6 +33,7 @@ import {
   type Phase,
 } from "../types";
 import type { Isovist } from "../isovist";
+import type { DocShape } from "../outlineDoc";
 import { fromFloor } from "../walls3d";
 
 /**
@@ -145,6 +146,7 @@ export const WallShape = memo(function WallShape({
   phase,
   k,
   highlight,
+  inShape = false,
 }: {
   doc: Doc;
   wall: EditorWall;
@@ -152,6 +154,12 @@ export const WallShape = memo(function WallShape({
   phase: Phase;
   k: number;
   highlight: "selected" | "hover" | null;
+  /**
+   * Its body is drawn by `WallOutlines`, with the walls it meets, so only
+   * its panel lines and highlight are drawn here. Doubtful reads still
+   * draw their own red body.
+   */
+  inShape?: boolean;
 }) {
   const geo = pointOnWall(doc, wall, 0);
   if (!geo || !faces) return null;
@@ -174,7 +182,8 @@ export const WallShape = memo(function WallShape({
 
   // Each solid stretch keeps the mitred corners at the wall's own ends.
   const spans = solidSpans(doc, wall, length);
-  const pieces = spans.map(([s0, s1]) => {
+  const ownBody = !inShape || tone === "low" || tone === "medium";
+  const pieces = (ownBody ? spans : []).map(([s0, s1]) => {
     const atStart = s0 < EPS;
     const atEnd = s1 > length - EPS;
     return [
@@ -238,6 +247,106 @@ export const WallShape = memo(function WallShape({
           strokeLinejoin="round"
           className={ACCENT[highlight]}
         />
+      )}
+    </g>
+  );
+});
+
+/**
+ * The walls' bodies, one outline per shape, so walls that meet are drawn as
+ * one piece: no seams or mitre lines where they join. Doors and windows cut
+ * gaps through them, with a line across the wall at each side of the gap.
+ */
+export const WallOutlines = memo(function WallOutlines({
+  doc,
+  shapes,
+  k,
+}: {
+  doc: Doc;
+  shapes: DocShape[];
+  k: number;
+}) {
+  const mask = useId();
+  // Each opening's footprint, a little deeper than its wall so the outline
+  // stroke is cut too, and its two jambs.
+  const cuts = doc.openings.flatMap((o) => {
+    const wall = doc.walls.find((w) => w.id === o.wallId);
+    const geo = wall && pointOnWall(doc, wall, o.offset);
+    if (!wall || !geo) return [];
+    const { u, n, point: a } = geo;
+    const b = { x: a.x + u.x * o.width, y: a.y + u.y * o.width };
+    const across = (p: Point, d: number) => ({
+      x: p.x + n.x * d,
+      y: p.y + n.y * d,
+    });
+    const half = wall.thickness / 2;
+    const deep = half + 1 / k;
+    return [
+      {
+        id: o.id,
+        tone: toneOf("edit", wall),
+        gap: [
+          across(a, deep),
+          across(b, deep),
+          across(b, -deep),
+          across(a, -deep),
+        ],
+        jambs: [
+          [across(a, half), across(a, -half)],
+          [across(b, half), across(b, -half)],
+        ],
+      },
+    ];
+  });
+  return (
+    <g>
+      <defs>
+        <mask
+          id={mask}
+          maskUnits="userSpaceOnUse"
+          x={-1e6}
+          y={-1e6}
+          width={2e6}
+          height={2e6}
+        >
+          <rect x={-1e6} y={-1e6} width={2e6} height={2e6} fill="white" />
+          {cuts.map((c) => (
+            <polygon key={c.id} points={c.gap.map(pt).join(" ")} fill="black" />
+          ))}
+        </mask>
+      </defs>
+      <g mask={`url(#${mask})`}>
+        {shapes.map((shape, i) => {
+          const [origin, kind] = shape.group.split(":");
+          const tone: Tone = origin === "user" ? "user" : "imported";
+          const hollow = kind === "non-structural" || kind === "gable-end";
+          const outlined = hollow || tone === "user";
+          return (
+            <path
+              key={i}
+              d={shape.rings
+                .map((r) => `M ${r.map(pt).join(" L ")} Z`)
+                .join(" ")}
+              fillRule="evenodd"
+              strokeWidth={(outlined ? 1.5 : 0.75) / k}
+              strokeLinejoin="miter"
+              className={`${hollow ? "fill-background" : FILL[tone]} ${STROKE[tone]}`}
+            />
+          );
+        })}
+      </g>
+      {cuts.flatMap((c) =>
+        c.jambs.map(([p, q], j) => (
+          <line
+            key={`${c.id}-${j}`}
+            x1={p.x}
+            y1={p.y}
+            x2={q.x}
+            y2={q.y}
+            strokeWidth={1.5 / k}
+            className={STROKE[c.tone]}
+          />
+        )),
       )}
     </g>
   );

@@ -18,7 +18,7 @@ import {
   type Rect,
   type Shape,
 } from "./outline";
-import { isWallLocked, nextId, originFor, type Op } from "./ops";
+import { isCapWall, isWallLocked, nextId, originFor, type Op } from "./ops";
 import type { Doc, EditorOpening, EditorWall, Origin, Phase } from "./types";
 
 /**
@@ -118,22 +118,28 @@ function wallRect(doc: Doc, wall: EditorWall): Rect | null {
 /** A shape of the document: the outline, and which walls it was made from. */
 export interface DocShape extends Shape {
   wallIds: string[];
+  /** ö.Wall end caps in it: joints with only one run, saved as walls of their own. */
+  caps: Rect[];
 }
 
 /** Every shape in the document. Crooked walls belong to none. */
 export function docShapes(doc: Doc): DocShape[] {
   const items = doc.walls.flatMap((w) => {
     const rect = wallRect(doc, w);
-    return rect ? [{ rect, group: groupOf(w), id: w.id }] : [];
+    return rect
+      ? [{ rect, group: groupOf(w), id: w.id, cap: isCapWall(doc, w) }]
+      : [];
   });
   const groups = [...GROUPS] as string[];
   for (const it of items) if (!groups.includes(it.group)) groups.push(it.group);
   const { shapes, shapesUnder } = analyse(items, groups);
-  const out: DocShape[] = shapes.map((s) => ({ ...s, wallIds: [] }));
+  const out: DocShape[] = shapes.map((s) => ({ ...s, wallIds: [], caps: [] }));
   for (const it of items) {
     // A wall belongs to the first shape of its group that it covers.
     const [index] = shapesUnder(it.rect, it.group);
-    if (index !== undefined) out[index].wallIds.push(it.id);
+    if (index === undefined) continue;
+    out[index].wallIds.push(it.id);
+    if (it.cap) out[index].caps.push(it.rect);
   }
   return out;
 }
@@ -244,6 +250,7 @@ function build(
   shapes: Shape[],
   old: { walls: EditorWall[]; nodes: Node[] },
   taken: { walls: string[]; nodes: string[] },
+  caps: Rect[] = [],
 ): Built {
   const nodes = new Map<string, Node>();
   // New ids steer clear of old ones too, so an old id is only ever reused
@@ -280,9 +287,23 @@ function build(
   for (const shape of shapes) {
     const meta = splitGroup(shape.group);
     for (const run of runsOf(shape.pieces)) {
-      const stops = [run.lo, ...run.joins.sort((p, q) => p - q), run.hi].filter(
-        (s, i, all) => i === 0 || s - all[i - 1] > EPS,
-      );
+      // An end cap is a wall of its own, so it's still a cap when loaded.
+      const cross: Axis = run.axis === "x" ? "y" : "x";
+      const [p0, p1] = span(run.piece, run.axis);
+      const [q0, q1] = span(run.piece, cross);
+      const capStops = caps.flatMap((cap) => {
+        const [k0, k1] = span(cap, cross);
+        if (!nearly(k0, q0) || !nearly(k1, q1)) return [];
+        const [c0, c1] = span(cap, run.axis);
+        if (nearly(c0, p0) && nearly(run.lo, p0)) return [c1];
+        if (nearly(c1, p1) && nearly(run.hi, p1)) return [c0];
+        return [];
+      });
+      const stops = [
+        run.lo,
+        ...[...run.joins, ...capStops].sort((p, q) => p - q),
+        run.hi,
+      ].filter((s, i, all) => i === 0 || s - all[i - 1] > EPS);
       const at = (s: number) =>
         run.axis === "x" ? nodeAt(s, run.c) : nodeAt(run.c, s);
       for (let i = 1; i < stops.length; i++) {
@@ -460,6 +481,24 @@ function holds(st: Stretch, placed: Placed, how: "inside" | "overlaps") {
     : placed.from < st.to - EPS && placed.to > st.from + EPS;
 }
 
+/** A block moved along with the stretch of wall it's in, if any. */
+function shiftedBy(r: Rect, shifts: Stretch[]): Rect {
+  for (const st of shifts) {
+    const [a0, a1] = span(r, st.axis);
+    const [c0, c1] = span(r, st.axis === "x" ? "y" : "x");
+    const inside =
+      a0 >= st.from - EPS &&
+      a1 <= st.to + EPS &&
+      c0 >= st.c0 - EPS &&
+      c1 <= st.c1 + EPS;
+    if (!inside) continue;
+    return st.axis === "x"
+      ? { ...r, x0: r.x0 + st.by, x1: r.x1 + st.by }
+      : { ...r, y0: r.y0 + st.by, y1: r.y1 + st.by };
+  }
+  return r;
+}
+
 const ACROSS_JOINT =
   "A door or window would end up across a joint or off its wall. Move it first.";
 
@@ -479,6 +518,11 @@ export function rebuild(
     shifts?: Stretch[];
     /** Stretches where no opening may be, such as where a joint goes in. */
     blocked?: Stretch[];
+    /**
+     * ö.Wall end caps among `rects`. By default, the caps of the walls
+     * removed, moved with any shift they're in.
+     */
+    caps?: Rect[];
   } = {},
 ): Op {
   const gone = new Set(remove);
@@ -499,10 +543,25 @@ export function rebuild(
         [group],
       )
     : [];
+  const wanted =
+    opts.caps ??
+    oldWalls
+      .filter((w) => isCapWall(doc, w))
+      .flatMap((w) => {
+        const rect = wallRect(doc, w);
+        return rect ? [shiftedBy(rect, opts.shifts ?? [])] : [];
+      });
+  // A cap that gained a wall out of its side is a joint now.
+  const joints = shapes.flatMap((s) => blocksOf(s.pieces).joints);
+  const caps =
+    group === PARTITIONS
+      ? wanted.filter((c) => !joints.some((j) => sameRect(j, c)))
+      : [];
   const built = build(
     shapes,
     { walls: oldWalls, nodes: oldNodes },
     { walls: kept.map((w) => w.id), nodes: keptNodes.map((n) => n.id) },
+    caps,
   );
   const nodes = [...keptNodes, ...built.nodes];
   const nodesById = new Map(nodes.map((n) => [n.id, n]));
@@ -602,11 +661,25 @@ export function moveShapeFace(
     (s) => s.group === shape.group && touches(after[0].pieces, s.pieces),
   );
   if (shape.group === PARTITIONS && joining.length) return fail(JOIN_ONLY);
+  // An end cap on the face moves out (or in) with it.
+  const caps = shape.caps.map((c) => {
+    const [c0, c1] = span(c, face.axis);
+    const [k0, k1] = span(c, face.axis === "x" ? "y" : "x");
+    const onFace =
+      (nearly(c0, face.at) || nearly(c1, face.at)) &&
+      k0 >= face.from - EPS &&
+      k1 <= face.to + EPS;
+    if (!onFace) return c;
+    const dx = face.out.x * by;
+    const dy = face.out.y * by;
+    return { x0: c.x0 + dx, x1: c.x1 + dx, y0: c.y0 + dy, y1: c.y1 + dy };
+  });
   return rebuild(
     doc,
     [...shape.wallIds, ...joining.flatMap((s) => s.wallIds)],
     shape.group,
     [...after[0].pieces, ...joining.flatMap((s) => s.pieces)],
+    { caps },
   );
 }
 
@@ -638,6 +711,21 @@ export function pieceOfWall(doc: Doc, shapes: DocShape[], wallId: string) {
  */
 export function deletePiece(doc: Doc, phase: Phase, wallId: string): Op {
   const shapes = docShapes(doc);
+  const capWall = doc.walls.find((w) => w.id === wallId);
+  const capShape = shapes.find((s) => s.wallIds.includes(wallId));
+  if (capWall && capShape && isCapWall(doc, capWall)) {
+    // An end cap on its own: the run ends at its last panel again.
+    const { runs, joints, caps } = blocksIn(capShape);
+    const cap = wallRect(doc, capWall);
+    const kept = caps.filter((c) => !cap || !sameRect(c, cap));
+    return rebuild(
+      doc,
+      capShape.wallIds,
+      PARTITIONS,
+      [...runs, ...joints, ...kept],
+      { dropLost: true, caps: kept },
+    );
+  }
   const found = pieceOfWall(doc, shapes, wallId);
   if (!found) return fail("That wall no longer exists.");
   if (isGroupLocked(phase, found.shape.group)) {
@@ -776,9 +864,14 @@ const sameRect = (p: Rect, q: Rect) =>
  * An ö.Wall outline the way it's built, like building blocks: straight runs
  * of panels, and joints (squares the wall's thickness) wherever runs turn or
  * meet. Where one piece ends on another's side, the square of the other it
- * lands on is a joint: a 90° adaptor at a corner, a T joint mid-run.
+ * lands on is a joint: a 90° adaptor at a corner, a T joint mid-run. `caps`
+ * are the joints with only one run, at the end of it, which the outline
+ * alone can't tell from panels.
  */
-export function blocksOf(pieces: Rect[]): { runs: Rect[]; joints: Rect[] } {
+export function blocksOf(
+  pieces: Rect[],
+  caps: Rect[] = [],
+): { runs: Rect[]; joints: Rect[]; caps: Rect[] } {
   const joints: Rect[] = [];
   for (const b of pieces) {
     const along = axisOf(b);
@@ -800,28 +893,101 @@ export function blocksOf(pieces: Rect[]): { runs: Rect[]; joints: Rect[] } {
       if (found && !joints.some((j) => sameRect(j, found))) joints.push(found);
     }
   }
+  const ends = caps.filter(
+    (c) =>
+      !joints.some((j) => sameRect(j, c)) &&
+      pieces.some(
+        (p) =>
+          c.x0 >= p.x0 - EPS &&
+          c.x1 <= p.x1 + EPS &&
+          c.y0 >= p.y0 - EPS &&
+          c.y1 <= p.y1 + EPS,
+      ),
+  );
   const runs = pieces.flatMap((p) =>
-    joints.reduce<Rect[]>(
+    [...joints, ...ends].reduce<Rect[]>(
       (parts, j) => parts.flatMap((q) => subtract(q, j)),
       [p],
     ),
   );
-  return { runs, joints };
+  return { runs, joints, caps: ends };
 }
 
-/** The blocks a shape is made of: runs and joints for ö.Walls, pieces otherwise. */
-export const blocksIn = (shape: Shape) =>
+/**
+ * The blocks a shape is made of: runs, joints and end caps for ö.Walls;
+ * pieces otherwise.
+ */
+export const blocksIn = (shape: Shape & { caps?: Rect[] }) =>
   shape.group === PARTITIONS
-    ? blocksOf(shape.pieces)
-    : { runs: shape.pieces, joints: [] as Rect[] };
+    ? blocksOf(shape.pieces, shape.caps)
+    : { runs: shape.pieces, joints: [] as Rect[], caps: [] as Rect[] };
+
+export type JointKind = "cap" | "corner" | "straight" | "t" | "cross";
+
+/**
+ * What a joint is, from the runs on its sides: an end cap with one, a 90°
+ * adaptor with two at a corner, a T joint with three and a cross with four.
+ */
+export function jointKind(joint: Rect, runs: Rect[]): JointKind {
+  const on = runs.filter((r) => contact(r, joint) === "edge");
+  if (on.length <= 1) return "cap";
+  if (on.length === 3) return "t";
+  if (on.length >= 4) return "cross";
+  return axisOf(on[0]) === axisOf(on[1]) ? "straight" : "corner";
+}
+
+/** A side of a joint: the way out of it, along `axis`, `side` +1 or -1. */
+export interface JointSide {
+  axis: Axis;
+  side: 1 | -1;
+}
+
+/**
+ * The sides of a joint a new run can leave from: those nothing touches. An
+ * end cap's far side isn't one: a run there would only carry its run on.
+ */
+export function openSides(
+  shapes: Shape[],
+  shape: Shape & { caps?: Rect[] },
+  joint: Rect,
+): JointSide[] {
+  const { runs, joints, caps } = blocksIn(shape);
+  const blocks = [
+    ...shapes.filter((s) => s !== shape).flatMap((s) => s.pieces),
+    ...runs,
+    ...[...joints, ...caps].filter((j) => !sameRect(j, joint)),
+  ];
+  const attached = runs.filter((r) => contact(r, joint) === "edge");
+  const all: JointSide[] = [
+    { axis: "x", side: 1 },
+    { axis: "x", side: -1 },
+    { axis: "y", side: 1 },
+    { axis: "y", side: -1 },
+  ];
+  return all.filter(({ axis, side }) => {
+    const edge = endEdge(joint, axis, side > 0 ? "hi" : "lo");
+    // Runs beside it only meet this side at a corner point.
+    if (blocks.some((o) => ["edge", "overlap"].includes(contact(o, edge)))) {
+      return false;
+    }
+    // A lone run's cap: not straight on past it.
+    if (attached.length === 1 && axisOf(attached[0]) === axis) return false;
+    return true;
+  });
+}
 
 /** Everything around a run: other shapes' pieces, and its own shape's other blocks. */
-function around(shapes: Shape[], shape: Shape, run: Rect): Rect[] {
-  const { runs, joints } = blocksIn(shape);
+function around(
+  shapes: Shape[],
+  shape: Shape & { caps?: Rect[] },
+  run: Rect,
+): Rect[] {
+  const { runs, joints, caps } = blocksIn(shape);
   return [
     ...shapes.filter((s) => s !== shape).flatMap((s) => s.pieces),
     ...runs.filter((r) => !sameRect(r, run)),
     ...joints,
+    ...caps,
   ];
 }
 
@@ -836,7 +1002,11 @@ const isFree = (edge: Rect, others: Rect[]) =>
   !others.some((o) => contact(o, edge) !== "none");
 
 /** The ends of a run that touch nothing: where it can grow, or take a joint. */
-export function freeEnds(shapes: Shape[], shape: Shape, run: Rect) {
+export function freeEnds(
+  shapes: Shape[],
+  shape: Shape & { caps?: Rect[] },
+  run: Rect,
+) {
   const axis = axisOf(run);
   const others = around(shapes, shape, run);
   return (["lo", "hi"] as const).filter((end) =>
@@ -844,19 +1014,22 @@ export function freeEnds(shapes: Shape[], shape: Shape, run: Rect) {
   );
 }
 
-/** Where a joint goes into an ö.Wall run. */
+/** Where a joint goes into an ö.Wall run, or the joint a new run leaves. */
 export interface JointSpot {
   /** Index into `docShapes(doc)`. */
   shapeIndex: number;
-  /** The run, as `blocksOf` gives it. */
+  /** The run, as `blocksOf` gives it; for `existing`, the joint or cap. */
   run: Rect;
   /** How far along the run (x or y): a panel boundary, or one of its ends. */
   at: number;
   /**
    * `insert` keeps every panel and pushes the free end out by the joint;
-   * `replace` swaps one 150 mm panel for the joint, so the wall gets shorter.
+   * `replace` swaps one 150 mm panel for the joint, so the wall gets shorter;
+   * `existing` uses a joint or end cap that's already there.
    */
-  mode: "insert" | "replace";
+  mode: "insert" | "replace" | "existing";
+  /** For `existing`: the open side of it the new run leaves from. */
+  out?: JointSide;
 }
 
 /** A planned joint: where it goes, and the shape's blocks with it in. */
@@ -869,6 +1042,10 @@ export interface JointPlan {
   rects: Rect[];
   shifts: Stretch[];
   blocked: Stretch[];
+  /** The shape's end caps once the joint is in (not counting the joint). */
+  caps: Rect[];
+  /** For a joint that's already there: the one side a new run may leave. */
+  side?: 1 | -1;
 }
 
 /**
@@ -881,11 +1058,40 @@ export function planJoint(
   spot: JointSpot,
   panel: number,
 ): ({ ok: true } & JointPlan) | { ok: false; error: string } {
-  const shape = shapes[spot.shapeIndex];
+  const shape: (Shape & { caps?: Rect[] }) | undefined =
+    shapes[spot.shapeIndex];
   if (!shape || shape.group !== PARTITIONS) {
     return { ok: false, error: "Joints only go on ö.Walls." };
   }
-  const { runs, joints } = blocksOf(shape.pieces);
+  const { runs, joints, caps } = blocksIn(shape);
+  if (spot.mode === "existing") {
+    const joint = [...joints, ...caps].find((j) => sameRect(j, spot.run));
+    const out = spot.out;
+    if (!joint || !out) {
+      return { ok: false, error: "That joint has changed. Pick it again." };
+    }
+    if (
+      !openSides(shapes, shape, joint).some(
+        (o) => o.axis === out.axis && o.side === out.side,
+      )
+    ) {
+      return { ok: false, error: "Something is already on that side." };
+    }
+    // The new run leaves along `out.axis`, so the plan runs across it.
+    const [c0, c1] = span(joint, out.axis);
+    return {
+      ok: true,
+      joint,
+      axis: out.axis === "x" ? "y" : "x",
+      c0,
+      c1,
+      rects: [...runs, ...joints, ...caps],
+      shifts: [],
+      blocked: [],
+      caps: caps.filter((c) => c !== joint),
+      side: out.side,
+    };
+  }
   const run = runs.find((r) => sameRect(r, spot.run));
   if (!run) {
     return { ok: false, error: "That wall has changed. Pick the spot again." };
@@ -896,14 +1102,26 @@ export function planJoint(
   const [c0, c1] = span(run, cross);
   const t = c1 - c0;
   const free = freeEnds(shapes, shape, run);
+  // An end with an end cap moves too, cap and all, when nothing is past it.
+  const capOn = (e: "lo" | "hi") =>
+    caps.find((c) => contact(c, endEdge(run, axis, e)) === "edge");
+  const movable = (e: "lo" | "hi") => {
+    if (free.includes(e)) return true;
+    const cap = capOn(e);
+    if (!cap) return false;
+    const rest = around(shapes, shape, run).filter((o) => o !== cap);
+    return (
+      isFree(endEdge(run, axis, e), rest) && isFree(endEdge(cap, axis, e), rest)
+    );
+  };
   let at = Math.max(lo, Math.min(hi, spot.at));
   const end: "lo" | "hi" | null = nearly(at, hi)
     ? "hi"
     : nearly(at, lo)
       ? "lo"
-      : free.includes("hi")
+      : movable("hi")
         ? "hi"
-        : free.includes("lo")
+        : movable("lo")
           ? "lo"
           : null;
   if (!end) {
@@ -913,7 +1131,7 @@ export function planJoint(
         "Both ends of this wall are attached, so a joint can't go in without changing its length.",
     };
   }
-  if (!free.includes(end)) {
+  if (!movable(end)) {
     return {
       ok: false,
       error:
@@ -946,9 +1164,36 @@ export function planJoint(
   const tailTo = end === "hi" ? hi : lo;
   const tail = along(tailFrom, tailTo);
   const tailLength = Math.abs(tailTo - tailFrom);
-  // The panels that move mustn't take anything with them.
+  const capEnd = capOn(end);
+  if (capEnd && tailLength <= EPS) {
+    if (spot.mode !== "insert") {
+      return {
+        ok: false,
+        error: "This end has an end cap: use the + beside it to add a wall.",
+      };
+    }
+    // At the capped end itself, the cap is the joint.
+    const [k0, k1] = span(capEnd, cross);
+    return {
+      ok: true,
+      joint: capEnd,
+      axis,
+      c0: k0,
+      c1: k1,
+      rects: [...runs, ...joints, ...caps],
+      shifts: [],
+      blocked: [],
+      caps: caps.filter((c) => c !== capEnd),
+    };
+  }
+  // The panels that move mustn't take anything with them, but an end cap
+  // on the free end moves out with them.
   if (tailLength > EPS) {
-    const own = [...runs.filter((r) => r !== run), ...joints];
+    const own = [
+      ...runs.filter((r) => r !== run),
+      ...joints,
+      ...caps.filter((c) => c !== capEnd),
+    ];
     if (own.some((o) => contact(o, tail) !== "none")) {
       return {
         ok: false,
@@ -963,6 +1208,9 @@ export function planJoint(
       : { ...r, y0: r.y0 + by, y1: r.y1 + by };
   const [h0, h1] = span(head, axis);
   const [s0, s1] = span(tail, axis);
+  // The cap goes out with the panels before it.
+  const keptCaps = caps.map((c) => (c === capEnd ? shifted(c) : c));
+  const [e0, e1] = capEnd ? span(capEnd, axis) : [s0, s1];
   return {
     ok: true,
     joint,
@@ -972,11 +1220,25 @@ export function planJoint(
     rects: [
       ...runs.filter((r) => r !== run),
       ...joints,
+      ...keptCaps,
       ...(h1 - h0 > EPS ? [head] : []),
       ...(tailLength > EPS ? [shifted(tail)] : []),
       joint,
     ],
-    shifts: tailLength > EPS ? [{ axis, c0, c1, from: s0, to: s1, by }] : [],
+    caps: keptCaps,
+    shifts:
+      tailLength > EPS
+        ? [
+            {
+              axis,
+              c0,
+              c1,
+              from: Math.min(s0, e0),
+              to: Math.max(s1, e1),
+              by,
+            },
+          ]
+        : [],
     blocked: [
       {
         axis,
@@ -1020,7 +1282,13 @@ export function addJointWall(
   const plan = planJoint(shapes, spot, panel);
   if (!plan.ok) return fail(plan.error);
   const shape = shapes[spot.shapeIndex];
-  const rects = [...plan.rects, legFrom(plan, side, length)];
+  const leg = legFrom(plan, plan.side ?? side, length);
+  // The new wall only meets its own shape at the joint.
+  const own = plan.rects.filter((r) => !sameRect(r, plan.joint));
+  if (own.some((r) => ["edge", "overlap"].includes(contact(r, leg)))) {
+    return fail("That would run into the rest of this wall.");
+  }
+  const rects = [...plan.rects, leg];
   const others = shapes.filter((s) => s !== shape);
   const problem = newProblem(shape.pieces, rects, others);
   if (problem) return fail(problem);
@@ -1030,6 +1298,32 @@ export function addJointWall(
   return rebuild(doc, shape.wallIds, PARTITIONS, rects, {
     shifts: plan.shifts,
     blocked: plan.blocked,
+    caps: plan.caps,
+  });
+}
+
+/**
+ * Put an end cap on the free end of an ö.Wall run: a joint with just that
+ * run, past its last panel. New walls can then leave from either side of it.
+ */
+export function addCap(doc: Doc, spot: JointSpot, panel: number): Op {
+  const shapes = docShapes(doc);
+  const plan = planJoint(shapes, { ...spot, mode: "insert" }, panel);
+  if (!plan.ok) return fail(plan.error);
+  const shape = shapes[spot.shapeIndex];
+  if (shape.caps.some((c) => sameRect(c, plan.joint))) {
+    return fail("That end already has an end cap.");
+  }
+  const others = shapes.filter((s) => s !== shape);
+  const problem = newProblem(shape.pieces, plan.rects, others);
+  if (problem) return fail(problem);
+  if (
+    others.some((s) => s.group === PARTITIONS && touches(plan.rects, s.pieces))
+  ) {
+    return fail(JOIN_ONLY);
+  }
+  return rebuild(doc, shape.wallIds, PARTITIONS, plan.rects, {
+    caps: [...plan.caps, plan.joint],
   });
 }
 
@@ -1045,8 +1339,10 @@ function deleteRun(
   shape: DocShape,
   run: Rect,
 ): Op {
-  const { runs, joints } = blocksOf(shape.pieces);
+  const { runs, joints, caps } = blocksIn(shape);
   const rest = runs.filter((r) => !sameRect(r, run));
+  // Its own end caps go with it.
+  const keptCaps = caps.filter((c) => contact(c, run) !== "edge");
   const keptJoints: Rect[] = [];
   const shifts: Stretch[] = [];
   const moved = new Map<Rect, Rect>();
@@ -1084,6 +1380,7 @@ function deleteRun(
       const blocks = [
         ...rest.filter((x) => x !== r),
         ...joints.filter((x) => x !== j),
+        ...keptCaps,
       ];
       const sideways = blocks.filter((x) => !attached.includes(x));
       return (
@@ -1107,9 +1404,14 @@ function deleteRun(
     );
     shifts.push({ axis, c0, c1, from: m0, to: m1, by });
   }
-  const rects = [...rest.map((r) => moved.get(r) ?? r), ...keptJoints];
+  const rects = [
+    ...rest.map((r) => moved.get(r) ?? r),
+    ...keptJoints,
+    ...keptCaps,
+  ];
   return rebuild(doc, shape.wallIds, PARTITIONS, rects, {
     dropLost: true,
     shifts,
+    caps: keptCaps,
   });
 }

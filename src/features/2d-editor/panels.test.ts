@@ -41,7 +41,7 @@ function doc(
   };
 }
 
-const none = { adaptors: 0, tJoints: 0, crosses: 0, gapMm: 0 };
+const none = { adaptors: 0, tJoints: 0, crosses: 0, caps: 0, gapMm: 0 };
 
 // 0..600 solid, 600..1500 door, 1500..2700 solid, 2700..4500 glass, 4500..5400 solid.
 assert.deepEqual(

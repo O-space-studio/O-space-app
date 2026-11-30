@@ -20,6 +20,7 @@ const empty: PriceInput = {
   adaptors: 0,
   tJoints: 0,
   crosses: 0,
+  caps: 0,
   finishes: [],
   tracks: 0,
   outlets: { threePin: 0, usb: 0 },
@@ -72,17 +73,25 @@ q = priceDesign(
 );
 assert.equal(q.totalCents, (2 * 180 + 3 * 40 + 60) * 100);
 
-// Accessories: doors are priced, glazed panels and T/4-way joints are quoted and left out of the total.
+// Accessories: doors and every kind of joint are priced (each joint as the
+// 95 SGD adaptor for now); glazed panels are quoted and left out of the total.
 q = priceDesign(
-  { ...empty, doors: 1, glass: 2, adaptors: 3, tJoints: 1, crosses: 1 },
+  {
+    ...empty,
+    doors: 1,
+    glass: 2,
+    adaptors: 3,
+    tJoints: 1,
+    crosses: 1,
+    caps: 2,
+  },
   PRICE_LIST,
 );
-assert.equal(q.totalCents, (980 + 3 * 95) * 100);
-assert.deepEqual(q.quoted.map((l) => l.name).sort(), [
-  "4-way joint",
-  "Glazed panel",
-  "T-joint",
-]);
+assert.equal(q.totalCents, (980 + (3 + 1 + 1 + 2) * 95) * 100);
+assert.deepEqual(
+  q.quoted.map((l) => l.name),
+  ["Glazed panel"],
+);
 
 // Skins by the sqm, from the catalogue: HUE is SGD 45, Classic is on request.
 q = priceDesign(

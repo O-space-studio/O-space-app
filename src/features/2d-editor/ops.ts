@@ -324,6 +324,27 @@ export function nodeRole(
 }
 
 /**
+ * An ö.Wall end cap: a joint with only one run, saved as a wall of its own
+ * as long as it is thick, carrying straight on from the end of its run.
+ */
+export function isCapWall(doc: Doc, wall: EditorWall): boolean {
+  if (wall.origin !== "user") return false;
+  const ends = wallEnds(doc, wall);
+  if (!ends || Math.abs(dist(ends[0], ends[1]) - wall.thickness) > EPS) {
+    return false;
+  }
+  const partitions = {
+    ...doc,
+    walls: doc.walls.filter((w) => w.origin === "user"),
+  };
+  const roles = [
+    nodeRole(partitions, wall.from),
+    nodeRole(partitions, wall.to),
+  ];
+  return roles.includes("end") && roles.includes("split");
+}
+
+/**
  * Remove a point. Only a point partway along a straight wall can go: the two
  * pieces either side join back into one wall, keeping its doors and windows
  * where they are, so nothing visible changes. Anything else would change the

@@ -54,7 +54,9 @@ import {
   type DocShape,
   PARTITIONS,
   addJointWall,
-  blocksOf,
+  addCap,
+  blocksIn,
+  openSides,
   freeEnds,
   legFrom,
   planJoint,
@@ -93,6 +95,7 @@ import {
   OpeningShape,
   PartitionGhost,
   PieceOutline,
+  WallOutlines,
   RectGhost,
   RejectedLine,
   RoomLabel,
@@ -173,6 +176,9 @@ export interface AnalysisLayer {
   } | null;
 }
 
+/** Where a click on an ö.Wall starts: a joint, or (`cap`) an end cap. */
+type StartSpot = JointSpot & { cap?: boolean };
+
 type Drag =
   | {
       kind: "pan";
@@ -227,6 +233,8 @@ interface Props {
   onNotice: (message: string | null) => void;
   /** A drag on the plan finished: a finished input, worth saving. */
   onDragEnd?: () => void;
+  /** A wall face, door or window is being dragged (true), or let go. */
+  onDragging?: (on: boolean) => void;
   analysis?: AnalysisLayer;
   /** The editing tools, shown centred along the bottom, beside the zoom controls. */
   toolbar?: ReactNode;
@@ -255,6 +263,7 @@ export function EditorCanvas({
   partition,
   onNotice,
   onDragEnd,
+  onDragging,
   analysis,
   toolbar,
   ref,
@@ -264,10 +273,14 @@ export function EditorCanvas({
   const surfaces = useMemo(() => computeSurfaces(doc, faces), [doc, faces]);
   // The walls as outlines: corners, faces and the pieces they split into.
   const shapes = useMemo(() => docShapes(doc), [doc]);
+  // The walls whose bodies their shape's outline draws.
+  const shaped = useMemo(
+    () => new Set(shapes.flatMap((s) => s.wallIds)),
+    [shapes],
+  );
   // ö.Walls as building blocks: their runs of panels and their joints.
   const blocks = useMemo(
-    () =>
-      shapes.map((s) => (s.group === PARTITIONS ? blocksOf(s.pieces) : null)),
+    () => shapes.map((s) => (s.group === PARTITIONS ? blocksIn(s) : null)),
     [shapes],
   );
   // Held, Alt swaps a panel for a joint instead of adding one.
@@ -279,6 +292,9 @@ export function EditorCanvas({
   const [hover, setHover] = useState<Vec | null>(null);
   const [dragKind, setDragKind] = useState<Drag["kind"] | null>(null);
   const drag = useRef<Drag | null>(null);
+  // Anything but panning changes the plan as it goes.
+  const editing = dragKind !== null && dragKind !== "pan";
+  useEffect(() => onDragging?.(editing), [editing, onDragging]);
   // Pressed on what's already selected: let go without dragging to deselect.
   const reclick = useRef(false);
   const spaceHeld = useRef(false);
@@ -380,12 +396,35 @@ export function EditorCanvas({
 
   /** The thickness the cursor picks: the side it's on, and how far for free ones. */
   const sideAt = (from: Vec, world: Vec): WallSide => {
-    const dx = world.x - from.x;
-    const dy = world.y - from.y;
+    // The flat's walls: a corner near the cursor sets the thickness, so the
+    // new wall's far face lines up with it (say, the far side of the wall
+    // it carries on from).
+    let corner: Vec | null = null;
+    if (freeThickness) {
+      let best = snapRadius * 1.5;
+      for (const s of startShapes) {
+        for (const c of s.corners) {
+          const d = dist(c.p, world);
+          const off = Math.max(
+            Math.abs(c.p.x - from.x),
+            Math.abs(c.p.y - from.y),
+          );
+          if (d <= best && off >= minWallLength(doc)) {
+            corner = c.p;
+            best = d;
+          }
+        }
+      }
+    }
+    const target = corner ?? world;
+    const dx = target.x - from.x;
+    const dy = target.y - from.y;
     const axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
     const off = axis === "x" ? dx : dy;
     let thickness = settings.thickness;
-    if (freeThickness && doc.scale) {
+    if (corner) {
+      thickness = Math.abs(off);
+    } else if (freeThickness && doc.scale) {
       const unit = unitsOf(10);
       const picked = Math.round(Math.abs(off) / unit) * unit;
       if (picked >= minWallLength(doc)) thickness = picked;
@@ -456,37 +495,76 @@ export function EditorCanvas({
     };
   };
 
-  /** Every ö.Wall run's free ends, with where their + goes. */
+  /**
+   * Every + on the ö.Walls: past each run's free end, for an end cap there;
+   * and on each open side of a joint or cap, for a new wall out of it.
+   */
   const pluses = useMemo(() => {
     if (freeThickness) return [];
-    return shapes.flatMap((shape, shapeIndex) =>
-      (blocks[shapeIndex]?.runs ?? []).flatMap((run) =>
-        freeEnds(shapes, shape, run).map((end) => ({ shapeIndex, run, end })),
-      ),
-    );
+    return shapes.flatMap((shape, shapeIndex) => {
+      const b = blocks[shapeIndex];
+      if (!b) return [];
+      const ends = b.runs.flatMap((run) =>
+        freeEnds(shapes, shape, run).map((end) => {
+          const alongX = run.x1 - run.x0 >= run.y1 - run.y0;
+          const at = alongX
+            ? end === "hi"
+              ? run.x1
+              : run.x0
+            : end === "hi"
+              ? run.y1
+              : run.y0;
+          const spot: StartSpot = {
+            shapeIndex,
+            run,
+            at,
+            mode: "insert",
+            cap: true,
+          };
+          return { at: plusAt(run, end), spot };
+        }),
+      );
+      const sides = [...b.joints, ...b.caps].flatMap((joint) =>
+        openSides(shapes, shape, joint).map((out) => {
+          const t = joint.x1 - joint.x0;
+          const mid = {
+            x: (joint.x0 + joint.x1) / 2,
+            y: (joint.y0 + joint.y1) / 2,
+          };
+          const spot: StartSpot = {
+            shapeIndex,
+            run: joint,
+            at: 0,
+            mode: "existing",
+            out,
+          };
+          return {
+            at: { ...mid, [out.axis]: mid[out.axis] + out.side * t } as Vec,
+            spot,
+          };
+        }),
+      );
+      return [...ends, ...sides];
+    });
   }, [shapes, blocks, freeThickness]);
 
   /**
    * Where a joint would go for the cursor: the + past a free end, or the
    * nearest whole panel along a run, counted from its fixed end.
    */
-  const jointSpotAt = (world: Vec): JointSpot | null => {
+  const jointSpotAt = (world: Vec): StartSpot | null => {
     if (freeThickness || !doc.scale || panel <= 0) return null;
     const mode = alt ? "replace" : "insert";
-    let found: JointSpot | null = null;
+    let found: StartSpot | null = null;
     let bestD = snapRadius * 1.5;
-    for (const { shapeIndex, run, end } of pluses) {
-      const d = dist(plusAt(run, end), world);
+    for (const plus of pluses) {
+      const d = dist(plus.at, world);
       if (d <= bestD) {
-        const alongX = run.x1 - run.x0 >= run.y1 - run.y0;
-        const at = alongX
-          ? end === "hi"
-            ? run.x1
-            : run.x0
-          : end === "hi"
-            ? run.y1
-            : run.y0;
-        found = { shapeIndex, run, at, mode };
+        // Alt on a run's +: swap its end panel for a joint instead of a cap.
+        found =
+          plus.spot.cap && alt
+            ? { ...plus.spot, mode: "replace", cap: false }
+            : plus.spot;
         bestD = d;
       }
     }
@@ -520,7 +598,9 @@ export function EditorCanvas({
     const plan = planJoint(shapes, spot, panel);
     if (!plan.ok) return null;
     const cross = plan.axis === "x" ? "y" : "x";
-    const side: 1 | -1 = world[cross] < (plan.c0 + plan.c1) / 2 ? -1 : 1;
+    // Out of a joint that's already there, the side is the + clicked.
+    const side: 1 | -1 =
+      plan.side ?? (world[cross] < (plan.c0 + plan.c1) / 2 ? -1 : 1);
     const face = side > 0 ? plan.c1 : plan.c0;
     let length = typed ?? Math.abs(world[cross] - face);
     let reached = false;
@@ -582,6 +662,12 @@ export function EditorCanvas({
     if (!drawFrom) {
       // On an ö.Wall: a joint, which the new wall then leaves from.
       const spot = jointSpotAt(world);
+      if (spot?.cap) {
+        const op = addCap(doc, spot, panel);
+        if (!op.ok) onNotice(op.error);
+        else dispatch({ type: "add-cap", spot });
+        return;
+      }
       if (spot) {
         const plan = planJoint(shapes, spot, panel);
         if (!plan.ok) {
@@ -645,6 +731,25 @@ export function EditorCanvas({
               near(f.to, p.x1);
       });
     const partition = shape.group.startsWith("user:");
+    const { joints, caps } = blocksIn(shape);
+    /** A piece's panels: its length, less any joint or cap inside it. */
+    const panelsIn = (piece: Rect, axis: "x" | "y") => {
+      const inside = [...joints, ...caps].filter(
+        (j) =>
+          j.x0 >= piece.x0 - EPS &&
+          j.x1 <= piece.x1 + EPS &&
+          j.y0 >= piece.y0 - EPS &&
+          j.y1 <= piece.y1 + EPS,
+      );
+      const length = axis === "x" ? piece.x1 - piece.x0 : piece.y1 - piece.y0;
+      return (
+        length -
+        inside.reduce(
+          (sum, j) => sum + (axis === "x" ? j.x1 - j.x0 : j.y1 - j.y0),
+          0,
+        )
+      );
+    };
     return shape.faces.flatMap((face) => {
       const piece = endOf(face);
       if (partition && !piece) return [];
@@ -653,12 +758,7 @@ export function EditorCanvas({
           face,
           at: { x: (face.a.x + face.b.x) / 2, y: (face.a.y + face.b.y) / 2 },
           out: face.out,
-          pieceLength:
-            partition && piece
-              ? face.axis === "x"
-                ? piece.x1 - piece.x0
-                : piece.y1 - piece.y0
-              : null,
+          pieceLength: partition && piece ? panelsIn(piece, face.axis) : null,
         },
       ];
     });
@@ -790,11 +890,6 @@ export function EditorCanvas({
     }
     if (analysis?.divider) {
       analysis.onDividerPoint(world);
-      return;
-    }
-
-    if (tool === "move") {
-      startPan(e);
       return;
     }
 
@@ -1151,11 +1246,9 @@ export function EditorCanvas({
   const cursor =
     dragKind === "pan"
       ? "cursor-grabbing"
-      : tool === "move"
-        ? "cursor-grab"
-        : tool === "select" && !analysis?.divider && !analysis?.pickRoom
-          ? "cursor-default"
-          : "cursor-crosshair";
+      : tool === "select" && !analysis?.divider && !analysis?.pickRoom
+        ? "cursor-default"
+        : "cursor-crosshair";
 
   // 100% is the whole plan fitted to the canvas.
   const fitK = fitView(boundingBox(doc), nav.size).k;
@@ -1198,6 +1291,7 @@ export function EditorCanvas({
             />
           )}
 
+          <WallOutlines doc={doc} shapes={shapes} k={k} />
           {doc.walls.map((w) => (
             <WallShape
               key={w.id}
@@ -1207,6 +1301,7 @@ export function EditorCanvas({
               phase={phase}
               k={k}
               highlight={null}
+              inShape={shaped.has(w.id)}
             />
           ))}
           {/* The whole straight piece of wall, not just one stretch of it. */}
@@ -1313,12 +1408,15 @@ export function EditorCanvas({
             <CornerDots corners={startShapes.flatMap((s) => s.corners)} k={k} />
           )}
           {/* ö.Wall joints: the 90° adaptors and T joints between runs. */}
-          <JointSquares joints={blocks.flatMap((b) => b?.joints ?? [])} k={k} />
+          <JointSquares
+            joints={blocks.flatMap((b) => [
+              ...(b?.joints ?? []),
+              ...(b?.caps ?? []),
+            ])}
+            k={k}
+          />
           {tool === "wall" && !drawFrom && (
-            <JointPlus
-              at={pluses.map(({ run, end }) => plusAt(run, end))}
-              k={k}
-            />
+            <JointPlus at={pluses.map((p) => p.at)} k={k} />
           )}
           {tool === "select" && selected && (
             <CornerDots corners={selected.shape.corners} k={k} />

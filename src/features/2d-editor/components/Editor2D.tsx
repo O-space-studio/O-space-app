@@ -148,7 +148,6 @@ const INITIAL_SETTINGS: Settings = {
 
 const TOOL_KEYS: Record<string, Tool> = {
   v: "select",
-  h: "move",
   w: "wall",
   d: "door",
   n: "window",
@@ -374,7 +373,16 @@ export function Editor2D() {
   const designing =
     partAt === 3 && phase === "edit" && view === "2d" && !analysing;
   const roomsOn = inAnalyse || designing;
-  const { walls, openings, nodes, scale, ceilingHeightM, appliances } = doc;
+  // While a wall face, door or window is dragged, the rooms, routes and
+  // sightlines stay on the plan from before the drag, and catch up on
+  // release: working them out on every mouse move made dragging lag.
+  const [heldDoc, setHeldDoc] = useState<Doc | null>(null);
+  const holdAnalysis = useCallback(
+    (on: boolean) => setHeldDoc((held) => (on ? (held ?? doc) : null)),
+    [doc],
+  );
+  const { walls, openings, nodes, scale, ceilingHeightM, appliances } =
+    heldDoc ?? doc;
   // Only the geometry matters, so painting finishes doesn't re-run these.
   const airDoc = useMemo(
     () => ({
@@ -398,10 +406,15 @@ export function Editor2D() {
     () => (roomsOn ? gridFor(airDoc) : null),
     [roomsOn, airDoc],
   );
+  // Lenses: each analysis is worked out only while something shows it, and
+  // dropped when nothing does. New walls shows the rooms. Check & improve's
+  // panel checks routes, sightlines, views and fresh air, so those run there,
+  // plus the one heat map picked; the eye's view runs while it's placed.
+  const dayOn = inAnalyse && (overlay === "footfall" || overlay === "seen");
   const eyeView = useMemo(() => {
-    const at = grid && eye && toFloor(airDoc, eye);
+    const at = inAnalyse && grid && eye && toFloor(airDoc, eye);
     return grid && at ? isovist(grid, at.x, at.y) : null;
-  }, [grid, eye, airDoc]);
+  }, [inAnalyse, grid, eye, airDoc]);
   const roomMap = useMemo(
     () => (grid ? rooms(grid, dividerCells(grid, airDoc, dividers)) : null),
     [grid, airDoc, dividers],
@@ -414,15 +427,16 @@ export function Editor2D() {
   // people sit.
   const day = useMemo(
     () =>
-      grid && roomMap && infos.length
+      dayOn && grid && roomMap && infos.length
         ? dayMaps(grid, airDoc, roomMap, infos)
         : null,
-    [grid, roomMap, airDoc, infos],
+    [dayOn, grid, roomMap, airDoc, infos],
   );
   // How people walk through the home.
   const circ = useMemo(
-    () => (grid && roomMap ? circulation(grid, airDoc, roomMap) : null),
-    [grid, roomMap, airDoc],
+    () =>
+      inAnalyse && grid && roomMap ? circulation(grid, airDoc, roomMap) : null,
+    [inAnalyse, grid, roomMap, airDoc],
   );
   // Which open floor a guest can see, from the front door and walking to
   // the shared rooms, with the inside doors open, and shut; and whether each
@@ -915,7 +929,21 @@ export function Editor2D() {
     if (!placement) return;
     setTool("wall");
     updateRuler(null);
-    setDrawFrom({ x: placement.anchor.x, y: placement.anchor.y });
+    // The wall starts at the measured point on the face, its near face on
+    // the mark. An ö.Wall's thickness is set, so it goes past the mark
+    // (or before it, flipped) and only its length is left to choose.
+    const from = { x: placement.mark.x, y: placement.mark.y };
+    setDrawFrom(from);
+    if (phase === "edit") {
+      const dx = placement.farEdge.x - from.x;
+      const dy = placement.farEdge.y - from.y;
+      const axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+      const off = axis === "x" ? dx : dy;
+      setDrawSide({
+        from,
+        side: { axis, sign: off < 0 ? -1 : 1, thickness: partitionThickness },
+      });
+    }
     notify(null);
   };
 
@@ -1707,6 +1735,7 @@ export function Editor2D() {
               partition={placement}
               onNotice={notify}
               onDragEnd={saveNow}
+              onDragging={holdAnalysis}
               analysis={canvasAnalysis}
               toolbar={
                 phase !== "empty" &&
@@ -1838,6 +1867,23 @@ export function Editor2D() {
                 />
               </div>
             )}
+
+            {inAnalyse &&
+              (overlay === "airflow" || overlay === "coolness") &&
+              !air && (
+                // Airflow runs in a worker, so the plan stays usable while
+                // its first frame is worked out; the dim says it's coming.
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center bg-background/50"
+                >
+                  <div className="flex items-center gap-2 rounded-xl bg-background/95 px-3 py-2 text-sm shadow-sm ring-1 ring-foreground/10">
+                    <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
+                    Working out the airflow…
+                  </div>
+                </div>
+              )}
 
             {inAnalyse && (
               // What the colours mean and which to show, in the corner next

@@ -35,8 +35,11 @@ export const PRICE_LIST: PriceList = {
     300: { 900: 110, 600: 85, 300: 60, 150: 45 },
     600: { 900: 135, 600: 110, 300: 85, 150: 70 },
   },
+  // Every joint is priced as the 90° adaptor for now.
   adaptor: 95,
-  tJoint: null,
+  tJoint: 95,
+  crossJoint: 95,
+  cap: 95,
   door: 980,
   powerTrack: 180,
   threePinSocket: 40,
