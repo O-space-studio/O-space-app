@@ -92,7 +92,7 @@ function OnPill({ children }: { children: ReactNode }) {
 
 /**
  * The current step's bar, split into one thin segment per part, each named
- * underneath: brown once explored, olive for the part open now, pale until
+ * underneath: soft brown once explored, olive for the part open now, pale until
  * reached (its name in the muted text colour). Explored parts can be clicked to go there.
  */
 function Segments({ parts }: { parts: StepParts }) {
@@ -112,7 +112,7 @@ function Segments({ parts }: { parts: StepParts }) {
                   now
                     ? "bg-ring dark:bg-accent-strong"
                     : explored
-                      ? "bg-primary"
+                      ? "bg-primary/70 dark:bg-primary"
                       : "bg-border dark:bg-foreground/25",
                 )}
               />
@@ -247,7 +247,7 @@ export function JourneyNav({
                   now
                     ? "bg-ring dark:bg-accent-strong"
                     : i <= explored
-                      ? "bg-primary"
+                      ? "bg-primary/70 dark:bg-primary"
                       : "bg-border dark:bg-foreground/25",
                 )}
               />
