@@ -57,6 +57,7 @@ import {
   isGroupLocked,
   moveShapeFace,
   pieceOfWall,
+  slideBy,
   slideRun,
   type DocShape,
   PARTITIONS,
@@ -69,6 +70,15 @@ import {
   planJoint,
   type JointSpot,
 } from "../outlineDoc";
+import {
+  TYPED_REACH_MM,
+  faceAhead,
+  nearMissLabel,
+  nearMissText,
+  resolveEnd,
+  type NearMiss,
+} from "../endStop";
+import { inBuildingWall, planSpan } from "../panels";
 import type { AirField } from "../airflow";
 import type { CellField } from "../analysis";
 import type { Isovist } from "../isovist";
@@ -220,6 +230,13 @@ type Drag =
       run: Rect | null;
       /** How far the run has moved so far. */
       slid?: Vec;
+      /**
+       * An ö.Wall's end: whether its other end, the one that stays, is on a
+       * building wall, so can take a starter.
+       */
+      fixedOnWall: boolean;
+      /** Why an ö.Wall's end won't reach the wall it's close to, as said. */
+      missed?: string | null;
       started: boolean;
       warned: boolean;
     };
@@ -341,6 +358,34 @@ export function EditorCanvas({
   /** Drawing units for a length in mm, or 0 without a scale. */
   const unitsOf = (mm: number) =>
     doc.scale ? fromMetres(doc.scale, mm / 1000) : 0;
+  /** Millimetres for a length in drawing units, or 0 without a scale. */
+  const mmOf = (units: number) =>
+    doc.scale ? toMetres(doc.scale, units) * 1000 : 0;
+  /** A point a few mm along `axis` from `at`, in the middle across. */
+  const probeAt = (axis: "x" | "y", at: number, across: number): Vec =>
+    axis === "x" ? { x: at, y: across } : { x: across, y: at };
+  /**
+   * Where an ö.Wall's moving end stops, in drawing units: `length` from the
+   * end that stays, with the building wall `ahead` that far off, if any.
+   */
+  const endStopAt = (
+    ahead: number | null,
+    length: number,
+    fixedOnWall: boolean,
+    typed: boolean,
+  ) => {
+    const stop = resolveEnd({
+      rawMm: mmOf(length),
+      fixedOnWall,
+      target: ahead === null ? null : { mm: mmOf(ahead), takesStarter: true },
+      reachMm: typed ? TYPED_REACH_MM : mmOf(snapRadius),
+      typed,
+    });
+    return {
+      ...stop,
+      units: stop.reached && ahead !== null ? ahead : unitsOf(stop.mm),
+    };
+  };
   /**
    * The flat's own walls, drawn while checking the plan, take any
    * thickness. ö.Wall partitions are a set thickness.
@@ -461,7 +506,29 @@ export function EditorCanvas({
     const t1 = t0 + s.sign * s.thickness;
     const [lo, hi] = t0 < t1 ? [t0, t1] : [t1, t0];
     let reached = false;
-    if (typed === undefined) {
+    let nearMiss: NearMiss | null = null;
+    // An ö.Wall starting on a building wall can take a starter there.
+    const startOnWall =
+      !freeThickness &&
+      !!doc.scale &&
+      inBuildingWall(
+        doc,
+        probeAt(along, from[along] - dir * unitsOf(5), (t0 + t1) / 2),
+      );
+    if (!freeThickness && doc.scale) {
+      // An ö.Wall: the same rules as every other way of setting its length.
+      const stop = endStopAt(
+        faceAhead(startShapes, along, from[along], dir, lo, hi),
+        length,
+        startOnWall,
+        typed !== undefined,
+      );
+      length = stop.units;
+      reached = stop.reached;
+      nearMiss = stop.nearMiss;
+    } else if (typed === undefined) {
+      // The flat's walls, or any before there's a scale: they reach any
+      // face they come close to.
       let bestD = snapRadius;
       for (const shape of startShapes) {
         for (const f of shape.faces) {
@@ -480,16 +547,25 @@ export function EditorCanvas({
           }
         }
       }
-    }
-    if (!reached && doc.scale) {
-      const unit = unitsOf(freeThickness ? 10 : PANEL_STEP_MM);
-      length = Math.max(unit, Math.round(length / unit) * unit);
+      // Otherwise whole centimetres; a typed length stays exact.
+      if (!reached && doc.scale) {
+        const unit = unitsOf(10);
+        length = Math.max(unit, Math.round(length / unit) * unit);
+      }
     }
     const end = {
       [along]: from[along] + dir * length,
       [s.axis]: t1,
     } as unknown as Vec;
-    return { rect: rectFrom(from, end), length, along, dir, reached };
+    return {
+      rect: rectFrom(from, end),
+      length,
+      along,
+      dir,
+      reached,
+      startOnWall,
+      nearMiss,
+    };
   };
 
   /** The middle of the square just past a run's end: where its + sits. */
@@ -593,10 +669,22 @@ export function EditorCanvas({
         const axis = run.x1 - run.x0 >= run.y1 - run.y0 ? "x" : "y";
         const [lo, hi] = axis === "x" ? [run.x0, run.x1] : [run.y0, run.y1];
         const free = freeEnds(shapes, shapes[shapeIndex], run);
-        // Whole panels from the end that stays put.
-        const base = !free.includes("hi") && free.includes("lo") ? hi : lo;
-        const steps = Math.round((world[axis] - base) / panel);
-        const at = Math.max(lo, Math.min(hi, base + steps * panel));
+        // Whole panels from the end that stays put, after any starter there.
+        const fromHi = !free.includes("hi") && free.includes("lo");
+        const base = fromHi ? hi : lo;
+        const cross = axis === "x" ? "y" : "x";
+        const mid =
+          cross === "x" ? (run.x0 + run.x1) / 2 : (run.y0 + run.y1) / 2;
+        const onWall = inBuildingWall(
+          doc,
+          probeAt(axis, base + (fromHi ? 1 : -1) * unitsOf(5), mid),
+        );
+        const starter = onWall
+          ? (planSpan(Math.round(mmOf(hi - lo)), 1).starters[0] ?? 0)
+          : 0;
+        const origin = base + (fromHi ? -1 : 1) * unitsOf(starter);
+        const steps = Math.round((world[axis] - origin) / panel);
+        const at = Math.max(lo, Math.min(hi, origin + steps * panel));
         found = { shapeIndex, run, at, mode };
         bestD = d;
       }
@@ -616,38 +704,25 @@ export function EditorCanvas({
     const side: 1 | -1 =
       plan.side ?? (world[cross] < (plan.c0 + plan.c1) / 2 ? -1 : 1);
     const face = side > 0 ? plan.c1 : plan.c0;
-    let length = typed ?? Math.abs(world[cross] - face);
-    let reached = false;
-    if (typed === undefined) {
-      const [j0, j1] =
-        plan.axis === "x"
-          ? [plan.joint.x0, plan.joint.x1]
-          : [plan.joint.y0, plan.joint.y1];
-      let bestD = snapRadius;
-      for (const shape of startShapes) {
-        for (const f of shape.faces) {
-          if (
-            f.axis !== cross ||
-            Math.min(f.to, j1) - Math.max(f.from, j0) <= EPS
-          ) {
-            continue;
-          }
-          const reach = (f.at - face) * side;
-          const d = Math.abs(reach - length);
-          if (reach > EPS && d <= bestD) {
-            length = reach;
-            bestD = d;
-            reached = true;
-          }
-        }
-      }
-    }
-    if (!reached) length = Math.max(panel, Math.round(length / panel) * panel);
+    const [j0, j1] =
+      plan.axis === "x"
+        ? [plan.joint.x0, plan.joint.x1]
+        : [plan.joint.y0, plan.joint.y1];
+    // A joint takes no starter, so only the far end can have one: on a
+    // building wall it reaches.
+    const stop = endStopAt(
+      faceAhead(startShapes, cross, face, side, j0, j1),
+      typed ?? Math.abs(world[cross] - face),
+      false,
+      typed !== undefined,
+    );
+    const length = stop.units;
     return {
       plan,
       side,
       length,
-      reached,
+      reached: stop.reached,
+      nearMiss: stop.nearMiss,
       along: cross,
       rect: legFrom(plan, side, length),
     };
@@ -764,6 +839,17 @@ export function EditorCanvas({
         )
       );
     };
+    /** Whether the end of a piece away from `face` is on a building wall. */
+    const otherEndOnWall = (piece: Rect, face: Face) => {
+      const [p0, p1] =
+        face.axis === "x" ? [piece.x0, piece.x1] : [piece.y0, piece.y1];
+      const atLo = Math.abs(face.at - p0) <= EPS;
+      const past = atLo ? p1 + unitsOf(5) : p0 - unitsOf(5);
+      return inBuildingWall(
+        doc,
+        probeAt(face.axis, past, (face.from + face.to) / 2),
+      );
+    };
     return shape.faces.flatMap((face) => {
       const piece = endOf(face);
       if (partition && !piece) return [];
@@ -773,6 +859,7 @@ export function EditorCanvas({
           at: { x: (face.a.x + face.b.x) / 2, y: (face.a.y + face.b.y) / 2 },
           out: face.out,
           pieceLength: partition && piece ? panelsIn(piece, face.axis) : null,
+          fixedOnWall: partition && piece ? otherEndOnWall(piece, face) : false,
           run: null as Rect | null,
         },
       ];
@@ -819,6 +906,7 @@ export function EditorCanvas({
         at: { x: (face.a.x + face.b.x) / 2, y: (face.a.y + face.b.y) / 2 },
         out: face.out,
         pieceLength: null,
+        fixedOnWall: false,
         run,
       };
     });
@@ -871,11 +959,8 @@ export function EditorCanvas({
       }
       const units = fromMetres(doc.scale, lengthM);
       if (joint) {
-        const leg = legAt(
-          joint,
-          hover,
-          Math.max(1, Math.round(units / panel)) * panel,
-        );
+        // Snaps in legAt, like a wall drawn from anywhere else.
+        const leg = legAt(joint, hover, units);
         return leg
           ? placeLeg(joint, leg.side, leg.length)
           : "That wall has changed. Start again.";
@@ -891,12 +976,10 @@ export function EditorCanvas({
       }
       // An ö.Wall's thickness is set, so a number is always its length:
       // the side comes from where the cursor is.
+      // An ö.Wall's typed length snaps in rectAt: whole panels, and a
+      // starter where it starts on a building wall.
       const s = side ?? sideAt(drawFrom, hover);
-      const step = fromMetres(doc.scale, PANEL_STEP_MM / 1000);
-      const length = freeThickness
-        ? units
-        : Math.max(1, Math.round(units / step)) * step;
-      return placeRect(rectAt(drawFrom, s, hover, length).rect);
+      return placeRect(rectAt(drawFrom, s, hover, units).rect);
     },
     confirmStep: () => {
       if (tool === "wall" && hover) drawStep(hover);
@@ -978,6 +1061,7 @@ export function EditorCanvas({
               }
             : null,
           pieceLength: handle.pieceLength,
+          fixedOnWall: handle.fixedOnWall,
           run: handle.run,
           started: false,
           warned: false,
@@ -1159,32 +1243,44 @@ export function EditorCanvas({
       (world.y - d.origin.y) * d.face.out.y;
     if (!d.started && Math.abs(raw) * view.k < 3) return;
     let by = raw;
+    const sign = d.face.out.x + d.face.out.y;
     if (d.run) {
-      // An ö.Wall run moving across keeps the walls it pulls whole panels.
-      const unit = unitsOf(PANEL_STEP_MM);
-      by = Math.round(raw / unit) * unit;
+      // An ö.Wall run moving across: the walls it pulls stay buildable.
+      const snapped = slideBy(d.startDoc, d.shapeIndex, d.run, raw * sign);
+      if (snapped === null) {
+        if (!d.warned) onNotice("The walls it pulls can't be built there.");
+        d.warned = true;
+        return;
+      }
+      by = snapped * sign;
     } else if (doc.scale) {
       if (d.pieceLength !== null) {
-        const unit = unitsOf(PANEL_STEP_MM);
-        const length = Math.max(
-          unit,
-          Math.round((d.pieceLength + raw) / unit) * unit,
+        // An ö.Wall's end: the same rules as every other way of setting
+        // its length, measured from the end that stays.
+        const fixedAt = d.face.at - sign * d.pieceLength;
+        const stop = endStopAt(
+          faceAhead(
+            startShapes,
+            d.face.axis,
+            fixedAt,
+            sign > 0 ? 1 : -1,
+            d.face.from,
+            d.face.to,
+          ),
+          d.pieceLength + raw,
+          d.fixedOnWall,
+          false,
         );
-        by = length - d.pieceLength;
+        by = stop.units - d.pieceLength;
+        // Why it won't reach the wall it's close to: said once it's moved.
+        d.missed = stop.nearMiss ? nearMissText(stop.nearMiss) : null;
       } else {
         const unit = unitsOf(10);
         by = Math.round(raw / unit) * unit;
       }
     }
     const op = d.run
-      ? slideRun(
-          d.startDoc,
-          phase,
-          d.shapeIndex,
-          d.run,
-          by * (d.face.out.x + d.face.out.y),
-          unitsOf(PANEL_STEP_MM),
-        )
+      ? slideRun(d.startDoc, phase, d.shapeIndex, d.run, by * sign)
       : moveShapeFace(d.startDoc, phase, d.shapeIndex, d.face, by);
     if (!op.ok) {
       if (!d.warned) onNotice(op.error);
@@ -1204,7 +1300,8 @@ export function EditorCanvas({
     });
     if (d.run) d.slid = { x: d.face.out.x * by, y: d.face.out.y * by };
     d.warned = false;
-    onNotice(null);
+    // It moved: any refusal is over, but a near miss still holds.
+    onNotice(d.missed ?? null);
   };
 
   // ---- what to draw on top of the document
@@ -1304,6 +1401,21 @@ export function EditorCanvas({
             return rectFrom(drawFrom, far);
           })()
         : null;
+  /**
+   * The starters an ö.Wall being drawn would have, for its length label:
+   * one at each end on a building wall that needs one.
+   */
+  const startersLabel = (draft: {
+    length: number;
+    reached: boolean;
+    startOnWall?: boolean;
+  }) => {
+    if (freeThickness || !doc.scale) return "";
+    const ends = Number(!!draft.startOnWall) + Number(draft.reached);
+    const { starters, gapMm } = planSpan(Math.round(mmOf(draft.length)), ends);
+    if (gapMm > 0 || !starters.length) return "";
+    return ` · starter${starters.length > 1 ? "s" : ""} ${starters.join(" + ")} mm`;
+  };
   const draftValid =
     wallDraft?.step === "length" && draftRect
       ? !checkPlacement([draftRect], shapes)
@@ -1504,7 +1616,12 @@ export function EditorCanvas({
           {tool === "select" && selected && (
             <CornerDots corners={selected.shape.corners} k={k} />
           )}
-          {handles.length > 0 && <FaceHandles handles={handles} k={k} />}
+          {handles.length > 0 && (
+            <FaceHandles
+              handles={handles.map((h) => ({ ...h, move: !!h.run }))}
+              k={k}
+            />
+          )}
 
           {slots.length > 0 && <DoorSlots doc={doc} slots={slots} k={k} />}
 
@@ -1577,7 +1694,7 @@ export function EditorCanvas({
                     }
                     b={{ x: draftRect.x1, y: draftRect.y1 }}
                     k={k}
-                    label={`${mm(wallDraft.length)}${wallDraft.reached ? " to wall" : ""}`}
+                    label={`${mm(wallDraft.length)}${wallDraft.reached ? " to wall" : ""}${startersLabel(wallDraft)}${wallDraft.nearMiss ? ` · ${nearMissLabel(wallDraft.nearMiss)}` : ""}`}
                     away={
                       wallDraft.along === "y" ? { x: 1, y: 0 } : { x: 0, y: 1 }
                     }

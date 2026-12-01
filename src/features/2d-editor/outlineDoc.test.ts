@@ -21,6 +21,7 @@ import {
   drawWall,
   moveShapeFace,
   rebuild,
+  slideBy,
   slideRun,
 } from "./outlineDoc";
 import { POINT_ONLY, type Rect } from "./outline";
@@ -616,7 +617,7 @@ console.log("outlineDoc ok");
   step(drawWall(doc, "edit", { x0: 1450, y0: 100, x1: 1550, y1: 1600 }));
   let p = partitionOf(doc);
   // A lone run has no joint to move with: its sides have no handle.
-  assert.equal(slideRun(doc, "edit", p.index, p.runs[0], 300, PANEL).ok, false);
+  assert.equal(slideRun(doc, "edit", p.index, p.runs[0], 300).ok, false);
   step(
     addJointWall(
       doc,
@@ -644,7 +645,7 @@ console.log("outlineDoc ok");
   // Pull the foot up 300: the upright is 300 shorter, the foot as long.
   p = partitionOf(doc);
   const foot = p.runs.find((r) => r.y0 === 1600)!;
-  step(slideRun(doc, "edit", p.index, foot, -300, PANEL));
+  step(slideRun(doc, "edit", p.index, foot, -300));
   p = partitionOf(doc);
   assert.deepEqual(p.joints, [{ x0: 1450, x1: 1550, y0: 1300, y1: 1400 }]);
   assert.deepEqual(sorted(p.runs), [
@@ -658,15 +659,32 @@ console.log("outlineDoc ok");
 
   // Not so far that the upright has no panels left.
   const foot2 = p.runs.find((r) => r.y0 === 1300)!;
-  assert.equal(slideRun(doc, "edit", p.index, foot2, -1200, PANEL).ok, false);
+  assert.equal(slideRun(doc, "edit", p.index, foot2, -1200).ok, false);
+
+  // The upright's top end is on the building wall, so it can take a starter:
+  // the foot stops wherever whole panels and a 50–100 mm starter make the
+  // upright, not only in 150 mm steps.
+  assert.equal(Math.round(slideBy(doc, p.index, foot2, -330)!), -350);
+  assert.equal(Math.round(slideBy(doc, p.index, foot2, -260)!), -250);
+  const started = slideRun(doc, "edit", p.index, foot2, -250);
+  assert.ok(started.ok);
+  assert.deepEqual(
+    [countPanels(started.doc)!.starters, countPanels(started.doc)!.gapMm],
+    [1, 0],
+  );
+  // 920 mm can't be built from a wall: whole steps or the 50 mm after each.
+  assert.equal(slideRun(doc, "edit", p.index, foot2, -280).ok, false);
+  // The foot's far end is free, so moving the upright keeps it whole panels.
+  const upright0 = p.runs.find((r) => r.x0 === 1450)!;
+  assert.equal(Math.round(slideBy(doc, p.index, upright0, 100)!), 150);
 
   // Move the upright 300 right, its top end sliding along the building
   // wall: the foot is 300 shorter.
   const upright = p.runs.find((r) => r.x0 === 1450)!;
   // The door on the foot is in the way of that until it goes.
-  assert.equal(slideRun(doc, "edit", p.index, upright, 300, PANEL).ok, false);
+  assert.equal(slideRun(doc, "edit", p.index, upright, 300).ok, false);
   doc = { ...doc, openings: [] };
-  step(slideRun(doc, "edit", p.index, upright, 300, PANEL));
+  step(slideRun(doc, "edit", p.index, upright, 300));
   p = partitionOf(doc);
   assert.deepEqual(sorted(p.runs), [
     { x0: 1750, x1: 1850, y0: 100, y1: 1300 },
@@ -695,13 +713,13 @@ console.log("outlineDoc ok");
       (r) => r.x1 - r.x0,
     );
   const [left, right] = halves();
-  step(slideRun(doc, "edit", p.index, stem, 150, PANEL));
+  step(slideRun(doc, "edit", p.index, stem, 150));
   assert.deepEqual(halves(), [left + 150, right - 150]);
   assert.equal(countPanels(doc)!.tJoints, 1);
 
   // Half of the T's bar can't move on its own: the other half would have to.
   p = partitionOf(doc);
   const half = p.runs.find((r) => r.y0 === 1300 && r.x0 > 2000)!;
-  const across = slideRun(doc, "edit", p.index, half, 150, PANEL);
+  const across = slideRun(doc, "edit", p.index, half, 150);
   assert.ok(!across.ok && /straight on/.test(across.error));
 }

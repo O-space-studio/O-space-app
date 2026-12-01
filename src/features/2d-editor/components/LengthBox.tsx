@@ -4,6 +4,7 @@ import { useState, type Ref } from "react";
 import { Field, FieldDescription, FieldLabel } from "@/lib/ui/field";
 import { Input } from "@/lib/ui/input";
 import { PANEL_STEP_MM } from "../geometry";
+import { STARTER_MAX_MM, STARTER_MIN_MM } from "../runPlan";
 import { Section } from "./Section";
 
 /**
@@ -53,7 +54,7 @@ export function LengthBox({
     asking === "thickness"
       ? "From the point you started, toward the cursor. Press Enter to set it."
       : thicknessSet
-        ? `From the point you started, toward the cursor. Rounds to ${PANEL_STEP_MM} mm panels. Press Enter to place.`
+        ? `From the point you started, toward the cursor. Rounds to whole ${PANEL_STEP_MM} mm panels, plus a starter that stretches ${STARTER_MIN_MM}–${STARTER_MAX_MM} mm where it meets a building wall. Press Enter to place.`
         : "From the point you started, toward the cursor. Press Enter to place.";
 
   return (

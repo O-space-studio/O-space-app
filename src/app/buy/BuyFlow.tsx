@@ -29,6 +29,7 @@ function readPlan(): PriceInput | null {
     sockets.filter((s) => s.type === type).length;
   return {
     panels: count.panels,
+    starters: count.starters,
     heightM: layout.ceilingHeightM,
     doors: count.doors,
     glass: count.glass,

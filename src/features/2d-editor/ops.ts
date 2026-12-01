@@ -29,6 +29,7 @@ import {
   surfaceSnapshot,
 } from "./faces";
 import type { Surface } from "@/lib/schema";
+import { starterSpan } from "./runPlan";
 import type {
   Anchor,
   Doc,
@@ -804,6 +805,10 @@ export function placeOpening(
   let step = 0;
   if (wall.origin === "user" && doc.scale) {
     ({ start, end } = builtSpan(doc, wall));
+    // Panels, and so doors and windows, start after any starter.
+    const starters = starterSpan(doc, wall, start, end);
+    start += starters.from;
+    end -= starters.to;
     step = fromMetres(doc.scale, PANEL_STEP_MM / 1000);
     if (type === "door") {
       const ret = fromMetres(doc.scale, DOOR_RETURN_MM / 1000);
@@ -850,8 +855,10 @@ export function doorSlots(doc: Doc, wall: EditorWall): number[] {
   const step = units(PANEL_STEP_MM);
   const door = units(OPENING_PANEL_MM);
   const span = builtSpan(doc, wall);
-  const start = span.start + units(DOOR_RETURN_MM);
-  const room = span.end - units(DOOR_RETURN_MM) - start;
+  // Panels start after any starter, so door positions do too.
+  const starters = starterSpan(doc, wall, span.start, span.end);
+  const start = span.start + starters.from + units(DOOR_RETURN_MM);
+  const room = span.end - starters.to - units(DOOR_RETURN_MM) - start;
   const count = Math.floor((room + EPS) / door);
   if (count < 1) return [];
   const first =

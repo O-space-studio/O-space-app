@@ -4,8 +4,13 @@ import { ChevronUp, TriangleAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { cn } from "@/lib/utils";
-import { OPENING_PANEL_MM, PANEL_STEP_MM } from "../geometry";
-import { PANEL_WIDTHS_MM, countPanels } from "../panels";
+import { OPENING_PANEL_MM } from "../geometry";
+import {
+  PANEL_WIDTHS_MM,
+  STARTER_MAX_MM,
+  STARTER_MIN_MM,
+  countPanels,
+} from "../panels";
 import type { Doc } from "../types";
 import { Section } from "./Section";
 
@@ -33,9 +38,10 @@ export function WallSummary({ doc }: { doc: Doc }) {
         <span className="font-medium">ö.Wall</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground tabular-nums">
           {count
-            ? PANEL_WIDTHS_MM.map((w) => `${w} × ${count.panels[w] ?? 0}`).join(
-                " · ",
-              )
+            ? [
+                ...PANEL_WIDTHS_MM.map((w) => `${w} × ${count.panels[w] ?? 0}`),
+                ...(count.starters ? [`starter × ${count.starters}`] : []),
+              ].join(" · ")
             : "Set the scale to count panels"}
         </span>
         {warn && (
@@ -66,6 +72,10 @@ export function PanelCard({ doc }: { doc: Doc }) {
           `${w} mm panel`,
           count.panels[w] ?? 0,
         ]),
+        [
+          `Starter panel (${STARTER_MIN_MM}–${STARTER_MAX_MM} mm)`,
+          count.starters,
+        ],
         [`Door panel (${OPENING_PANEL_MM} mm)`, count.doors],
         [`Glass panel (${OPENING_PANEL_MM} mm)`, count.glass],
         ["90° adaptor", count.adaptors],
@@ -102,8 +112,9 @@ export function PanelCard({ doc }: { doc: Doc }) {
               <Alert>
                 <TriangleAlert />
                 <AlertDescription>
-                  {count.gapMm} mm isn&apos;t covered by panels, where walls end
-                  off the {PANEL_STEP_MM} mm grid.
+                  {count.gapMm} mm isn&apos;t covered by panels: a wall&apos;s
+                  length can&apos;t be built as it is. Select it and change its
+                  length to fix it.
                 </AlertDescription>
               </Alert>
             )}

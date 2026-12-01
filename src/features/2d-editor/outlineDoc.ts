@@ -2,9 +2,12 @@ import type { Node, WallKind } from "@/lib/schema";
 import {
   AXIS_EPS,
   EPS,
+  PANEL_STEP_MM,
+  fromMetres,
   isAxisAligned,
   minWallLength,
   nodeMap,
+  toMetres,
 } from "./geometry";
 import {
   analyse,
@@ -19,6 +22,7 @@ import {
   type Shape,
 } from "./outline";
 import { isCapWall, isWallLocked, nextId, originFor, type Op } from "./ops";
+import { inBuildingWall, isBuildable } from "./runPlan";
 import type { Doc, EditorOpening, EditorWall, Origin, Phase } from "./types";
 
 /**
@@ -1428,13 +1432,122 @@ function deleteRun(
   });
 }
 
+/** The runs that stretch when a run slides across, and how. */
+interface Stretched {
+  run: Rect;
+  /** Which of its ends is on the joint, and moves. */
+  moving: "lo" | "hi";
+  /** Its length now, in drawing units. */
+  length: number;
+  /** Whether its far end is on a building wall, so can take a starter. */
+  farOnWall: boolean;
+}
+
+/** What sliding a run across moves: the run, its joints, the runs they stretch. */
+function slidePlan(
+  doc: Doc,
+  shapeIndex: number,
+  run: Rect,
+):
+  | {
+      ok: true;
+      shape: DocShape;
+      shapes: DocShape[];
+      own: Rect;
+      move: Axis;
+      ends: Rect[];
+      stretched: Stretched[];
+      blocks: ReturnType<typeof blocksIn>;
+    }
+  | { ok: false; error: string } {
+  const shapes = docShapes(doc);
+  const shape = shapes[shapeIndex];
+  if (!shape || shape.group !== PARTITIONS || !doc.scale) {
+    return { ok: false, error: "That wall no longer exists." };
+  }
+  const blocks = blocksIn(shape);
+  const { runs, joints } = blocks;
+  const own = runs.find((r) => sameRect(r, run));
+  if (!own) return { ok: false, error: "That wall no longer exists." };
+  const move: Axis = axisOf(own) === "x" ? "y" : "x";
+  const ends = joints.filter((j) => contact(j, own) === "edge");
+  if (!ends.length) {
+    return {
+      ok: false,
+      error: "Only an ö.Wall on a joint can be moved sideways.",
+    };
+  }
+  const probe = fromMetres(doc.scale, 0.005);
+  const stretched: Stretched[] = [];
+  for (const r of runs) {
+    if (r === own) continue;
+    const on = ends.find((j) => contact(j, r) === "edge");
+    if (!on) continue;
+    if (axisOf(r) !== move) {
+      return {
+        ok: false,
+        error:
+          "The wall carrying straight on past the joint would have to move too. Move that one instead.",
+      };
+    }
+    const [r0, r1] = span(r, move);
+    const [, j1] = span(on, move);
+    const moving = nearly(r0, j1) ? "lo" : "hi";
+    // Just past its far end, in the middle of its thickness.
+    const [k0, k1] = span(r, move === "x" ? "y" : "x");
+    const far = moving === "lo" ? r1 + probe : r0 - probe;
+    const mid = (k0 + k1) / 2;
+    const past = move === "x" ? { x: far, y: mid } : { x: mid, y: far };
+    stretched.push({
+      run: r,
+      moving,
+      length: r1 - r0,
+      farOnWall: inBuildingWall(doc, past),
+    });
+  }
+  return { ok: true, shape, shapes, own, move, ends, stretched, blocks };
+}
+
+/** Whether every stretched run can still be built after a slide `by`. */
+function slideBuildable(doc: Doc, stretched: Stretched[], by: number) {
+  const mm = (u: number) => toMetres(doc.scale!, u) * 1000;
+  return stretched.every((st) => {
+    const length = st.length + (st.moving === "lo" ? -by : by);
+    return length > EPS && isBuildable(mm(length), Number(st.farOnWall));
+  });
+}
+
+/**
+ * The nearest slide to `by` (drawing units, along the axis across the run)
+ * that leaves every run it stretches buildable: to the mm when their far
+ * ends are on building walls and so take starters, in panel steps when not.
+ * Null when there's none within a panel or so.
+ */
+export function slideBy(
+  doc: Doc,
+  shapeIndex: number,
+  run: Rect,
+  by: number,
+): number | null {
+  const plan = slidePlan(doc, shapeIndex, run);
+  if (!plan.ok || !doc.scale) return null;
+  const units = (mm: number) => fromMetres(doc.scale!, mm / 1000);
+  const want = Math.round(toMetres(doc.scale, by) * 1000);
+  for (let d = 0; d <= PANEL_STEP_MM; d++) {
+    for (const mm of d ? [want + d, want - d] : [want]) {
+      if (slideBuildable(doc, plan.stretched, units(mm))) return units(mm);
+    }
+  }
+  return null;
+}
+
 /**
  * Move an ö.Wall run sideways by `by` (along the axis across it), with the
  * joints on its ends, like dragging one side of an L in or out. The runs on
  * the other side of those joints stretch or shrink to follow, keeping their
- * far ends where they are; `by` should be whole panels, `panel` long, so
- * they stay whole panels. A run carrying straight on past a joint would have
- * to move too, so that's refused.
+ * far ends where they are, and each has to stay a length that can be built
+ * (see `slideBy` for the nearest that does). A run carrying straight on
+ * past a joint would have to move too, so that's refused.
  */
 export function slideRun(
   doc: Doc,
@@ -1442,57 +1555,34 @@ export function slideRun(
   shapeIndex: number,
   run: Rect,
   by: number,
-  panel: number,
 ): Op {
-  const shapes = docShapes(doc);
-  const shape = shapes[shapeIndex];
-  if (!shape || shape.group !== PARTITIONS) {
-    return fail("That wall no longer exists.");
-  }
+  const plan = slidePlan(doc, shapeIndex, run);
+  if (!plan.ok) return fail(plan.error);
+  const { shape, shapes, own, move, ends, stretched, blocks } = plan;
   if (isGroupLocked(phase, shape.group)) {
     return fail("These walls can't be changed now.");
   }
-  const { runs, joints, caps } = blocksIn(shape);
-  const own = runs.find((r) => sameRect(r, run));
-  if (!own) return fail("That wall no longer exists.");
-  const along = axisOf(own);
-  const move: Axis = along === "x" ? "y" : "x";
-  const ends = joints.filter((j) => contact(j, own) === "edge");
-  if (!ends.length) {
-    return fail("Only an ö.Wall on a joint can be moved sideways.");
-  }
   if (Math.abs(by) < EPS) return ok(doc);
+  if (!slideBuildable(doc, stretched, by)) {
+    return fail("That would leave a wall that can't be built from panels.");
+  }
+  const { runs, joints, caps } = blocks;
   const shift = (r: Rect): Rect =>
     move === "x"
       ? { ...r, x0: r.x0 + by, x1: r.x1 + by }
       : { ...r, y0: r.y0 + by, y1: r.y1 + by };
   const lo = move === "x" ? "x0" : "y0";
   const hi = move === "x" ? "x1" : "y1";
-  const rects: Rect[] = [];
-  for (const r of runs) {
-    if (r === own) {
-      rects.push(shift(r));
-      continue;
-    }
-    const on = ends.find((j) => contact(j, r) === "edge");
-    if (!on) {
-      rects.push(r);
-      continue;
-    }
-    if (axisOf(r) !== move) {
-      return fail(
-        "The wall carrying straight on past the joint would have to move too. Move that one instead.",
-      );
-    }
+  const rects = runs.map((r) => {
+    if (r === own) return shift(r);
+    const st = stretched.find((x) => x.run === r);
+    if (!st) return r;
     // The end at the joint follows it; the far end stays.
     const next = { ...r };
-    if (nearly(r[lo], on[hi])) next[lo] += by;
+    if (st.moving === "lo") next[lo] += by;
     else next[hi] += by;
-    if (next[hi] - next[lo] < panel - EPS) {
-      return fail("That would leave a wall with no panels.");
-    }
-    rects.push(next);
-  }
+    return next;
+  });
   const movedJoints = joints.map((j) => (ends.includes(j) ? shift(j) : j));
   const movedCaps = caps.map((c) =>
     contact(c, own) === "edge" ? shift(c) : c,
@@ -1513,6 +1603,7 @@ export function slideRun(
   ) {
     return fail(JOIN_ONLY);
   }
+  const along: Axis = move === "x" ? "y" : "x";
   const [from, to] = span(own, along);
   const [c0, c1] = span(own, move);
   return rebuild(doc, shape.wallIds, shape.group, all, {

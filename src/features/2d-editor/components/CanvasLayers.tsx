@@ -170,9 +170,15 @@ export const WallShape = memo(function WallShape({
   const hollow = wall.kind === "non-structural" || wall.kind === "gable-end";
   // Partitions are outlined too, with a line where each panel meets the next.
   const outlined = hollow || tone === "user";
-  const joints = (wallPieces(doc, wall) ?? [])
-    .filter((p, i, all) => p.kind === "panel" && all[i + 1]?.kind === "panel")
+  const built = wallPieces(doc, wall) ?? [];
+  // A seam wherever a panel or starter meets the next.
+  const solid = (p?: { kind: string }) =>
+    p?.kind === "panel" || p?.kind === "starter";
+  const joints = built
+    .filter((p, i, all) => solid(p) && solid(all[i + 1]))
     .map((p) => p.to);
+  // Starters stretch, so each is tinted, with a spring down its middle.
+  const starters = built.filter((p) => p.kind === "starter");
   const half = wall.thickness / 2;
   const left = leftNormal(u);
   const across = (d: number, sign: 1 | -1) => ({
@@ -207,6 +213,39 @@ export const WallShape = memo(function WallShape({
           className={`${hollow ? "fill-background" : FILL[tone]} ${STROKE[tone]}`}
         />
       ))}
+      {starters.map((p) => {
+        const teeth = 4;
+        const spring = Array.from({ length: teeth * 2 + 1 }, (_, i) => {
+          const d = p.from + ((p.to - p.from) * i) / (teeth * 2);
+          const side = i === 0 || i === teeth * 2 ? 0 : i % 2 ? 1 : -1;
+          return {
+            x: a.x + u.x * d + left.x * half * 0.55 * side,
+            y: a.y + u.y * d + left.y * half * 0.55 * side,
+          };
+        });
+        return (
+          <g key={`starter-${p.from}`} pointerEvents="none">
+            <polygon
+              points={[
+                across(p.from, 1),
+                across(p.to, 1),
+                across(p.to, -1),
+                across(p.from, -1),
+              ]
+                .map(pt)
+                .join(" ")}
+              className="fill-primary/20"
+            />
+            <polyline
+              points={spring.map(pt).join(" ")}
+              fill="none"
+              strokeWidth={1 / k}
+              strokeLinejoin="round"
+              className="stroke-primary"
+            />
+          </g>
+        );
+      })}
       {joints.map((d) => (
         <line
           key={d}
@@ -561,13 +600,18 @@ export function JointPlus({ at, k }: { at: Vec[]; k: number }) {
   );
 }
 
-/** A handle in the middle of each face that can be dragged to move that face. */
+/**
+ * A handle in the middle of each face that can be dragged. A square resizes
+ * the wall: that face moves, the wall gets longer, shorter, thicker or
+ * thinner. A triangle (`move`), pointing out from the face, moves the wall
+ * itself, as an ö.Wall run slides across with its joints.
+ */
 export function FaceHandles({
   handles,
   active,
   k,
 }: {
-  handles: { at: Vec; out: Vec }[];
+  handles: { at: Vec; out: Vec; move?: boolean }[];
   /** The handle being dragged or hovered, by index. */
   active?: number;
   k: number;
@@ -575,23 +619,45 @@ export function FaceHandles({
   const size = 9 / k;
   return (
     <>
-      {handles.map((h, i) => (
-        <rect
-          key={i}
-          x={h.at.x - size / 2}
-          y={h.at.y - size / 2}
-          width={size}
-          height={size}
-          rx={2 / k}
-          strokeWidth={1.5 / k}
-          className={cn(
-            h.out.x !== 0 ? "cursor-ew-resize" : "cursor-ns-resize",
-            i === active
-              ? `${ACCENT.fill} stroke-card`
-              : "fill-card stroke-primary",
-          )}
-        />
-      ))}
+      {handles.map((h, i) => {
+        const className = cn(
+          h.out.x !== 0 ? "cursor-ew-resize" : "cursor-ns-resize",
+          i === active
+            ? `${ACCENT.fill} stroke-card`
+            : "fill-card stroke-primary",
+        );
+        if (h.move) {
+          const s = size * 1.25;
+          const across = { x: -h.out.y, y: h.out.x };
+          const at = (along: number, side: number) => ({
+            x: h.at.x + h.out.x * along * s + across.x * side * s,
+            y: h.at.y + h.out.y * along * s + across.y * side * s,
+          });
+          return (
+            <polygon
+              key={i}
+              points={[at(0.65, 0), at(-0.35, 0.55), at(-0.35, -0.55)]
+                .map((p) => `${p.x},${p.y}`)
+                .join(" ")}
+              strokeWidth={1.5 / k}
+              strokeLinejoin="round"
+              className={className}
+            />
+          );
+        }
+        return (
+          <rect
+            key={i}
+            x={h.at.x - size / 2}
+            y={h.at.y - size / 2}
+            width={size}
+            height={size}
+            rx={2 / k}
+            strokeWidth={1.5 / k}
+            className={className}
+          />
+        );
+      })}
     </>
   );
 }

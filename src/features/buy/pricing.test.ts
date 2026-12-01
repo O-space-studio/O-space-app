@@ -14,6 +14,7 @@ import {
 
 const empty: PriceInput = {
   panels: {},
+  starters: 0,
   heightM: 2.4,
   doors: 0,
   glass: 0,
@@ -31,9 +32,9 @@ let q = priceDesign(empty, PRICE_LIST);
 assert.equal(q.totalCents, 0);
 assert.equal(q.quoted.length, 0);
 
-// Core panels at the list prices: 2 × 900 + 1 × 600 + 1 × 150 + 1 starter (100).
+// Core panels at the list prices: 2 × 900 + 1 × 600 + 1 × 150 + 1 starter.
 q = priceDesign(
-  { ...empty, panels: { 900: 2, 600: 1, 150: 1, 100: 1 } },
+  { ...empty, panels: { 900: 2, 600: 1, 150: 1 }, starters: 1 },
   PRICE_LIST,
 );
 assert.equal(q.totalCents, (2 * 780 + 580 + 380 + 140) * 100);
@@ -50,15 +51,15 @@ assert.equal(middleCoreFor(3.2), null);
 q = priceDesign({ ...empty, panels: { 900: 1 }, heightM: 3.0 }, PRICE_LIST);
 assert.equal(q.totalCents, (780 + 135) * 100);
 
-// A 2.6 m ceiling adds 300 mm middle cores; starter widths have none, so they're quoted.
+// A 2.6 m ceiling adds 300 mm middle cores; starters have none, so they're quoted.
 q = priceDesign(
-  { ...empty, panels: { 600: 2, 50: 1 }, heightM: 2.6 },
+  { ...empty, panels: { 600: 2 }, starters: 1, heightM: 2.6 },
   PRICE_LIST,
 );
 assert.equal(q.totalCents, (2 * 580 + 140 + 2 * 85) * 100);
 assert.deepEqual(
   q.quoted.map((l) => l.name),
-  ["50mm middle core (300mm high)"],
+  ["Starter middle core (300mm high)"],
 );
 
 // Too tall to price: one quoted line for all panels.
