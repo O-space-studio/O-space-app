@@ -81,12 +81,20 @@ async function vectorize(request: Request) {
       FloorplanDraft.parse(JSON.parse(await readFile(out, "utf8"))),
     );
   } catch (err) {
+    // vectorize.py exits with UNREADABLE (2) for a corrupt image or one over its MAX_PIXELS.
+    if ((err as { code?: unknown }).code === 2) {
+      return Response.json(
+        {
+          error:
+            "Couldn't read that image. Try a PNG or JPEG of the plan under 25 megapixels.",
+        },
+        { status: 400 },
+      );
+    }
+    // Setup problems (no Python or OpenCV) show here, not to the user.
     console.error("vectorize.py failed", err);
     return Response.json(
-      {
-        error:
-          "Vectorising failed. Is Python with opencv-python-headless installed? See the server log.",
-      },
+      { error: "Couldn't read that floor plan. Please try again." },
       { status: 500 },
     );
   } finally {
