@@ -1,5 +1,4 @@
 import { z } from "zod";
-import type { PriceInput } from "./pricing";
 
 /** Singapore numbers start with 6, 8 or 9 and have 8 digits. */
 const SG_PHONE = /^[689]\d{7}$/;
@@ -23,41 +22,3 @@ export const CheckoutInput = z.object({
   marketing: z.boolean().default(false),
 });
 export type CheckoutInput = z.infer<typeof CheckoutInput>;
-
-/** A whole number of parts, capped so a tampered request can't ask for millions. */
-const count = z.number().int().min(0).max(10_000);
-
-/**
- * The design's parts, counted in the browser. The server prices them again
- * from its own price list, so a price can't be changed on the way.
- */
-export const DesignInput = z.object({
-  // Panel width in mm -> how many. Keys arrive as strings.
-  panels: z.record(z.string().regex(/^\d{1,5}$/), count),
-  starters: count,
-  heightM: z.number().positive().max(10),
-  doors: count,
-  glass: count,
-  adaptors: count,
-  tJoints: count,
-  crosses: count,
-  caps: count,
-  finishes: z
-    .array(
-      z.object({
-        material: z.string().min(1).max(100),
-        areaSqm: z.number().min(0).max(100_000),
-      }),
-    )
-    .max(200),
-  tracks: count,
-  outlets: z.object({ threePin: count, usb: count }),
-}) satisfies z.ZodType<PriceInput>;
-
-/** Everything `placeOrder` needs: who's ordering, and what. */
-export const OrderRequest = z.object({
-  contact: CheckoutInput,
-  design: DesignInput,
-  designName: z.string().trim().min(1).max(100),
-});
-export type OrderRequest = z.infer<typeof OrderRequest>;
