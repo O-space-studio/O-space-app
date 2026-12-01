@@ -59,9 +59,14 @@ import type { CellField } from "../analysis";
 import type { Isovist } from "../isovist";
 import { dividerEnd } from "../roomTypes";
 import type { Placement } from "../partition";
+import { labelClearOf } from "../labelLayout";
+import type { ApplianceSpot } from "../placeAppliance";
 import type { Action, EditorState } from "../state";
 import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
 import {
+  ApplianceMarker,
+  applianceBadge,
+  roomLabelSize,
   DimensionLine,
   DividerLine,
   DoorSlots,
@@ -136,6 +141,8 @@ export interface AnalysisLayer {
     selected: boolean;
   }[];
   onRoom: (index: number) => void;
+  /** Shown under the selected room's label: that room's numbers. */
+  roomCard: ReactNode | null;
   /** The user's room dividers, in drawing units. */
   dividers: { a: Vec; b: Vec }[];
   /** While drawing a divider: where it starts, once the first click is in. */
@@ -146,6 +153,26 @@ export interface AnalysisLayer {
   onHover: ((at: Vec) => void) | null;
   /** When a search found nothing: the spots it tried, and why each failed. */
   rejected: { a: Vec; b: Vec; reason: string }[];
+  /**
+   * The aircons and fans on the plan, and which is selected. A click on one
+   * selects it; dragging it moves it, to where `spotFor` puts it (an aircon
+   * stays on a wall), kept with `onMove` on release.
+   */
+  appliances: {
+    selected: string | null;
+    onSelect: (id: string | null) => void;
+    spotFor: (id: string, at: Vec) => ApplianceSpot | null;
+    onMove: (id: string, spot: ApplianceSpot) => void;
+  } | null;
+  /**
+   * While adding an aircon or fan: where a click would put it (null where it
+   * can't go), placing it, and what to say after a click where it can't.
+   */
+  placing: {
+    spotAt: (at: Vec) => ApplianceSpot | null;
+    onPlace: (spot: ApplianceSpot) => void;
+    miss: string;
+  } | null;
   /** A layout suggestion being looked at. */
   preview: {
     add: { a: Vec; b: Vec; thickness: number }[];
@@ -164,6 +191,8 @@ type Drag =
       floor?: boolean;
     }
   | { kind: "eye" }
+  /** Dragging an aircon or fan; `x`, `y` are where the press began, on screen. */
+  | { kind: "appliance"; id: string; started: boolean; x: number; y: number }
   | { kind: "node"; id: string; started: boolean }
   | { kind: "opening"; id: string; started: boolean }
   /** Stretching a window by one end; `fixed` is where its other end stays. */
@@ -240,6 +269,12 @@ export function EditorCanvas({
   const [hover, setHover] = useState<Vec | null>(null);
   const [dragKind, setDragKind] = useState<Drag["kind"] | null>(null);
   const [slidingWall, setSlidingWall] = useState<string | null>(null);
+  // An aircon or fan being dragged, shown where it would go; kept on release,
+  // so the airflow and rooms aren't worked out again on every move.
+  const [movingAppliance, setMovingAppliance] = useState<{
+    id: string;
+    spot: ApplianceSpot;
+  } | null>(null);
   const drag = useRef<Drag | null>(null);
   // Pressed on what's already selected: let go without dragging to deselect.
   const reclick = useRef(false);
@@ -477,6 +512,14 @@ export function EditorCanvas({
       analysis.onDividerPoint(world);
       return;
     }
+    if (analysis?.placing) {
+      const spot = analysis.placing.spotAt(world);
+      if (spot) analysis.placing.onPlace(spot);
+      else onNotice(analysis.placing.miss);
+      return;
+    }
+    // Clicking anywhere else lets go of the aircon or fan.
+    if (analysis?.appliances?.selected) analysis.appliances.onSelect(null);
 
     if (tool === "move") {
       startPan(e);
@@ -628,6 +671,17 @@ export function EditorCanvas({
       });
     } else if (d.kind === "eye") {
       analysis?.onEye?.(world);
+    } else if (d.kind === "appliance") {
+      if (
+        !d.started &&
+        Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_PX
+      ) {
+        return;
+      }
+      d.started = true;
+      // Where it can't go (an aircon away from any wall), it stays put.
+      const spot = analysis?.appliances?.spotFor(d.id, world);
+      if (spot) setMovingAppliance({ id: d.id, spot });
     } else if (d.kind === "draw") {
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) >= DRAG_PX) {
         d.started = true;
@@ -678,6 +732,12 @@ export function EditorCanvas({
     reclick.current = false;
     setDragKind(null);
     setSlidingWall(null);
+    if (d?.kind === "appliance") {
+      if (d.started && e.type === "pointerup" && movingAppliance?.id === d.id) {
+        analysis?.appliances?.onMove(d.id, movingAppliance.spot);
+      }
+      setMovingAppliance(null);
+    }
     if (d && "started" in d && d.started) onDragEnd?.();
     // A click on empty floor, not a pan, picks what's there.
     if (
@@ -745,8 +805,13 @@ export function EditorCanvas({
 
   // ---- what to draw on top of the document
   const hovered =
-    tool === "select" && hover && dragKind === null
+    tool === "select" && hover && dragKind === null && !analysis?.placing
       ? hitTest(doc, hover, view.k, { nodes: false })
+      : null;
+  // Where the aircon or fan being added would go.
+  const applianceGhost =
+    analysis?.placing && hover && dragKind === null
+      ? analysis.placing.spotAt(hover)
       : null;
   const snap =
     hover &&
@@ -850,13 +915,34 @@ export function EditorCanvas({
       : undefined;
 
   const cursor =
-    dragKind === "pan"
+    dragKind === "pan" || dragKind === "appliance"
       ? "cursor-grabbing"
       : tool === "move"
         ? "cursor-grab"
-        : tool === "select" && !analysis?.divider && !analysis?.pickRoom
+        : tool === "select" &&
+            !analysis?.divider &&
+            !analysis?.pickRoom &&
+            !analysis?.placing
           ? "cursor-default"
           : "cursor-crosshair";
+
+  // Room labels: hidden while placing an aircon or fan, so any spot can be
+  // clicked, and moved off any aircon or fan they'd cover.
+  const keepOut = analysis?.appliances
+    ? (doc.appliances ?? []).flatMap((a) => applianceBadge(a, k).keepOut)
+    : [];
+  const roomSpots = analysis?.placing
+    ? []
+    : (analysis?.rooms ?? []).map((r, index) => {
+        const { w, h } = roomLabelSize(r.name, r.status, k);
+        const at = keepOut.length
+          ? labelClearOf(r.at, w, h, keepOut, 3 / k)
+          : r.at;
+        return { ...r, at, h, index };
+      });
+  const cardSpot = analysis?.roomCard
+    ? roomSpots.find((r) => r.selected)
+    : undefined;
 
   // 100% is the whole plan fitted to the canvas.
   const fitK = fitView(boundingBox(doc), nav.size).k;
@@ -996,14 +1082,51 @@ export function EditorCanvas({
               onSelect={() => {}}
             />
           )}
-          {analysis?.rooms.map((r, i) => (
+          {roomSpots.map(({ index, name, at, status, selected }) => (
             <RoomLabel
-              key={i}
-              {...r}
+              key={index}
+              name={name}
+              at={at}
+              status={status}
+              selected={selected}
               k={k}
-              onSelect={() => analysis.onRoom(i)}
+              onSelect={() => analysis?.onRoom(index)}
             />
           ))}
+          {analysis?.appliances &&
+            doc.appliances?.map((a) => (
+              <ApplianceMarker
+                key={a.id}
+                doc={doc}
+                appliance={
+                  movingAppliance?.id === a.id
+                    ? {
+                        ...a,
+                        x: movingAppliance.spot.x,
+                        y: movingAppliance.spot.y,
+                        facing: movingAppliance.spot.facing,
+                      }
+                    : a
+                }
+                k={k}
+                selected={analysis.appliances?.selected === a.id}
+                onPress={(e) => {
+                  analysis.appliances?.onSelect(a.id);
+                  drag.current = {
+                    kind: "appliance",
+                    id: a.id,
+                    started: false,
+                    x: e.clientX,
+                    y: e.clientY,
+                  };
+                  svgRef.current?.setPointerCapture(e.pointerId);
+                  setDragKind("appliance");
+                }}
+              />
+            ))}
+          {applianceGhost && (
+            <ApplianceMarker doc={doc} appliance={applianceGhost} k={k} ghost />
+          )}
           <NodeDots
             doc={doc}
             k={k}
@@ -1171,6 +1294,19 @@ export function EditorCanvas({
           )}
         </g>
       </svg>
+
+      {/* The selected room's numbers, just under its label. */}
+      {cardSpot && analysis?.roomCard && (
+        <div
+          className="absolute z-20 -translate-x-1/2"
+          style={{
+            left: cardSpot.at.x * k + view.tx,
+            top: (cardSpot.at.y + cardSpot.h / 2) * k + view.ty + 6,
+          }}
+        >
+          {analysis.roomCard}
+        </div>
+      )}
 
       {/* Tools centred along the bottom, zoom at the right; stacked when narrow. */}
       <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col items-center gap-2 @3xl:grid @3xl:grid-cols-[1fr_auto_1fr] @3xl:items-end">

@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, CircleDashed, TriangleAlert, X } from "lucide-react";
+import type { ReactNode } from "react";
 import { Button } from "@/lib/ui/button";
 import type { Fix } from "../../fixes";
 import { goalsMet, type RoomGoal } from "../../roomGoals";
@@ -19,7 +20,8 @@ export function GoalMark({ met }: { met: boolean | null }) {
 
 /**
  * Check & improve's panel: only what to fix, each with a way to fix it (a
- * layout idea, a fan in 3D…). Rooms and new spaces are set up in New walls;
+ * layout idea, a fan…), under adding an aircon or fan. Rooms and new spaces
+ * are set up in New walls;
  * the lenses on the plan show why.
  */
 export function CheckPanel({
@@ -27,12 +29,15 @@ export function CheckPanel({
   onFix,
   goals,
   busy,
+  children,
 }: {
   fixes: Fix[];
   onFix: (fix: Fix) => void;
   goals: RoomGoal[] | null;
   /** Layout ideas are being worked out, so fixes wait. */
   busy: boolean;
+  /** Shown above what to fix: adding an aircon or fan. */
+  children?: ReactNode;
 }) {
   const toFix = fixes.filter((f) => f.id !== "fine");
   const pending = goals ? goalsMet(goals).pending : 0;
@@ -44,6 +49,7 @@ export function CheckPanel({
         description="What could work better in your home, and a way to fix each."
         step
       />
+      {children}
       <section className="flex flex-col gap-2" aria-label="To fix">
         <h3 className="text-h4">
           {!goals

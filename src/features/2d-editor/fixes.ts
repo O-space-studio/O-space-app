@@ -30,7 +30,7 @@ export type FixAction =
     }
   /** Open a window fully. */
   | { kind: "open-window"; openingId: string }
-  /** Add a fan, which happens in the 3D view. */
+  /** Add a fan, on the plan in Check & improve. */
   | { kind: "fan" };
 
 export interface Fix {
@@ -154,7 +154,7 @@ export function fixesFor(
                 action: { kind: "open-window" as const, openingId: shut.id },
               }
             : {
-                actionLabel: "Add a fan in 3D",
+                actionLabel: "Add a fan",
                 action: { kind: "fan" as const },
               }),
         });
@@ -162,7 +162,7 @@ export function fixesFor(
       case "cool":
         fixes.push({
           ...base,
-          actionLabel: "Add a fan in 3D",
+          actionLabel: "Add a fan",
           action: { kind: "fan" },
           impact: 0.5 * s.areaM2,
         });

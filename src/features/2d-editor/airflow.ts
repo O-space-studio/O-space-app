@@ -46,6 +46,10 @@ export interface AirField {
   speed: Float32Array;
   /** Air temperature in °C, when an aircon is on. */
   temp: Float32Array | null;
+  /** 1 on the cells of a room with an aircon that's on (see `airconRoomCells`); null without one. */
+  airconRoom: Uint8Array | null;
+  /** Whether a fan that's on is moving the air. */
+  fanOn: boolean;
   /** Air changes per hour: how many times an hour outdoor air replaces the indoor air. */
   ach: number;
   /** Mean indoor air speed, m/s. */
@@ -262,7 +266,7 @@ export function gridFor(doc: Doc): Grid | null {
 }
 
 /** Which way an appliance blows, as (x, z). A floor fan's `turnDeg` beats its `facing`. */
-export function blowDir(a: Appliance) {
+export function blowDir(a: Pick<Appliance, "type" | "facing" | "turnDeg">) {
   if (a.type === "floor-fan" && a.turnDeg !== undefined) {
     const t = (a.turnDeg * Math.PI) / 180;
     return { x: Math.sin(t), y: -Math.cos(t) };
@@ -292,15 +296,12 @@ export function placed(doc: Doc, g: Grid) {
 }
 
 /**
- * How far open each opening is, 0 to 1: as set, or by default shut when it
- * leads into a room with an aircon that's on, open otherwise. Rooms are the
- * open floor with every door and window shut.
+ * The rooms with an aircon that's on, as 1 per cell: the open floor around
+ * each aircon, bounded by walls and every door and window. Null without one.
  */
-export function opennessOn(doc: Doc, g: Grid | null) {
-  const result = new Map(doc.openings.map((o) => [o.id, o.open ?? 1]));
-  if (!g) return result;
+export function airconRoomCells(doc: Doc, g: Grid): Uint8Array | null {
   const aircons = placed(doc, g).filter((p) => p.a.type === "aircon");
-  if (!aircons.length) return result;
+  if (!aircons.length) return null;
   const room = (k: number) => g.out[k] < 0 && !g.solid[k] && g.gate[k] < 0;
   const cooled = bfs(
     g.nx,
@@ -308,11 +309,24 @@ export function opennessOn(doc: Doc, g: Grid | null) {
     aircons.map((p) => p.k),
     room,
   );
+  return Uint8Array.from(cooled, (d) => (d >= 0 ? 1 : 0));
+}
+
+/**
+ * How far open each opening is, 0 to 1: as set, or by default shut when it
+ * leads into a room with an aircon that's on, open otherwise. Rooms are the
+ * open floor with every door and window shut.
+ */
+export function opennessOn(doc: Doc, g: Grid | null) {
+  const result = new Map(doc.openings.map((o) => [o.id, o.open ?? 1]));
+  if (!g) return result;
+  const cooled = airconRoomCells(doc, g);
+  if (!cooled) return result;
   const shut = new Set<string>();
   for (let k = 0; k < g.n; k++) {
     if (g.gate[k] < 0) continue;
     for (let e = k * 4; e < k * 4 + 4; e++) {
-      if (g.nb[e] >= 0 && cooled[g.nb[e]] >= 0) shut.add(g.gates[g.gate[k]]);
+      if (g.nb[e] >= 0 && cooled[g.nb[e]]) shut.add(g.gates[g.gate[k]]);
     }
   }
   for (const o of doc.openings) {

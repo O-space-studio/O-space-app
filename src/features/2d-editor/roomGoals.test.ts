@@ -1,7 +1,7 @@
 // Run from the repo root (on Windows Git Bash, use $(pwd -W) for $PWD):
 // JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/roomGoals.test.ts
 import assert from "node:assert/strict";
-import { gridFor } from "./airflow";
+import { gridFor, type AirField } from "./airflow";
 import {
   doorsShut,
   exposureField,
@@ -161,6 +161,70 @@ assert.equal(
   goal(flat({ southWindow: null }), "daylight", { wants: { daylight: false } }),
   undefined,
 );
+
+// "Stays cool" is judged on how cool the living room feels, so a fan's
+// breeze can meet it. Air made up to be the same everywhere on the grid.
+const coolGoal = (air: {
+  tempC: number | null;
+  speedMs: number;
+  fanOn: boolean;
+}) => {
+  const doc = flat();
+  const g = gridFor(doc)!;
+  const r = rooms(g);
+  const inside = Uint8Array.from({ length: g.n }, (_, k) =>
+    !g.solid[k] && g.out[k] < 0 ? 1 : 0,
+  );
+  const field: AirField = {
+    nx: g.nx,
+    nz: g.nz,
+    cell: g.cell,
+    x0: g.minX,
+    z0: g.minZ,
+    inside,
+    vx: new Float32Array(g.n),
+    vz: new Float32Array(g.n),
+    speed: new Float32Array(g.n).fill(air.speedMs),
+    temp: air.tempC === null ? null : new Float32Array(g.n).fill(air.tempC),
+    airconRoom: air.tempC === null ? null : inside,
+    fanOn: air.fanOn,
+    ach: 0,
+    breezeMs: air.speedMs,
+    stillShare: 0,
+    meanTempC: air.tempC,
+    coolShare: null,
+    elapsedMin: null,
+    tempSettled: true,
+  };
+  const tags: RoomTag[] = [
+    { x: 3000, y: 4000, type: "study", visibility: "private" },
+  ];
+  const infos = describeRooms(g, doc, r, tags);
+  const scores = roomScores(g, r, visibilityField(g), field, infos, null, {
+    doc,
+  });
+  const checks = sightChecks(g, doc, r, infos, circulation(g, doc, r));
+  const living = scores.find((s) => s.type === "living")!;
+  return roomGoals(scores, infos, checks).find(
+    (x) => x.kind === "cool" && x.room === living.room,
+  );
+};
+// Nothing cooling: no goal.
+assert.equal(coolGoal({ tempC: null, speedMs: 0, fanOn: false }), undefined);
+// An aircon leaving the air at 27 °C, still: not cool enough.
+assert.equal(coolGoal({ tempC: 27, speedMs: 0, fanOn: false })?.met, false);
+// The same with a fan's 0.5 m/s breeze: feels about 24.5 °C, so it is.
+const fanned = coolGoal({ tempC: 27, speedMs: 0.5, fanOn: true });
+assert.equal(fanned?.met, true);
+assert.match(fanned!.detail, /Feels like about 2\d °C; the air is about 27 °C/);
+// No aircon on: ASHRAE 55's adaptive model. In Singapore 32 °C air is
+// comfortable with a breeze of 1.2 m/s or more (up to about 32.1 °C), not
+// with 1 m/s (31.7 °C) or in still air (29.9 °C).
+const fanOnly = coolGoal({ tempC: null, speedMs: 1.2, fanOn: true });
+assert.equal(fanOnly?.met, true);
+assert.match(fanOnly!.detail, /No aircon on.*comfortable up to 32\.1 °C/);
+assert.equal(coolGoal({ tempC: null, speedMs: 1, fanOn: true })?.met, false);
+assert.equal(coolGoal({ tempC: null, speedMs: 0, fanOn: true })?.met, false);
 
 // Counting leaves out goals still being worked out.
 const count = goalsMet(hidden.goals);
