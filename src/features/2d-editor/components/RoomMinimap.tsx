@@ -8,6 +8,7 @@ import {
   type CSSProperties,
   type MouseEvent,
 } from "react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/lib/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { roomAtFloor, type Rooms } from "../rooms";
 
@@ -23,8 +24,8 @@ const PICKED = "#7b9460";
 
 /**
  * The plan from above, each room drawn as the floor it really covers, so
- * walls show as the gaps between rooms. Click a room, or its name, to fly the
- * camera there. North is up.
+ * walls show as the gaps between rooms. Point at a room to see its full name;
+ * click it, or its name, to fly the camera there. North is up.
  */
 export function RoomMinimap({
   found,
@@ -128,25 +129,37 @@ export function RoomMinimap({
         // As wide as the room, so a name doesn't spill over its neighbours.
         const wide = (r.bounds.maxX - r.bounds.minX) * k;
         return (
-          <button
+          // Open while the pointer is on the name or anywhere in the room, so
+          // a name cut short can still be read in full.
+          <Tooltip
             key={i}
-            type="button"
-            title={r.name}
-            aria-pressed={room === i}
-            onClick={() => onRoom(i)}
-            onPointerEnter={() => setHover(i)}
-            onPointerLeave={() => setHover(-1)}
-            className="absolute max-w-(--name-w) -translate-x-1/2 -translate-y-1/2 truncate rounded-[2px] px-0.5 text-[11px] leading-tight font-medium text-[#1b1b19] outline-none focus-visible:ring-2 focus-visible:ring-white"
-            style={
-              {
-                left: at.x,
-                top: at.y,
-                "--name-w": `${Math.max(16, wide - 4)}px`,
-              } as CSSProperties
+            open={hover === i}
+            onOpenChange={(open) =>
+              setHover((h) => (open ? i : h === i ? -1 : h))
             }
+            // Lets the pointer through to the map underneath, so a tip over a
+            // neighbouring room doesn't flicker or block it.
+            disableHoverablePopup
           >
-            {r.name}
-          </button>
+            <TooltipTrigger
+              type="button"
+              aria-pressed={room === i}
+              onClick={() => onRoom(i)}
+              onPointerEnter={() => setHover(i)}
+              onPointerLeave={() => setHover(-1)}
+              className="absolute max-w-(--name-w) -translate-x-1/2 -translate-y-1/2 truncate rounded-[2px] px-0.5 text-[11px] leading-tight font-medium text-[#1b1b19] outline-none focus-visible:ring-2 focus-visible:ring-white"
+              style={
+                {
+                  left: at.x,
+                  top: at.y,
+                  "--name-w": `${Math.max(16, wide - 4)}px`,
+                } as CSSProperties
+              }
+            >
+              {r.name}
+            </TooltipTrigger>
+            <TooltipContent side="top">{r.name}</TooltipContent>
+          </Tooltip>
         );
       })}
     </div>
