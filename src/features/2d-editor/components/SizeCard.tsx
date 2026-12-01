@@ -1,6 +1,6 @@
 "use client";
 
-import { Ruler as RulerIcon, X } from "lucide-react";
+import { Info, Ruler as RulerIcon, X } from "lucide-react";
 import { useState, type ComponentProps, type Dispatch } from "react";
 import { Button } from "@/lib/ui/button";
 import {
@@ -10,25 +10,27 @@ import {
   FieldLabel,
 } from "@/lib/ui/field";
 import { Input } from "@/lib/ui/input";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/lib/ui/tooltip";
 import { SCALE_SOURCES } from "../scale";
 import type { Action } from "../state";
 import type { Doc, Ruler } from "../types";
 import { Section } from "./Section";
 
-/** Said under a template's own sizes, which need nothing from the user. */
-const PREFILLED = "Pre-filled (HDB standard). Change it if yours differs.";
+const SCALE_TIP =
+  "We use this wall's real length to work out the scale of your whole plan.";
 
 /**
  * A field whose placeholder says what goes in it, and whose `hint`, with the
  * number to use, shows under it while it's being typed in, so it can still
- * be read. The rest of the time `filled` shows there, if given. An `error`
- * takes the place of both.
+ * be read. `filled` shows there instead until the value is edited, and again
+ * once the field is left, if still given. An `error` takes the place of both.
  */
 function HintField({
   id,
   label,
   hint,
   filled,
+  tip,
   error,
   check,
   onBlur,
@@ -40,6 +42,8 @@ function HintField({
   hint: string;
   /** Where the value already in the field came from. */
   filled?: string;
+  /** More about the field, behind an icon beside its label. */
+  tip?: string;
   /** Shown however it came about, such as Next being pressed. */
   error?: string | null;
   /**
@@ -52,14 +56,35 @@ function HintField({
   const [typed, setTyped] = useState(
     String(input.value ?? input.defaultValue ?? "") !== "",
   );
+  const [edited, setEdited] = useState(false);
+  // Not while a new value is being typed over the filled one.
+  const source = focused && edited ? undefined : filled;
   // What the field's own check said when it was last left.
   const [left, setLeft] = useState<string | null>(null);
   error = error ?? (focused ? null : left);
   return (
     <Field data-invalid={!!error || undefined}>
-      <FieldLabel htmlFor={id} required={input.required}>
-        {label}
-      </FieldLabel>
+      <div className="flex items-center gap-1.5">
+        <FieldLabel htmlFor={id} required={input.required}>
+          {label}
+        </FieldLabel>
+        {tip && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={tip}
+                  className="rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                />
+              }
+            >
+              <Info aria-hidden="true" className="size-4" />
+            </TooltipTrigger>
+            <TooltipContent>{tip}</TooltipContent>
+          </Tooltip>
+        )}
+      </div>
       <Input
         id={id}
         aria-invalid={!!error || undefined}
@@ -71,16 +96,17 @@ function HintField({
         }}
         onChange={(e) => {
           setTyped(e.target.value !== "");
+          setEdited(true);
           onChange?.(e);
         }}
         {...input}
       />
       {error ? (
         <FieldError>{error}</FieldError>
-      ) : focused && typed ? (
-        <FieldDescription>{hint}</FieldDescription>
+      ) : source ? (
+        <FieldDescription>{source}</FieldDescription>
       ) : (
-        filled && <FieldDescription>{filled}</FieldDescription>
+        focused && typed && <FieldDescription>{hint}</FieldDescription>
       )}
     </Field>
   );
@@ -137,12 +163,26 @@ export function SizeCard({
   // size was set from.
   const line = measuring ? drawn : reference ? reference : null;
   const known = reference ? String(Math.round(reference.lengthM * 1000)) : "";
+  // How the size was set; nothing to add for a template's own.
+  const status = measuring
+    ? "Click both ends of a wall whose length you know, e.g. one with a length printed on the plan."
+    : kind === "blank" && !reference
+      ? "Drawn in real sizes."
+      : onStandard
+        ? "Size set from a wall you measured."
+        : kind === "template"
+          ? null
+          : !doc.scale
+            ? "We need one real length to size your plan."
+            : doc.scale.source === "user"
+              ? "Size set by you."
+              : `Size set ${SCALE_SOURCES[doc.scale.source]}.`;
   return (
     <Section
       title="Size & height"
       description={
         standard
-          ? "This template is to size. Check the ceiling height matches your flat."
+          ? "This template is to size."
           : "Real sizes for the 3D view and your price. You'll fix and add walls next."
       }
       step
@@ -153,19 +193,7 @@ export function SizeCard({
         tabIndex={-1}
         className="flex flex-col items-start gap-3 outline-none"
       >
-        <p className="text-sm">
-          {measuring
-            ? "Click both ends of a wall whose length you know, e.g. one with a length printed on the plan."
-            : kind === "blank" && !reference
-              ? "Drawn in real sizes."
-              : onStandard
-                ? "Size set from a wall you measured."
-                : kind === "template"
-                  ? "Size set from the template, by its longest wall."
-                  : doc.scale
-                    ? `Size set ${SCALE_SOURCES[doc.scale.source]}.`
-                    : "We need one real length to size your plan."}
-        </p>
+        {status && <p className="text-sm">{status}</p>}
         <div className="w-full">
           <HintField
             // A fresh field for each wall, so a new one takes the focus.
@@ -173,13 +201,14 @@ export function SizeCard({
               line ? `${line.a.x},${line.a.y},${line.b.x},${line.b.y}` : "none"
             }
             id="scale-length"
-            label="Length of a wall you know (mm)"
+            label="Set scale: wall length (mm)"
+            tip={SCALE_TIP}
             placeholder="e.g. 3200"
-            hint="Use the length printed on your plan, in mm. Enter sets it."
+            hint="Use the length printed on your plan. Enter sets it."
             // Only while it's the template's own length, untouched.
             filled={
               standard && reference && !onStandard && !measuring && mm === null
-                ? PREFILLED
+                ? "Pre-filled estimate. Change it if yours differs."
                 : undefined
             }
             error={scaleIssue}
@@ -233,7 +262,11 @@ export function SizeCard({
         label="Ceiling height (m)"
         placeholder="e.g. 2.6"
         hint="2.6 m is the standard HDB ceiling height."
-        filled={standard && doc.ceilingHeightM === 2.6 ? PREFILLED : undefined}
+        filled={
+          standard && doc.ceilingHeightM === 2.6
+            ? "Pre-filled (HDB standard). Change it if yours differs."
+            : undefined
+        }
         error={ceilingIssue}
         check={(text) => {
           const metres = Number(text);
