@@ -5,7 +5,8 @@ import { computeFaces, computeSurfaces, type SurfaceGeo } from "./faces";
 import { CATALOGUE } from "./schema";
 import starData from "./stars.json";
 import type { Doc } from "./types";
-import { canFinish, toFloor } from "./walls3d";
+import { canFinish } from "./finishable";
+import { toFloor } from "./walls3d";
 
 /**
  * The feng shui lens: the annual flying stars laid over the plan as a 3 × 3
@@ -572,8 +573,9 @@ function survey(doc: Doc) {
 /** The finishable wall faces crossing `rect`, and how long each one is inside it. */
 function wallsIn(doc: Doc, surfaces: SurfaceGeo[], rect: Rect) {
   const m = doc.scale?.metresPerUnit ?? 0;
+  const grid = gridFor(doc);
   return surfaces.flatMap((surface) => {
-    if (!canFinish(surface)) return [];
+    if (!canFinish(doc, surface, grid)) return [];
     const eastWest = surface.runs === "east-west";
     const a = toFloor(
       doc,
