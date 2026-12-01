@@ -138,7 +138,8 @@ function PieceEditor({
       </Row>
 
       <Row label={`Direction · ${piece.turnDeg}°`}>
-        <div className="flex items-center gap-2">
+        {/* "90°" drops to a second row before the slider gets too short. */}
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="icon-sm"
@@ -148,16 +149,18 @@ function PieceEditor({
           >
             <RotateCcw />
           </Button>
-          <LiveSlider
-            label="Direction"
-            id={piece.id}
-            value={piece.turnDeg}
-            min={0}
-            max={355}
-            step={5}
-            move={(v) => fit({ turnDeg: v })}
-            dispatch={dispatch}
-          />
+          <div className="min-w-24 flex-1">
+            <LiveSlider
+              label="Direction"
+              id={piece.id}
+              value={piece.turnDeg}
+              min={0}
+              max={355}
+              step={5}
+              move={(v) => fit({ turnDeg: v })}
+              dispatch={dispatch}
+            />
+          </div>
           <Button
             variant="outline"
             size="icon-sm"
@@ -309,7 +312,7 @@ export function FurnitureTab({
         Drag a piece in the 3D view to move it, or its blue handles to resize
         it. Furniture is for visualising only and isn&apos;t priced.
       </p>
-      <div className="min-h-0 flex-1 overflow-y-auto pr-2">
+      <div>
         {!found ? (
           <p className="text-sm text-muted-foreground">
             Add walls that close a room first, then furniture can go in it.
@@ -338,7 +341,7 @@ export function FurnitureTab({
                 </button>
               ))}
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2">
               {FURNITURE_TYPES.map((kind) => {
                 const Icon = FURNITURE_ICON[kind];
                 return (
@@ -402,7 +405,8 @@ export function FurnitureTab({
                     key={f.id}
                     ref={isOpen ? open : undefined}
                     className={cn(
-                      "rounded-xl border bg-card",
+                      // Clear of the tab bar when scrolled into view.
+                      "scroll-mt-20 rounded-xl border bg-card",
                       isOpen && "border-primary",
                       misplaced && "border-destructive",
                     )}
