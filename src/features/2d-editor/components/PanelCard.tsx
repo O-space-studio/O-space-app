@@ -4,8 +4,13 @@ import { ChevronUp, TriangleAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { cn } from "@/lib/utils";
-import { OPENING_PANEL_MM, PANEL_STEP_MM } from "../geometry";
-import { PANEL_WIDTHS_MM, countPanels } from "../panels";
+import { OPENING_PANEL_MM } from "../geometry";
+import {
+  PANEL_WIDTHS_MM,
+  STARTER_MAX_MM,
+  STARTER_MIN_MM,
+  countPanels,
+} from "../panels";
 import type { Doc } from "../types";
 import { Section } from "./Section";
 
@@ -16,7 +21,7 @@ import { Section } from "./Section";
 export function WallSummary({ doc }: { doc: Doc }) {
   const [open, setOpen] = useState(false);
   const count = useMemo(() => countPanels(doc), [doc]);
-  const warn = !!count && (count.gapMm > 0 || count.crosses > 0);
+  const warn = !!count && count.gapMm > 0;
   return (
     <div className="flex flex-col">
       {open && (
@@ -33,9 +38,10 @@ export function WallSummary({ doc }: { doc: Doc }) {
         <span className="font-medium">ö.Wall</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground tabular-nums">
           {count
-            ? PANEL_WIDTHS_MM.map((w) => `${w} × ${count.panels[w] ?? 0}`).join(
-                " · ",
-              )
+            ? [
+                ...PANEL_WIDTHS_MM.map((w) => `${w} × ${count.panels[w] ?? 0}`),
+                ...(count.starters ? [`starter × ${count.starters}`] : []),
+              ].join(" · ")
             : "Set the scale to count panels"}
         </span>
         {warn && (
@@ -66,10 +72,16 @@ export function PanelCard({ doc }: { doc: Doc }) {
           `${w} mm panel`,
           count.panels[w] ?? 0,
         ]),
+        [
+          `Starter panel (${STARTER_MIN_MM}–${STARTER_MAX_MM} mm)`,
+          count.starters,
+        ],
         [`Door panel (${OPENING_PANEL_MM} mm)`, count.doors],
         [`Glass panel (${OPENING_PANEL_MM} mm)`, count.glass],
         ["90° adaptor", count.adaptors],
         ["T joint", count.tJoints],
+        ["Cross joint", count.crosses],
+        ["End cap", count.caps],
       ]
     : [];
 
@@ -100,17 +112,9 @@ export function PanelCard({ doc }: { doc: Doc }) {
               <Alert>
                 <TriangleAlert />
                 <AlertDescription>
-                  {count.gapMm} mm isn&apos;t covered by panels, where walls end
-                  off the {PANEL_STEP_MM} mm grid.
-                </AlertDescription>
-              </Alert>
-            )}
-            {count.crosses > 0 && (
-              <Alert>
-                <TriangleAlert />
-                <AlertDescription>
-                  {count.crosses} place{count.crosses > 1 ? "s" : ""} where four
-                  walls cross. Check those joints by hand.
+                  {count.gapMm} mm isn&apos;t covered by panels: a wall&apos;s
+                  length can&apos;t be built as it is. Select it and change its
+                  length to fix it.
                 </AlertDescription>
               </Alert>
             )}

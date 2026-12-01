@@ -3,7 +3,6 @@
 import {
   AppWindow,
   DoorOpen,
-  Move,
   MousePointer2,
   PenLine,
   Redo2,
@@ -20,7 +19,6 @@ import { useUndoKeys } from "./useIsMac";
 const TOOLS: { tool: Tool; label: string; key: string; icon: ReactElement }[] =
   [
     { tool: "select", label: "Select", key: "V", icon: <MousePointer2 /> },
-    { tool: "move", label: "Move", key: "H", icon: <Move /> },
     { tool: "wall", label: "Wall", key: "W", icon: <PenLine /> },
     { tool: "door", label: "Door", key: "D", icon: <DoorOpen /> },
     { tool: "window", label: "Window", key: "N", icon: <AppWindow /> },
@@ -28,7 +26,6 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: ReactElement }[] =
   ];
 
 const DESCRIBE: Partial<Record<Tool, string>> = {
-  move: "Move around the plan",
   wall: "Draw a partition wall",
 };
 

@@ -29,12 +29,14 @@ function readPlan(): PriceInput | null {
     sockets.filter((s) => s.type === type).length;
   return {
     panels: count.panels,
+    starters: count.starters,
     heightM: layout.ceilingHeightM,
     doors: count.doors,
     glass: count.glass,
     adaptors: count.adaptors,
     tJoints: count.tJoints,
     crosses: count.crosses,
+    caps: count.caps,
     finishes,
     tracks: packTracks(sockets, layout.scale.metresPerUnit).length,
     outlets: { threePin: of("3-pin"), usb: of("usb") },

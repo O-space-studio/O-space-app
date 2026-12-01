@@ -2,8 +2,14 @@
 // npm test -- panels
 import assert from "node:assert/strict";
 import { snapPoint } from "./geometry";
-import { addOpening, setOpeningWidth, type Op } from "./ops";
-import { countPanels, fillSpan } from "./panels";
+import { addOpening, doorSlots, setOpeningWidth, type Op } from "./ops";
+import {
+  countPanels,
+  fillSpan,
+  nearestBuildable,
+  planSpan,
+  wallPieces,
+} from "./panels";
 import { emptyDoc, type Doc, type EditorOpening, type Origin } from "./types";
 
 assert.deepEqual(fillSpan(50), { panels: {}, gapMm: 50 });
@@ -41,7 +47,14 @@ function doc(
   };
 }
 
-const none = { adaptors: 0, tJoints: 0, crosses: 0, gapMm: 0 };
+const none = {
+  adaptors: 0,
+  tJoints: 0,
+  crosses: 0,
+  caps: 0,
+  starters: 0,
+  gapMm: 0,
+};
 
 // 0..600 solid, 600..1500 door, 1500..2700 solid, 2700..4500 glass, 4500..5400 solid.
 assert.deepEqual(
@@ -140,7 +153,7 @@ const cross = countPanels(
 assert.deepEqual([cross.tJoints, cross.crosses, cross.adaptors], [0, 1, 0]);
 
 // Starting on a 200 mm building wall's centreline: 100 mm of it is inside, so
-// 2450 is built, which leaves 50 mm off the 150 mm grid.
+// 2450 is built: a 50 mm starter on the building wall, then 2400 of panels.
 const onBuilding = doc(
   { n: [0, -1000], s: [0, 1000], a: [0, 0], b: [2550, 0] },
   [
@@ -154,10 +167,10 @@ assert.deepEqual(countPanels(onBuilding), {
   panels: { 900: 2, 600: 1 },
   doors: 0,
   glass: 0,
-  gapMm: 50,
+  starters: 1,
 });
 
-// 1237 mm leaves 37 mm uncovered.
+// 1237 mm with no building wall at either end leaves 37 mm uncovered.
 assert.deepEqual(countPanels(doc({ a: [0, 0], b: [1237, 0] }, [["a", "b"]])), {
   ...none,
   panels: { 900: 1, 300: 1 },
@@ -168,7 +181,7 @@ assert.deepEqual(countPanels(doc({ a: [0, 0], b: [1237, 0] }, [["a", "b"]])), {
 
 assert.equal(countPanels({ ...doc({}, []), scale: null }), null);
 
-// Openings on user walls come in whole 900 mm panels; plan walls keep any width.
+// Openings on user walls are exactly one 900 mm panel; plan walls keep any width.
 const docOf = (op: Op) => (assert.ok(op.ok, !op.ok ? op.error : ""), op.doc);
 const long = doc({ a: [0, 0], b: [5400, 0] }, [["a", "b"]]);
 const add = (d: Doc, type: "door" | "window", width: number) =>
@@ -179,7 +192,7 @@ assert.equal(glass.openings[0].width, 900);
 assert.equal(
   docOf(setOpeningWidth(glass, "edit", glass.openings[0].id, 1500)).openings[0]
     .width,
-  1800,
+  900,
 );
 assert.equal(
   docOf(setOpeningWidth(glass, "edit", glass.openings[0].id, 200)).openings[0]
@@ -247,5 +260,137 @@ assert.deepEqual(ortho([2445, 0], 0, target), {
   kind: "wall",
   wallId: "w0",
 });
+
+// ---- starter panels: 50–100 mm, only at an end on a building wall, as few
+// as will do, two sharing what's left evenly.
+assert.deepEqual(planSpan(1800, 0), {
+  starters: [],
+  panels: [900, 900],
+  gapMm: 0,
+});
+// One end on a wall: whole steps, or the 50 mm after each.
+assert.deepEqual(planSpan(1800, 1).starters, []);
+assert.deepEqual(planSpan(1872, 1), {
+  starters: [72],
+  panels: [900, 900],
+  gapMm: 0,
+});
+assert.equal(planSpan(1820, 1).gapMm, 20);
+assert.equal(planSpan(1930, 1).gapMm > 0, true);
+// Both ends on walls: any length. One starter when that does it...
+assert.deepEqual(planSpan(1900, 2), {
+  starters: [100],
+  panels: [900, 900],
+  gapMm: 0,
+});
+// ...two when it doesn't, sharing what's left.
+assert.deepEqual(planSpan(1925, 2), {
+  starters: [63, 62],
+  panels: [900, 900],
+  gapMm: 0,
+});
+assert.deepEqual(planSpan(1820, 2), {
+  starters: [85, 85],
+  panels: [900, 600, 150],
+  gapMm: 0,
+});
+// Only starters, between two walls close together.
+assert.deepEqual(planSpan(130, 2), {
+  starters: [65, 65],
+  panels: [],
+  gapMm: 0,
+});
+for (let mm = 50; mm <= 3000; mm++) {
+  assert.equal(planSpan(mm, 2).gapMm, 0, `${mm} mm between two walls`);
+}
+
+// The nearest length that can be built.
+assert.equal(nearestBuildable(1820, 0), 1800);
+assert.equal(nearestBuildable(1880, 0), 1950);
+assert.equal(nearestBuildable(1820, 1), 1800);
+assert.equal(nearestBuildable(1840, 1), 1850);
+assert.equal(nearestBuildable(1872, 1), 1872);
+assert.equal(nearestBuildable(1930, 1), 1950);
+assert.equal(nearestBuildable(1931.5, 2), 1931.5);
+assert.equal(nearestBuildable(20, 0), 150);
+assert.equal(nearestBuildable(20, 1), 50);
+
+// A wall from one building wall to another: starters at both ends.
+const across = doc(
+  {
+    p: [0, -1000],
+    q: [0, 1000],
+    r: [2000, -1000],
+    t: [2000, 1000],
+    a: [100, 0],
+    b: [1900, 0],
+  },
+  [
+    ["p", "q", "imported"],
+    ["r", "t", "imported"],
+    ["a", "b"],
+  ],
+);
+across.walls[0].thickness = 200;
+across.walls[1].thickness = 200;
+// 1800 mm: whole panels, no starter needed.
+assert.deepEqual(countPanels(across), {
+  ...none,
+  panels: { 900: 2 },
+  doors: 0,
+  glass: 0,
+});
+// 1925 mm: a starter at each end.
+across.nodes[1 + 3] = { id: "a", x: 37.5, y: 0 };
+across.nodes[5] = { id: "b", x: 1962.5, y: 0 };
+across.walls[0].thickness = 75;
+across.walls[1].thickness = 75;
+const ends = wallPieces(across, across.walls[2])!;
+assert.deepEqual(
+  ends.map((p) => [p.kind, p.mm]),
+  [
+    ["starter", 63],
+    ["panel", 900],
+    ["panel", 900],
+    ["starter", 62],
+  ],
+);
+// One starter that either end could take goes at the left one.
+across.nodes[5] = { id: "b", x: 1937.5, y: 0 };
+assert.deepEqual(
+  wallPieces(across, across.walls[2])!.map((p) => p.kind),
+  ["starter", "panel", "panel"],
+);
+
+// Doors and windows line up with the panels after a starter. 3200 mm from a
+// building wall's face is a 50 mm starter and 3150 of panels, so doors go
+// 50 mm further along than they would without it.
+const withStarter = doc(
+  { p: [0, -1000], q: [0, 1000], a: [0, 0], b: [3300, 0] },
+  [
+    ["p", "q", "imported"],
+    ["a", "b"],
+  ],
+);
+withStarter.walls[0].thickness = 200;
+assert.equal(countPanels(withStarter)!.starters, 1);
+// The face is at 100; then the starter, then a 150 mm return.
+assert.deepEqual(
+  doorSlots(withStarter, withStarter.walls[1]),
+  [300, 1200, 2100],
+);
+const doored = docOf(
+  addOpening(withStarter, "edit", {
+    wallId: "w1",
+    type: "door",
+    centre: 1337,
+    width: 900,
+  }),
+);
+assert.equal(doored.openings[0].offset, 900); // 300 + 4 steps, not 887
+assert.deepEqual(
+  [countPanels(doored)!.starters, countPanels(doored)!.gapMm],
+  [1, 0],
+);
 
 console.log("panels ok");

@@ -19,6 +19,8 @@ export const MIDDLE_CORE_MM = [300, 600] as const;
 export interface PriceInput {
   /** Core panel width in mm -> how many. */
   panels: Record<number, number>;
+  /** Starter panels: each one piece that stretches to 50–100 mm. */
+  starters: number;
   /** Floor to ceiling, metres. Walls go full height. */
   heightM: number;
   doors: number;
@@ -28,8 +30,10 @@ export interface PriceInput {
   adaptors: number;
   /** Where three walls meet. */
   tJoints: number;
-  /** Where four walls meet. Always quoted separately. */
+  /** Where four walls meet. */
   crosses: number;
+  /** End caps: a joint on the end of one wall. */
+  caps: number;
   /** Finished wall area per catalogue material id, in square metres. */
   finishes: { material: string; areaSqm: number }[];
   /** 600 mm power tracks, and the outlets clipped into them. */
@@ -41,10 +45,14 @@ export interface PriceInput {
 export interface PriceList {
   /** 2400 mm high core panel, by width in mm. */
   coreMm: Record<number, number | null>;
+  /** 2400 mm high starter core, whatever its width (50–100 mm). */
+  starter: number | null;
   /** Middle core by height in mm, then width in mm. */
   middleCoreMm: Record<number, Record<number, number | null>>;
   adaptor: number | null;
   tJoint: number | null;
+  crossJoint: number | null;
+  cap: number | null;
   door: number | null;
   powerTrack: number | null;
   threePinSocket: number | null;
@@ -142,9 +150,6 @@ export function middleCoreFor(heightM: number): number | null {
   return MIDDLE_CORE_MM.find((h) => extraMm <= h) ?? null;
 }
 
-const coreName = (w: number) =>
-  w <= 100 ? `Starter core, ${w}mm` : `${w}mm core panel`;
-
 /** The price of a design: its parts grouped the way the O.space price list is. */
 export function priceDesign(
   input: PriceInput,
@@ -160,27 +165,50 @@ export function priceDesign(
   const wallcore = group("wallcore", "WallCore", [
     ...widths.map((w) =>
       line(
-        `${coreName(w)} (2400mm high)`,
+        `${w}mm core panel (2400mm high)`,
         input.panels[w],
         "each",
         prices.coreMm[w] ?? null,
       ),
     ),
+    line(
+      "Starter core, 50–100mm (2400mm high)",
+      input.starters,
+      "each",
+      prices.starter,
+    ),
     ...(middle === null
-      ? [line(`Extra height above 3000mm`, panelCount, "each", null)]
+      ? [
+          line(
+            `Extra height above 3000mm`,
+            panelCount + input.starters,
+            "each",
+            null,
+          ),
+        ]
       : middle > 0
-        ? widths.map((w) =>
-            line(
-              `${w}mm middle core (${middle}mm high)`,
-              input.panels[w],
-              "each",
-              prices.middleCoreMm[middle]?.[w] ?? null,
+        ? [
+            ...widths.map((w) =>
+              line(
+                `${w}mm middle core (${middle}mm high)`,
+                input.panels[w],
+                "each",
+                prices.middleCoreMm[middle]?.[w] ?? null,
+              ),
             ),
-          )
+            // No middle core for starters on the price list: quoted.
+            line(
+              `Starter middle core (${middle}mm high)`,
+              input.starters,
+              "each",
+              null,
+            ),
+          ]
         : []),
     line("90° adaptor, corners", input.adaptors, "each", prices.adaptor),
     line("T-joint", input.tJoints, "each", prices.tJoint),
-    line("4-way joint", input.crosses, "each", null),
+    line("Cross joint", input.crosses, "each", prices.crossJoint),
+    line("End cap", input.caps, "each", prices.cap),
   ]);
 
   const skins = group(
