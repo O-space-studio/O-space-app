@@ -44,13 +44,20 @@ import {
   isWallLocked,
   placeOpening,
 } from "../ops";
-import { checkPlacement, rectFrom, type Face, type Rect } from "../outline";
+import {
+  checkPlacement,
+  contact,
+  rectFrom,
+  type Face,
+  type Rect,
+} from "../outline";
 import {
   docShapes,
   drawWall,
   isGroupLocked,
   moveShapeFace,
   pieceOfWall,
+  slideRun,
   type DocShape,
   PARTITIONS,
   addJointWall,
@@ -206,6 +213,13 @@ type Drag =
       selectedAt: Vec | null;
       /** An ö.Wall's end: the length of its piece, kept to whole panel steps. */
       pieceLength: number | null;
+      /**
+       * An ö.Wall run's side: the run, which moves across with its joints in
+       * whole panel steps. `selectedAt` then moves with it.
+       */
+      run: Rect | null;
+      /** How far the run has moved so far. */
+      slid?: Vec;
       started: boolean;
       warned: boolean;
     };
@@ -759,8 +773,54 @@ export function EditorCanvas({
           at: { x: (face.a.x + face.b.x) / 2, y: (face.a.y + face.b.y) / 2 },
           out: face.out,
           pieceLength: partition && piece ? panelsIn(piece, face.axis) : null,
+          run: null as Rect | null,
         },
       ];
+    });
+  };
+
+  /**
+   * Handles on both long sides of an ö.Wall run that's on a joint: dragging
+   * one moves the run and its joints across, so the walls on the other side
+   * of the joints get longer or shorter, like pulling in one side of an L.
+   * A run on no joint has none, as its thickness is set.
+   */
+  const sideHandles = (shape: DocShape, run: Rect) => {
+    if (shape.group !== PARTITIONS || isGroupLocked(phase, shape.group)) {
+      return [];
+    }
+    if (!blocksIn(shape).joints.some((j) => contact(j, run) === "edge")) {
+      return [];
+    }
+    const along = run.x1 - run.x0 >= run.y1 - run.y0 ? "x" : "y";
+    return ([-1, 1] as const).map((side) => {
+      const face: Face =
+        along === "x"
+          ? {
+              a: { x: run.x0, y: side < 0 ? run.y0 : run.y1 },
+              b: { x: run.x1, y: side < 0 ? run.y0 : run.y1 },
+              axis: "y",
+              at: side < 0 ? run.y0 : run.y1,
+              from: run.x0,
+              to: run.x1,
+              out: { x: 0, y: side },
+            }
+          : {
+              a: { x: side < 0 ? run.x0 : run.x1, y: run.y0 },
+              b: { x: side < 0 ? run.x0 : run.x1, y: run.y1 },
+              axis: "x",
+              at: side < 0 ? run.x0 : run.x1,
+              from: run.y0,
+              to: run.y1,
+              out: { x: side, y: 0 },
+            };
+      return {
+        face,
+        at: { x: (face.a.x + face.b.x) / 2, y: (face.a.y + face.b.y) / 2 },
+        out: face.out,
+        pieceLength: null,
+        run,
+      };
     });
   };
 
@@ -768,7 +828,12 @@ export function EditorCanvas({
   const selected =
     selection?.kind === "wall" ? pieceOfWall(doc, shapes, selection.id) : null;
   const handles =
-    tool === "select" && selected ? handlesFor(selected.shape) : [];
+    tool === "select" && selected
+      ? [
+          ...handlesFor(selected.shape),
+          ...sideHandles(selected.shape, selected.piece),
+        ]
+      : [];
 
   /** Where a door panel fits on the partitions, while placing doors. */
   const slots = useMemo(() => {
@@ -913,6 +978,7 @@ export function EditorCanvas({
               }
             : null,
           pieceLength: handle.pieceLength,
+          run: handle.run,
           started: false,
           warned: false,
         };
@@ -1061,7 +1127,10 @@ export function EditorCanvas({
     }
     // A moved wall may have new ids: select the piece where it was.
     if (d?.kind === "face" && d.started && d.selectedAt) {
-      const at = d.selectedAt;
+      const at = {
+        x: d.selectedAt.x + (d.slid?.x ?? 0),
+        y: d.selectedAt.y + (d.slid?.y ?? 0),
+      };
       const nodes = new Map(doc.nodes.map((n) => [n.id, n]));
       const nearest = doc.walls
         .map((w) => {
@@ -1090,7 +1159,11 @@ export function EditorCanvas({
       (world.y - d.origin.y) * d.face.out.y;
     if (!d.started && Math.abs(raw) * view.k < 3) return;
     let by = raw;
-    if (doc.scale) {
+    if (d.run) {
+      // An ö.Wall run moving across keeps the walls it pulls whole panels.
+      const unit = unitsOf(PANEL_STEP_MM);
+      by = Math.round(raw / unit) * unit;
+    } else if (doc.scale) {
       if (d.pieceLength !== null) {
         const unit = unitsOf(PANEL_STEP_MM);
         const length = Math.max(
@@ -1103,7 +1176,16 @@ export function EditorCanvas({
         by = Math.round(raw / unit) * unit;
       }
     }
-    const op = moveShapeFace(d.startDoc, phase, d.shapeIndex, d.face, by);
+    const op = d.run
+      ? slideRun(
+          d.startDoc,
+          phase,
+          d.shapeIndex,
+          d.run,
+          by * (d.face.out.x + d.face.out.y),
+          unitsOf(PANEL_STEP_MM),
+        )
+      : moveShapeFace(d.startDoc, phase, d.shapeIndex, d.face, by);
     if (!op.ok) {
       if (!d.warned) onNotice(op.error);
       d.warned = true;
@@ -1120,6 +1202,7 @@ export function EditorCanvas({
       openings: op.doc.openings,
       live: true,
     });
+    if (d.run) d.slid = { x: d.face.out.x * by, y: d.face.out.y * by };
     d.warned = false;
     onNotice(null);
   };

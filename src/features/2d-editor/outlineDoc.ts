@@ -461,7 +461,8 @@ const IN_THE_WAY =
 
 /**
  * A stretch of wall along `axis`, from `from` to `to`, whose thickness spans
- * `c0`–`c1` across it; `by` is how far it moved along, for a shift.
+ * `c0`–`c1` across it; `by` is how far it moved along, for a shift, and
+ * `across` how far it moved sideways.
  */
 interface Stretch {
   axis: Axis;
@@ -470,6 +471,7 @@ interface Stretch {
   from: number;
   to: number;
   by: number;
+  across?: number;
 }
 
 /** Whether an opening is inside, or overlaps, a stretch of wall. */
@@ -492,9 +494,15 @@ function shiftedBy(r: Rect, shifts: Stretch[]): Rect {
       c0 >= st.c0 - EPS &&
       c1 <= st.c1 + EPS;
     if (!inside) continue;
+    const side = st.across ?? 0;
     return st.axis === "x"
-      ? { ...r, x0: r.x0 + st.by, x1: r.x1 + st.by }
-      : { ...r, y0: r.y0 + st.by, y1: r.y1 + st.by };
+      ? { x0: r.x0 + st.by, x1: r.x1 + st.by, y0: r.y0 + side, y1: r.y1 + side }
+      : {
+          x0: r.x0 + side,
+          x1: r.x1 + side,
+          y0: r.y0 + st.by,
+          y1: r.y1 + st.by,
+        };
   }
   return r;
 }
@@ -578,11 +586,15 @@ export function rebuild(
     const shift =
       placed && opts.shifts?.find((m) => holds(m, placed, "inside"));
     if (placed && shift) {
+      const side = shift.across ?? 0;
+      const other = placed.axis === "x" ? "y" : "x";
       placed.from += shift.by;
       placed.to += shift.by;
+      placed.across += side;
       placed.hinge = {
         ...placed.hinge,
         [placed.axis]: placed.hinge[placed.axis] + shift.by,
+        [other]: placed.hinge[other] + side,
       };
     }
     const moved = placed && replace(placed, built.walls, nodesById);
@@ -1413,5 +1425,98 @@ function deleteRun(
     dropLost: true,
     shifts,
     caps: keptCaps,
+  });
+}
+
+/**
+ * Move an ö.Wall run sideways by `by` (along the axis across it), with the
+ * joints on its ends, like dragging one side of an L in or out. The runs on
+ * the other side of those joints stretch or shrink to follow, keeping their
+ * far ends where they are; `by` should be whole panels, `panel` long, so
+ * they stay whole panels. A run carrying straight on past a joint would have
+ * to move too, so that's refused.
+ */
+export function slideRun(
+  doc: Doc,
+  phase: Phase,
+  shapeIndex: number,
+  run: Rect,
+  by: number,
+  panel: number,
+): Op {
+  const shapes = docShapes(doc);
+  const shape = shapes[shapeIndex];
+  if (!shape || shape.group !== PARTITIONS) {
+    return fail("That wall no longer exists.");
+  }
+  if (isGroupLocked(phase, shape.group)) {
+    return fail("These walls can't be changed now.");
+  }
+  const { runs, joints, caps } = blocksIn(shape);
+  const own = runs.find((r) => sameRect(r, run));
+  if (!own) return fail("That wall no longer exists.");
+  const along = axisOf(own);
+  const move: Axis = along === "x" ? "y" : "x";
+  const ends = joints.filter((j) => contact(j, own) === "edge");
+  if (!ends.length) {
+    return fail("Only an ö.Wall on a joint can be moved sideways.");
+  }
+  if (Math.abs(by) < EPS) return ok(doc);
+  const shift = (r: Rect): Rect =>
+    move === "x"
+      ? { ...r, x0: r.x0 + by, x1: r.x1 + by }
+      : { ...r, y0: r.y0 + by, y1: r.y1 + by };
+  const lo = move === "x" ? "x0" : "y0";
+  const hi = move === "x" ? "x1" : "y1";
+  const rects: Rect[] = [];
+  for (const r of runs) {
+    if (r === own) {
+      rects.push(shift(r));
+      continue;
+    }
+    const on = ends.find((j) => contact(j, r) === "edge");
+    if (!on) {
+      rects.push(r);
+      continue;
+    }
+    if (axisOf(r) !== move) {
+      return fail(
+        "The wall carrying straight on past the joint would have to move too. Move that one instead.",
+      );
+    }
+    // The end at the joint follows it; the far end stays.
+    const next = { ...r };
+    if (nearly(r[lo], on[hi])) next[lo] += by;
+    else next[hi] += by;
+    if (next[hi] - next[lo] < panel - EPS) {
+      return fail("That would leave a wall with no panels.");
+    }
+    rects.push(next);
+  }
+  const movedJoints = joints.map((j) => (ends.includes(j) ? shift(j) : j));
+  const movedCaps = caps.map((c) =>
+    contact(c, own) === "edge" ? shift(c) : c,
+  );
+  const all = [...rects, ...movedJoints, ...movedCaps];
+  const after = shapesOf(
+    all.map((rect) => ({ rect, group: shape.group })),
+    [shape.group],
+  );
+  if (after.length !== 1) return fail("That would split the wall in two.");
+  const others = shapes.filter((s) => s !== shape);
+  const problem = newProblem(shape.pieces, after[0].pieces, others);
+  if (problem) return fail(problem);
+  if (
+    others.some(
+      (s) => s.group === shape.group && touches(after[0].pieces, s.pieces),
+    )
+  ) {
+    return fail(JOIN_ONLY);
+  }
+  const [from, to] = span(own, along);
+  const [c0, c1] = span(own, move);
+  return rebuild(doc, shape.wallIds, shape.group, all, {
+    shifts: [{ axis: along, c0, c1, from, to, by: 0, across: by }],
+    caps: movedCaps,
   });
 }

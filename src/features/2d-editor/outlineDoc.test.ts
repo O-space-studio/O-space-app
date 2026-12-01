@@ -8,7 +8,7 @@ import { Layout } from "@/lib/schema";
 import sample from "@/lib/schema/samples/layout-2room-flexi.json";
 import { computeFaces } from "./faces";
 import { AXIS_EPS, nodeMap } from "./geometry";
-import { addWall } from "./ops";
+import { addOpening, addWall } from "./ops";
 import {
   JOIN_ONLY,
   addCap,
@@ -21,6 +21,7 @@ import {
   drawWall,
   moveShapeFace,
   rebuild,
+  slideRun,
 } from "./outlineDoc";
 import { POINT_ONLY, type Rect } from "./outline";
 import { countPanels } from "./panels";
@@ -603,3 +604,104 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
 }
 
 console.log("outlineDoc ok");
+
+// An L moves in or out by one side: the run and its joint slide across, and
+// the run on the other side of the joint gets shorter or longer.
+{
+  let doc = room();
+  const step = (op: ReturnType<typeof drawWall>) => {
+    assert.ok(op.ok, op.ok ? "" : op.error);
+    doc = op.doc;
+  };
+  step(drawWall(doc, "edit", { x0: 1450, y0: 100, x1: 1550, y1: 1600 }));
+  let p = partitionOf(doc);
+  // A lone run has no joint to move with: its sides have no handle.
+  assert.equal(slideRun(doc, "edit", p.index, p.runs[0], 300, PANEL).ok, false);
+  step(
+    addJointWall(
+      doc,
+      { shapeIndex: p.index, run: p.runs[0], at: 1600, mode: "insert" },
+      1,
+      1200,
+      PANEL,
+    ),
+  );
+  // A door on the foot moves with it.
+  step(
+    addOpening(doc, "edit", {
+      wallId: wallAlong(doc, "x", 1650).id,
+      type: "door",
+      centre: 1000,
+      width: 900,
+    }),
+  );
+  const door = () => {
+    const ends = openingSpots(doc).get(doc.openings[0].id)!;
+    return ends.map((e) => e.y);
+  };
+  assert.deepEqual(door(), [1650, 1650]);
+
+  // Pull the foot up 300: the upright is 300 shorter, the foot as long.
+  p = partitionOf(doc);
+  const foot = p.runs.find((r) => r.y0 === 1600)!;
+  step(slideRun(doc, "edit", p.index, foot, -300, PANEL));
+  p = partitionOf(doc);
+  assert.deepEqual(p.joints, [{ x0: 1450, x1: 1550, y0: 1300, y1: 1400 }]);
+  assert.deepEqual(sorted(p.runs), [
+    { x0: 1450, x1: 1550, y0: 100, y1: 1300 },
+    { x0: 1550, x1: 2750, y0: 1300, y1: 1400 },
+  ]);
+  assert.deepEqual(door(), [1350, 1350]);
+  let count = countPanels(doc)!;
+  assert.equal(count.gapMm, 0, "every run is whole panels");
+  assert.equal(count.adaptors, 1);
+
+  // Not so far that the upright has no panels left.
+  const foot2 = p.runs.find((r) => r.y0 === 1300)!;
+  assert.equal(slideRun(doc, "edit", p.index, foot2, -1200, PANEL).ok, false);
+
+  // Move the upright 300 right, its top end sliding along the building
+  // wall: the foot is 300 shorter.
+  const upright = p.runs.find((r) => r.x0 === 1450)!;
+  // The door on the foot is in the way of that until it goes.
+  assert.equal(slideRun(doc, "edit", p.index, upright, 300, PANEL).ok, false);
+  doc = { ...doc, openings: [] };
+  step(slideRun(doc, "edit", p.index, upright, 300, PANEL));
+  p = partitionOf(doc);
+  assert.deepEqual(sorted(p.runs), [
+    { x0: 1750, x1: 1850, y0: 100, y1: 1300 },
+    { x0: 1850, x1: 2750, y0: 1300, y1: 1400 },
+  ]);
+  count = countPanels(doc)!;
+  assert.equal(count.gapMm, 0);
+
+  // A T: its stem slides along the bar, one half longer, one shorter.
+  p = partitionOf(doc);
+  const bar = p.runs.find((r) => r.y0 === 1300)!;
+  step(
+    addJointWall(
+      doc,
+      { shapeIndex: p.index, run: bar, at: 2300, mode: "insert" },
+      1,
+      900,
+      PANEL,
+    ),
+  );
+  p = partitionOf(doc);
+  const stem = p.runs.find((r) => r.y0 === 1400)!;
+  assert.ok(stem, "the T's stem");
+  const halves = () =>
+    sorted(partitionOf(doc).runs.filter((r) => r.y0 === 1300)).map(
+      (r) => r.x1 - r.x0,
+    );
+  const [left, right] = halves();
+  step(slideRun(doc, "edit", p.index, stem, 150, PANEL));
+  assert.deepEqual(halves(), [left + 150, right - 150]);
+  assert.equal(countPanels(doc)!.tJoints, 1);
+
+  // Half of the T's bar can't move on its own: the other half would have to.
+  p = partitionOf(doc);
+  const half = p.runs.find((r) => r.y0 === 1300 && r.x0 > 2000)!;
+  const across = slideRun(doc, "edit", p.index, half, 150, PANEL);
+  assert.ok(!across.ok && /straight on/.test(across.error));
+}

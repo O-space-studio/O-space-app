@@ -268,7 +268,7 @@ export function SelectionCard({
         <Section
           title="Partition wall"
           badge={<Badge variant="secondary">ö.Wall</Badge>}
-          description="Added by you. Drag the handle at either end to change its length."
+          description="Added by you. Drag the handle at either end to change its length. On a joint, drag a side handle to move it in or out with the joint; the wall past the joint gets longer or shorter."
         >
           {joinedBothEnds(doc, wall) ? (
             <Group label="Length" note={JOINED_NOTE}>
