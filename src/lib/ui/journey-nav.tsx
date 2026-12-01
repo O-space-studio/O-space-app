@@ -109,7 +109,11 @@ function Segments({ parts }: { parts: StepParts }) {
                 aria-hidden="true"
                 className={cn(
                   BAR,
-                  now ? "bg-ring" : explored ? "bg-primary" : "bg-border",
+                  now
+                    ? "bg-accent-strong"
+                    : explored
+                      ? "bg-primary"
+                      : "bg-foreground/25",
                 )}
               />
               <span
@@ -240,7 +244,11 @@ export function JourneyNav({
                 className={cn(
                   BAR,
                   // Explored steps are brown, the rest stay pale.
-                  now ? "bg-ring" : i <= explored ? "bg-primary" : "bg-border",
+                  now
+                    ? "bg-accent-strong"
+                    : i <= explored
+                      ? "bg-primary"
+                      : "bg-foreground/25",
                 )}
               />
             );
