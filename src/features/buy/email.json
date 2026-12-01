@@ -1,0 +1,16 @@
+{
+  "fromName": "O.space",
+  "estimateNote": "Estimated price in SGD, before GST. Parts marked \"quote needed\" are not in the total. O.space confirms the final price after reviewing the design.",
+  "buyer": {
+    "subject": "Your O.space order {{reference}}",
+    "heading": "Thanks for your order, {{name}}",
+    "intro": "Here's a summary of your order. The O.space team will check your design and email you an invoice with the final price and delivery date. No payment has been taken.",
+    "outro": "Questions? Reply to this email and mention your reference, {{reference}}."
+  },
+  "client": {
+    "subject": "New order {{reference}} from {{name}}",
+    "heading": "New order {{reference}}",
+    "intro": "{{name}} placed an order in the app on {{date}}. Their details and the parts their design needs are below.",
+    "outro": "Reply to this email to write to {{name}} directly."
+  }
+}
