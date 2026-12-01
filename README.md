@@ -449,6 +449,18 @@ The 3D view's **Feng shui** button lays the year's **annual flying stars** over 
 | `components/View3D.tsx`       | Draws the grid, the North arrow and the arrow out of the wall being read.                   |
 | `fengshui.test.ts`            | Li Chun times, annual charts for 2024–2027, which cell is North, missing corners, elements. |
 
+### Desktop notice on touch devices
+
+The floor plan editor is built for a computer, so the app nudges phone and tablet users towards one without blocking them.
+
+- **Where:** the landing page's **Start planning your home** button (`src/features/landing/components/StartPlanningLink.tsx`). The landing page itself shows on every device.
+- **The rule: the input device, not the screen size.** The browser is asked whether its main pointer is a mouse or trackpad, with the CSS media query `(pointer: fine)`.
+  - Yes (desktops and laptops, touchscreen laptops too): the button goes straight to `/editor`.
+  - No (phones and tablets, iPads included): a popup says the editor is best on a PC, with **Continue anyway** (goes to `/editor`) and **Stay here**.
+- **Why not screen or window width:** a PC with a narrow browser window would get the warning, and a large tablet held sideways would not.
+- **Why not the User-Agent:** iPads report themselves as Macs, and the check only needs to happen on a click, in the browser, so the server doesn't need to know the device.
+- This is a nudge, not a lock. Anyone can go on, and the editor's canvas uses pointer events, so it takes one-finger taps and drags. There's no pinch-to-zoom: on a phone, zoom with the + and – buttons.
+
 ## Getting started
 
 **Prerequisites:** Git, Node 22+, and access to this repo (ask a tech lead).
