@@ -753,7 +753,8 @@ export function roomLabelSize(
 ) {
   const mark = status === "ok" ? " ✓" : status === "fix" ? " !" : "";
   const text = name + mark;
-  return { text, w: (text.length * 7 + 16) / k, h: 20 / k };
+  // Sized for the 14 px text below, the app's body size.
+  return { text, w: (text.length * 8 + 18) / k, h: 24 / k };
 }
 
 export function RoomLabel({
@@ -800,7 +801,7 @@ export function RoomLabel({
       <text
         x={at.x}
         y={at.y}
-        fontSize={12 / k}
+        fontSize={14 / k}
         textAnchor="middle"
         dominantBaseline="central"
         className={selected ? "fill-white" : "fill-foreground"}

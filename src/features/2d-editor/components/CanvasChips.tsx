@@ -30,7 +30,7 @@ function KeyRow({ swatch, children }: { swatch: ReactNode; children: string }) {
 /** What the lines on the plan mean. */
 function KeyLegend() {
   return (
-    <ul className="flex flex-col gap-3 text-xs text-muted-foreground">
+    <ul className="flex flex-col gap-2 text-sm text-muted-foreground">
       <KeyRow
         swatch={
           <rect y="4" width="30" height="6" className="fill-foreground" />
@@ -133,9 +133,9 @@ export function Legend() {
   return (
     <section
       aria-label="Legend"
-      className="w-56 rounded-xl border bg-card p-3 shadow-xs"
+      className="w-64 rounded-xl border bg-card p-3 shadow-xs"
     >
-      <h2 className="mb-2.5 text-xs font-medium">Legend</h2>
+      <h2 className="mb-2 text-h4">Legend</h2>
       <KeyLegend />
     </section>
   );
