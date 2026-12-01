@@ -192,7 +192,9 @@ export type Action =
   | {
       type: "set-furniture";
       id: string;
-      change: Partial<Pick<Furniture, "x" | "y" | "turnDeg" | "color">>;
+      change: Partial<
+        Pick<Furniture, "x" | "y" | "turnDeg" | "color" | "w" | "d">
+      >;
       /** Changes it without an undo step, for drags and sliders; `checkpoint` first. */
       live?: boolean;
     }

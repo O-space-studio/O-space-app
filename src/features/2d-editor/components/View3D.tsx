@@ -10,12 +10,7 @@ import type { Appliance, Floor, Furniture, Socket } from "@/lib/schema";
 import { AIRCON_C, OUTDOOR_C, blowDir, type AirField } from "../airflow";
 import { facingVector, matchSurface, type SurfaceGeo } from "../faces";
 import { starInfo, type Chart } from "../fengshui";
-import {
-  FURNITURE,
-  floorWalls,
-  furnitureParts,
-  hitsWall,
-} from "../furniture3d";
+import { floorWalls, furnitureParts, hitsWall, sizeOf } from "../furniture3d";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { detectRooms, roomAtFloor, roomFloors, type Rooms } from "../rooms";
 import type { Vec } from "../geometry";
@@ -671,7 +666,8 @@ function furnitureMesh(
   const group = new THREE.Group();
   group.position.set(at.x, 0, at.y);
   group.rotation.y = (-f.turnDeg * Math.PI) / 180; // clockwise from above
-  for (const p of furnitureParts(f.type, f.color)) {
+  const size = sizeOf(f);
+  for (const p of furnitureParts(f.type, f.color, size)) {
     if (p.shape === "box") {
       const mesh = box(p.size, p.at, furnitureMaterial(p.color), group, tag);
       mesh.receiveShadow = f.type !== "rug";
@@ -687,7 +683,7 @@ function furnitureMesh(
     }
   }
   if (!highlight) return [group];
-  const { w, d } = FURNITURE[f.type];
+  const { w, d } = size;
   const glow = new THREE.Group();
   glow.position.copy(group.position);
   glow.rotation.y = group.rotation.y;

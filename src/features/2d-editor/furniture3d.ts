@@ -23,7 +23,7 @@ export const FURNITURE: Record<FurnitureType, FurnitureKind> = {
   "coffee-table": { name: "Coffee table", w: 1.2, d: 0.6, color: "#8a5a47" },
   plant: { name: "Plant", w: 0.4, d: 0.4, color: "#6f8a55" },
   "double-bed": { name: "Double bed", w: 1.6, d: 2.0, color: "#b9c2cf" },
-  "kids-bed": { name: "Kid's bed", w: 1.0, d: 1.8, color: "#e2c7a4" },
+  "kids-bed": { name: "Single bed", w: 1.0, d: 1.8, color: "#e2c7a4" },
   wardrobe: { name: "Wardrobe", w: 1.5, d: 0.6, color: "#b8aa98" },
   desk: { name: "Desk", w: 1.6, d: 0.7, color: "#b8a98d" },
 };
@@ -93,9 +93,28 @@ function boxes(list: Box[]): Part[] {
   }));
 }
 
-/** What a piece is built from, in the colour it was given. */
-export function furnitureParts(type: FurnitureType, c: string): Part[] {
-  const { w, d } = FURNITURE[type];
+/** A piece's size, metres: what it was resized to, or its type's usual size. */
+export function sizeOf(f: Pick<Furniture, "type" | "w" | "d">) {
+  return { w: f.w ?? FURNITURE[f.type].w, d: f.d ?? FURNITURE[f.type].d };
+}
+
+/** Plants come in one size; everything else can be resized. */
+export const resizable = (type: FurnitureType) => type !== "plant";
+
+/** How small and large a piece may be made, metres: half to twice its usual size. */
+export function sizeRange(type: FurnitureType, side: "w" | "d") {
+  const usual = FURNITURE[type][side];
+  const step = (v: number) => Math.round(v / 0.05) * 0.05;
+  return { min: Math.max(0.3, step(usual / 2)), max: step(usual * 2) };
+}
+
+/** What a piece is built from, in the colour and size it was given. */
+export function furnitureParts(
+  type: FurnitureType,
+  c: string,
+  size: { w: number; d: number } = FURNITURE[type],
+): Part[] {
+  const { w, d } = size;
   const hw = w / 2;
   const hd = d / 2;
   switch (type) {
@@ -179,8 +198,8 @@ export function furnitureParts(type: FurnitureType, c: string): Part[] {
 }
 
 /** The corners of a piece's footprint on the floor, metres, after it's turned. */
-export function footprint(f: Pick<Furniture, "type" | "turnDeg">) {
-  const { w, d } = FURNITURE[f.type];
+export function footprint(f: Pick<Furniture, "type" | "turnDeg" | "w" | "d">) {
+  const { w, d } = sizeOf(f);
   const t = (-f.turnDeg * Math.PI) / 180;
   return [
     [-w / 2, -d / 2],
@@ -232,15 +251,16 @@ function inside(p: Vec, poly: Vec[]) {
  * like the desk's chair.
  */
 const bodies = new Map<
-  FurnitureType,
+  string,
   { x0: number; x1: number; z0: number; z1: number }
 >();
-function body(type: FurnitureType) {
-  let b = bodies.get(type);
+function body(f: Pick<Furniture, "type" | "w" | "d">) {
+  const { w, d } = sizeOf(f);
+  const key = `${f.type} ${w} ${d}`;
+  let b = bodies.get(key);
   if (b) return b;
-  const { w, d } = FURNITURE[type];
   b = { x0: -w / 2, x1: w / 2, z0: -d / 2, z1: d / 2 };
-  for (const p of furnitureParts(type, FURNITURE[type].color)) {
+  for (const p of furnitureParts(f.type, FURNITURE[f.type].color, { w, d })) {
     const [hx, hz] =
       p.shape === "box" ? [p.size[0] / 2, p.size[2] / 2] : [p.radius, p.radius];
     b.x0 = Math.min(b.x0, p.at[0] - hx);
@@ -248,7 +268,8 @@ function body(type: FurnitureType) {
     b.z0 = Math.min(b.z0, p.at[2] - hz);
     b.z1 = Math.max(b.z1, p.at[2] + hz);
   }
-  bodies.set(type, b);
+  if (bodies.size > 64) bodies.clear();
+  bodies.set(key, b);
   return b;
 }
 
@@ -256,8 +277,8 @@ function body(type: FurnitureType) {
  * The piece's outline from above, turned, around its middle (metres): all of
  * the model, pulled in 1 cm so a piece pushed flush against a wall still fits.
  */
-function outline(f: Pick<Furniture, "type" | "turnDeg">) {
-  const { x0, x1, z0, z1 } = body(f.type);
+function outline(f: Pick<Furniture, "type" | "turnDeg" | "w" | "d">) {
+  const { x0, x1, z0, z1 } = body(f);
   const t = (-f.turnDeg * Math.PI) / 180;
   return [
     [x0 + TOUCH_M, z0 + TOUCH_M],
@@ -295,7 +316,7 @@ export function floorWalls(doc: Doc): Vec[][] {
  */
 export function hitsWall(
   doc: Doc,
-  f: Pick<Furniture, "type" | "turnDeg" | "x" | "y">,
+  f: Pick<Furniture, "type" | "turnDeg" | "x" | "y" | "w" | "d">,
   walls: Vec[][] = floorWalls(doc),
 ) {
   const at = toFloor(doc, f);
@@ -321,7 +342,10 @@ export function freeSpot(
     turns = [0, 90],
     maxM = 3,
     roomy = false,
+    size,
   }: {
+    /** A resized piece's width and depth, metres. */
+    size?: Pick<Furniture, "w" | "d">;
     /** Angles to try at each spot, in order. */
     turns?: number[];
     /** How far from `start` to look, metres. */
@@ -337,7 +361,11 @@ export function freeSpot(
   const fits = (at: Vec, turnDeg: number) =>
     (roomy ? SWING : [0]).every(
       (d) =>
-        !hitsWall(doc, { type, turnDeg: (turnDeg + d) % 360, ...at }, walls),
+        !hitsWall(
+          doc,
+          { type, ...size, turnDeg: (turnDeg + d) % 360, ...at },
+          walls,
+        ),
     );
   for (let ring = 0; ring <= Math.round(maxM / 0.1); ring++) {
     // The cells of this ring, nearest the start first.
@@ -379,23 +407,24 @@ export function placeSpot(
   );
 }
 
-/** How far a piece may be nudged off a wall so a turn fits, metres. */
+/** How far a piece may be nudged off a wall so a turn or new size fits, metres. */
 const NUDGE_M = 1;
 
 /**
- * Where a piece can be turned to `turnDeg`: where it stands, or nudged up
- * to a metre off the wall it would swing into. Null if it can't turn there.
+ * Where a piece fits once turned or resized (`f` as it would be): where it
+ * stands, or nudged up to a metre off the wall it would go into. Null if it
+ * doesn't fit there.
  */
-export function turnSpot(
+export function fitSpot(
   doc: Doc,
-  f: Pick<Furniture, "type" | "turnDeg" | "x" | "y">,
-  turnDeg: number,
+  f: Pick<Furniture, "type" | "turnDeg" | "x" | "y" | "w" | "d">,
   ok: (at: Vec) => boolean = () => true,
 ): Vec | null {
-  if (!hitsWall(doc, { ...f, turnDeg })) return { x: f.x, y: f.y };
+  if (!hitsWall(doc, f)) return { x: f.x, y: f.y };
   const spot = freeSpot(doc, f.type, f, ok, {
-    turns: [turnDeg],
+    turns: [f.turnDeg],
     maxM: NUDGE_M,
+    size: f,
   });
   return spot && { x: spot.x, y: spot.y };
 }

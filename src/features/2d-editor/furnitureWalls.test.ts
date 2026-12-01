@@ -1,13 +1,17 @@
 // Run from the repo root:
 // JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/furnitureWalls.test.ts
 import assert from "node:assert/strict";
+import { Furniture } from "@/lib/schema";
 import {
   FURNITURE,
   freeSpot,
   hitsWall,
   overlaps,
   placeSpot,
-  turnSpot,
+  resizable,
+  sizeOf,
+  sizeRange,
+  fitSpot,
 } from "./furniture3d";
 import { docToLayout, initialState, reducer } from "./state";
 import { emptyDoc, type Doc } from "./types";
@@ -90,12 +94,15 @@ const flush = { ...desk, x: 2950 - deep, turnDeg: 90 };
 assert.equal(hitsWall(doc, flush), false);
 assert.equal(hitsWall(doc, { ...flush, turnDeg: 45 }), true);
 const west = (p: { x: number }) => p.x < 3000;
-const nudged = turnSpot(doc, flush, 45, west)!;
+const nudged = fitSpot(doc, { ...flush, turnDeg: 45 }, west)!;
 assert.ok(nudged, "turns after a nudge");
 assert.ok(nudged.x < flush.x && nudged.x > flush.x - 1000);
 assert.equal(hitsWall(doc, { ...flush, ...nudged, turnDeg: 45 }), false);
 // Where it already has room, a turn doesn't move it.
-assert.deepEqual(turnSpot(doc, desk, 45), { x: desk.x, y: desk.y });
+assert.deepEqual(fitSpot(doc, { ...desk, turnDeg: 45 }), {
+  x: desk.x,
+  y: desk.y,
+});
 // New pieces go where they have room to turn, not flush against a wall.
 const placed = placeSpot(doc, "sofa", { x: 2900, y: 2000 }, west)!;
 for (const d of [0, 30, 60, 90, 120, 150]) {
@@ -141,9 +148,48 @@ assert.equal(turned.doc.furniture?.[0].turnDeg, 90); // room to turn here
 s = reducer(s, { type: "set-furniture", id: "f1", change: { x: 1200 } });
 assert.equal(s.doc.furniture?.[0].x, 1200);
 
-console.log("furniture walls ok");
-
 // The desk's chair sticks out in front of it, and can't go into a wall either:
 // a desk facing the partition with only its footprint clear still hits it.
 const facing = { ...desk, x: 2950 - deep - 50, turnDeg: 270 };
 assert.equal(hitsWall(doc, facing), true);
+
+// Resizing: absent sizes are the usual ones; set ones are kept.
+assert.deepEqual(sizeOf({ type: "sofa" }), { w: 2.2, d: 0.9 });
+assert.deepEqual(sizeOf({ type: "sofa", w: 1.8 }), { w: 1.8, d: 0.9 });
+assert.deepEqual(sizeRange("sofa", "w"), { min: 1.1, max: 4.4 });
+assert.equal(sizeRange("plant", "w").min, 0.3);
+assert.equal(resizable("plant"), false);
+assert.equal(FURNITURE["kids-bed"].name, "Single bed");
+// A wider desk in the middle of the west half fits, a much wider one hits
+// the partition, and one too wide to fit anywhere nearby is refused.
+assert.equal(hitsWall(doc, { ...desk, w: 2.4 }), false);
+assert.equal(hitsWall(doc, { ...desk, w: 3.2 }), true);
+const wider = fitSpot(doc, { ...desk, x: 2100, w: 2.4 }, west)!;
+assert.ok(wider && wider.x < 2100, "nudged off the partition to grow");
+assert.equal(fitSpot(doc, { ...desk, w: 3.2, d: 3 }, west), null);
+
+// Sizes are saved with the plan, and plans without them still load.
+{
+  const base = { id: "f9", type: "sofa", x: 0, y: 0, color: "#8a9a6a" };
+  assert.equal(Furniture.parse(base).w, undefined);
+  assert.equal(Furniture.parse({ ...base, w: 1.8, d: 0.85 }).w, 1.8);
+  assert.equal(Furniture.safeParse({ ...base, w: -1 }).success, false);
+}
+// The reducer resizes, and won't grow a piece into a wall.
+let r = reducer(initialState, {
+  type: "load-layout",
+  layout: docToLayout(doc),
+});
+r = reducer(r, { type: "add-furniture", id: "f1", kind: "desk", at: desk });
+r = reducer(r, { type: "set-furniture", id: "f1", change: { w: 2.0, d: 0.8 } });
+assert.deepEqual(sizeOf(r.doc.furniture![0]), { w: 2.0, d: 0.8 });
+const grown = reducer(r, {
+  type: "set-furniture",
+  id: "f1",
+  change: { w: 4 },
+  live: true,
+});
+assert.equal(grown, r);
+assert.equal(docToLayout(r.doc).furniture[0].w, 2.0);
+
+console.log("furniture walls and sizes ok");

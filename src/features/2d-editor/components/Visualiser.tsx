@@ -524,6 +524,7 @@ export function Visualiser({
                 doc={doc}
                 found={found}
                 room={room}
+                onRoom={goTo}
                 picked={picked}
                 onPick={setPicked}
                 dispatch={dispatch}

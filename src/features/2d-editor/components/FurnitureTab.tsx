@@ -1,7 +1,14 @@
 "use client";
 
-import { RotateCcw, RotateCw, Trash2 } from "lucide-react";
-import { useRef, useState, type Dispatch } from "react";
+import { ChevronDown, RotateCcw, RotateCw, Trash2 } from "lucide-react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+} from "react";
+import type { Furniture } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { Slider } from "@/lib/ui/slider";
 import { cn } from "@/lib/utils";
@@ -9,8 +16,11 @@ import {
   FURNITURE,
   FURNITURE_COLOURS,
   FURNITURE_TYPES,
+  fitSpot,
   placeSpot,
-  turnSpot,
+  resizable,
+  sizeOf,
+  sizeRange,
 } from "../furniture3d";
 import { roomAtPoint, type Rooms } from "../rooms";
 import { newFurnitureId, type Action } from "../state";
@@ -19,15 +29,218 @@ import { fromFloor } from "../walls3d";
 import { FURNITURE_ICON } from "./icons";
 import { Swatch } from "./pickers";
 
+const first = (v: number | readonly number[]) =>
+  typeof v === "number" ? v : v[0];
+const metres = (v: number) => `${Number(v.toFixed(2))} m`;
+
 /**
- * Furniture. Add a piece to the room chosen on the map, drag it in the 3D
- * view, and change its colour here. Furniture is for visualising only and
- * isn't priced.
+ * A slider that changes a piece live while it's dragged, as one undo step.
+ * `move` turns the slider's value into a change, or null if it doesn't fit.
+ */
+function LiveSlider({
+  label,
+  value,
+  min,
+  max,
+  step,
+  move,
+  dispatch,
+  id,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  move: (v: number) => Partial<Furniture> | null;
+  dispatch: Dispatch<Action>;
+  id: string;
+}) {
+  const dragging = useRef(false);
+  return (
+    <Slider
+      aria-label={label}
+      min={min}
+      max={max}
+      step={step}
+      value={[value]}
+      onValueChange={(v) => {
+        if (!dragging.current) {
+          dispatch({ type: "checkpoint" });
+          dragging.current = true;
+        }
+        const change = move(first(v));
+        if (change) {
+          dispatch({ type: "set-furniture", id, change, live: true });
+        }
+      }}
+      onValueCommitted={() => {
+        dragging.current = false;
+      }}
+    />
+  );
+}
+
+/** One setting of a piece: its name over its controls. */
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-sm text-muted-foreground">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+/** Everything about one piece: colour, direction, size, and taking it away. */
+function PieceEditor({
+  doc,
+  piece,
+  sameRoom,
+  dispatch,
+  onRemove,
+}: {
+  doc: Doc;
+  piece: Furniture;
+  /** Where it may be nudged to: its own room. */
+  sameRoom: (at: { x: number; y: number }) => boolean;
+  dispatch: Dispatch<Action>;
+  onRemove: () => void;
+}) {
+  const size = sizeOf(piece);
+  const usual = FURNITURE[piece.type];
+  // A turn or new size that would hit a wall nudges the piece off it.
+  const fit = (change: Partial<Furniture>) => {
+    const at = fitSpot(doc, { ...piece, ...change }, sameRoom);
+    return at && { ...change, ...at };
+  };
+  const turned = (deg: number) => (((piece.turnDeg + deg) % 360) + 360) % 360;
+  const turn = (deg: number) => fit({ turnDeg: turned(deg) });
+  const set = (change: Partial<Furniture> | null) =>
+    change && dispatch({ type: "set-furniture", id: piece.id, change });
+  const resized = size.w !== usual.w || size.d !== usual.d;
+
+  return (
+    <div className="flex flex-col gap-3.5 border-t px-3.5 pt-3 pb-3.5">
+      <Row label="Colour">
+        <div className="flex flex-wrap gap-1.5">
+          {FURNITURE_COLOURS.map((c) => (
+            <Swatch
+              key={c}
+              name={`Colour ${c}`}
+              color={c}
+              on={piece.color === c}
+              size="size-7"
+              onClick={() => set({ color: c })}
+            />
+          ))}
+        </div>
+      </Row>
+
+      <Row label={`Direction · ${piece.turnDeg}°`}>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label="Turn 15° anticlockwise"
+            disabled={!turn(-15)}
+            onClick={() => set(turn(-15))}
+          >
+            <RotateCcw />
+          </Button>
+          <LiveSlider
+            label="Direction"
+            id={piece.id}
+            value={piece.turnDeg}
+            min={0}
+            max={355}
+            step={5}
+            move={(v) => fit({ turnDeg: v })}
+            dispatch={dispatch}
+          />
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label="Turn 15° clockwise"
+            disabled={!turn(15)}
+            onClick={() => set(turn(15))}
+          >
+            <RotateCw />
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!turn(90)}
+            title={turn(90) ? undefined : "There isn't room to turn it here"}
+            onClick={() => set(turn(90))}
+          >
+            90°
+          </Button>
+        </div>
+      </Row>
+
+      {resizable(piece.type) && (
+        <Row
+          label={`Size · ${metres(size.w)} × ${metres(size.d)}${resized ? "" : " (usual)"}`}
+        >
+          {(["w", "d"] as const).map((side) => {
+            const { min, max } = sizeRange(piece.type, side);
+            return (
+              <div key={side} className="flex items-center gap-2">
+                <span className="w-12 shrink-0 text-sm">
+                  {side === "w" ? "Width" : "Depth"}
+                </span>
+                <LiveSlider
+                  label={side === "w" ? "Width" : "Depth"}
+                  id={piece.id}
+                  value={size[side]}
+                  min={min}
+                  max={max}
+                  step={0.05}
+                  move={(v) => fit({ [side]: Math.round(v * 100) / 100 })}
+                  dispatch={dispatch}
+                />
+                <span className="w-14 shrink-0 text-right text-sm tabular-nums">
+                  {metres(size[side])}
+                </span>
+              </div>
+            );
+          })}
+          {resized && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="self-start"
+              disabled={!fit({ w: usual.w, d: usual.d })}
+              onClick={() => set(fit({ w: usual.w, d: usual.d }))}
+            >
+              Back to usual size
+            </Button>
+          )}
+        </Row>
+      )}
+
+      <Button
+        variant="outline"
+        size="sm"
+        className="self-start"
+        onClick={onRemove}
+      >
+        <Trash2 /> Remove
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * Furniture. Pick a room and add pieces to it; drag them in the 3D view to
+ * move them. Placed pieces are listed by room: open one to change its colour,
+ * direction or size, or remove it. For visualising only, not priced.
  */
 export function FurnitureTab({
   doc,
   found,
   room,
+  onRoom,
   picked,
   onPick,
   dispatch,
@@ -36,59 +249,35 @@ export function FurnitureTab({
   found: Rooms | null;
   /** The room new pieces go in. */
   room: number;
+  onRoom: (room: number) => void;
   picked: Picked;
   onPick: (picked: Picked) => void;
   dispatch: Dispatch<Action>;
 }) {
   const pieces = doc.furniture ?? [];
-  const chosen =
-    picked?.kind === "furniture"
-      ? pieces.find((f) => f.id === picked.id)
-      : undefined;
-  const roomName = (x: number, y: number) => {
-    const r = found ? roomAtPoint(doc, found, { x, y }) : -1;
-    return r >= 0 ? found!.rooms[r].name : "Outside the rooms";
-  };
-  // The slider's drag, so it makes one undo step.
-  const turning = useRef(false);
-  const first = (v: number | readonly number[]) =>
-    typeof v === "number" ? v : v[0];
-  const turned = (deg: number) =>
-    chosen ? (((chosen.turnDeg + deg) % 360) + 360) % 360 : 0;
-  // Turning next to a wall nudges the piece off it, staying in its room.
-  const sameRoom = (at: { x: number; y: number }) => {
-    if (!found || !chosen) return true;
-    const home = roomAtPoint(doc, found, chosen);
-    return home < 0 || roomAtPoint(doc, found, at) === home;
-  };
-  const turnTo = (turnDeg: number) =>
-    chosen ? turnSpot(doc, chosen, turnDeg, sameRoom) : null;
-  const canTurn = (deg: number) => !!turnTo(turned(deg));
-  const turnBy = (deg: number) => {
-    const at = turnTo(turned(deg));
-    if (!chosen || !at) return;
-    dispatch({
-      type: "set-furniture",
-      id: chosen.id,
-      change: { turnDeg: turned(deg), ...at },
-    });
-  };
+  const chosenId = picked?.kind === "furniture" ? picked.id : null;
+  const target = found
+    ? Math.min(Math.max(room, 0), found.rooms.length - 1)
+    : -1;
   const [noRoom, setNoRoom] = useState<string | null>(null);
+  const roomOf = (p: { x: number; y: number }) =>
+    found ? roomAtPoint(doc, found, p) : -1;
+
+  // Scroll the piece picked in 3D into view in the list.
+  const open = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    open.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [chosenId]);
+
   const add = (kind: (typeof FURNITURE_TYPES)[number]) => {
-    const index = found ? Math.min(room, found.rooms.length - 1) : -1;
-    const target = found?.rooms[index];
-    const centre = target && fromFloor(doc, target.centre);
-    if (!found || !target || !centre) return;
+    const r = found?.rooms[target];
+    const centre = r && fromFloor(doc, r.centre);
+    if (!found || !r || !centre) return;
     // Near the middle of the room, clear of the walls.
-    const spot = placeSpot(
-      doc,
-      kind,
-      centre,
-      (at) => roomAtPoint(doc, found, at) === index,
-    );
+    const spot = placeSpot(doc, kind, centre, (at) => roomOf(at) === target);
     if (!spot) {
       setNoRoom(
-        `There's no room for a ${FURNITURE[kind].name.toLowerCase()} in ${target.name}.`,
+        `There's no room for a ${FURNITURE[kind].name.toLowerCase()} in ${r.name}.`,
       );
       return;
     }
@@ -104,188 +293,162 @@ export function FurnitureTab({
     onPick({ kind: "furniture", id });
   };
 
+  // The placed pieces, by room, in the rooms' order; any outside them last.
+  const groups = [
+    ...(found?.rooms.map((r, i) => ({ key: i, name: r.name })) ?? []),
+    { key: -1, name: "Outside the rooms" },
+  ]
+    .map((g) => ({ ...g, pieces: pieces.filter((f) => roomOf(f) === g.key) }))
+    .filter((g) => g.pieces.length > 0);
+
   return (
     <>
-      <h3 className="mb-2.5 text-h4">Furniture</h3>
+      <h3 className="mb-1 text-h4">Furniture</h3>
       <p className="mb-3 text-sm text-muted-foreground">
-        {found
-          ? `Tap a piece to add it to ${found.rooms[Math.min(room, found.rooms.length - 1)].name}. Drag it in the 3D view to move it, and use Rotate to turn it any angle (next to a wall, it moves off the wall to turn).`
-          : "Add walls that close a room first, then furniture can go in it."}{" "}
-        Furniture is for visualising only and isn&apos;t priced.
+        Drag a piece in the 3D view to move it. Furniture is for visualising
+        only and isn&apos;t priced.
       </p>
-      {noRoom && (
-        <p role="status" className="mb-3 text-sm text-destructive">
-          {noRoom}
-        </p>
-      )}
       <div className="min-h-0 flex-1 overflow-y-auto pr-2">
-        <div className="grid grid-cols-2 gap-2">
-          {FURNITURE_TYPES.map((kind) => {
-            const Icon = FURNITURE_ICON[kind];
-            return (
-              <button
-                key={kind}
-                type="button"
-                disabled={!found}
-                onClick={() => add(kind)}
-                className="flex items-center gap-2.5 rounded-xl border bg-card px-3 py-2.5 text-left text-sm disabled:opacity-50"
-              >
-                <Icon className="size-6 shrink-0" aria-hidden="true" />
-                <span>
-                  {FURNITURE[kind].name}
-                  <small className="block text-sm text-muted-foreground">
-                    {FURNITURE[kind].w} × {FURNITURE[kind].d} m
-                  </small>
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        {!found ? (
+          <p className="text-sm text-muted-foreground">
+            Add walls that close a room first, then furniture can go in it.
+          </p>
+        ) : (
+          <section aria-label="Add furniture" className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-sm font-medium">Add to</span>
+              {found.rooms.map((r, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  aria-pressed={i === target}
+                  onClick={() => {
+                    setNoRoom(null);
+                    onRoom(i);
+                  }}
+                  className={cn(
+                    "rounded-full border px-2.5 py-1 text-sm",
+                    i === target
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "bg-background hover:border-foreground/40",
+                  )}
+                >
+                  {r.name}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {FURNITURE_TYPES.map((kind) => {
+                const Icon = FURNITURE_ICON[kind];
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    onClick={() => add(kind)}
+                    className="flex items-center gap-2.5 rounded-xl border bg-card px-3 py-2 text-left text-sm hover:border-foreground/40"
+                  >
+                    <Icon className="size-5 shrink-0" aria-hidden="true" />
+                    <span>
+                      {FURNITURE[kind].name}
+                      <small className="block text-xs text-muted-foreground">
+                        {FURNITURE[kind].w} × {FURNITURE[kind].d} m
+                      </small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {noRoom && (
+              <p role="status" className="text-sm text-destructive">
+                {noRoom}
+              </p>
+            )}
+          </section>
+        )}
 
-        <p className="mt-4 mb-2 text-sm font-medium text-muted-foreground">
-          In your home · {pieces.length}
-        </p>
+        <div className="mt-5 mb-2 flex items-baseline justify-between">
+          <p className="text-sm font-medium">In your home · {pieces.length}</p>
+          {pieces.length > 1 && (
+            <button
+              type="button"
+              className="text-sm text-muted-foreground underline"
+              onClick={() => {
+                dispatch({ type: "clear-furniture" });
+                onPick(null);
+              }}
+            >
+              Remove all
+            </button>
+          )}
+        </div>
         {pieces.length === 0 && (
           <p className="text-sm text-muted-foreground">Nothing added yet.</p>
         )}
-        {pieces.map((f) => {
-          const Icon = FURNITURE_ICON[f.type];
-          return (
-            <button
-              key={f.id}
-              type="button"
-              aria-pressed={chosen?.id === f.id}
-              onClick={() => onPick({ kind: "furniture", id: f.id })}
-              className={cn(
-                "mb-2 flex w-full items-center justify-between gap-2.5 rounded-xl border bg-card px-3.5 py-2.5 text-left",
-                chosen?.id === f.id && "border-2 border-primary",
-              )}
-            >
-              <span className="flex items-center gap-2.5">
-                <Icon className="size-5 shrink-0" aria-hidden="true" />
-                <span>
-                  {FURNITURE[f.type].name}
-                  <small className="block text-muted-foreground">
-                    {roomName(f.x, f.y)}
-                  </small>
-                </span>
-              </span>
-              <span
-                aria-hidden="true"
-                className="size-[22px] rounded-full border"
-                style={{ backgroundColor: f.color }}
-              />
-            </button>
-          );
-        })}
-
-        {chosen && (
-          <div className="mt-3 border-t pt-3 pb-4">
-            <p className="mb-2 text-sm text-muted-foreground">
-              Colour · {FURNITURE[chosen.type].name}
-            </p>
-            <div className="mb-3 flex flex-wrap gap-1.5">
-              {FURNITURE_COLOURS.map((c) => (
-                <Swatch
-                  key={c}
-                  name={`Colour ${c}`}
-                  color={c}
-                  on={chosen.color === c}
-                  size="size-[30px]"
-                  onClick={() =>
-                    dispatch({
-                      type: "set-furniture",
-                      id: chosen.id,
-                      change: { color: c },
-                    })
-                  }
-                />
-              ))}
-            </div>
-            <p className="mb-2 text-sm text-muted-foreground">
-              Rotate · {chosen.turnDeg}°
-            </p>
-            <div className="mb-3 flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="icon-sm"
-                aria-label="Turn 15° anticlockwise"
-                disabled={!canTurn(-15)}
-                onClick={() => turnBy(-15)}
-              >
-                <RotateCcw />
-              </Button>
-              <Slider
-                aria-label="Rotate"
-                min={0}
-                max={355}
-                step={5}
-                value={[chosen.turnDeg]}
-                onValueChange={(v) => {
-                  // One undo step for the whole drag.
-                  if (!turning.current) {
-                    dispatch({ type: "checkpoint" });
-                    turning.current = true;
-                  }
-                  const at = turnTo(first(v));
-                  if (!at) return;
-                  dispatch({
-                    type: "set-furniture",
-                    id: chosen.id,
-                    change: { turnDeg: first(v), ...at },
-                    live: true,
-                  });
-                }}
-                onValueCommitted={() => {
-                  turning.current = false;
-                }}
-              />
-              <Button
-                variant="outline"
-                size="icon-sm"
-                aria-label="Turn 15° clockwise"
-                disabled={!canTurn(15)}
-                onClick={() => turnBy(15)}
-              >
-                <RotateCw />
-              </Button>
-            </div>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!canTurn(90)}
-                title={canTurn(90) ? undefined : "It would hit a wall here"}
-                onClick={() => turnBy(90)}
-              >
-                Turn 90°
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  dispatch({ type: "delete-furniture", id: chosen.id });
-                  onPick(null);
-                }}
-              >
-                <Trash2 /> Remove
-              </Button>
-            </div>
-          </div>
-        )}
-        {pieces.length > 1 && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="mb-4"
-            onClick={() => {
-              dispatch({ type: "clear-furniture" });
-              onPick(null);
-            }}
-          >
-            Clear all
-          </Button>
-        )}
+        {groups.map((g) => (
+          <section key={g.key} aria-label={g.name} className="mb-3">
+            <h4 className="mb-1.5 font-sans text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              {g.name} · {g.pieces.length}
+            </h4>
+            <ul className="flex flex-col gap-1.5">
+              {g.pieces.map((f) => {
+                const Icon = FURNITURE_ICON[f.type];
+                const isOpen = f.id === chosenId;
+                const { w, d } = sizeOf(f);
+                return (
+                  <li
+                    key={f.id}
+                    ref={isOpen ? open : undefined}
+                    className={cn(
+                      "rounded-xl border bg-card",
+                      isOpen && "border-primary",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() =>
+                        onPick(isOpen ? null : { kind: "furniture", id: f.id })
+                      }
+                      className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left"
+                    >
+                      <Icon className="size-5 shrink-0" aria-hidden="true" />
+                      <span className="flex-1">
+                        {FURNITURE[f.type].name}
+                        <small className="block text-xs text-muted-foreground">
+                          {metres(w)} × {metres(d)} · {f.turnDeg}°
+                        </small>
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="size-5 rounded-full border"
+                        style={{ backgroundColor: f.color }}
+                      />
+                      <ChevronDown
+                        aria-hidden="true"
+                        className={cn(
+                          "size-4 text-muted-foreground transition-transform",
+                          isOpen && "rotate-180",
+                        )}
+                      />
+                    </button>
+                    {isOpen && (
+                      <PieceEditor
+                        doc={doc}
+                        piece={f}
+                        sameRoom={(at) => g.key < 0 || roomOf(at) === g.key}
+                        dispatch={dispatch}
+                        onRemove={() => {
+                          dispatch({ type: "delete-furniture", id: f.id });
+                          onPick(null);
+                        }}
+                      />
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
       </div>
     </>
   );
