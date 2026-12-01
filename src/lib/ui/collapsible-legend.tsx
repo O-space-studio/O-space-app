@@ -30,8 +30,8 @@ function CollapsibleLegend({
       render={<section aria-label={title} />}
       className={cn("rounded-xl border bg-card text-xs shadow-xs", className)}
     >
-      <h2 className="text-xs font-medium">
-        <CollapsibleTrigger className="justify-between rounded-xl p-3 font-medium">
+      <h2 className="text-h4">
+        <CollapsibleTrigger className="justify-between rounded-xl p-3 data-panel-open:pb-2">
           {title}
         </CollapsibleTrigger>
       </h2>

@@ -60,13 +60,20 @@
   --text-h1: 3rem;
   --text-h1--line-height: 3.5rem;
   --text-h1--letter-spacing: -0.5px;
+  --text-h1--font-weight: 500;
   --text-h2: 2rem;
   --text-h2--line-height: 2.5rem;
   --text-h2--letter-spacing: -0.25px;
-  --text-h3: 1.375rem;
-  --text-h3--line-height: 1.75rem;
-  --text-h4: 1.125rem;
-  --text-h4--line-height: 1.5rem;
+  --text-h2--font-weight: 500;
+  /* h3 and h4 are a step up from Figma (22 and 18 px) and semibold:
+     Cormorant's small, thin lowercase made them look no bigger than the
+     14 px body text. The larger h1 and h2 only need medium. */
+  --text-h3: 1.5rem;
+  --text-h3--line-height: 2rem;
+  --text-h3--font-weight: 600;
+  --text-h4: 1.25rem;
+  --text-h4--line-height: 1.75rem;
+  --text-h4--font-weight: 600;
   --text-caption: 0.75rem;
   --text-caption--line-height: 1.125rem;
 }
@@ -92,7 +99,7 @@
   --accent-strong-foreground: oklch(0.919 0.021 112.6); /* #E4E6D6 olive/100 */
   --destructive: oklch(0.5 0.182 29.5); /* #B42318 destructive/600 */
   --border: oklch(0.861 0.02 77.3); /* #D9D0C3 neutral/300 */
-  --input: oklch(0.807 0.041 69.6); /* #D2BCA4 sand */
+  --input: oklch(0.632 0.04 69.7); /* #9A8670: 3:1 field borders */
   --ring: oklch(0.556 0.059 116.4); /* #717850 olive/500 */
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
@@ -138,7 +145,7 @@
   --destructive: oklch(0.779 0.0839 28.3); /* #E8A399 destructive/200 */
   --border: oklch(0.97 0.007 88.6 / 12%); /* neutral/50 at 12% */
   --input: oklch(0.97 0.007 88.6 / 16%); /* neutral/50 at 16% */
-  --ring: oklch(0.556 0.059 116.4); /* #717850 olive/500 */
+  --ring: oklch(0.616 0.063 115.6); /* #838A5E, 3:1 on cards */
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -151,7 +158,7 @@
   --sidebar-accent: oklch(0.453 0.0495 117.1); /* #545A3A olive/700 */
   --sidebar-accent-foreground: oklch(0.919 0.021 112.6); /* #E4E6D6 olive/100 */
   --sidebar-border: oklch(0.97 0.007 88.6 / 12%); /* neutral/50 at 12% */
-  --sidebar-ring: oklch(0.556 0.059 116.4); /* #717850 olive/500 */
+  --sidebar-ring: oklch(0.616 0.063 115.6); /* #838A5E, 3:1 on cards */
 }
 
 @layer base {
@@ -168,7 +175,8 @@
   h2,
   h3,
   h4 {
-    @apply font-heading font-normal;
+    /* The weight comes with each size (--text-h1--font-weight, ...). */
+    @apply font-heading;
   }
   h1 {
     @apply text-h1;
@@ -191,7 +199,7 @@
 [data-slot="card-title"] {
   font-size: var(--text-h4);
   line-height: var(--text-h4--line-height);
-  font-weight: 400;
+  font-weight: var(--text-h4--font-weight);
 }
 
 /* The landing page's story progress: a line that fills over a stage's time. */

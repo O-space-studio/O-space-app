@@ -31,7 +31,7 @@ function KeyRow({ swatch, children }: { swatch: ReactNode; children: string }) {
 /** What the lines on the plan mean. */
 function KeyLegend() {
   return (
-    <ul className="flex flex-col gap-3 text-xs text-muted-foreground">
+    <ul className="flex flex-col gap-2 text-sm text-muted-foreground">
       <KeyRow
         swatch={
           <rect y="4" width="30" height="6" className="fill-foreground" />
@@ -111,6 +111,18 @@ function KeyLegend() {
       </KeyRow>
       <KeyRow
         swatch={
+          <path
+            d="M1 3.5v7M18 3.5v7M29 3.5v7M1 6h28M1 8h28"
+            strokeWidth="1"
+            fill="none"
+            className="stroke-ring"
+          />
+        }
+      >
+        Glass panel (ö.Wall)
+      </KeyRow>
+      <KeyRow
+        swatch={
           <>
             <path d="M2 14V1" strokeWidth="1.5" className="stroke-foreground" />
             <path
@@ -135,7 +147,7 @@ function KeyLegend() {
  */
 export function Legend() {
   return (
-    <CollapsibleLegend title="Legend" className="data-open:w-56">
+    <CollapsibleLegend title="Legend" className="data-open:w-64">
       <KeyLegend />
     </CollapsibleLegend>
   );
