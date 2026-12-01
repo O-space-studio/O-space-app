@@ -9,12 +9,14 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
-import type { Dispatch } from "react";
+import { useState, type Dispatch } from "react";
 import { cn } from "cn";
 import type { WallKind } from "@/lib/schema";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
+import { Slider } from "@/lib/ui/slider";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
+import { nearMissText, wallLengthStop } from "../endStop";
 import { canHack } from "../homeRules";
 import {
   DOOR_HEIGHT_M,
@@ -32,11 +34,23 @@ import {
   addOpening,
   builtSpan,
   deleteNode,
-  isOpeningLocked,
   isWallLocked,
   nodeRole,
 } from "../ops";
-import { wallPieces, type WallPiece } from "../panels";
+import {
+  STARTER_MAX_MM,
+  STARTER_MIN_MM,
+  starterEnds,
+  wallPieces,
+  type WallPiece,
+} from "../panels";
+import {
+  GLASS_MIN_MM,
+  GLASS_STEP_MM,
+  GLASS_WIDTHS_MM,
+  glassRunMm,
+  splitGlass,
+} from "../glass";
 import type { Action } from "../state";
 import type {
   Doc,
@@ -135,17 +149,30 @@ function PanelStrip({ pieces }: { pieces: WallPiece[] }) {
         <span
           key={`${p.kind}-${p.from}`}
           style={{ flexGrow: p.mm }}
-          title={`${p.kind === "gap" ? "Not covered" : p.kind === "panel" ? "Panel" : p.kind === "door" ? "Door" : "Glass"}: ${formatMmNumber(p.mm)} mm`}
+          title={
+            p.kind === "starter"
+              ? `Starter: ${formatMmNumber(p.mm)} mm (stretches ${STARTER_MIN_MM}–${STARTER_MAX_MM} mm)`
+              : `${p.kind === "gap" ? "Not covered" : p.kind === "panel" ? "Panel" : p.kind === "door" ? "Door" : "Glass"}: ${formatMmNumber(p.mm)} mm`
+          }
           className={cn(
             "flex h-7 min-w-0 basis-0 items-center justify-center overflow-hidden rounded-sm border text-sm",
             p.kind === "panel" && "border-primary/40 bg-muted",
+            // A starter stretches, so it's drawn as a spring: striped.
+            p.kind === "starter" &&
+              "min-w-6 border-primary bg-[repeating-linear-gradient(90deg,var(--color-primary)_0_1px,transparent_1px_4px)] bg-primary/10 text-primary",
             p.kind === "door" && "border-dashed border-primary text-primary",
             p.kind === "glass" && "border-foreground bg-card",
             p.kind === "gap" &&
               "border-dashed border-destructive text-destructive",
           )}
         >
-          {p.kind === "door" ? "Door" : p.kind === "glass" ? "Glass" : p.mm}
+          {p.kind === "door"
+            ? "Door"
+            : p.kind === "glass"
+              ? "Glass"
+              : p.kind === "starter"
+                ? "↔"
+                : p.mm}
         </span>
       ))}
     </div>
@@ -164,13 +191,54 @@ function panelSummary(pieces: WallPiece[]) {
     .join(" + ");
   const doors = pieces.filter((p) => p.kind === "door").length;
   const glass = pieces.filter((p) => p.kind === "glass").length;
+  const starters = pieces
+    .filter((p) => p.kind === "starter")
+    .map((p) => `${formatMmNumber(p.mm)} mm starter`);
   return [
     panels && `${panels} mm`,
+    ...starters,
     doors && `${doors} door${doors > 1 ? "s" : ""}`,
     glass && `${glass} glass`,
   ]
     .filter(Boolean)
     .join(" + ");
+}
+
+/**
+ * A starter's width, 50–100 mm, as a slider: it shows the stretch it has.
+ * With no starter, it rests at the narrow end, faded, until moved.
+ */
+function StarterSlider({
+  width,
+  onCommit,
+}: {
+  width: number | null;
+  onCommit: (mm: number) => void;
+}) {
+  const [value, setValue] = useState(width ?? STARTER_MIN_MM);
+  return (
+    <div className="flex items-center gap-3">
+      <span className="text-sm text-muted-foreground tabular-nums">
+        {STARTER_MIN_MM}
+      </span>
+      <Slider
+        aria-label="Starter panel width"
+        min={STARTER_MIN_MM}
+        max={STARTER_MAX_MM}
+        step={1}
+        value={[value]}
+        onValueChange={(v) => setValue(Array.isArray(v) ? v[0] : v)}
+        onValueCommitted={(v) => onCommit(Array.isArray(v) ? v[0] : v)}
+        className={cn(width === null && "opacity-60")}
+      />
+      <span className="text-sm text-muted-foreground tabular-nums">
+        {STARTER_MAX_MM}
+      </span>
+      <span className="w-16 shrink-0 text-right text-sm font-medium whitespace-nowrap tabular-nums">
+        {width === null && value === STARTER_MIN_MM ? "–" : `${value} mm`}
+      </span>
+    </div>
+  );
 }
 
 /** Whether both ends of a wall join other walls, so ± can't change its length. */
@@ -183,7 +251,8 @@ function joinedBothEnds(doc: Doc, wall: EditorWall) {
   );
 }
 
-const JOINED_NOTE = "Joined at both ends: drag a corner to change it.";
+const JOINED_NOTE =
+  "Held at both ends, by other walls or a building wall: move what it meets to change it.";
 
 export function SelectionCard({
   doc,
@@ -254,24 +323,54 @@ export function SelectionCard({
       const gap = pieces
         .filter((p) => p.kind === "gap")
         .reduce((sum, p) => sum + p.mm, 0);
-      // The length typed is the length built, from any building wall's face.
+      const on = starterEnds(doc, wall);
+      const betweenWalls = on.from && on.to;
+      // An end is held when it's on a building wall or joins another
+      // ö.Wall; the length only changes by moving an end that isn't.
+      const ends = wallEnds(doc, wall);
+      const held = (end: "from" | "to") =>
+        on[end] ||
+        (!!ends && nodeRole(doc, ends[end === "from" ? 0 : 1].id) !== "end");
+      const heldBothEnds = held("from") && held("to");
+      // The end that stays when the length changes takes a starter if it's
+      // on a building wall.
+      const fixedOnWall = on.from || on.to;
+      const builtMm = mmOf(span.end - span.start) ?? 0;
+      // The length typed is the length built, from any building wall's face,
+      // made one that can be built: the same rules as dragging its end. The
+      // end that moves is the one nothing holds, `to` when both are free.
       const setBuilt = (mm: number) => {
-        const built =
-          Math.max(1, Math.round(mm / PANEL_STEP_MM)) * PANEL_STEP_MM;
+        const stop = wallLengthStop(doc, wall, held("to") ? "from" : "to", mm);
+        if (!stop) return;
+        if (stop.nearMiss) onNotice(nearMissText(stop.nearMiss));
         dispatch({
           type: "set-wall-length",
           id: wall.id,
-          length: unitsOf(built) + span.start + (length - span.end),
+          length: stop.units + span.start + (length - span.end),
         });
       };
+      const starters = pieces.filter((p) => p.kind === "starter");
+      // The slider changes the starter by moving the free end, so only
+      // where the starter's stretch runs to the free end: no door between.
+      const slidable =
+        fixedOnWall &&
+        !heldBothEnds &&
+        !pieces.some((p) => p.kind === "door" || p.kind === "glass");
       return (
         <Section
           title="Partition wall"
           badge={<Badge variant="secondary">ö.Wall</Badge>}
-          description="Added by you. Drag it to slide it, or drag its ends."
+          description="Added by you. Drag the handle at either end to change its length. On a joint, drag a side handle to move it in or out with the joint; the wall past the joint gets longer or shorter."
         >
-          {joinedBothEnds(doc, wall) ? (
-            <Group label="Length" note={JOINED_NOTE}>
+          {joinedBothEnds(doc, wall) || heldBothEnds ? (
+            <Group
+              label="Length"
+              note={
+                betweenWalls
+                  ? "From one building wall to another: starters make up any length."
+                  : JOINED_NOTE
+              }
+            >
               <p className="text-sm tabular-nums">
                 {scale ? formatMm(toMetres(scale, span.end - span.start)) : "–"}
               </p>
@@ -281,9 +380,11 @@ export function SelectionCard({
               label="Length"
               htmlFor="wall-length-field"
               note={
-                scale
-                  ? `Snaps to ${PANEL_STEP_MM} mm steps`
-                  : "Set the scale to see lengths."
+                !scale
+                  ? "Set the scale to see lengths."
+                  : fixedOnWall
+                    ? `From a building wall: whole ${PANEL_STEP_MM} mm steps, or ${STARTER_MIN_MM}–${STARTER_MAX_MM} mm more for a starter`
+                    : `Snaps to ${PANEL_STEP_MM} mm steps`
               }
             >
               <MmField
@@ -300,24 +401,65 @@ export function SelectionCard({
               aside={panelSummary(pieces)}
               note={
                 gap > 0
-                  ? `${gap} mm isn't covered by panels. Change the length to a whole number of ${PANEL_STEP_MM} mm steps.`
+                  ? `${gap} mm isn't covered by panels: this length can't be built. Change it, and it snaps to one that can.`
                   : "Thickness is fixed by the ö.Wall system."
               }
             >
               <PanelStrip pieces={pieces} />
             </Group>
           )}
-          <Group
-            label="Doors"
-            note={`Shows the places on your partitions where a ${OPENING_PANEL_MM} mm ö.Wall door fits.`}
-          >
-            <Button
-              variant="outline"
-              className="h-10"
-              onClick={() => onTool("door")}
+          {scale && fixedOnWall && (
+            <Group
+              label="Starter panel"
+              aside={
+                starters.length
+                  ? starters
+                      .map((p) => `${formatMmNumber(p.mm)} mm`)
+                      .join(" + ")
+                  : "None"
+              }
+              note={
+                betweenWalls
+                  ? `Stretches ${STARTER_MIN_MM}–${STARTER_MAX_MM} mm to fit, on the tracks of the building wall. Two share what's left evenly.`
+                  : slidable
+                    ? `One piece that stretches ${STARTER_MIN_MM}–${STARTER_MAX_MM} mm, on the tracks of the building wall. Drag to change it: the free end moves.`
+                    : heldBothEnds
+                      ? `One piece that stretches ${STARTER_MIN_MM}–${STARTER_MAX_MM} mm, on the tracks of the building wall. Move the joint to change it.`
+                      : `One piece that stretches ${STARTER_MIN_MM}–${STARTER_MAX_MM} mm. Move the door or window to change it.`
+              }
             >
-              <Plus /> Add a door
-            </Button>
+              {slidable && (
+                <StarterSlider
+                  // Starts again when the wall changes elsewhere.
+                  key={`${wall.id}-${builtMm}`}
+                  width={starters[0]?.mm ?? null}
+                  onCommit={(w) =>
+                    setBuilt(builtMm - (starters[0]?.mm ?? 0) + w)
+                  }
+                />
+              )}
+            </Group>
+          )}
+          <Group
+            label="Doors and glass"
+            note={`A door shows the places on your partitions where a ${OPENING_PANEL_MM} mm ö.Wall door fits. A glass panel goes in the middle of this wall: ${GLASS_WIDTHS_MM.join(", ")} mm wide, floor to ceiling, and it doesn't open.`}
+          >
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                className="h-10 flex-1"
+                onClick={() => onTool("door")}
+              >
+                <Plus /> Add a door
+              </Button>
+              <Button
+                variant="outline"
+                className="h-10 flex-1"
+                onClick={() => addTo(wall, "window")}
+              >
+                <Plus /> Add glass panel
+              </Button>
+            </div>
           </Group>
           {confidence(wall.confidence)}
           <DeleteButton onClick={onDelete}>Delete wall</DeleteButton>
@@ -358,7 +500,7 @@ export function SelectionCard({
 
     const description =
       phase === "review"
-        ? "Found by our AI. If it's off, slide it or drag its ends before you confirm the plan."
+        ? "Found by our AI. If it's off, drag the handles on its faces before you confirm the plan."
         : locked
           ? wall.kind
             ? "Structural, so it stays where it is."
@@ -517,7 +659,6 @@ export function SelectionCard({
         )
       : 0;
     const turnWithWall = { rotate: `${wallTurn}deg` };
-    const locked = isOpeningLocked(doc, phase, opening);
     const onPartition = host?.origin === "user";
     const width = mmOf(opening.width);
     const setWidth = (mm: number) =>
@@ -526,14 +667,11 @@ export function SelectionCard({
         id: opening.id,
         width: unitsOf(mm),
       });
-    // Only an opening in a structural wall is fixed, as it is in a real flat:
-    // moving or widening it would mean structural work. Everything else can
-    // change at any step.
-    const description = locked
-      ? opening.type === "door"
-        ? "In a structural wall, so it can't move or change size. You can still flip it or change its finish."
-        : "In a structural wall, so it can't move or change size."
-      : "Drag it along its wall to move it.";
+    // Any door or window can move, even in a structural wall: the plan may
+    // be wrong, and the user knows their flat. Plan ones can change width.
+    const description = onPartition
+      ? "Drag it along its wall to move it."
+      : "Drag it along its wall to move it, or drag its ends to change its width.";
 
     if (opening.type === "door") {
       return (
@@ -548,7 +686,7 @@ export function SelectionCard({
                 <Badge variant="secondary">ö.Wall door module</Badge>
               </div>
             </Group>
-          ) : locked || width === null ? (
+          ) : width === null ? (
             <Row label="Width">
               {width === null
                 ? "Set the scale to measure"
@@ -617,28 +755,32 @@ export function SelectionCard({
             </div>
           </Group>
           {confidence(opening.confidence)}
-          {!locked && (
-            <DeleteButton onClick={onDelete}>Delete door</DeleteButton>
-          )}
+          <DeleteButton onClick={onDelete}>Delete door</DeleteButton>
         </Section>
       );
     }
 
     return (
-      <Section title="Window" description={description}>
-        {locked || width === null ? (
-          <Row label="Width">
-            {width === null
-              ? "Set the scale to measure"
-              : `${formatMmNumber(width)} mm`}
-          </Row>
+      <Section
+        title={onPartition ? "Glass panel" : "Window"}
+        badge={
+          onPartition ? <Badge variant="secondary">ö.Wall</Badge> : undefined
+        }
+        description={
+          onPartition
+            ? "Lets light through like a window, but it's part of your ö.Wall: a full-height panel that doesn't open. Drag it along the wall to move it, or drag its ends to resize it."
+            : description
+        }
+      >
+        {width === null ? (
+          <Row label="Width">Set the scale to measure</Row>
         ) : (
           <Group
             label="Width"
             htmlFor="window-width-field"
             note={
               onPartition
-                ? `Glass comes in ${OPENING_PANEL_MM} mm panels.`
+                ? `Glass comes in ${GLASS_WIDTHS_MM.join(", ")} mm panels, so it steps by ${GLASS_STEP_MM} mm from ${GLASS_MIN_MM} mm. Built as ${splitGlass(width).join(" + ")} mm.`
                 : "Steps by 100 mm"
             }
           >
@@ -646,19 +788,21 @@ export function SelectionCard({
               id="window-width-field"
               label="width"
               value={width}
-              step={onPartition ? OPENING_PANEL_MM : 100}
+              step={onPartition ? GLASS_STEP_MM : 100}
               onCommit={(mm) =>
                 setWidth(
-                  onPartition ? mm : Math.max(100, Math.round(mm / 100) * 100),
+                  onPartition
+                    ? glassRunMm(mm)
+                    : Math.max(100, Math.round(mm / 100) * 100),
                 )
               }
             />
           </Group>
         )}
         {confidence(opening.confidence)}
-        {!locked && (
-          <DeleteButton onClick={onDelete}>Delete window</DeleteButton>
-        )}
+        <DeleteButton onClick={onDelete}>
+          {onPartition ? "Delete glass panel" : "Delete window"}
+        </DeleteButton>
       </Section>
     );
   }

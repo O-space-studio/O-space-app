@@ -454,7 +454,7 @@ export function wallsOverlap(a1: Vec, a2: Vec, b1: Vec, b2: Vec) {
   return hi - lo > 0.5;
 }
 
-/** Width of one door or glass panel, in mm. Openings on user walls come in whole panels. */
+/** Width of the ö.Wall door module, in mm, and of a new window or glass run. Glass sizes are in `glass.ts`. */
 export const OPENING_PANEL_MM = 900;
 
 /** Walls the user draws are built from panels in steps of this many mm. */

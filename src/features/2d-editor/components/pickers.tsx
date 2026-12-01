@@ -56,7 +56,7 @@ export function ColourInput({
       defaultValue={value}
       aria-label={label}
       title={label}
-      className="h-8 w-10 cursor-pointer rounded-md border bg-transparent p-0.5"
+      className="h-8 w-10 cursor-pointer rounded-md border border-input bg-transparent p-0.5"
     />
   );
 }

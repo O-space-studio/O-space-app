@@ -2,8 +2,8 @@
 
 import {
   AppWindow,
+  Columns2,
   DoorOpen,
-  Move,
   MousePointer2,
   PenLine,
   Redo2,
@@ -14,13 +14,13 @@ import type { ReactElement, ReactNode } from "react";
 import { cn } from "cn";
 import { Kbd } from "@/lib/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/lib/ui/tooltip";
+import { GLASS_WIDTHS_MM } from "../glass";
 import type { Tool } from "../types";
 import { useUndoKeys } from "./useIsMac";
 
 const TOOLS: { tool: Tool; label: string; key: string; icon: ReactElement }[] =
   [
     { tool: "select", label: "Select", key: "V", icon: <MousePointer2 /> },
-    { tool: "move", label: "Move", key: "H", icon: <Move /> },
     { tool: "wall", label: "Wall", key: "W", icon: <PenLine /> },
     { tool: "door", label: "Door", key: "D", icon: <DoorOpen /> },
     { tool: "window", label: "Window", key: "N", icon: <AppWindow /> },
@@ -28,9 +28,21 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: ReactElement }[] =
   ];
 
 const DESCRIBE: Partial<Record<Tool, string>> = {
-  move: "Move around the plan",
   wall: "Draw a partition wall",
 };
+
+/**
+ * A second line for the tool whose job changes between the two wall steps.
+ * Window and Glass panel sit in the same place with the same key: both put
+ * glass in a wall, but one records the flat's windows and the other adds
+ * ö.Wall glass panels you buy.
+ */
+function explain(tool: Tool, partitions: boolean) {
+  if (tool !== "window") return null;
+  return partitions
+    ? `An ö.Wall panel made of glass, for your partitions. Like a window it lets light through, but it runs floor to ceiling, doesn't open, and comes in ${GLASS_WIDTHS_MM.join(", ")} mm widths. The flat's own windows are marked in Existing walls.`
+    : "Glass your flat already has, in its own walls, where light and air come in. In New walls this tool becomes Glass panel, for your ö.Wall partitions.";
+}
 
 const BUTTON =
   "flex h-14 w-14 shrink-0 flex-col items-center justify-center gap-1 rounded-lg text-xs text-foreground transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-muted aria-pressed:font-medium disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-5";
@@ -67,8 +79,8 @@ export function ToolPalette({
   /** The plan needs its scale before anything else, so every tool waits. */
   onlyScale?: boolean;
   /**
-   * New walls: only the tools for ö.Wall partitions, with the wall tool
-   * named for them. Windows and points belong to the flat's own walls.
+   * New walls: the tools for ö.Wall partitions, so the wall tool draws a
+   * partition and the window tool adds glass panels.
    */
   partitions?: boolean;
   onTool: (tool: Tool) => void;
@@ -84,34 +96,43 @@ export function ToolPalette({
       aria-label="Editing tools"
       className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border bg-card p-1.5 shadow-md"
     >
-      {TOOLS.filter(({ tool: t }) => !(partitions && t === "window")).map(
-        ({ tool: t, label: name, key, icon }) => {
-          const label = partitions && t === "wall" ? "Partition wall" : name;
-          const needsScale = onlyScale || (t === "measure" && !scaleKnown);
-          return (
-            <WithTip
-              key={t}
-              tip={
-                <>
+      {TOOLS.map(({ tool: t, label: name, key, icon: plain }) => {
+        const icon = partitions && t === "window" ? <Columns2 /> : plain;
+        const label = !partitions
+          ? name
+          : t === "wall"
+            ? "Partition wall"
+            : t === "window"
+              ? "Glass panel"
+              : name;
+        const needsScale = onlyScale || (t === "measure" && !scaleKnown);
+        const more = explain(t, partitions);
+        return (
+          <WithTip
+            key={t}
+            tip={
+              <span className="flex flex-col gap-1">
+                <span>
                   {DESCRIBE[t] ?? label} <Kbd>{key}</Kbd>
-                  {needsScale && <span>· set the scale first</span>}
-                </>
-              }
+                  {needsScale && <span> · set the scale first</span>}
+                </span>
+                {more && <span className="text-background/70">{more}</span>}
+              </span>
+            }
+          >
+            <button
+              type="button"
+              aria-pressed={tool === t}
+              aria-keyshortcuts={key}
+              onClick={() => onTool(t)}
+              className={cn(BUTTON, needsScale && "opacity-50")}
             >
-              <button
-                type="button"
-                aria-pressed={tool === t}
-                aria-keyshortcuts={key}
-                onClick={() => onTool(t)}
-                className={cn(BUTTON, needsScale && "opacity-50")}
-              >
-                {icon}
-                {label}
-              </button>
-            </WithTip>
-          );
-        },
-      )}
+              {icon}
+              {label}
+            </button>
+          </WithTip>
+        );
+      })}
       <span aria-hidden="true" className="mx-1.5 h-8 w-px shrink-0 bg-border" />
       <WithTip
         tip={

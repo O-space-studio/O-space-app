@@ -89,7 +89,7 @@ export function SidePanel({
       >
         <span
           aria-hidden="true"
-          className="my-auto h-12 w-1 rounded-full bg-transparent transition-colors group-hover:bg-primary/40 group-focus-visible:bg-primary/60 group-active:bg-primary/60"
+          className="my-auto h-12 w-1 rounded-full bg-transparent transition-colors group-hover:bg-primary/40 group-focus-visible:w-1.5 group-focus-visible:bg-ring group-active:bg-primary/60"
         />
       </div>
       <aside
