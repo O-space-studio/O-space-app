@@ -1,7 +1,14 @@
 // Run from the repo root:
 // JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/furnitureWalls.test.ts
 import assert from "node:assert/strict";
-import { FURNITURE, freeSpot, hitsWall, overlaps } from "./furniture3d";
+import {
+  FURNITURE,
+  freeSpot,
+  hitsWall,
+  overlaps,
+  placeSpot,
+  turnSpot,
+} from "./furniture3d";
 import { docToLayout, initialState, reducer } from "./state";
 import { emptyDoc, type Doc } from "./types";
 
@@ -76,6 +83,32 @@ assert.equal(
   null,
 );
 
+// A desk pushed back-first against the partition can still turn: it's
+// nudged off the wall, staying in its own half.
+const deep = FURNITURE.desk.d / 2 / 0.001;
+const flush = { ...desk, x: 2950 - deep, turnDeg: 90 };
+assert.equal(hitsWall(doc, flush), false);
+assert.equal(hitsWall(doc, { ...flush, turnDeg: 45 }), true);
+const west = (p: { x: number }) => p.x < 3000;
+const nudged = turnSpot(doc, flush, 45, west)!;
+assert.ok(nudged, "turns after a nudge");
+assert.ok(nudged.x < flush.x && nudged.x > flush.x - 1000);
+assert.equal(hitsWall(doc, { ...flush, ...nudged, turnDeg: 45 }), false);
+// Where it already has room, a turn doesn't move it.
+assert.deepEqual(turnSpot(doc, desk, 45), { x: desk.x, y: desk.y });
+// New pieces go where they have room to turn, not flush against a wall.
+const placed = placeSpot(doc, "sofa", { x: 2900, y: 2000 }, west)!;
+for (const d of [0, 30, 60, 90, 120, 150]) {
+  assert.equal(
+    hitsWall(doc, {
+      type: "sofa",
+      ...placed,
+      turnDeg: (placed.turnDeg + d) % 360,
+    }),
+    false,
+  );
+}
+
 // The reducer won't add or move furniture into a wall…
 let s = reducer(initialState, {
   type: "load-layout",
@@ -109,3 +142,8 @@ s = reducer(s, { type: "set-furniture", id: "f1", change: { x: 1200 } });
 assert.equal(s.doc.furniture?.[0].x, 1200);
 
 console.log("furniture walls ok");
+
+// The desk's chair sticks out in front of it, and can't go into a wall either:
+// a desk facing the partition with only its footprint clear still hits it.
+const facing = { ...desk, x: 2950 - deep - 50, turnDeg: 270 };
+assert.equal(hitsWall(doc, facing), true);

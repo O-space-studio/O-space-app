@@ -9,8 +9,8 @@ import {
   FURNITURE,
   FURNITURE_COLOURS,
   FURNITURE_TYPES,
-  freeSpot,
-  hitsWall,
+  placeSpot,
+  turnSpot,
 } from "../furniture3d";
 import { roomAtPoint, type Rooms } from "../rooms";
 import { newFurnitureId, type Action } from "../state";
@@ -55,15 +55,22 @@ export function FurnitureTab({
     typeof v === "number" ? v : v[0];
   const turned = (deg: number) =>
     chosen ? (((chosen.turnDeg + deg) % 360) + 360) % 360 : 0;
-  // A turn that would swing the piece into a wall isn't offered.
-  const canTurn = (deg: number) =>
-    !!chosen && !hitsWall(doc, { ...chosen, turnDeg: turned(deg) });
+  // Turning next to a wall nudges the piece off it, staying in its room.
+  const sameRoom = (at: { x: number; y: number }) => {
+    if (!found || !chosen) return true;
+    const home = roomAtPoint(doc, found, chosen);
+    return home < 0 || roomAtPoint(doc, found, at) === home;
+  };
+  const turnTo = (turnDeg: number) =>
+    chosen ? turnSpot(doc, chosen, turnDeg, sameRoom) : null;
+  const canTurn = (deg: number) => !!turnTo(turned(deg));
   const turnBy = (deg: number) => {
-    if (!chosen || !canTurn(deg)) return;
+    const at = turnTo(turned(deg));
+    if (!chosen || !at) return;
     dispatch({
       type: "set-furniture",
       id: chosen.id,
-      change: { turnDeg: turned(deg) },
+      change: { turnDeg: turned(deg), ...at },
     });
   };
   const [noRoom, setNoRoom] = useState<string | null>(null);
@@ -73,7 +80,7 @@ export function FurnitureTab({
     const centre = target && fromFloor(doc, target.centre);
     if (!found || !target || !centre) return;
     // Near the middle of the room, clear of the walls.
-    const spot = freeSpot(
+    const spot = placeSpot(
       doc,
       kind,
       centre,
@@ -102,7 +109,7 @@ export function FurnitureTab({
       <h3 className="mb-2.5 text-h4">Furniture</h3>
       <p className="mb-3 text-sm text-muted-foreground">
         {found
-          ? `Tap a piece to add it to ${found.rooms[Math.min(room, found.rooms.length - 1)].name}. Drag it in the 3D view to move it, and use Rotate to turn it any angle.`
+          ? `Tap a piece to add it to ${found.rooms[Math.min(room, found.rooms.length - 1)].name}. Drag it in the 3D view to move it, and use Rotate to turn it any angle (next to a wall, it moves off the wall to turn).`
           : "Add walls that close a room first, then furniture can go in it."}{" "}
         Furniture is for visualising only and isn&apos;t priced.
       </p>
@@ -220,10 +227,12 @@ export function FurnitureTab({
                     dispatch({ type: "checkpoint" });
                     turning.current = true;
                   }
+                  const at = turnTo(first(v));
+                  if (!at) return;
                   dispatch({
                     type: "set-furniture",
                     id: chosen.id,
-                    change: { turnDeg: first(v) },
+                    change: { turnDeg: first(v), ...at },
                     live: true,
                   });
                 }}

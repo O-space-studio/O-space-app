@@ -179,13 +179,8 @@ export function furnitureParts(type: FurnitureType, c: string): Part[] {
 }
 
 /** The corners of a piece's footprint on the floor, metres, after it's turned. */
-export function footprint(
-  f: Pick<Furniture, "type" | "turnDeg">,
-  /** Pull each side in by this much, metres. */
-  inset = 0,
-) {
-  const w = Math.max(0, FURNITURE[f.type].w - inset * 2);
-  const d = Math.max(0, FURNITURE[f.type].d - inset * 2);
+export function footprint(f: Pick<Furniture, "type" | "turnDeg">) {
+  const { w, d } = FURNITURE[f.type];
   const t = (-f.turnDeg * Math.PI) / 180;
   return [
     [-w / 2, -d / 2],
@@ -231,6 +226,50 @@ function inside(p: Vec, poly: Vec[]) {
   return hit;
 }
 
+/**
+ * Everything a model draws, seen from above, as a rectangle around its middle
+ * (metres, before turning): wider than the footprint where parts stick out,
+ * like the desk's chair.
+ */
+const bodies = new Map<
+  FurnitureType,
+  { x0: number; x1: number; z0: number; z1: number }
+>();
+function body(type: FurnitureType) {
+  let b = bodies.get(type);
+  if (b) return b;
+  const { w, d } = FURNITURE[type];
+  b = { x0: -w / 2, x1: w / 2, z0: -d / 2, z1: d / 2 };
+  for (const p of furnitureParts(type, FURNITURE[type].color)) {
+    const [hx, hz] =
+      p.shape === "box" ? [p.size[0] / 2, p.size[2] / 2] : [p.radius, p.radius];
+    b.x0 = Math.min(b.x0, p.at[0] - hx);
+    b.x1 = Math.max(b.x1, p.at[0] + hx);
+    b.z0 = Math.min(b.z0, p.at[2] - hz);
+    b.z1 = Math.max(b.z1, p.at[2] + hz);
+  }
+  bodies.set(type, b);
+  return b;
+}
+
+/**
+ * The piece's outline from above, turned, around its middle (metres): all of
+ * the model, pulled in 1 cm so a piece pushed flush against a wall still fits.
+ */
+function outline(f: Pick<Furniture, "type" | "turnDeg">) {
+  const { x0, x1, z0, z1 } = body(f.type);
+  const t = (-f.turnDeg * Math.PI) / 180;
+  return [
+    [x0 + TOUCH_M, z0 + TOUCH_M],
+    [x1 - TOUCH_M, z0 + TOUCH_M],
+    [x1 - TOUCH_M, z1 - TOUCH_M],
+    [x0 + TOUCH_M, z1 - TOUCH_M],
+  ].map(([x, z]) => ({
+    x: x * Math.cos(t) + z * Math.sin(t),
+    y: -x * Math.sin(t) + z * Math.cos(t),
+  }));
+}
+
 /** Whether two polygons overlap: an edge crosses, or one sits inside the other. */
 export function overlaps(a: Vec[], b: Vec[]) {
   for (let i = 0; i < a.length; i++) {
@@ -261,31 +300,46 @@ export function hitsWall(
 ) {
   const at = toFloor(doc, f);
   if (!at) return false;
-  // Slightly smaller, so a piece pushed flush against a wall still fits.
-  const corners = footprint(f, TOUCH_M).map((c) => ({
-    x: at.x + c.x,
-    y: at.y + c.y,
-  }));
+  const corners = outline(f).map((c) => ({ x: at.x + c.x, y: at.y + c.y }));
   return walls.some((wall) => overlaps(corners, wall));
 }
 
+/** Angles a piece is tried at to see if it has room to turn where it stands. */
+const SWING = [0, 30, 60, 90, 120, 150];
+
 /**
- * The nearest spot to `start` (drawing units) where a new piece fits without
- * going into a wall, and where `ok` says it may go (like "in this room"):
- * searched outward in 10 cm steps up to 3 m, also turned a quarter. Null if
- * there's nowhere.
+ * The nearest spot to `start` (drawing units) where a piece fits without
+ * going into a wall, and where `ok` says it may go (like "in this room"),
+ * searched outward in 10 cm steps. Null if there's nowhere.
  */
 export function freeSpot(
   doc: Doc,
   type: FurnitureType,
   start: Vec,
   ok: (at: Vec) => boolean = () => true,
+  {
+    turns = [0, 90],
+    maxM = 3,
+    roomy = false,
+  }: {
+    /** Angles to try at each spot, in order. */
+    turns?: number[];
+    /** How far from `start` to look, metres. */
+    maxM?: number;
+    /** Only spots where it could also turn round without hitting a wall. */
+    roomy?: boolean;
+  } = {},
 ): { x: number; y: number; turnDeg: number } | null {
   const m = doc.scale?.metresPerUnit;
   if (!m) return null;
   const walls = floorWalls(doc);
   const step = 0.1 / m;
-  for (let ring = 0; ring <= 30; ring++) {
+  const fits = (at: Vec, turnDeg: number) =>
+    (roomy ? SWING : [0]).every(
+      (d) =>
+        !hitsWall(doc, { type, turnDeg: (turnDeg + d) % 360, ...at }, walls),
+    );
+  for (let ring = 0; ring <= Math.round(maxM / 0.1); ring++) {
     // The cells of this ring, nearest the start first.
     const spots: Vec[] = [];
     for (let i = -ring; i <= ring; i++) {
@@ -301,12 +355,47 @@ export function freeSpot(
     );
     for (const at of spots) {
       if (!ok(at)) continue;
-      for (const turnDeg of [0, 90]) {
-        if (!hitsWall(doc, { type, turnDeg, ...at }, walls)) {
-          return { ...at, turnDeg };
-        }
+      for (const turnDeg of turns) {
+        if (fits(at, turnDeg)) return { ...at, turnDeg };
       }
     }
   }
   return null;
+}
+
+/**
+ * Where a new piece goes: near `start`, with room to turn round if there's
+ * such a spot, otherwise just clear of the walls.
+ */
+export function placeSpot(
+  doc: Doc,
+  type: FurnitureType,
+  start: Vec,
+  ok: (at: Vec) => boolean = () => true,
+) {
+  return (
+    freeSpot(doc, type, start, ok, { roomy: true }) ??
+    freeSpot(doc, type, start, ok)
+  );
+}
+
+/** How far a piece may be nudged off a wall so a turn fits, metres. */
+const NUDGE_M = 1;
+
+/**
+ * Where a piece can be turned to `turnDeg`: where it stands, or nudged up
+ * to a metre off the wall it would swing into. Null if it can't turn there.
+ */
+export function turnSpot(
+  doc: Doc,
+  f: Pick<Furniture, "type" | "turnDeg" | "x" | "y">,
+  turnDeg: number,
+  ok: (at: Vec) => boolean = () => true,
+): Vec | null {
+  if (!hitsWall(doc, { ...f, turnDeg })) return { x: f.x, y: f.y };
+  const spot = freeSpot(doc, f.type, f, ok, {
+    turns: [turnDeg],
+    maxM: NUDGE_M,
+  });
+  return spot && { x: spot.x, y: spot.y };
 }
