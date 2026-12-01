@@ -214,6 +214,55 @@ assert.ok(
   draughty.meanTempC! > cooled.meanTempC!,
   `${draughty.meanTempC} vs ${cooled.meanTempC}`,
 );
+// A fan in the aircon's room stirs the cool round it: the room ends up more
+// even, and a floor fan no warmer. (Walls once warmed air moved past them,
+// and a ceiling fan's downdraft stayed at 32 °C, so fans heated the room.)
+const spreadOf = (f: AirField) => {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let k = 0; k < f.temp!.length; k++) {
+    if (!f.inside[k]) continue;
+    lo = Math.min(lo, f.temp![k]);
+    hi = Math.max(hi, f.temp![k]);
+  }
+  return hi - lo;
+};
+const closedAircon = withAppliance(room(false), aircon);
+const unstirred = settle(closedAircon);
+const floorStirred = settle(
+  withAppliance(closedAircon, {
+    type: "floor-fan",
+    x: 2000,
+    y: 2500,
+    facing: "south",
+    turnDeg: 180,
+  }),
+);
+const ceilingStirred = settle(
+  withAppliance(closedAircon, {
+    type: "ceiling-fan",
+    x: 2000,
+    y: 2500,
+    facing: "south",
+  }),
+);
+assert.ok(
+  floorStirred.meanTempC! <= unstirred.meanTempC! + 0.05,
+  `floor fan: ${floorStirred.meanTempC} vs ${unstirred.meanTempC}`,
+);
+assert.ok(
+  ceilingStirred.meanTempC! < unstirred.meanTempC! + 0.5,
+  `ceiling fan: ${ceilingStirred.meanTempC} vs ${unstirred.meanTempC}`,
+);
+for (const [name, f] of [
+  ["floor fan", floorStirred],
+  ["ceiling fan", ceilingStirred],
+] as const) {
+  assert.ok(
+    spreadOf(f) < spreadOf(unstirred),
+    `${name} evens it out: ${spreadOf(f)} vs ${spreadOf(unstirred)}`,
+  );
+}
 assert.equal(open.temp, null, "no aircon, no temperature");
 assert.equal(open.elapsedMin, null, "no aircon, no clock");
 

@@ -190,7 +190,10 @@ export type Action =
   | {
       type: "set-appliance";
       id: string;
-      change: Partial<Pick<Appliance, "on" | "turnDeg" | "speed">>;
+      /** Its settings, or where it is (dragged on the 2D plan). */
+      change: Partial<
+        Pick<Appliance, "on" | "turnDeg" | "speed" | "x" | "y" | "facing">
+      >;
     }
   | { type: "delete-appliance"; id: string }
   | { type: "place-socket"; socket: Omit<Socket, "id"> }

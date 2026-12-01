@@ -13,7 +13,6 @@ import { starInfo, type Chart } from "../fengshui";
 import { FURNITURE, furnitureParts } from "../furniture3d";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { detectRooms, roomAtFloor, roomFloors, type Rooms } from "../rooms";
-import type { Vec } from "../geometry";
 import type { RoomDivider } from "../roomTypes";
 import { CATALOGUE, materialById } from "../schema";
 import type { Doc, Picked } from "../types";
@@ -1178,8 +1177,6 @@ export default function View3D({
   lowPlan,
   socketPads,
   dividers,
-  drawing,
-  onFloorPoint,
   lighting,
   airflow,
   heat,
@@ -1229,10 +1226,6 @@ export default function View3D({
   socketPads: boolean;
   /** The user's room boundaries: drawn on the floor, and rooms split along them. */
   dividers: readonly RoomDivider[];
-  /** Drawing a room boundary: where it starts once the first point is down. */
-  drawing: { from: Vec | null } | null;
-  /** While `drawing`, the floor was clicked here (drawing units). */
-  onFloorPoint: (at: Vec) => void;
   lighting: Lighting;
   onPick: (picked: Picked) => void;
 }) {
@@ -1270,8 +1263,6 @@ export default function View3D({
     onSectionSelect,
     onMoveFurniture,
     onMoveSocket,
-    drawing,
-    onFloorPoint,
   });
   useEffect(() => {
     latest.current = {
@@ -1286,8 +1277,6 @@ export default function View3D({
       onSectionSelect,
       onMoveFurniture,
       onMoveSocket,
-      drawing,
-      onFloorPoint,
     };
     // Any render may have changed the scene: draw the next frame.
     dirty.current = true;
@@ -1457,8 +1446,8 @@ export default function View3D({
     const onDown = (e: PointerEvent) => {
       down = { x: e.clientX, y: e.clientY };
       if (e.button !== 0) return;
-      const { doc, placing, placingSocket, drawing } = latest.current;
-      if (placing || placingSocket || drawing) return;
+      const { doc, placing, placingSocket } = latest.current;
+      if (placing || placingSocket) return;
       const grabbed = rayAt(e)
         .intersectObjects(walls.children)
         .find(
@@ -1531,13 +1520,6 @@ export default function View3D({
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
       down = null;
       if (moved > CLICK_PX) return;
-      if (latest.current.drawing) {
-        // Drawing a room boundary: every click is a point on the floor.
-        const ground = groundAt(e);
-        const at = ground && fromFloor(latest.current.doc, ground);
-        if (at) latest.current.onFloorPoint(at);
-        return;
-      }
       const ray = rayAt(e);
       const { doc, picked, onPick, placing, onPlace } = latest.current;
       const { placingSocket, onPlaceSocket, onFloor, onSectionSelect } =
@@ -1727,9 +1709,7 @@ export default function View3D({
       const b = toFloor(doc, d.b);
       if (a && b) w.walls.add(boundaryMesh(a, b));
     }
-    const start = drawing?.from && toFloor(doc, drawing.from);
-    if (start) w.walls.add(boundaryEnd(start));
-  }, [doc, open, picked, lowPlan, lighting, socketPads, dividers, drawing]);
+  }, [doc, open, picked, lowPlan, lighting, socketPads, dividers]);
 
   // Fly the camera to a room, or back out to the whole plan.
   useEffect(() => {
@@ -1800,7 +1780,7 @@ export default function View3D({
   return (
     <div
       ref={host}
-      className={`absolute inset-0 ${placing || placingSocket || drawing ? "cursor-crosshair" : ""}`}
+      className={`absolute inset-0 ${placing || placingSocket ? "cursor-crosshair" : ""}`}
     />
   );
 }
