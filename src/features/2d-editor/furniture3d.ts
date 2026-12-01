@@ -108,6 +108,60 @@ export function sizeRange(type: FurnitureType, side: "w" | "d") {
   return { min: Math.max(0.3, step(usual / 2)), max: step(usual * 2) };
 }
 
+/** A point in a piece's own frame (x across, z deep), turned as the piece is, on the 3D floor. */
+export function turned(turnDeg: number, x: number, z: number): Vec {
+  const t = (-turnDeg * Math.PI) / 180;
+  return {
+    x: x * Math.cos(t) + z * Math.sin(t),
+    y: -x * Math.sin(t) + z * Math.cos(t),
+  };
+}
+
+/**
+ * The turn that points a piece's front (+z) from `centre` toward `pointer`,
+ * both on the 3D floor, in 5° steps from 0 to 355, as the Direction slider.
+ */
+export function turnToward(centre: Vec, pointer: Vec) {
+  // The front of a piece turned t° points along (-sin t, cos t): see `turned`.
+  const deg =
+    (Math.atan2(-(pointer.x - centre.x), pointer.y - centre.y) * 180) / Math.PI;
+  return (((Math.round(deg / 5) * 5) % 360) + 360) % 360;
+}
+
+/**
+ * Resize a piece by dragging one of its handles. `sx` and `sz` (-1, 0 or 1)
+ * say which side across and deep the handle is on; 0 is an edge handle, which
+ * leaves that side's size alone. `anchor` is the opposite handle, which stays
+ * put, and `pointer` where the handle is dragged to, both on the 3D floor in
+ * metres. Gives the new size, in 5 cm steps within `sizeRange`, and where the
+ * piece's middle goes; null for a piece that can't be resized.
+ */
+export function resizeFrom(
+  f: Pick<Furniture, "type" | "turnDeg" | "w" | "d">,
+  anchor: Vec,
+  pointer: Vec,
+  sx: -1 | 0 | 1,
+  sz: -1 | 0 | 1,
+) {
+  if (!resizable(f.type)) return null;
+  // The pointer in the piece's own frame: `turned` undone.
+  const t = (-f.turnDeg * Math.PI) / 180;
+  const dx = pointer.x - anchor.x;
+  const dy = pointer.y - anchor.y;
+  const across = dx * Math.cos(t) - dy * Math.sin(t);
+  const deep = dx * Math.sin(t) + dy * Math.cos(t);
+  const fit = (side: "w" | "d", v: number) => {
+    const { min, max } = sizeRange(f.type, side);
+    return Math.min(max, Math.max(min, (Math.round(v / 0.05) * 5) / 100));
+  };
+  const size = sizeOf(f);
+  // Dragged back past the anchor, a side shrinks to its smallest.
+  const w = sx ? fit("w", sx * across) : size.w;
+  const d = sz ? fit("d", sz * deep) : size.d;
+  const half = turned(f.turnDeg, (sx * w) / 2, (sz * d) / 2);
+  return { w, d, centre: { x: anchor.x + half.x, y: anchor.y + half.y } };
+}
+
 /** What a piece is built from, in the colour and size it was given. */
 export function furnitureParts(
   type: FurnitureType,

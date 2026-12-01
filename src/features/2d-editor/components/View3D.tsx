@@ -15,7 +15,11 @@ import {
   floorWalls,
   furnitureParts,
   hitsWall,
+  resizable,
+  resizeFrom,
   sizeOf,
+  turnToward,
+  turned,
 } from "../furniture3d";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { detectRooms, roomAtFloor, roomFloors, type Rooms } from "../rooms";
@@ -681,6 +685,19 @@ const PLACE = {
   }),
 };
 
+/** The handles on a picked piece, drawn over it so a bed or sofa never hides them. */
+const HANDLE = new THREE.MeshBasicMaterial({
+  color: "#2563eb",
+  depthTest: false,
+  toneMapped: false,
+});
+/** How far in front of a piece its turning handle sits, metres. */
+const ROTATE_REACH_M = 0.4;
+/** Where the handles go: each corner, and the middle of each side. */
+const HANDLES = [-1, 0, 1].flatMap((sx) =>
+  [-1, 0, 1].filter((sz) => sx || sz).map((sz) => [sx, sz] as const),
+);
+
 /** See-through copies of the furniture colours, for a piece being moved. */
 const ghostMaterials = new Map<string, THREE.MeshStandardMaterial>();
 function ghostMaterial(color: string) {
@@ -754,6 +771,39 @@ function furnitureMesh(
       WALL.highlight,
       glow,
     );
+    // Drag a corner to change both sides, or a side's middle for that side.
+    if (resizable(f.type)) {
+      for (const [sx, sz] of HANDLES) {
+        const handle = box(
+          [0.14, 0.06, 0.14],
+          [(sx * size.w) / 2, 0.03, (sz * size.d) / 2],
+          HANDLE,
+          glow,
+          { resizeId: f.id, sx, sz },
+        );
+        handle.castShadow = false;
+        handle.renderOrder = 10;
+      }
+    }
+    // Out in front of it on a stem: drag it round to turn the piece.
+    const reach = size.d / 2 + ROTATE_REACH_M;
+    const stem = box(
+      [0.03, 0.02, ROTATE_REACH_M],
+      [0, 0.03, reach - ROTATE_REACH_M / 2],
+      HANDLE,
+      glow,
+    );
+    const knob = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.1, 0.1, 0.06, 20),
+      HANDLE,
+    );
+    knob.position.set(0, 0.03, reach);
+    knob.userData = { rotateId: f.id };
+    glow.add(knob);
+    for (const part of [stem, knob]) {
+      part.castShadow = false;
+      part.renderOrder = 10;
+    }
   }
   return [group, glow];
 }
@@ -1273,10 +1323,13 @@ export default function View3D({
   onPlaceSocket: (socket: Omit<Socket, "id">) => void;
   /** The floor was clicked: which room, or -1 outside the rooms. */
   onFloor: (room: number) => void;
-  /** A piece of furniture was dragged: where it is now (drawing units), and whether it was let go. */
+  /**
+   * A piece of furniture was dragged, or one of its handles: where it is now
+   * (drawing units), its size or turn if that changed, and whether it was let go.
+   */
   onMoveFurniture: (
     id: string,
-    at: { x: number; y: number },
+    change: Partial<Pick<Furniture, "x" | "y" | "w" | "d" | "turnDeg">>,
     done: boolean,
   ) => void;
   /** A socket was dragged along the walls: where it is now, and whether it was let go. */
@@ -1463,6 +1516,25 @@ export default function View3D({
           id: string;
           to: Pick<Socket, "x" | "y" | "facing" | "heightM"> | null;
         }
+      | {
+          kind: "resize";
+          id: string;
+          /** The handle grabbed: its side across and deep, -1, 0 or 1. */
+          sx: -1 | 0 | 1;
+          sz: -1 | 0 | 1;
+          /** The opposite handle, on the 3D floor: it stays put. */
+          anchor: Vec;
+          walls: Vec[][];
+          to: Pick<Furniture, "x" | "y" | "w" | "d"> | null;
+        }
+      | {
+          kind: "rotate";
+          id: string;
+          /** The piece's middle, on the 3D floor: it turns about it. */
+          centre: Vec;
+          walls: Vec[][];
+          to: Pick<Furniture, "turnDeg"> | null;
+        }
       | null = null;
     const rayAt = (e: PointerEvent) => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -1536,11 +1608,50 @@ export default function View3D({
       if (e.button !== 0) return;
       const { doc, placing, placingSocket } = latest.current;
       if (placing || placingSocket) return;
-      const grabbed = rayAt(e)
-        .intersectObjects(walls.children)
-        .find(
-          (h) => h.object.userData.furnitureId || h.object.userData.socketId,
+      const hits = rayAt(e).intersectObjects(walls.children);
+      // A picked piece's handles are drawn over it, so they come first.
+      const handle = hits.find(
+        (h) => h.object.userData.resizeId || h.object.userData.rotateId,
+      )?.object.userData;
+      const sized = doc.furniture?.find(
+        (f) => f.id === (handle?.resizeId ?? handle?.rotateId),
+      );
+      const centre = sized && toFloor(doc, sized);
+      if (handle?.rotateId && sized && centre) {
+        controls.enabled = false;
+        renderer.domElement.setPointerCapture(e.pointerId);
+        drag = {
+          kind: "rotate",
+          id: sized.id,
+          centre,
+          walls: floorWalls(doc),
+          to: null,
+        };
+        return;
+      }
+      if (handle && sized && centre) {
+        const { w, d } = sizeOf(sized);
+        const back = turned(
+          sized.turnDeg,
+          (-handle.sx * w) / 2,
+          (-handle.sz * d) / 2,
         );
+        controls.enabled = false;
+        renderer.domElement.setPointerCapture(e.pointerId);
+        drag = {
+          kind: "resize",
+          id: sized.id,
+          sx: handle.sx,
+          sz: handle.sz,
+          anchor: { x: centre.x + back.x, y: centre.y + back.y },
+          walls: floorWalls(doc),
+          to: null,
+        };
+        return;
+      }
+      const grabbed = hits.find(
+        (h) => h.object.userData.furnitureId || h.object.userData.socketId,
+      );
       const socketId = grabbed?.object.userData.socketId;
       if (socketId) {
         // Grabbing a socket moves it along the walls; it doesn't turn the camera.
@@ -1579,6 +1690,37 @@ export default function View3D({
         latest.current.onMoveSocket(drag.id, to, false);
         return;
       }
+      if (drag.kind === "rotate") {
+        const { id, centre, walls } = drag;
+        const { doc } = latest.current;
+        const piece = doc.furniture?.find((f) => f.id === id);
+        const ground = groundAt(e);
+        if (!piece || !ground) return;
+        const change = { turnDeg: turnToward(centre, ground) };
+        if (change.turnDeg === piece.turnDeg) return;
+        drag.to = change;
+        setMoving({ id, ok: placeable({ ...piece, ...change }, walls) });
+        latest.current.onMoveFurniture(id, change, false);
+        return;
+      }
+      if (drag.kind === "resize") {
+        const { id, anchor, sx, sz, walls } = drag;
+        const { doc } = latest.current;
+        const piece = doc.furniture?.find((f) => f.id === id);
+        const ground = groundAt(e);
+        const size =
+          piece && ground && resizeFrom(piece, anchor, ground, sx, sz);
+        const at = size && fromFloor(doc, size.centre);
+        if (!piece || !size || !at) return;
+        const was = sizeOf(piece);
+        if (size.w === was.w && size.d === was.d) return;
+        // Over a wall it goes see-through over red, as when it's moved.
+        const change = { ...at, w: size.w, d: size.d };
+        drag.to = change;
+        setMoving({ id, ok: placeable({ ...piece, ...change }, walls) });
+        latest.current.onMoveFurniture(id, change, false);
+        return;
+      }
       const ground = groundAt(e);
       const w = world.current;
       if (!ground || !w) return;
@@ -1608,7 +1750,7 @@ export default function View3D({
         down = null;
         if (dragged.kind === "socket" && dragged.to) {
           latest.current.onMoveSocket(dragged.id, dragged.to, true);
-        } else if (dragged.kind === "furniture" && dragged.to) {
+        } else if (dragged.kind !== "socket" && dragged.to) {
           // It stays where it's let go, even in a wall (it's then shown red),
           // and is picked, so its yellow box shows.
           latest.current.onMoveFurniture(dragged.id, dragged.to, true);

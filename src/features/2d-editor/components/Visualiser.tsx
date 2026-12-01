@@ -344,7 +344,7 @@ export function Visualiser({
                 setFloorRoom(r);
                 setTab("Floors");
               }}
-              onMoveFurniture={(id, at, done) => {
+              onMoveFurniture={(id, change, done) => {
                 // One undo step for the whole drag.
                 if (!dragging.current) {
                   dispatch({ type: "checkpoint" });
@@ -355,7 +355,7 @@ export function Visualiser({
                 dispatch({
                   type: "set-furniture",
                   id,
-                  change: at,
+                  change,
                   live: true,
                   free: true,
                 });

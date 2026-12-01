@@ -9,9 +9,12 @@ import {
   overlaps,
   placeSpot,
   resizable,
+  resizeFrom,
+  turnToward,
   sizeOf,
   sizeRange,
   fitSpot,
+  turned as turnedBy,
 } from "./furniture3d";
 import { docToLayout, initialState, reducer } from "./state";
 import { emptyDoc, type Doc } from "./types";
@@ -202,5 +205,47 @@ const over = reducer(r, {
 });
 assert.equal(over.doc.furniture![0].x, 3000);
 assert.equal(hitsWall(doc, over.doc.furniture![0]), true);
+
+// Dragging a handle: the opposite one stays put. A 1.6 × 2.0 m bed at 0,0.
+const near = (a: { x: number; y: number }, x: number, y: number) =>
+  assert.ok(Math.hypot(a.x - x, a.y - y) < 1e-9, `${a.x},${a.y} not ${x},${y}`);
+const bed = { type: "double-bed", turnDeg: 0 } as const;
+// The +x +z corner out to 1.0, 1.2: both sides grow, the far corner stays at -0.8, -1.0.
+const corner = resizeFrom(bed, { x: -0.8, y: -1 }, { x: 1.0, y: 1.2 }, 1, 1)!;
+assert.deepEqual([corner.w, corner.d], [1.8, 2.2]);
+near(corner.centre, 0.1, 0.1);
+// An edge handle changes its side only, wherever the pointer is across.
+const edge = resizeFrom(bed, { x: -0.8, y: 0 }, { x: 1.0, y: 5 }, 1, 0)!;
+assert.deepEqual([edge.w, edge.d], [1.8, 2.0]);
+near(edge.centre, 0.1, 0);
+// Turned 90°, the width runs along the floor's y: its +x edge is at 0, 0.8.
+const side = { ...bed, turnDeg: 90 };
+near(turnedBy(90, 0.8, 0), 0, 0.8);
+const anchor = turnedBy(90, -0.8, 0);
+const swung = resizeFrom(side, anchor, { x: 3, y: 1.0 }, 1, 0)!;
+assert.deepEqual([swung.w, swung.d], [1.8, 2.0]);
+near(swung.centre, 0, 0.1);
+// Never past half or twice the usual size, even dragged back past the anchor.
+const big = resizeFrom(bed, { x: -0.8, y: -1 }, { x: 9, y: 9 }, 1, 1)!;
+assert.deepEqual([big.w, big.d], [3.2, 4.0]);
+const flipped = resizeFrom(bed, { x: -0.8, y: -1 }, { x: -5, y: -5 }, 1, 1)!;
+assert.deepEqual([flipped.w, flipped.d], [0.8, 1.0]);
+// Plants come in one size.
+assert.equal(
+  resizeFrom({ type: "plant", turnDeg: 0 }, anchor, anchor, 1, 1),
+  null,
+);
+
+// The turning handle: the piece's front (+z) follows the pointer, in 5° steps.
+const o = { x: 1, y: 1 };
+assert.equal(turnToward(o, { x: 1, y: 3 }), 0);
+assert.equal(turnToward(o, { x: -1, y: 1 }), 90);
+assert.equal(turnToward(o, { x: 1, y: -2 }), 180);
+assert.equal(turnToward(o, { x: 3, y: 1 }), 270);
+// Whatever the turn, the handle it gives back points at the pointer.
+for (const deg of [0, 35, 90, 200]) {
+  const front = turnedBy(deg, 0, 1);
+  assert.equal(turnToward(o, { x: 1 + front.x, y: 1 + front.y }), deg);
+}
 
 console.log("furniture walls and sizes ok");

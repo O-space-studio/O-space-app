@@ -306,8 +306,8 @@ export function FurnitureTab({
     <>
       <h3 className="mb-1 text-h4">Furniture</h3>
       <p className="mb-3 text-sm text-muted-foreground">
-        Drag a piece in the 3D view to move it. Furniture is for visualising
-        only and isn&apos;t priced.
+        Drag a piece in the 3D view to move it, or its blue handles to resize
+        it. Furniture is for visualising only and isn&apos;t priced.
       </p>
       <div className="min-h-0 flex-1 overflow-y-auto pr-2">
         {!found ? (
