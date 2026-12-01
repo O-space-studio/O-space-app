@@ -704,11 +704,13 @@ function furnitureMesh(
   highlight: boolean,
   /**
    * Being moved: see-through, over green where it can go or red where it
-   * can't. "misplaced": put down in a wall or outside the rooms, so red.
+   * can't. "misplaced": put down in a wall or outside the rooms, so it stays
+   * see-through over red until it's moved clear.
    */
   moving: "ok" | "bad" | "misplaced" | null = null,
 ) {
-  const seeThrough = moving === "ok" || moving === "bad";
+  // See-through while it's moved, and while it's left somewhere it can't stay.
+  const seeThrough = moving !== null;
   const material = seeThrough ? ghostMaterial : furnitureMaterial;
   const tag = { pickable: true, furnitureId: f.id };
   const group = new THREE.Group();
