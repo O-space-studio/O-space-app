@@ -34,8 +34,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         <ThemeProvider
           attribute="class"
-          defaultTheme="system"
-          enableSystem
+          // Light mode only for now, while light mode is polished. To bring
+          // dark mode back (following the computer's setting), delete
+          // `forcedTheme` and uncomment the two lines below. The dark
+          // colours are kept in globals.css under `.dark`, and the
+          // components' `dark:` classes are untouched.
+          forcedTheme="light"
+          // defaultTheme="system"
+          // enableSystem
           disableTransitionOnChange
         >
           {children}
