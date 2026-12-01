@@ -17,16 +17,30 @@ import {
 
 const EDITOR = "/editor";
 
+/** The smallest screen, in CSS pixels, the editor is laid out for. */
+const MIN_SCREEN = { width: 1024, height: 600 };
+
 /**
  * True when the main input is a mouse or trackpad. Phones and tablets report a
- * coarse (touch) pointer. This reads the device, not the window size, so a PC
- * with a narrow browser window still counts as a PC.
+ * coarse (touch) pointer.
  */
 const hasMouse = () => window.matchMedia("(pointer: fine)").matches;
 
 /**
- * The landing page's call to action. On a touch device it first says the
- * floor plan editor is made for a computer, and lets the visitor go on anyway.
+ * True when the screen is at least `MIN_SCREEN`. This reads the whole screen,
+ * not the browser window, so a PC with a narrow window still passes. Either
+ * way round, so a screen turned to portrait counts too.
+ */
+const hasBigScreen = () => {
+  const long = Math.max(window.screen.width, window.screen.height);
+  const short = Math.min(window.screen.width, window.screen.height);
+  return long >= MIN_SCREEN.width && short >= MIN_SCREEN.height;
+};
+
+/**
+ * The landing page's call to action. Without both a mouse and a big enough
+ * screen, it first says the floor plan editor is made for a computer, and lets
+ * the visitor go on anyway.
  */
 export function StartPlanningLink({ className }: { className?: string }) {
   const router = useRouter();
@@ -37,7 +51,7 @@ export function StartPlanningLink({ className }: { className?: string }) {
       <Link
         href={EDITOR}
         onClick={(e) => {
-          if (hasMouse()) return;
+          if (hasMouse() && hasBigScreen()) return;
           e.preventDefault();
           setOpen(true);
         }}
@@ -55,8 +69,7 @@ export function StartPlanningLink({ className }: { className?: string }) {
             <AlertDialogTitle>Best experienced on a computer</AlertDialogTitle>
             <AlertDialogDescription>
               Our built-in floor plan editor works best on a PC or laptop with a
-              mouse. You can carry on here, but some tools may be hard to use on
-              a small touch screen.
+              mouse. You can carry on here, but some tools may be hard to use.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
