@@ -187,10 +187,12 @@ export function CanvasChips({
 
       {hasUnderlay && (
         <Popover>
-          <PopoverTrigger className={cn(CHIP, "data-popup-open:bg-muted")}>
+          <PopoverTrigger
+            className={cn(CHIP, "group data-popup-open:bg-muted")}
+          >
             <ImageIcon />
             Floor plan image
-            <ChevronDown />
+            <ChevronDown className="transition-transform group-data-popup-open:rotate-180" />
           </PopoverTrigger>
           <PopoverContent align="end" className="flex w-64 flex-col gap-4">
             <div className="flex items-center justify-between gap-3">
