@@ -313,6 +313,12 @@ export function Visualiser({
               open={opened}
               picked={picked}
               onPick={(p) => {
+                // Open its tab first: changing tab clears what's picked.
+                if (p?.kind === "furniture" && tab !== "Furniture") {
+                  choose("Furniture");
+                } else if (p?.kind === "socket" && tab !== "Plugs") {
+                  choose("Plugs");
+                }
                 setPicked(p);
                 // With the feng shui lens on, a wall face also picks its part of the grid.
                 const face = lastFace(p);
@@ -320,8 +326,6 @@ export function Visualiser({
                   const sector = sectorOfFace(chart, face);
                   if (sector) setFsSlot(sector.slot);
                 }
-                if (p?.kind === "furniture") choose("Furniture");
-                else if (p?.kind === "socket") choose("Plugs");
               }}
               placing={placing}
               onPlace={(appliance) => {
@@ -346,7 +350,15 @@ export function Visualiser({
                   dispatch({ type: "checkpoint" });
                   dragging.current = true;
                 }
-                dispatch({ type: "set-furniture", id, change: at, live: true });
+                // It may pass over walls mid-drag; the 3D view puts it
+                // somewhere it fits when it's let go.
+                dispatch({
+                  type: "set-furniture",
+                  id,
+                  change: at,
+                  live: true,
+                  free: true,
+                });
                 if (done) dragging.current = false;
               }}
               onMoveSocket={(id, to, done) => {

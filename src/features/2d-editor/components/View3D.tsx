@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -10,7 +10,13 @@ import type { Appliance, Floor, Furniture, Socket } from "@/lib/schema";
 import { AIRCON_C, OUTDOOR_C, blowDir, type AirField } from "../airflow";
 import { facingVector, matchSurface, type SurfaceGeo } from "../faces";
 import { starInfo, type Chart } from "../fengshui";
-import { floorWalls, furnitureParts, hitsWall, sizeOf } from "../furniture3d";
+import {
+  body,
+  floorWalls,
+  furnitureParts,
+  hitsWall,
+  sizeOf,
+} from "../furniture3d";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { detectRooms, roomAtFloor, roomFloors, type Rooms } from "../rooms";
 import type { Vec } from "../geometry";
@@ -657,11 +663,53 @@ function furnitureMaterial(color: string) {
 }
 
 /** A piece of furniture on the floor, turned, in its colour. Clickable and draggable, with its id. */
+/** Green where a piece being moved can go, red where it can't. */
+const PLACE = {
+  ok: new THREE.MeshBasicMaterial({
+    color: "#22c55e",
+    transparent: true,
+    opacity: 0.45,
+    depthWrite: false,
+    toneMapped: false,
+  }),
+  bad: new THREE.MeshBasicMaterial({
+    color: "#ef4444",
+    transparent: true,
+    opacity: 0.45,
+    depthWrite: false,
+    toneMapped: false,
+  }),
+};
+
+/** See-through copies of the furniture colours, for a piece being moved. */
+const ghostMaterials = new Map<string, THREE.MeshStandardMaterial>();
+function ghostMaterial(color: string) {
+  let m = ghostMaterials.get(color);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.85,
+      transparent: true,
+      opacity: 0.4,
+      depthWrite: false,
+    });
+    ghostMaterials.set(color, m);
+  }
+  return m;
+}
+
 function furnitureMesh(
   f: Furniture,
   at: { x: number; y: number },
   highlight: boolean,
+  /**
+   * Being moved: see-through, over green where it can go or red where it
+   * can't. "misplaced": put down in a wall or outside the rooms, so red.
+   */
+  moving: "ok" | "bad" | "misplaced" | null = null,
 ) {
+  const seeThrough = moving === "ok" || moving === "bad";
+  const material = seeThrough ? ghostMaterial : furnitureMaterial;
   const tag = { pickable: true, furnitureId: f.id };
   const group = new THREE.Group();
   group.position.set(at.x, 0, at.y);
@@ -669,25 +717,42 @@ function furnitureMesh(
   const size = sizeOf(f);
   for (const p of furnitureParts(f.type, f.color, size)) {
     if (p.shape === "box") {
-      const mesh = box(p.size, p.at, furnitureMaterial(p.color), group, tag);
+      const mesh = box(p.size, p.at, material(p.color), group, tag);
       mesh.receiveShadow = f.type !== "rug";
+      if (seeThrough) mesh.castShadow = false;
     } else {
       const mesh = new THREE.Mesh(
         new THREE.SphereGeometry(p.radius, 16, 12),
-        furnitureMaterial(p.color),
+        material(p.color),
       );
       mesh.position.set(...p.at);
-      mesh.castShadow = true;
+      mesh.castShadow = !seeThrough;
       mesh.userData = tag;
       group.add(mesh);
     }
   }
-  if (!highlight) return [group];
-  const { w, d } = size;
+  if (!highlight && !moving) return [group];
   const glow = new THREE.Group();
   glow.position.copy(group.position);
   glow.rotation.y = group.rotation.y;
-  box([w + 0.08, 0.04, d + 0.08], [0, 0.02, 0], WALL.highlight, glow);
+  if (moving) {
+    // Under all of it, chair and all, like the wall check. Red beats the
+    // yellow of being picked: it's the thing to fix.
+    const { x0, x1, z0, z1 } = body(f);
+    box(
+      [x1 - x0 + 0.08, 0.04, z1 - z0 + 0.08],
+      [(x0 + x1) / 2, 0.02, (z0 + z1) / 2],
+      PLACE[moving === "ok" ? "ok" : "bad"],
+      glow,
+    );
+  } else {
+    box(
+      [size.w + 0.08, 0.04, size.d + 0.08],
+      [0, 0.02, 0],
+      WALL.highlight,
+      glow,
+    );
+  }
   return [group, glow];
 }
 
@@ -1232,6 +1297,10 @@ export default function View3D({
   onPick: (picked: Picked) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  // The piece being dragged, and whether it can be put down where it is.
+  const [moving, setMoving] = useState<{ id: string; ok: boolean } | null>(
+    null,
+  );
   const world = useRef<{
     camera: THREE.PerspectiveCamera;
     controls: OrbitControls;
@@ -1383,6 +1452,8 @@ export default function View3D({
           grab: { x: number; y: number };
           /** The walls it can't go into, worked out once per drag. */
           walls: Vec[][];
+          /** Where it was picked up from, to go back to if let go somewhere it can't stay. */
+          from: { x: number; y: number };
           to: { x: number; y: number } | null;
         }
       | {
@@ -1447,6 +1518,17 @@ export default function View3D({
         Math.round(Math.min(top, Math.max(0.1, hit.point.y)) * 100) / 100;
       return { ...at, facing: surface.facing, heightM };
     };
+    /** The room a piece's middle is in, or -1. */
+    const roomOfPiece = (f: { x: number; y: number }) => {
+      const rooms = world.current?.rooms;
+      const at = toFloor(latest.current.doc, f);
+      return rooms && at ? roomAtFloor(rooms, at) : -1;
+    };
+    /** Whether a piece can be put down here: in a room, clear of the walls. */
+    const placeable = (
+      f: Pick<Furniture, "type" | "turnDeg" | "x" | "y" | "w" | "d">,
+      walls: Vec[][],
+    ) => roomOfPiece(f) >= 0 && !hitsWall(latest.current.doc, f, walls);
     const onDown = (e: PointerEvent) => {
       down = { x: e.clientX, y: e.clientY };
       if (e.button !== 0) return;
@@ -1480,6 +1562,7 @@ export default function View3D({
         id: furniture.id,
         grab: { x: at.x - ground.x, y: at.y - ground.y },
         walls: floorWalls(doc),
+        from: { x: furniture.x, y: furniture.y },
         to: null,
       };
     };
@@ -1508,39 +1591,12 @@ export default function View3D({
         y: snap(ground.y + drag.grab.y, w.size[1] / 2),
       });
       if (!want || !piece) return;
-      // Not into a wall, nor through one: walk from where it is towards the
-      // pointer in 5 cm steps, sliding along a wall it meets (keeping one
-      // axis), and stop where it can go no further.
-      // One already in a wall (from before walls blocked it) can go anywhere.
-      const { walls } = drag;
-      const stuck = hitsWall(doc, piece, walls);
-      const fits = (p: { x: number; y: number }) =>
-        stuck || !hitsWall(doc, { ...piece, ...p }, walls);
-      const stepUnits = 0.05 / (doc.scale?.metresPerUnit ?? 1);
-      const steps = Math.max(
-        1,
-        Math.ceil(
-          Math.max(Math.abs(want.x - piece.x), Math.abs(want.y - piece.y)) /
-            stepUnits,
-        ),
-      );
-      // Each step goes from where the piece has got to, so once a wall
-      // stops it, it can't hop over to the far side.
-      const sx = (want.x - piece.x) / steps;
-      const sy = (want.y - piece.y) / steps;
-      let to = { x: piece.x, y: piece.y };
-      for (let i = 0; i < steps; i++) {
-        const next = [
-          { x: to.x + sx, y: to.y + sy },
-          ...(sx ? [{ x: to.x + sx, y: to.y }] : []),
-          ...(sy ? [{ x: to.x, y: to.y + sy }] : []),
-        ].find(fits);
-        if (!next) break;
-        to = next;
-      }
-      if (!to || (to.x === piece.x && to.y === piece.y)) return;
-      drag.to = to;
-      latest.current.onMoveFurniture(id, to, false);
+      // It follows the pointer anywhere, over walls too, see-through and
+      // over green where it can be put down or red where it can't.
+      if (want.x === piece.x && want.y === piece.y) return;
+      drag.to = want;
+      setMoving({ id, ok: placeable({ ...piece, ...want }, drag.walls) });
+      latest.current.onMoveFurniture(id, want, false);
     };
     const onUp = (e: PointerEvent) => {
       const dragged = drag;
@@ -1551,8 +1607,12 @@ export default function View3D({
         if (dragged.kind === "socket" && dragged.to) {
           latest.current.onMoveSocket(dragged.id, dragged.to, true);
         } else if (dragged.kind === "furniture" && dragged.to) {
+          // It stays where it's let go, even in a wall (it's then shown red),
+          // and is picked, so its yellow box shows.
           latest.current.onMoveFurniture(dragged.id, dragged.to, true);
+          latest.current.onPick({ kind: "furniture", id: dragged.id });
         }
+        setMoving(null);
         return;
       }
       if (!down || e.button !== 0) return;
@@ -1716,9 +1776,25 @@ export default function View3D({
       if (at)
         w.walls.add(socketMesh(s, at, isPicked("socket", s.id), socketPads));
     }
+    // Pieces put down in a wall or outside the rooms are shown red.
+    const blockers = doc.furniture?.length ? floorWalls(doc) : [];
     for (const f of doc.furniture ?? []) {
       const at = toFloor(doc, f);
-      if (at) w.walls.add(...furnitureMesh(f, at, isPicked("furniture", f.id)));
+      if (at) {
+        const misplaced =
+          !found || roomAtFloor(found, at) < 0 || hitsWall(doc, f, blockers);
+        const state =
+          moving?.id === f.id
+            ? moving.ok
+              ? "ok"
+              : "bad"
+            : misplaced
+              ? "misplaced"
+              : null;
+        w.walls.add(
+          ...furnitureMesh(f, at, isPicked("furniture", f.id), state),
+        );
+      }
     }
     for (const p of built.prisms) {
       const mesh = prismMesh(p);
@@ -1749,7 +1825,7 @@ export default function View3D({
       const b = toFloor(doc, d.b);
       if (a && b) w.walls.add(boundaryMesh(a, b));
     }
-  }, [doc, open, picked, lowPlan, lighting, socketPads, dividers]);
+  }, [doc, open, picked, lowPlan, lighting, socketPads, dividers, moving]);
 
   // Fly the camera to a room, or back out to the whole plan.
   useEffect(() => {

@@ -192,4 +192,15 @@ const grown = reducer(r, {
 assert.equal(grown, r);
 assert.equal(docToLayout(r.doc).furniture[0].w, 2.0);
 
+// Mid-drag a piece may pass over a wall ("free"), and it stays where it's let go.
+const over = reducer(r, {
+  type: "set-furniture",
+  id: "f1",
+  change: { x: 3000 },
+  live: true,
+  free: true,
+});
+assert.equal(over.doc.furniture![0].x, 3000);
+assert.equal(hitsWall(doc, over.doc.furniture![0]), true);
+
 console.log("furniture walls and sizes ok");

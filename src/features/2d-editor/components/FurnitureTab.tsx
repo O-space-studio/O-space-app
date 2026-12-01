@@ -17,6 +17,7 @@ import {
   FURNITURE_COLOURS,
   FURNITURE_TYPES,
   fitSpot,
+  hitsWall,
   placeSpot,
   resizable,
   sizeOf,
@@ -394,6 +395,8 @@ export function FurnitureTab({
                 const Icon = FURNITURE_ICON[f.type];
                 const isOpen = f.id === chosenId;
                 const { w, d } = sizeOf(f);
+                // Put down in a wall or outside the rooms: shown red in 3D too.
+                const misplaced = g.key < 0 || hitsWall(doc, f);
                 return (
                   <li
                     key={f.id}
@@ -401,6 +404,7 @@ export function FurnitureTab({
                     className={cn(
                       "rounded-xl border bg-card",
                       isOpen && "border-primary",
+                      misplaced && "border-destructive",
                     )}
                   >
                     <button
@@ -417,6 +421,12 @@ export function FurnitureTab({
                         <small className="block text-xs text-muted-foreground">
                           {metres(w)} × {metres(d)} · {f.turnDeg}°
                         </small>
+                        {misplaced && (
+                          <small className="block text-xs text-destructive">
+                            {g.key < 0 ? "Outside the rooms" : "In a wall"}:
+                            drag it clear
+                          </small>
+                        )}
                       </span>
                       <span
                         aria-hidden="true"

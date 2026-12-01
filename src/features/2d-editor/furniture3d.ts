@@ -254,7 +254,7 @@ const bodies = new Map<
   string,
   { x0: number; x1: number; z0: number; z1: number }
 >();
-function body(f: Pick<Furniture, "type" | "w" | "d">) {
+export function body(f: Pick<Furniture, "type" | "w" | "d">) {
   const { w, d } = sizeOf(f);
   const key = `${f.type} ${w} ${d}`;
   let b = bodies.get(key);
@@ -419,11 +419,13 @@ export function fitSpot(
   doc: Doc,
   f: Pick<Furniture, "type" | "turnDeg" | "x" | "y" | "w" | "d">,
   ok: (at: Vec) => boolean = () => true,
+  /** How far it may be nudged, metres. */
+  maxM = NUDGE_M,
 ): Vec | null {
-  if (!hitsWall(doc, f)) return { x: f.x, y: f.y };
+  if (!hitsWall(doc, f) && ok(f)) return { x: f.x, y: f.y };
   const spot = freeSpot(doc, f.type, f, ok, {
     turns: [f.turnDeg],
-    maxM: NUDGE_M,
+    maxM,
     size: f,
   });
   return spot && { x: spot.x, y: spot.y };

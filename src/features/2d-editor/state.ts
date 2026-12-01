@@ -197,6 +197,11 @@ export type Action =
       >;
       /** Changes it without an undo step, for drags and sliders; `checkpoint` first. */
       live?: boolean;
+      /**
+       * Mid-drag: it may pass over walls. The 3D view only lets it go where
+       * it fits, and puts it back otherwise.
+       */
+      free?: boolean;
     }
   | { type: "delete-furniture"; id: string }
   | { type: "clear-furniture" }
@@ -778,6 +783,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
       const next = was && { ...was, ...action.change };
       const walls = next && floorWalls(doc);
       if (
+        !action.free &&
         was &&
         next &&
         walls &&
