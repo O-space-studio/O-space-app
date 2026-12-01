@@ -12,10 +12,10 @@ import type { Doc, EditorWall } from "./types";
 export const PANEL_WIDTHS_MM = [900, 600, 300, 150] as const;
 
 /**
- * How thick every ö.Wall partition is drawn, in mm. Not yet confirmed with
- * the panel supplier: change it here once it is.
+ * How thick every ö.Wall partition is drawn, in mm: the base and starter
+ * panels, from the ö.Wall technical data.
  */
-export const OWALL_THICKNESS_MM = 100;
+export const OWALL_THICKNESS_MM = 75;
 
 /** What it takes to build the user's walls. Imported walls are already there. */
 export interface PanelCount {
