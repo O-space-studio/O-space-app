@@ -420,6 +420,21 @@ export function Visualiser({
               open={opened}
               picked={picked}
               onPick={(p) => {
+                // The tab that edits what was clicked: a door or wall face
+                // takes a finish, like furniture and plugs have their own tab.
+                // Switch first: choose() clears the pick.
+                const door =
+                  p?.kind === "opening" &&
+                  doc.openings.some((o) => o.id === p.id && o.type === "door");
+                const target: Tab | null =
+                  p?.kind === "furniture"
+                    ? "Furniture"
+                    : p?.kind === "socket"
+                      ? "Plugs"
+                      : p?.kind === "face" || door
+                        ? "Walls"
+                        : null;
+                if (target && target !== tab) choose(target);
                 setPicked(p);
                 // With the feng shui lens on, a wall face also picks its part of the grid.
                 const face = lastFace(p);
@@ -427,8 +442,6 @@ export function Visualiser({
                   const sector = sectorOfFace(chart, face);
                   if (sector) setFsSlot(sector.slot);
                 }
-                if (p?.kind === "furniture") choose("Furniture");
-                else if (p?.kind === "socket") choose("Plugs");
               }}
               placing={placing}
               onPlace={(appliance) => {

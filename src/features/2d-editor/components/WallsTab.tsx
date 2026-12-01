@@ -224,7 +224,9 @@ export function WallsTab({
 
   return (
     <>
-      <h3 className="mb-2.5 text-h4">Wall finishes</h3>
+      <h3 className="mb-2.5 text-h4">
+        {door ? "Door finish" : "Wall finishes"}
+      </h3>
       <input
         type="search"
         value={query}
@@ -315,30 +317,33 @@ export function WallsTab({
             Remove finish
           </Button>
         )}
-        <div className="mt-4 flex flex-col gap-1.5 pb-4">
-          <p className="text-sm font-medium text-muted-foreground">
-            Paint on bare walls
-          </p>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {PAINTS.map((p) => (
-              <Swatch
-                key={p.color}
-                name={p.name}
-                color={p.color}
-                on={paint === p.color}
-                onClick={() =>
-                  dispatch({ type: "set-wall-paint", color: p.color })
-                }
+        {/* Wall paint isn't a door option. */}
+        {!door && (
+          <div className="mt-4 flex flex-col gap-1.5 pb-4">
+            <p className="text-sm font-medium text-muted-foreground">
+              Paint on bare walls
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {PAINTS.map((p) => (
+                <Swatch
+                  key={p.color}
+                  name={p.name}
+                  color={p.color}
+                  on={paint === p.color}
+                  onClick={() =>
+                    dispatch({ type: "set-wall-paint", color: p.color })
+                  }
+                />
+              ))}
+              <ColourInput
+                key={paint}
+                value={paint}
+                label="Wall paint colour"
+                onPick={(color) => dispatch({ type: "set-wall-paint", color })}
               />
-            ))}
-            <ColourInput
-              key={paint}
-              value={paint}
-              label="Wall paint colour"
-              onPick={(color) => dispatch({ type: "set-wall-paint", color })}
-            />
+            </div>
           </div>
-        </div>
+        )}
         {stale > 0 && (
           <Alert>
             <TriangleAlert />
