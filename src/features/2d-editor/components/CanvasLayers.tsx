@@ -18,12 +18,14 @@ import {
   doorSwing,
   EPS,
   formatMm,
+  fromMetres,
   isAxisAligned,
   pointOnWall,
   solidSpans,
   toMetres,
   type Vec,
 } from "../geometry";
+import { splitGlass } from "../glass";
 import { wallPieces } from "../panels";
 import {
   CONFIDENCE_LOW,
@@ -422,6 +424,16 @@ export const OpeningShape = memo(function OpeningShape({
   };
   const t = Math.max(wall.thickness, 1.5 / k);
   const line = 1.5 / k;
+  // Where one glass panel meets the next, along the opening from its start.
+  const glassJoints: number[] = [];
+  if (opening.type === "window" && wall.origin === "user" && doc.scale) {
+    const mm = Math.round(toMetres(doc.scale, opening.width) * 1000);
+    let at = 0;
+    for (const w of splitGlass(mm).slice(0, -1)) {
+      at += fromMetres(doc.scale, w / 1000);
+      glassJoints.push(at);
+    }
+  }
   const tone: Tone = ghost
     ? "user"
     : toneOf(phase, {
@@ -471,6 +483,20 @@ export const OpeningShape = memo(function OpeningShape({
             `M ${pt({ x: start.x - n.x * (t / 6), y: start.y - n.y * (t / 6) })} L ${pt({ x: end.x - n.x * (t / 6), y: end.y - n.y * (t / 6) })}`,
             `M ${pt({ x: start.x + n.x * (t / 6), y: start.y + n.y * (t / 6) })} L ${pt({ x: end.x + n.x * (t / 6), y: end.y + n.y * (t / 6) })}`,
           ].join(" ")}
+          fill="none"
+          strokeWidth={line}
+          className={stroke}
+        />
+      )}
+      {/* Glass in an ö.Wall is separate panels: a tick at each joint. */}
+      {glassJoints.length > 0 && (
+        <path
+          d={glassJoints
+            .map((at) => {
+              const p = { x: start.x + u.x * at, y: start.y + u.y * at };
+              return `M ${pt({ x: p.x - n.x * (t / 2), y: p.y - n.y * (t / 2) })} L ${pt({ x: p.x + n.x * (t / 2), y: p.y + n.y * (t / 2) })}`;
+            })
+            .join(" ")}
           fill="none"
           strokeWidth={line}
           className={stroke}

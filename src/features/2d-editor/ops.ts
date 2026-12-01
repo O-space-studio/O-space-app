@@ -13,6 +13,7 @@ import {
   nodeMap,
   openingsOn,
   projectOnSegment,
+  toMetres,
   wallEnds,
   wallLength,
   bodiesOverlap,
@@ -28,6 +29,7 @@ import {
   matchSurface,
   surfaceSnapshot,
 } from "./faces";
+import { GLASS_MIN_MM, GLASS_STEP_MM, glassRunMm } from "./glass";
 import type { Surface } from "@/lib/schema";
 import { starterSpan } from "./runPlan";
 import type {
@@ -776,12 +778,39 @@ export function setWallLength(
 // ---------------------------------------------------------------- openings
 
 /**
- * Openings on walls the user draws are ö.Wall modules: a door or a pane of
- * glass is exactly one 900 mm panel. Plan walls keep any width.
+ * Openings on walls the user draws are built from ö.Wall modules: a door is
+ * exactly one 900 mm door, glass is a run of 600, 900 and 1200 mm glass
+ * panels, so any whole 300 mm step from 600 mm. Plan walls keep any width.
  */
-function panelWidth(doc: Doc, wall: EditorWall, width: number) {
+function panelWidth(
+  doc: Doc,
+  wall: EditorWall,
+  type: OpeningType,
+  width: number,
+) {
   if (wall.origin !== "user" || !doc.scale) return width;
-  return fromMetres(doc.scale, OPENING_PANEL_MM / 1000);
+  const mm =
+    type === "door"
+      ? OPENING_PANEL_MM
+      : glassRunMm(toMetres(doc.scale, width) * 1000);
+  return fromMetres(doc.scale, mm / 1000);
+}
+
+/**
+ * New glass on a wall the user drew: as wide as asked if the wall takes it,
+ * else the widest run that fits, so a short partition still gets glass.
+ */
+function glassThatFits(doc: Doc, wall: EditorWall, width: number) {
+  if (!doc.scale) return width;
+  const { start, end } = builtSpan(doc, wall);
+  // Glass goes between any starters, as panels do.
+  const starters = starterSpan(doc, wall, start, end);
+  const free = end - start - starters.from - starters.to;
+  const room = Math.round(toMetres(doc.scale, free) * 1000);
+  const wanted = Math.round(toMetres(doc.scale, width) * 1000);
+  const widest = Math.floor(room / GLASS_STEP_MM) * GLASS_STEP_MM;
+  if (wanted <= room || widest < GLASS_MIN_MM) return width;
+  return fromMetres(doc.scale, widest / 1000);
 }
 
 /**
@@ -822,7 +851,9 @@ export function placeOpening(
       error:
         type === "door" && step
           ? `That wall is too short for a door. It needs at least ${formatMmNumber(OPENING_PANEL_MM + 2 * DOOR_RETURN_MM)} mm.`
-          : "That wall is too short for it.",
+          : step
+            ? `That wall is too short for glass. It needs at least ${formatMmNumber(GLASS_MIN_MM)} mm.`
+            : "That wall is too short for it.",
     };
   }
   let offset = centre - width / 2;
@@ -884,7 +915,11 @@ export function addOpening(
       "Structural walls from the floor plan can't take new doors or windows.",
     );
   }
-  const width = panelWidth(doc, wall, input.width);
+  const asked =
+    input.type === "window" && wall.origin === "user"
+      ? glassThatFits(doc, wall, input.width)
+      : input.width;
+  const width = panelWidth(doc, wall, input.type, asked);
   const placed = placeOpening(
     doc,
     input.wallId,
@@ -922,7 +957,7 @@ function editOpening(
   if (!wall) return fail("That wall no longer exists.");
   const wanted = change(opening);
   const { centre } = wanted;
-  const width = panelWidth(doc, wall, wanted.width);
+  const width = panelWidth(doc, wall, opening.type, wanted.width);
   const placed = placeOpening(
     doc,
     opening.wallId,

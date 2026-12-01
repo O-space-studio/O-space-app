@@ -161,6 +161,14 @@ const INITIAL_SETTINGS: Settings = {
   showUnderlay: true,
 };
 
+/** What a door or window is called: glass in an ö.Wall is a glass panel. */
+function openingName(doc: Doc, id: string) {
+  const opening = doc.openings.find((o) => o.id === id);
+  if (opening?.type === "door") return "Door";
+  const wall = opening && doc.walls.find((w) => w.id === opening.wallId);
+  return wall?.origin === "user" ? "Glass panel" : "Window";
+}
+
 const TOOL_KEYS: Record<string, Tool> = {
   v: "select",
   w: "wall",
@@ -182,6 +190,7 @@ function toolHint(
   tool: Tool,
   step: "thickness" | "length" | null,
   scaleKnown: boolean,
+  partitions: boolean,
 ) {
   switch (tool) {
     case "wall":
@@ -193,7 +202,9 @@ function toolHint(
     case "door":
       return "Click a dashed slot on your walls, or a non-structural wall.";
     case "window":
-      return "Click a wall to place a window.";
+      return partitions
+        ? "Click an ö.Wall partition to put in glass panels. Drag the ends to widen it."
+        : "Click one of your flat's walls where it has a window.";
     case "measure":
       return scaleKnown
         ? "Click two points to measure between them."
@@ -1409,9 +1420,7 @@ export function Editor2D() {
           : "Wall"
         : selection.kind === "node"
           ? "Point"
-          : doc.openings.find((o) => o.id === selection.id)?.type === "door"
-            ? "Door"
-            : "Window";
+          : openingName(doc, selection.id);
     dispatch({ type: "delete", kind: selection.kind, id: selection.id });
     setSelection(null);
     notify(`${what} deleted`, true);
@@ -1482,8 +1491,6 @@ export function Editor2D() {
         canvas.current?.fit();
       } else if (TOOL_KEYS[key] && !inAnalyse) {
         const next = TOOL_KEYS[key];
-        // New walls has no window or point tools; they're for the flat's walls.
-        if (partAt === 3 && next === "window") return;
         selectTool(next);
       }
     };
@@ -1886,6 +1893,7 @@ export function Editor2D() {
               drawJoint={drawJoint}
               onDrawJoint={setDrawJoint}
               partition={placement}
+              partitions={editorParts.at === 3}
               onNotice={notify}
               onDragEnd={saveNow}
               onDragging={holdAnalysis}
@@ -1988,10 +1996,15 @@ export function Editor2D() {
               !onPlan &&
               !inAnalyse &&
               editorParts.at >= 2 &&
-              toolHint(tool, drawStep, !!doc.scale) && (
+              toolHint(tool, drawStep, !!doc.scale, editorParts.at === 3) && (
                 <div className="pointer-events-none absolute inset-x-3 bottom-36 flex justify-center @3xl:bottom-24">
                   <p className="max-w-md rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs">
-                    {toolHint(tool, drawStep, !!doc.scale)}
+                    {toolHint(
+                      tool,
+                      drawStep,
+                      !!doc.scale,
+                      editorParts.at === 3,
+                    )}
                   </p>
                 </div>
               )}
