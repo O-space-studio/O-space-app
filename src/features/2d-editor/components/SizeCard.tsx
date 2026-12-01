@@ -50,7 +50,9 @@ function HintField({
   error = error ?? (focused ? null : left);
   return (
     <Field data-invalid={!!error || undefined}>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <FieldLabel htmlFor={id} required={!!input.required}>
+        {label}
+      </FieldLabel>
       <Input
         id={id}
         aria-invalid={!!error || undefined}
@@ -135,6 +137,7 @@ export function SizeCard({
           : "Real sizes for the 3D view and your price. You'll fix and add walls next."
       }
       step
+      required
     >
       <div
         id="scale-measure"
@@ -165,6 +168,8 @@ export function SizeCard({
             placeholder="e.g. 3200"
             hint="Use the length printed on your plan, in mm. Enter sets it."
             error={scaleIssue}
+            // Needed until the plan has a size, and to finish measuring.
+            required={measuring || !doc.scale}
             inputMode="numeric"
             disabled={!line}
             autoFocus={measuring && !!drawn}
@@ -220,6 +225,7 @@ export function SizeCard({
               ? null
               : "Enter a height between 1.8 and 6 m.";
         }}
+        required
         type="number"
         inputMode="decimal"
         min="0"

@@ -4,6 +4,7 @@ import { CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition, type ReactNode } from "react";
 import { buttonVariants } from "@/lib/ui/button";
+import { FieldRequirement } from "@/lib/ui/field";
 import { StepNav } from "@/lib/ui/step-nav";
 import { Input } from "@/lib/ui/input";
 import { Label } from "@/lib/ui/label";
@@ -39,9 +40,14 @@ function TextField({
 } & React.ComponentProps<typeof Input>) {
   return (
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor={`k-${id}`}>{label}</Label>
+      <Label htmlFor={`k-${id}`} className="gap-1">
+        {label}
+        <FieldRequirement required inControl />
+      </Label>
       <Input
         id={`k-${id}`}
+        // Every text field at checkout is needed (see `CheckoutInput`).
+        required
         aria-invalid={!!error}
         aria-describedby={error ? `k-${id}-error` : undefined}
         className="h-11 bg-card"
@@ -61,12 +67,14 @@ function Agree({
   checked,
   onChange,
   error,
+  required = false,
   children,
 }: {
   id: Key;
   checked: boolean;
   onChange: (on: boolean) => void;
   error?: string;
+  required?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -79,9 +87,12 @@ function Agree({
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
         aria-invalid={!!error}
+        required={required}
         className="mt-0.5 size-5 shrink-0 accent-primary"
       />
-      <span>{children}</span>
+      <span>
+        {children} <FieldRequirement required={required} inControl />
+      </span>
     </label>
   );
 }
@@ -228,6 +239,7 @@ export function CheckoutForm({
               checked={form.pdpa}
               onChange={(on) => set("pdpa", on)}
               error={errors.pdpa}
+              required
             >
               I agree that O.space may collect and use my details and floor plan
               to process this order and contact me about it.
@@ -237,6 +249,7 @@ export function CheckoutForm({
               checked={form.terms}
               onChange={(on) => set("terms", on)}
               error={errors.terms}
+              required
             >
               I agree to the Terms &amp; Conditions, including how changes and
               cancellations work.
@@ -246,7 +259,7 @@ export function CheckoutForm({
               checked={form.marketing}
               onChange={(on) => set("marketing", on)}
             >
-              Send me tips and offers (optional)
+              Send me tips and offers
             </Agree>
           </div>
           <p className="text-sm text-muted-foreground">

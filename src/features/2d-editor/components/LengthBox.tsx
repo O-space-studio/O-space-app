@@ -36,7 +36,9 @@ export function LengthBox({
       description="Click where it ends, or type its length. Ending on a wall finishes; Esc stops."
     >
       <Field>
-        <FieldLabel htmlFor="wall-length">Wall length (mm)</FieldLabel>
+        <FieldLabel htmlFor="wall-length" required={false}>
+          Wall length (mm)
+        </FieldLabel>
         <Input
           ref={inputRef}
           id="wall-length"
