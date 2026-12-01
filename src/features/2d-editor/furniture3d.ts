@@ -1,4 +1,7 @@
 import type { Furniture, FurnitureType } from "@/lib/schema";
+import type { Vec } from "./geometry";
+import type { Doc } from "./types";
+import { buildScene, toFloor } from "./walls3d";
 
 /**
  * The furniture the 3D view can place: a size, a starting colour, and a model
@@ -176,8 +179,13 @@ export function furnitureParts(type: FurnitureType, c: string): Part[] {
 }
 
 /** The corners of a piece's footprint on the floor, metres, after it's turned. */
-export function footprint(f: Pick<Furniture, "type" | "turnDeg">) {
-  const { w, d } = FURNITURE[f.type];
+export function footprint(
+  f: Pick<Furniture, "type" | "turnDeg">,
+  /** Pull each side in by this much, metres. */
+  inset = 0,
+) {
+  const w = Math.max(0, FURNITURE[f.type].w - inset * 2);
+  const d = Math.max(0, FURNITURE[f.type].d - inset * 2);
   const t = (-f.turnDeg * Math.PI) / 180;
   return [
     [-w / 2, -d / 2],
@@ -188,4 +196,117 @@ export function footprint(f: Pick<Furniture, "type" | "turnDeg">) {
     x: x * Math.cos(t) + z * Math.sin(t),
     y: -x * Math.sin(t) + z * Math.cos(t),
   }));
+}
+
+/** Walls lower than this off the floor (not lintels over doors) block furniture. */
+const FLOOR_WALL_M = 0.3;
+/** Furniture may touch a wall, just not go into it. */
+const TOUCH_M = 0.01;
+
+const cross = (o: Vec, a: Vec, b: Vec) =>
+  (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+
+/** Whether segments ab and cd cross (not just touch). */
+function crosses(a: Vec, b: Vec, c: Vec, d: Vec) {
+  const d1 = cross(c, d, a);
+  const d2 = cross(c, d, b);
+  const d3 = cross(a, b, c);
+  const d4 = cross(a, b, d);
+  return d1 * d2 < 0 && d3 * d4 < 0;
+}
+
+/** Whether `p` is inside the polygon `poly` (any shape, closed or not). */
+function inside(p: Vec, poly: Vec[]) {
+  let hit = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if (
+      a.y > p.y !== b.y > p.y &&
+      p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x
+    ) {
+      hit = !hit;
+    }
+  }
+  return hit;
+}
+
+/** Whether two polygons overlap: an edge crosses, or one sits inside the other. */
+export function overlaps(a: Vec[], b: Vec[]) {
+  for (let i = 0; i < a.length; i++) {
+    for (let j = 0; j < b.length; j++) {
+      if (crosses(a[i], a[(i + 1) % a.length], b[j], b[(j + 1) % b.length])) {
+        return true;
+      }
+    }
+  }
+  return a.some((p) => inside(p, b)) || b.some((p) => inside(p, a));
+}
+
+/** Wall outlines on the 3D floor that furniture can't go into. */
+export function floorWalls(doc: Doc): Vec[][] {
+  return (buildScene(doc)?.prisms ?? [])
+    .filter((p) => !p.glass && p.bottom < FLOOR_WALL_M)
+    .map((p) => p.outline);
+}
+
+/**
+ * Whether a piece of furniture at its spot (drawing units) would go into a
+ * wall. Pass `walls` from `floorWalls` to check many spots on one plan.
+ */
+export function hitsWall(
+  doc: Doc,
+  f: Pick<Furniture, "type" | "turnDeg" | "x" | "y">,
+  walls: Vec[][] = floorWalls(doc),
+) {
+  const at = toFloor(doc, f);
+  if (!at) return false;
+  // Slightly smaller, so a piece pushed flush against a wall still fits.
+  const corners = footprint(f, TOUCH_M).map((c) => ({
+    x: at.x + c.x,
+    y: at.y + c.y,
+  }));
+  return walls.some((wall) => overlaps(corners, wall));
+}
+
+/**
+ * The nearest spot to `start` (drawing units) where a new piece fits without
+ * going into a wall, and where `ok` says it may go (like "in this room"):
+ * searched outward in 10 cm steps up to 3 m, also turned a quarter. Null if
+ * there's nowhere.
+ */
+export function freeSpot(
+  doc: Doc,
+  type: FurnitureType,
+  start: Vec,
+  ok: (at: Vec) => boolean = () => true,
+): { x: number; y: number; turnDeg: number } | null {
+  const m = doc.scale?.metresPerUnit;
+  if (!m) return null;
+  const walls = floorWalls(doc);
+  const step = 0.1 / m;
+  for (let ring = 0; ring <= 30; ring++) {
+    // The cells of this ring, nearest the start first.
+    const spots: Vec[] = [];
+    for (let i = -ring; i <= ring; i++) {
+      for (let j = -ring; j <= ring; j++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
+        spots.push({ x: start.x + i * step, y: start.y + j * step });
+      }
+    }
+    spots.sort(
+      (a, b) =>
+        Math.hypot(a.x - start.x, a.y - start.y) -
+        Math.hypot(b.x - start.x, b.y - start.y),
+    );
+    for (const at of spots) {
+      if (!ok(at)) continue;
+      for (const turnDeg of [0, 90]) {
+        if (!hitsWall(doc, { type, turnDeg, ...at }, walls)) {
+          return { ...at, turnDeg };
+        }
+      }
+    }
+  }
+  return null;
 }

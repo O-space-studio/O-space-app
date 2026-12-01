@@ -10,9 +10,15 @@ import type { Appliance, Floor, Furniture, Socket } from "@/lib/schema";
 import { AIRCON_C, OUTDOOR_C, blowDir, type AirField } from "../airflow";
 import { facingVector, matchSurface, type SurfaceGeo } from "../faces";
 import { starInfo, type Chart } from "../fengshui";
-import { FURNITURE, furnitureParts } from "../furniture3d";
+import {
+  FURNITURE,
+  floorWalls,
+  furnitureParts,
+  hitsWall,
+} from "../furniture3d";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { detectRooms, roomAtFloor, roomFloors, type Rooms } from "../rooms";
+import type { Vec } from "../geometry";
 import type { RoomDivider } from "../roomTypes";
 import { CATALOGUE, materialById } from "../schema";
 import type { Doc, Picked } from "../types";
@@ -1379,6 +1385,8 @@ export default function View3D({
           id: string;
           /** Where on the piece it was grabbed. */
           grab: { x: number; y: number };
+          /** The walls it can't go into, worked out once per drag. */
+          walls: Vec[][];
           to: { x: number; y: number } | null;
         }
       | {
@@ -1475,6 +1483,7 @@ export default function View3D({
         kind: "furniture",
         id: furniture.id,
         grab: { x: at.x - ground.x, y: at.y - ground.y },
+        walls: floorWalls(doc),
         to: null,
       };
     };
@@ -1495,13 +1504,47 @@ export default function View3D({
       // In steps of 5 cm, and not off the plan.
       const snap = (v: number, half: number) =>
         Math.max(-half, Math.min(half, Math.round(v / 0.05) * 0.05));
-      const to = fromFloor(latest.current.doc, {
+      const { doc } = latest.current;
+      const id = drag.id;
+      const piece = doc.furniture?.find((f) => f.id === id);
+      const want = fromFloor(doc, {
         x: snap(ground.x + drag.grab.x, w.size[0] / 2),
         y: snap(ground.y + drag.grab.y, w.size[1] / 2),
       });
-      if (!to) return;
+      if (!want || !piece) return;
+      // Not into a wall, nor through one: walk from where it is towards the
+      // pointer in 5 cm steps, sliding along a wall it meets (keeping one
+      // axis), and stop where it can go no further.
+      // One already in a wall (from before walls blocked it) can go anywhere.
+      const { walls } = drag;
+      const stuck = hitsWall(doc, piece, walls);
+      const fits = (p: { x: number; y: number }) =>
+        stuck || !hitsWall(doc, { ...piece, ...p }, walls);
+      const stepUnits = 0.05 / (doc.scale?.metresPerUnit ?? 1);
+      const steps = Math.max(
+        1,
+        Math.ceil(
+          Math.max(Math.abs(want.x - piece.x), Math.abs(want.y - piece.y)) /
+            stepUnits,
+        ),
+      );
+      // Each step goes from where the piece has got to, so once a wall
+      // stops it, it can't hop over to the far side.
+      const sx = (want.x - piece.x) / steps;
+      const sy = (want.y - piece.y) / steps;
+      let to = { x: piece.x, y: piece.y };
+      for (let i = 0; i < steps; i++) {
+        const next = [
+          { x: to.x + sx, y: to.y + sy },
+          ...(sx ? [{ x: to.x + sx, y: to.y }] : []),
+          ...(sy ? [{ x: to.x, y: to.y + sy }] : []),
+        ].find(fits);
+        if (!next) break;
+        to = next;
+      }
+      if (!to || (to.x === piece.x && to.y === piece.y)) return;
       drag.to = to;
-      latest.current.onMoveFurniture(drag.id, to, false);
+      latest.current.onMoveFurniture(id, to, false);
     };
     const onUp = (e: PointerEvent) => {
       const dragged = drag;
@@ -1581,16 +1624,17 @@ export default function View3D({
         return;
       }
       if (!surface) return onPick(null);
-      // Shift or ctrl adds the face to the ones picked, or takes it off again.
+      // Clicking a chosen face deselects it. Otherwise shift or ctrl adds the
+      // face to the ones chosen, and a plain click chooses just this one.
+      const now = picked?.kind === "face" ? picked.surfaces : [];
+      const there = now.some((s) => matchSurface(s, [surface]));
       const more = e.shiftKey || e.ctrlKey || e.metaKey;
-      const kept = picked?.kind === "face" && more ? picked.surfaces : [];
-      const there = kept.some((s) => matchSurface(s, [surface]));
-      onPick({
-        kind: "face",
-        surfaces: there
-          ? kept.filter((s) => !matchSurface(s, [surface]))
-          : [...kept, surface],
-      });
+      const next = there
+        ? now.filter((s) => !matchSurface(s, [surface]))
+        : more
+          ? [...now, surface]
+          : [surface];
+      onPick(next.length ? { kind: "face", surfaces: next } : null);
     };
     // Captured, so a grabbed piece of furniture is seen before the orbit controls.
     renderer.domElement.addEventListener("pointerdown", onDown, true);

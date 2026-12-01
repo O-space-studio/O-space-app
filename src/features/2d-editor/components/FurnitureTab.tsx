@@ -1,11 +1,17 @@
 "use client";
 
 import { RotateCcw, RotateCw, Trash2 } from "lucide-react";
-import { useRef, type Dispatch } from "react";
+import { useRef, useState, type Dispatch } from "react";
 import { Button } from "@/lib/ui/button";
 import { Slider } from "@/lib/ui/slider";
 import { cn } from "@/lib/utils";
-import { FURNITURE, FURNITURE_COLOURS, FURNITURE_TYPES } from "../furniture3d";
+import {
+  FURNITURE,
+  FURNITURE_COLOURS,
+  FURNITURE_TYPES,
+  freeSpot,
+  hitsWall,
+} from "../furniture3d";
 import { roomAtPoint, type Rooms } from "../rooms";
 import { newFurnitureId, type Action } from "../state";
 import type { Doc, Picked } from "../types";
@@ -47,20 +53,47 @@ export function FurnitureTab({
   const turning = useRef(false);
   const first = (v: number | readonly number[]) =>
     typeof v === "number" ? v : v[0];
+  const turned = (deg: number) =>
+    chosen ? (((chosen.turnDeg + deg) % 360) + 360) % 360 : 0;
+  // A turn that would swing the piece into a wall isn't offered.
+  const canTurn = (deg: number) =>
+    !!chosen && !hitsWall(doc, { ...chosen, turnDeg: turned(deg) });
   const turnBy = (deg: number) => {
-    if (!chosen) return;
+    if (!chosen || !canTurn(deg)) return;
     dispatch({
       type: "set-furniture",
       id: chosen.id,
-      change: { turnDeg: (((chosen.turnDeg + deg) % 360) + 360) % 360 },
+      change: { turnDeg: turned(deg) },
     });
   };
+  const [noRoom, setNoRoom] = useState<string | null>(null);
   const add = (kind: (typeof FURNITURE_TYPES)[number]) => {
-    const target = found?.rooms[Math.min(room, found.rooms.length - 1)];
-    const at = target && fromFloor(doc, target.centre);
-    if (!at) return;
+    const index = found ? Math.min(room, found.rooms.length - 1) : -1;
+    const target = found?.rooms[index];
+    const centre = target && fromFloor(doc, target.centre);
+    if (!found || !target || !centre) return;
+    // Near the middle of the room, clear of the walls.
+    const spot = freeSpot(
+      doc,
+      kind,
+      centre,
+      (at) => roomAtPoint(doc, found, at) === index,
+    );
+    if (!spot) {
+      setNoRoom(
+        `There's no room for a ${FURNITURE[kind].name.toLowerCase()} in ${target.name}.`,
+      );
+      return;
+    }
+    setNoRoom(null);
     const id = newFurnitureId(doc);
-    dispatch({ type: "add-furniture", id, kind, at });
+    dispatch({
+      type: "add-furniture",
+      id,
+      kind,
+      at: { x: spot.x, y: spot.y },
+      turnDeg: spot.turnDeg,
+    });
     onPick({ kind: "furniture", id });
   };
 
@@ -73,6 +106,11 @@ export function FurnitureTab({
           : "Add walls that close a room first, then furniture can go in it."}{" "}
         Furniture is for visualising only and isn&apos;t priced.
       </p>
+      {noRoom && (
+        <p role="status" className="mb-3 text-sm text-destructive">
+          {noRoom}
+        </p>
+      )}
       <div className="min-h-0 flex-1 overflow-y-auto pr-2">
         <div className="grid grid-cols-2 gap-2">
           {FURNITURE_TYPES.map((kind) => {
@@ -165,6 +203,7 @@ export function FurnitureTab({
                 variant="outline"
                 size="icon-sm"
                 aria-label="Turn 15° anticlockwise"
+                disabled={!canTurn(-15)}
                 onClick={() => turnBy(-15)}
               >
                 <RotateCcw />
@@ -196,13 +235,20 @@ export function FurnitureTab({
                 variant="outline"
                 size="icon-sm"
                 aria-label="Turn 15° clockwise"
+                disabled={!canTurn(15)}
                 onClick={() => turnBy(15)}
               >
                 <RotateCw />
               </Button>
             </div>
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => turnBy(90)}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!canTurn(90)}
+                title={canTurn(90) ? undefined : "It would hit a wall here"}
+                onClick={() => turnBy(90)}
+              >
                 Turn 90°
               </Button>
               <Button

@@ -13,7 +13,7 @@ import {
 } from "@/lib/schema";
 import { LOOKS } from "@/lib/looks";
 import { computeFaces, computeSurfaces, surfaceNeedsRedo } from "./faces";
-import { FURNITURE } from "./furniture3d";
+import { FURNITURE, floorWalls, hitsWall } from "./furniture3d";
 import { detectRooms, roomAtPoint } from "./rooms";
 import type { RoomDivider } from "./roomTypes";
 import { isAxisAligned, nodeMap, type Vec } from "./geometry";
@@ -182,7 +182,13 @@ export type Action =
       change: Partial<Pick<Socket, "x" | "y" | "facing" | "heightM">>;
       live?: boolean;
     }
-  | { type: "add-furniture"; id: string; kind: Furniture["type"]; at: Vec }
+  | {
+      type: "add-furniture";
+      id: string;
+      kind: Furniture["type"];
+      at: Vec;
+      turnDeg?: number;
+    }
   | {
       type: "set-furniture";
       id: string;
@@ -752,15 +758,34 @@ export function reducer(state: EditorState, action: Action): EditorState {
         id: action.id,
         type: action.kind,
         ...action.at,
-        turnDeg: 0,
+        turnDeg: action.turnDeg ?? 0,
         color: FURNITURE[action.kind].color,
       };
+      if (hitsWall(doc, piece)) {
+        return { ...state, error: "There's no room for it there." };
+      }
       return commit(state, {
         ok: true,
         doc: { ...doc, furniture: [...furniture, piece] },
       });
     }
-    case "set-furniture":
+    case "set-furniture": {
+      // Furniture can't be moved or turned into a wall. One already in a
+      // wall can still be moved, so it can be taken out of it.
+      const was = doc.furniture?.find((f) => f.id === action.id);
+      const next = was && { ...was, ...action.change };
+      const walls = next && floorWalls(doc);
+      if (
+        was &&
+        next &&
+        walls &&
+        hitsWall(doc, next, walls) &&
+        !hitsWall(doc, was, walls)
+      ) {
+        return action.live
+          ? state
+          : { ...state, error: "That would put it into a wall." };
+      }
       return (action.live ? replace : commit)(state, {
         ok: true,
         doc: {
@@ -770,6 +795,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
           ),
         },
       });
+    }
     case "set-socket":
       return (action.live ? replace : commit)(state, {
         ok: true,
