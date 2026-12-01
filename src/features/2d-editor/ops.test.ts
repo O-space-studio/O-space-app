@@ -65,7 +65,8 @@ const apart = doc({ a: [0, 0], b: [3000, 0], c: [0, 2000], d: [3000, 2000] }, [
 docOf(slideWall(apart, "edit", "w1", 300));
 refused(slideWall(apart, "edit", "w0", 300));
 
-// Doors and windows from the plan follow their wall.
+// Doors and windows from the plan can be moved, resized and deleted, even
+// on a structural wall.
 const planDoors = doc(
   { a: [0, 0], b: [3000, 0], c: [0, 2000], d: [3000, 2000] },
   [
@@ -77,7 +78,7 @@ const planDoors = doc(
     { wallId: "w1", type: "door", offset: 100, width: 900, origin: "imported" },
   ],
 );
-refused(deleteOpening(planDoors, "edit", "o0"));
+docOf(deleteOpening(planDoors, "edit", "o0"));
 docOf(deleteOpening(planDoors, "edit", "o1"));
 // Only non-structural plan walls take new openings after Confirm.
 const addDoor = (d: Doc, wallId: string) =>

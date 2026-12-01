@@ -137,9 +137,12 @@ export function NewWallsPanel({
                   onClick={() => onSelect(open ? null : info.room)}
                 >
                   {missed ? (
-                    <TriangleAlert className="size-3.5 shrink-0 text-amber-600" />
+                    <TriangleAlert className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                   ) : mine.length ? (
-                    <Check className="size-3.5 shrink-0 text-emerald-600" />
+                    <>
+                      <Check className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <span className="sr-only">Goals met:</span>
+                    </>
                   ) : (
                     <span className="size-3.5 shrink-0" />
                   )}
@@ -150,7 +153,9 @@ export function NewWallsPanel({
                   <span
                     className={cn(
                       "ml-auto text-sm",
-                      missed ? "text-amber-700" : "text-muted-foreground",
+                      missed
+                        ? "text-amber-700 dark:text-amber-300"
+                        : "text-muted-foreground",
                     )}
                   >
                     {missed

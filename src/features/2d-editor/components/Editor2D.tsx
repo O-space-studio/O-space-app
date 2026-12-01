@@ -91,7 +91,9 @@ import {
   type Selection,
   type Settings,
   type Tool,
+  type WallSide,
 } from "../types";
+import type { JointSpot } from "../outlineDoc";
 import { CanvasChips, Legend } from "./CanvasChips";
 import { fromFloor, toFloor } from "../walls3d";
 import {
@@ -159,9 +161,16 @@ const INITIAL_SETTINGS: Settings = {
   showUnderlay: true,
 };
 
+/** What a door or window is called: glass in an ö.Wall is a glass panel. */
+function openingName(doc: Doc, id: string) {
+  const opening = doc.openings.find((o) => o.id === id);
+  if (opening?.type === "door") return "Door";
+  const wall = opening && doc.walls.find((w) => w.id === opening.wallId);
+  return wall?.origin === "user" ? "Glass panel" : "Window";
+}
+
 const TOOL_KEYS: Record<string, Tool> = {
   v: "select",
-  h: "move",
   w: "wall",
   d: "door",
   n: "window",
@@ -177,16 +186,25 @@ const TOOL_KEYS: Record<string, Tool> = {
  * What to do with the tool in hand, in one line, shown just above the
  * toolbar where the eye already is. Selecting and moving around need none.
  */
-function toolHint(tool: Tool, drawing: boolean, scaleKnown: boolean) {
+function toolHint(
+  tool: Tool,
+  step: "thickness" | "length" | null,
+  scaleKnown: boolean,
+  partitions: boolean,
+) {
   switch (tool) {
     case "wall":
-      return drawing
-        ? "Click where the wall ends, or type its length. Esc stops."
-        : "Click where a wall starts, then where it ends. Type a length for an exact size.";
+      return step === "thickness"
+        ? "Move to the side the wall's thickness goes, then click. Esc stops."
+        : step === "length"
+          ? "Click where the wall ends, or type its length. Esc stops."
+          : "Click open floor or a wall's face to start a wall. On an ö.Wall, click the + at its end or a spot along it for a joint; hold Alt to swap a panel for it.";
     case "door":
       return "Click a dashed slot on your walls, or a non-structural wall.";
     case "window":
-      return "Click a wall to place a window.";
+      return partitions
+        ? "Click an ö.Wall partition to put in glass panels. Drag the ends to widen it."
+        : "Click one of your flat's walls where it has a window.";
     case "measure":
       return scaleKnown
         ? "Click two points to measure between them."
@@ -205,6 +223,21 @@ export function Editor2D() {
   const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS);
   const [ruler, setRuler] = useState<Ruler | null>(null);
   const [drawFrom, setDrawFrom] = useState<Anchor | null>(null);
+  // The thickness picked for the wall being drawn, for the start it was picked at.
+  const [drawSide, setDrawSide] = useState<{
+    from: Anchor;
+    side: WallSide;
+  } | null>(null);
+  // Or the joint it starts from, for an ö.Wall joining another.
+  const [drawJoint, setDrawJoint] = useState<{
+    from: Anchor;
+    spot: JointSpot;
+  } | null>(null);
+  const drawStep: "thickness" | "length" | null = !drawFrom
+    ? null
+    : drawSide?.from === drawFrom || drawJoint?.from === drawFrom
+      ? "length"
+      : "thickness";
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [reading, setReading] = useState(false);
   // Which side of a measured mark a new wall goes; reset with each measurement.
@@ -373,7 +406,16 @@ export function Editor2D() {
   const designing =
     partAt === 3 && phase === "edit" && view === "2d" && !analysing;
   const roomsOn = inAnalyse || designing;
-  const { walls, openings, nodes, scale, ceilingHeightM, appliances } = doc;
+  // While a wall face, door or window is dragged, the rooms, routes and
+  // sightlines stay on the plan from before the drag, and catch up on
+  // release: working them out on every mouse move made dragging lag.
+  const [heldDoc, setHeldDoc] = useState<Doc | null>(null);
+  const holdAnalysis = useCallback(
+    (on: boolean) => setHeldDoc((held) => (on ? (held ?? doc) : null)),
+    [doc],
+  );
+  const { walls, openings, nodes, scale, ceilingHeightM, appliances } =
+    heldDoc ?? doc;
   // Only the geometry matters, so painting finishes doesn't re-run these.
   const airDoc = useMemo(
     () => ({
@@ -397,6 +439,11 @@ export function Editor2D() {
     () => (roomsOn ? gridFor(airDoc) : null),
     [roomsOn, airDoc],
   );
+  // Lenses: each analysis is worked out only while something shows it, and
+  // dropped when nothing does. New walls shows the rooms. Check & improve's
+  // panel checks routes, sightlines, views and fresh air, so those run there,
+  // plus the one heat map picked.
+  const dayOn = inAnalyse && (overlay === "footfall" || overlay === "seen");
   // Only "Seen from where you sit" looks from the eye; the other lenses pan.
   const eyeOn = inAnalyse && overlay === "seen";
   const eyeView = useMemo(() => {
@@ -415,15 +462,16 @@ export function Editor2D() {
   // people sit.
   const day = useMemo(
     () =>
-      grid && roomMap && infos.length
+      dayOn && grid && roomMap && infos.length
         ? dayMaps(grid, airDoc, roomMap, infos)
         : null,
-    [grid, roomMap, airDoc, infos],
+    [dayOn, grid, roomMap, airDoc, infos],
   );
   // How people walk through the home.
   const circ = useMemo(
-    () => (grid && roomMap ? circulation(grid, airDoc, roomMap) : null),
-    [grid, roomMap, airDoc],
+    () =>
+      inAnalyse && grid && roomMap ? circulation(grid, airDoc, roomMap) : null,
+    [inAnalyse, grid, roomMap, airDoc],
   );
   // Which open floor a guest can see, from the front door and walking to
   // the shared rooms, with the inside doors open, and shut; and whether each
@@ -1041,7 +1089,21 @@ export function Editor2D() {
     if (!placement) return;
     setTool("wall");
     updateRuler(null);
-    setDrawFrom({ x: placement.anchor.x, y: placement.anchor.y });
+    // The wall starts at the measured point on the face, its near face on
+    // the mark. An ö.Wall's thickness is set, so it goes past the mark
+    // (or before it, flipped) and only its length is left to choose.
+    const from = { x: placement.mark.x, y: placement.mark.y };
+    setDrawFrom(from);
+    if (phase === "edit") {
+      const dx = placement.farEdge.x - from.x;
+      const dy = placement.farEdge.y - from.y;
+      const axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+      const off = axis === "x" ? dx : dy;
+      setDrawSide({
+        from,
+        side: { axis, sign: off < 0 ? -1 : 1, thickness: partitionThickness },
+      });
+    }
     notify(null);
   };
 
@@ -1358,9 +1420,7 @@ export function Editor2D() {
           : "Wall"
         : selection.kind === "node"
           ? "Point"
-          : doc.openings.find((o) => o.id === selection.id)?.type === "door"
-            ? "Door"
-            : "Window";
+          : openingName(doc, selection.id);
     dispatch({ type: "delete", kind: selection.kind, id: selection.id });
     setSelection(null);
     notify(`${what} deleted`, true);
@@ -1411,7 +1471,8 @@ export function Editor2D() {
           setSelection(null);
         }
       } else if (key === "enter") {
-        setDrawFrom(null);
+        // Enter takes the step in hand, as a click where the cursor is.
+        if (drawFrom) canvas.current?.confirmStep();
       } else if (
         (key === "delete" || key === "backspace") &&
         inAnalyse &&
@@ -1430,8 +1491,6 @@ export function Editor2D() {
         canvas.current?.fit();
       } else if (TOOL_KEYS[key] && !inAnalyse) {
         const next = TOOL_KEYS[key];
-        // New walls has no window or point tools; they're for the flat's walls.
-        if (partAt === 3 && next === "window") return;
         selectTool(next);
       }
     };
@@ -1469,6 +1528,8 @@ export function Editor2D() {
     tool === "calibrate" ? null : tool === "wall" && drawFrom && doc.scale ? (
       <LengthBox
         inputRef={lengthInput}
+        step={drawStep ?? "length"}
+        thicknessSet={phase !== "review"}
         onPlace={(m) => {
           const problem = canvas.current?.placeWall(m) ?? null;
           // Back to the canvas, ready for the next wall in the chain.
@@ -1827,9 +1888,15 @@ export function Editor2D() {
               onRuler={canMeasure && !measuring ? () => {} : updateRuler}
               drawFrom={drawFrom}
               onDrawFrom={setDrawFrom}
+              drawSide={drawSide}
+              onDrawSide={setDrawSide}
+              drawJoint={drawJoint}
+              onDrawJoint={setDrawJoint}
               partition={placement}
+              partitions={editorParts.at === 3}
               onNotice={notify}
               onDragEnd={saveNow}
+              onDragging={holdAnalysis}
               analysis={canvasAnalysis}
               toolbar={
                 phase !== "empty" &&
@@ -1929,10 +1996,15 @@ export function Editor2D() {
               !onPlan &&
               !inAnalyse &&
               editorParts.at >= 2 &&
-              toolHint(tool, !!drawFrom, !!doc.scale) && (
+              toolHint(tool, drawStep, !!doc.scale, editorParts.at === 3) && (
                 <div className="pointer-events-none absolute inset-x-3 bottom-36 flex justify-center @3xl:bottom-24">
                   <p className="max-w-md rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs">
-                    {toolHint(tool, !!drawFrom, !!doc.scale)}
+                    {toolHint(
+                      tool,
+                      drawStep,
+                      !!doc.scale,
+                      editorParts.at === 3,
+                    )}
                   </p>
                 </div>
               )}
@@ -1961,6 +2033,23 @@ export function Editor2D() {
                 />
               </div>
             )}
+
+            {inAnalyse &&
+              (overlay === "airflow" || overlay === "coolness") &&
+              !air && (
+                // Airflow runs in a worker, so the plan stays usable while
+                // its first frame is worked out; the dim says it's coming.
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center bg-background/50"
+                >
+                  <div className="flex items-center gap-2 rounded-xl bg-background/95 px-3 py-2 text-sm shadow-sm ring-1 ring-foreground/10">
+                    <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
+                    Working out the airflow…
+                  </div>
+                </div>
+              )}
 
             {inAnalyse && (
               // What the colours mean and which to show, in the corner next

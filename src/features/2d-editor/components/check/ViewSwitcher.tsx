@@ -138,7 +138,11 @@ export function ViewSwitcher({
     <div className="flex flex-col items-center gap-1.5">
       <ToggleGroup
         value={[overlay]}
-        onValueChange={(v) => v[0] && onOverlay(v[0] as Overlay)}
+        // Clicking the lens that's on turns it off. Only the lens on is
+        // worked out.
+        onValueChange={(v) =>
+          onOverlay((v[0] as Overlay | undefined) ?? "none")
+        }
         aria-label="Show on the plan"
         className={BAR}
       >
