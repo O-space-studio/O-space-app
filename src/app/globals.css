@@ -138,7 +138,7 @@
   --destructive: oklch(0.779 0.0839 28.3); /* #E8A399 destructive/200 */
   --border: oklch(0.97 0.007 88.6 / 12%); /* neutral/50 at 12% */
   --input: oklch(0.97 0.007 88.6 / 16%); /* neutral/50 at 16% */
-  --ring: oklch(0.556 0.059 116.4); /* #717850 olive/500 */
+  --ring: oklch(0.616 0.063 115.6); /* #838A5E, 3:1 on cards */
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -151,7 +151,7 @@
   --sidebar-accent: oklch(0.453 0.0495 117.1); /* #545A3A olive/700 */
   --sidebar-accent-foreground: oklch(0.919 0.021 112.6); /* #E4E6D6 olive/100 */
   --sidebar-border: oklch(0.97 0.007 88.6 / 12%); /* neutral/50 at 12% */
-  --sidebar-ring: oklch(0.556 0.059 116.4); /* #717850 olive/500 */
+  --sidebar-ring: oklch(0.616 0.063 115.6); /* #838A5E, 3:1 on cards */
 }
 
 @layer base {
