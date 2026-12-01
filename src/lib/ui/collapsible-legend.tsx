@@ -1,8 +1,11 @@
 "use client";
 
-import { Collapsible } from "@base-ui/react/collapsible";
-import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/lib/ui/collapsible";
 import { cn } from "@/lib/utils";
 
 /**
@@ -21,23 +24,19 @@ function CollapsibleLegend({
   children: ReactNode;
 }) {
   return (
-    <Collapsible.Root
+    <Collapsible
       data-slot="collapsible-legend"
       defaultOpen={defaultOpen}
       render={<section aria-label={title} />}
       className={cn("rounded-xl border bg-card text-xs shadow-xs", className)}
     >
       <h2 className="text-xs font-medium">
-        <Collapsible.Trigger className="group flex w-full items-center justify-between gap-2 rounded-xl p-3 text-left font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+        <CollapsibleTrigger className="justify-between rounded-xl p-3 font-medium">
           {title}
-          <ChevronDown
-            aria-hidden="true"
-            className="size-4 shrink-0 transition-transform group-data-panel-open:rotate-180"
-          />
-        </Collapsible.Trigger>
+        </CollapsibleTrigger>
       </h2>
-      <Collapsible.Panel className="px-3 pb-3">{children}</Collapsible.Panel>
-    </Collapsible.Root>
+      <CollapsibleContent className="px-3 pb-3">{children}</CollapsibleContent>
+    </Collapsible>
   );
 }
 
