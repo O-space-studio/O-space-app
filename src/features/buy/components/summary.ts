@@ -12,6 +12,14 @@ export function groupSummary(g: PriceGroup): string {
       const parts = all.reduce((n, l) => n + l.qty, 0);
       return parts ? `${plural(parts, "part")}${quoted}` : "No new walls";
     }
+    case "cladding": {
+      const parts = all
+        .filter((l) => !l.name.includes("middle core"))
+        .reduce((n, l) => n + l.qty, 0);
+      return parts
+        ? `${plural(parts, "panel")} behind finishes on existing walls${quoted}`
+        : "None";
+    }
     case "skins": {
       const sqm = all.reduce((n, l) => n + l.qty, 0);
       return sqm ? `${sqm.toFixed(1)} sqm${quoted}` : "No finishes yet";

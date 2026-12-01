@@ -10,6 +10,9 @@ import type { Surface } from "@/lib/schema";
  * total, never counted as free.
  */
 
+/** Cladding for a finish on an existing wall costs a third of the ö.Wall it stands in for. */
+export const CLADDING_SHARE = 3;
+
 /** A core panel is 2400 mm high; taller walls add a middle core on top. */
 export const CORE_HEIGHT_M = 2.4;
 /** Middle core heights in mm, smallest first. */
@@ -19,6 +22,11 @@ export const MIDDLE_CORE_MM = [300, 600] as const;
 export interface PriceInput {
   /** Core panel width in mm -> how many. */
   panels: Record<number, number>;
+  /**
+   * Cladding for finishes on the plan's own walls, as the core panels an
+   * ö.Wall the same length would use (width in mm -> how many).
+   */
+  cladding?: Record<number, number>;
   /** Floor to ceiling, metres. Walls go full height. */
   heightM: number;
   doors: number;
@@ -53,7 +61,8 @@ export interface PriceList {
   skinPerSqm: Record<string, number | null>;
 }
 
-export type GroupId = "wallcore" | "skins" | "power" | "accessories";
+export type GroupId =
+  "wallcore" | "cladding" | "skins" | "power" | "accessories";
 
 export interface PriceLine {
   name: string;
@@ -183,6 +192,44 @@ export function priceDesign(
     line("4-way joint", input.crosses, "each", null),
   ]);
 
+  // Finishes on the plan's own walls mount on cladding from O.space: a third
+  // of what an ö.Wall the same size would cost, core and middle core.
+  const clad = input.cladding ?? {};
+  const cladWidths = Object.keys(clad)
+    .map(Number)
+    .sort((a, b) => b - a);
+  const third = (rate: number | null | undefined) =>
+    rate == null ? null : rate / CLADDING_SHARE;
+  const cladding = group("cladding", "Cladding for existing walls", [
+    ...cladWidths.map((w) =>
+      line(
+        `Cladding, ${w}mm (⅓ of a ${w}mm core panel)`,
+        clad[w],
+        "each",
+        third(prices.coreMm[w]),
+      ),
+    ),
+    ...(middle === null
+      ? [
+          line(
+            "Cladding above 3000mm",
+            cladWidths.reduce((n, w) => n + clad[w], 0),
+            "each",
+            null,
+          ),
+        ]
+      : middle > 0
+        ? cladWidths.map((w) =>
+            line(
+              `Cladding, ${w}mm middle core (⅓, ${middle}mm high)`,
+              clad[w],
+              "each",
+              third(prices.middleCoreMm[middle]?.[w]),
+            ),
+          )
+        : []),
+  ]);
+
   const skins = group(
     "skins",
     "Skins",
@@ -212,7 +259,15 @@ export function priceDesign(
     line("Glazed panel", input.glass, "each", null),
   ]);
 
-  const groups = [wallcore, skins, power, accessories];
+  // Cladding only shows when there's some.
+  const hasCladding = cladding.lines.length + cladding.quoted.length > 0;
+  const groups = [
+    wallcore,
+    ...(hasCladding ? [cladding] : []),
+    skins,
+    power,
+    accessories,
+  ];
   return {
     groups,
     totalCents: groups.reduce((sum, g) => sum + g.totalCents, 0),

@@ -5,7 +5,7 @@
  * import each other, so this is the one place that knows about both.
  */
 import { useLayoutEffect, useState } from "react";
-import { countPanels } from "@/features/2d-editor/panels";
+import { claddingPanels, countPanels } from "@/features/2d-editor/panels";
 import { loadPlan } from "@/features/2d-editor/persist";
 import { docFromLayout } from "@/features/2d-editor/state";
 import { BuyPage } from "@/features/buy/components/BuyPage";
@@ -16,7 +16,8 @@ import { packTracks } from "@/lib/power-track";
 function readPlan(): PriceInput | null {
   const layout = loadPlan();
   if (!layout?.scale || layout.ceilingHeightM === null) return null;
-  const count = countPanels(docFromLayout(layout));
+  const doc = docFromLayout(layout);
+  const count = countPanels(doc);
   if (!count) return null;
   const finishes = finishAreas(layout.surfaces);
   const sockets = layout.sockets;
@@ -29,6 +30,7 @@ function readPlan(): PriceInput | null {
     sockets.filter((s) => s.type === type).length;
   return {
     panels: count.panels,
+    cladding: claddingPanels(doc),
     heightM: layout.ceilingHeightM,
     doors: count.doors,
     glass: count.glass,

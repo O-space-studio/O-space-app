@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { computeFaces, computeSurfaces } from "./faces";
 import { canFinish } from "./finishable";
 import { paintSurface } from "./ops";
+import { claddingPanels, fillSpan } from "./panels";
 import { CATALOGUE } from "./schema";
 import { emptyDoc, type Doc } from "./types";
 import { buildScene } from "./walls3d";
@@ -71,5 +72,38 @@ const tops = (low: boolean) =>
   );
 assert.ok(Math.max(...tops(false)) > 2.5);
 assert.ok(Math.max(...tops(true)) <= 1.3 + 0.001);
+
+// Finishes on the plan's walls need cladding: the core panels an ö.Wall the
+// same length would use. The user's wall needs none.
+const northInside = find("south", 75);
+const lengthMm = Math.round(northInside.to - northInside.from);
+assert.deepEqual(claddingPanels(painted), fillSpan(lengthMm).panels);
+const userOnly = paintSurface(doc, drawn[0], stone);
+assert.ok(userOnly.ok);
+assert.deepEqual(claddingPanels(userOnly.ok ? userOnly.doc : doc), {});
+// A door in the plan wall isn't clad, nor the strip above it.
+const withDoor: Doc = {
+  ...doc,
+  openings: [
+    {
+      id: "o1",
+      wallId: "w0",
+      type: "door",
+      offset: 1000,
+      width: 900,
+      origin: "imported",
+    },
+  ],
+};
+const doorFace = computeSurfaces(withDoor, computeFaces(withDoor)).find(
+  (s) => s.facing === "south" && Math.abs(s.at - 75) < 1 && s.from < 1000,
+)!;
+const doored = paintSurface(withDoor, doorFace, stone);
+assert.ok(doored.ok);
+const cladMm = Object.entries(
+  claddingPanels(doored.ok ? doored.doc : doc),
+).reduce((sum, [w, n]) => sum + Number(w) * n, 0);
+assert.ok(cladMm <= doorFace.to - doorFace.from - 900 + 1);
+assert.ok(cladMm > doorFace.to - doorFace.from - 900 - 300);
 
 console.log("finishable ok");
