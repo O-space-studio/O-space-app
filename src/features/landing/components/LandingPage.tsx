@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ChevronLeft, Pause, Play } from "lucide-react";
+import { ChevronLeft, Pause, Play } from "lucide-react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -14,6 +14,7 @@ import {
   zoomOutUrl,
 } from "../story";
 import { Logo } from "@/lib/ui/logo";
+import { StartPlanningLink } from "./StartPlanningLink";
 
 /** How the story card's text rises in when it changes (none for reduced motion). */
 const ENTER =
@@ -269,16 +270,7 @@ export function LandingPage() {
             ? "Four layers, engineered to come apart and move with you."
             : "Solidity of a real room without the commitment of a drywall"}
         </p>
-        <Link
-          href="/editor"
-          className="group mt-[clamp(1rem,3.2vh,2rem)] inline-flex items-center gap-2.5 rounded-full bg-primary px-[30px] py-[13px] text-[1.0625rem]/[1.625rem] font-medium text-primary-foreground shadow-[0_10px_24px_-12px_rgba(72,44,37,0.5)] transition-[background-color,color,filter] duration-300 hover:brightness-[0.88] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
-        >
-          Start planning your home
-          <ArrowRight
-            aria-hidden="true"
-            className="size-[18px] transition-transform duration-[350ms] group-hover:translate-x-1"
-          />
-        </Link>
+        <StartPlanningLink className="group mt-[clamp(1rem,3.2vh,2rem)] inline-flex items-center gap-2.5 rounded-full bg-primary px-[30px] py-[13px] text-[1.0625rem]/[1.625rem] font-medium text-primary-foreground shadow-[0_10px_24px_-12px_rgba(72,44,37,0.5)] transition-[background-color,color,filter] duration-300 hover:brightness-[0.88] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring" />
       </header>
 
       {/* The story card fades in with the scene. */}
