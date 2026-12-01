@@ -1447,8 +1447,6 @@ export function Editor2D() {
       <Visualiser
         doc={doc}
         dispatch={dispatch}
-        canUndo={state.past.length > 0}
-        canRedo={state.future.length > 0}
         onBack={() => switchView("2d")}
         onAnalyse={startAnalyse}
         onSave={saveNow}
@@ -1460,9 +1458,7 @@ export function Editor2D() {
               : true
         }
         tags={tags}
-        onTags={setTags}
         dividers={dividers}
-        onDividers={setDividers}
       />
     );
   }
