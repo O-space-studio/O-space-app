@@ -449,6 +449,20 @@ The 3D view's **Feng shui** button lays the year's **annual flying stars** over 
 | `components/View3D.tsx`       | Draws the grid, the North arrow and the arrow out of the wall being read.                   |
 | `fengshui.test.ts`            | Li Chun times, annual charts for 2024–2027, which cell is North, missing corners, elements. |
 
+### Desktop notice on touch devices and small screens
+
+The floor plan editor is built for a computer, so the app nudges phone and tablet users towards one without blocking them.
+
+- **Where:** the landing page's **Start planning your home** button (`src/features/landing/components/StartPlanningLink.tsx`). The landing page itself shows on every device.
+- **The rule: a mouse and a big enough screen.** The button goes straight to `/editor` only when both are true:
+  1. **Mouse or trackpad:** the browser's main pointer is fine, per the CSS media query `(pointer: fine)`. Desktops and laptops pass, touchscreen laptops too. Phones and tablets, iPads included, don't.
+  2. **Screen at least 1024 × 600 CSS pixels** (`MIN_SCREEN`), either way round. This is the whole screen (`window.screen`), not the browser window, so a PC with a narrow window still passes. Typical laptops pass even with display scaling: 1366 × 768 at 125 % is 1093 × 614.
+- Otherwise a popup says the editor is best on a PC or laptop with a mouse (it doesn't mention screen size: almost every computer screen passes, so the size check mostly catches small or very zoomed-in screens), with **Continue anyway** (goes to `/editor`) and **Stay here**.
+- **Why not the window width:** a PC with a narrow browser window would get the warning, and a large tablet held sideways would not.
+- **Browser zoom may count:** some browsers report a smaller screen when the page is zoomed in, so a small laptop zoomed to 150 % or more may get the popup.
+- **Why not the User-Agent:** iPads report themselves as Macs, and the check only needs to happen on a click, in the browser, so the server doesn't need to know the device.
+- This is a nudge, not a lock. Anyone can go on, and the editor's canvas uses pointer events, so it takes one-finger taps and drags. There's no pinch-to-zoom: on a phone, zoom with the + and – buttons.
+
 ## Getting started
 
 **Prerequisites:** Git, Node 22+, and access to this repo (ask a tech lead).
