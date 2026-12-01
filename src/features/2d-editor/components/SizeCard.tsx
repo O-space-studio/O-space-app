@@ -15,15 +15,20 @@ import type { Action } from "../state";
 import type { Doc, Ruler } from "../types";
 import { Section } from "./Section";
 
+/** Said under a template's own sizes, which need nothing from the user. */
+const PREFILLED = "Pre-filled (HDB standard). Change it if yours differs.";
+
 /**
  * A field whose placeholder says what goes in it, and whose `hint`, with the
  * number to use, shows under it while it's being typed in, so it can still
- * be read. An `error` takes the hint's place.
+ * be read. The rest of the time `filled` shows there, if given. An `error`
+ * takes the place of both.
  */
 function HintField({
   id,
   label,
   hint,
+  filled,
   error,
   check,
   onBlur,
@@ -33,6 +38,8 @@ function HintField({
   id: string;
   label: string;
   hint: string;
+  /** Where the value already in the field came from. */
+  filled?: string;
   /** Shown however it came about, such as Next being pressed. */
   error?: string | null;
   /**
@@ -70,8 +77,10 @@ function HintField({
       />
       {error ? (
         <FieldError>{error}</FieldError>
+      ) : focused && typed ? (
+        <FieldDescription>{hint}</FieldDescription>
       ) : (
-        focused && typed && <FieldDescription>{hint}</FieldDescription>
+        filled && <FieldDescription>{filled}</FieldDescription>
       )}
     </Field>
   );
@@ -167,6 +176,12 @@ export function SizeCard({
             label="Length of a wall you know (mm)"
             placeholder="e.g. 3200"
             hint="Use the length printed on your plan, in mm. Enter sets it."
+            // Only while it's the template's own length, untouched.
+            filled={
+              standard && reference && !onStandard && !measuring && mm === null
+                ? PREFILLED
+                : undefined
+            }
             error={scaleIssue}
             // Needed until the plan has a size, to finish measuring, and once
             // a measured length is in it, as it can't be left blank. A blank
@@ -218,6 +233,7 @@ export function SizeCard({
         label="Ceiling height (m)"
         placeholder="e.g. 2.6"
         hint="2.6 m is the standard HDB ceiling height."
+        filled={standard && doc.ceilingHeightM === 2.6 ? PREFILLED : undefined}
         error={ceilingIssue}
         check={(text) => {
           const metres = Number(text);
