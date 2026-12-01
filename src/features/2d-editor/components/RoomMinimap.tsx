@@ -120,7 +120,7 @@ export function RoomMinimap({
           if (r >= 0) onRoom(r);
         }}
       />
-      <span className="pointer-events-none absolute top-1 left-1.5 text-[9px] font-medium text-white">
+      <span className="pointer-events-none absolute top-1 left-1.5 text-[11px] font-medium text-white">
         N
       </span>
       {found.rooms.map((r, i) => {
@@ -136,7 +136,7 @@ export function RoomMinimap({
             onClick={() => onRoom(i)}
             onPointerEnter={() => setHover(i)}
             onPointerLeave={() => setHover(-1)}
-            className="absolute max-w-(--name-w) -translate-x-1/2 -translate-y-1/2 truncate rounded-[2px] px-0.5 text-[9px] leading-tight font-medium text-[#1b1b19] outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className="absolute max-w-(--name-w) -translate-x-1/2 -translate-y-1/2 truncate rounded-[2px] px-0.5 text-[11px] leading-tight font-medium text-[#1b1b19] outline-none focus-visible:ring-2 focus-visible:ring-white"
             style={
               {
                 left: at.x,
