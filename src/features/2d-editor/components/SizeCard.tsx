@@ -50,7 +50,7 @@ function HintField({
   error = error ?? (focused ? null : left);
   return (
     <Field data-invalid={!!error || undefined}>
-      <FieldLabel htmlFor={id} required={!!input.required}>
+      <FieldLabel htmlFor={id} required={input.required}>
         {label}
       </FieldLabel>
       <Input
@@ -168,8 +168,10 @@ export function SizeCard({
             placeholder="e.g. 3200"
             hint="Use the length printed on your plan, in mm. Enter sets it."
             error={scaleIssue}
-            // Needed until the plan has a size, and to finish measuring.
-            required={measuring || !doc.scale}
+            // Needed until the plan has a size, to finish measuring, and once
+            // a measured length is in it, as it can't be left blank. A blank
+            // plan's disabled field is left unmarked.
+            required={measuring || !doc.scale || !!reference || undefined}
             inputMode="numeric"
             disabled={!line}
             autoFocus={measuring && !!drawn}
