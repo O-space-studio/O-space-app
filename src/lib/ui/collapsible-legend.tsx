@@ -27,7 +27,7 @@ function CollapsibleLegend({
       render={<section aria-label={title} />}
       className={cn("rounded-xl border bg-card text-xs shadow-xs", className)}
     >
-      <h2>
+      <h2 className="text-xs font-medium">
         <Collapsible.Trigger className="group flex w-full items-center justify-between gap-2 rounded-xl p-3 text-left font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
           {title}
           <ChevronDown
