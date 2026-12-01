@@ -485,6 +485,7 @@ Replying to O.space's email writes to the buyer, and replying to the buyer's cop
 | `email.json`                 | Wording for both emails: sender name, subjects, and the text above and below the table.     |
 | `orderEmail.ts`              | Builds each email's HTML and plain text, including the parts table.                         |
 | `orderEmail.test.ts`         | Placeholders, escaping of what buyers type, the parts table, totals and the order schema.   |
+
 ### Desktop notice on touch devices and small screens
 
 The floor plan editor is built for a computer, so the app nudges phone and tablet users towards one without blocking them.
