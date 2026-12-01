@@ -37,13 +37,7 @@ import {
   facingVector,
   lineThrough,
 } from "../faces";
-import {
-  addOpening,
-  builtSpan,
-  doorSlots,
-  isWallLocked,
-  placeOpening,
-} from "../ops";
+import { addOpening, builtSpan, doorSlots } from "../ops";
 import {
   checkPlacement,
   contact,
@@ -82,6 +76,7 @@ import { inBuildingWall, planSpan } from "../panels";
 import type { AirField } from "../airflow";
 import type { CellField } from "../analysis";
 import type { Isovist } from "../isovist";
+import { glassToolRefusal, glassToolTakes } from "../glass";
 import { dividerEnd } from "../roomTypes";
 import type { Placement } from "../partition";
 import { labelClearOf } from "../labelLayout";
@@ -298,6 +293,11 @@ interface Props {
   analysis?: AnalysisLayer;
   /** The editing tools, shown centred along the bottom, beside the zoom controls. */
   toolbar?: ReactNode;
+  /**
+   * New walls: the Window tool is the Glass panel tool, for ö.Wall
+   * partitions only. Elsewhere it is for the flat's own walls only.
+   */
+  partitions?: boolean;
   ref?: Ref<CanvasHandle>;
 }
 
@@ -326,6 +326,7 @@ export function EditorCanvas({
   onDragging,
   analysis,
   toolbar,
+  partitions = false,
   ref,
 }: Props) {
   const { doc, phase } = state;
@@ -1031,7 +1032,8 @@ export function EditorCanvas({
 
   /**
    * The ends of the selected opening, when it can be resized: doors and
-   * windows from the floor plan. ö.Wall ones are whole 900 mm panels.
+   * windows from the floor plan, and ö.Wall glass, which snaps to the glass
+   * panel widths. An ö.Wall door is one fixed 900 mm module.
    */
   const windowEnds = () => {
     const o =
@@ -1039,7 +1041,9 @@ export function EditorCanvas({
         ? doc.openings.find((x) => x.id === selection.id)
         : undefined;
     const wall = o && doc.walls.find((w) => w.id === o.wallId);
-    if (!o || !wall || wall.origin === "user") return null;
+    if (!o || !wall || (wall.origin === "user" && o.type === "door")) {
+      return null;
+    }
     const a = wall && pointOnWall(doc, wall, o.offset);
     const b = wall && pointOnWall(doc, wall, o.offset + o.width);
     if (!a || !b) return null;
@@ -1155,6 +1159,10 @@ export function EditorCanvas({
       const slot = tool === "door" ? slotAt(world) : undefined;
       const near = slot ? null : nearestWall(doc, world, 14 / view.k);
       if (!slot && !near) return;
+      if (tool === "window" && near && !glassToolTakes(partitions, near.wall)) {
+        onNotice(glassToolRefusal(partitions));
+        return;
+      }
       const input = {
         wallId: slot ? slot.wallId : near!.wall.id,
         type: tool as "door" | "window",
@@ -1400,18 +1408,23 @@ export function EditorCanvas({
     if (near) {
       const type = tool as "door" | "window";
       const width = defaultOpeningWidth(type, doc.scale);
-      const placed = placeOpening(doc, near.wall.id, type, near.along, width);
-      const locked = isWallLocked(phase, near.wall);
+      // Shown where a click would put it, at the width it would get.
+      const op = addOpening(doc, phase, {
+        wallId: near.wall.id,
+        type,
+        centre: near.along,
+        width,
+      });
+      const made = op.ok ? op.doc.openings.at(-1) : undefined;
+      const takes = type === "door" || glassToolTakes(partitions, near.wall);
       openingGhost = {
         opening: {
           wallId: near.wall.id,
           type,
-          offset: placed.ok
-            ? placed.offset
-            : Math.max(0, near.along - width / 2),
-          width,
+          offset: made ? made.offset : Math.max(0, near.along - width / 2),
+          width: made ? made.width : width,
         },
-        valid: placed.ok && !locked,
+        valid: !!made && takes,
       };
     }
   }

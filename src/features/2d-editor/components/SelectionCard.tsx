@@ -44,6 +44,13 @@ import {
   wallPieces,
   type WallPiece,
 } from "../panels";
+import {
+  GLASS_MIN_MM,
+  GLASS_STEP_MM,
+  GLASS_WIDTHS_MM,
+  glassRunMm,
+  splitGlass,
+} from "../glass";
 import type { Action } from "../state";
 import type {
   Doc,
@@ -434,16 +441,25 @@ export function SelectionCard({
             </Group>
           )}
           <Group
-            label="Doors"
-            note={`Shows the places on your partitions where a ${OPENING_PANEL_MM} mm ö.Wall door fits.`}
+            label="Doors and glass"
+            note={`A door shows the places on your partitions where a ${OPENING_PANEL_MM} mm ö.Wall door fits. A glass panel goes in the middle of this wall: ${GLASS_WIDTHS_MM.join(", ")} mm wide, floor to ceiling, and it doesn't open.`}
           >
-            <Button
-              variant="outline"
-              className="h-10"
-              onClick={() => onTool("door")}
-            >
-              <Plus /> Add a door
-            </Button>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                className="h-10 flex-1"
+                onClick={() => onTool("door")}
+              >
+                <Plus /> Add a door
+              </Button>
+              <Button
+                variant="outline"
+                className="h-10 flex-1"
+                onClick={() => addTo(wall, "window")}
+              >
+                <Plus /> Add glass panel
+              </Button>
+            </div>
           </Group>
           {confidence(wall.confidence)}
           <DeleteButton onClick={onDelete}>Delete wall</DeleteButton>
@@ -745,38 +761,48 @@ export function SelectionCard({
     }
 
     return (
-      <Section title="Window" description={description}>
-        {onPartition ? (
-          <Group
-            label="Width"
-            note={`Fixed at ${formatMmNumber(OPENING_PANEL_MM)} mm to match the real ö.Wall glass panel.`}
-          >
-            <div className="flex h-10 items-center justify-between gap-2 rounded-lg bg-muted px-3 text-sm">
-              <span>{formatMmNumber(OPENING_PANEL_MM)} mm</span>
-              <Badge variant="secondary">ö.Wall glass module</Badge>
-            </div>
-          </Group>
-        ) : width === null ? (
+      <Section
+        title={onPartition ? "Glass panel" : "Window"}
+        badge={
+          onPartition ? <Badge variant="secondary">ö.Wall</Badge> : undefined
+        }
+        description={
+          onPartition
+            ? "Lets light through like a window, but it's part of your ö.Wall: a full-height panel that doesn't open. Drag it along the wall to move it, or drag its ends to resize it."
+            : description
+        }
+      >
+        {width === null ? (
           <Row label="Width">Set the scale to measure</Row>
         ) : (
           <Group
             label="Width"
             htmlFor="window-width-field"
-            note="Steps by 100 mm"
+            note={
+              onPartition
+                ? `Glass comes in ${GLASS_WIDTHS_MM.join(", ")} mm panels, so it steps by ${GLASS_STEP_MM} mm from ${GLASS_MIN_MM} mm. Built as ${splitGlass(width).join(" + ")} mm.`
+                : "Steps by 100 mm"
+            }
           >
             <MmField
               id="window-width-field"
               label="width"
               value={width}
-              step={100}
+              step={onPartition ? GLASS_STEP_MM : 100}
               onCommit={(mm) =>
-                setWidth(Math.max(100, Math.round(mm / 100) * 100))
+                setWidth(
+                  onPartition
+                    ? glassRunMm(mm)
+                    : Math.max(100, Math.round(mm / 100) * 100),
+                )
               }
             />
           </Group>
         )}
         {confidence(opening.confidence)}
-        <DeleteButton onClick={onDelete}>Delete window</DeleteButton>
+        <DeleteButton onClick={onDelete}>
+          {onPartition ? "Delete glass panel" : "Delete window"}
+        </DeleteButton>
       </Section>
     );
   }

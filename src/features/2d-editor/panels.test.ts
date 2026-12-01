@@ -68,7 +68,12 @@ assert.deepEqual(
       ],
     ),
   ),
-  { ...none, panels: { 900: 2, 600: 1, 300: 1 }, doors: 1, glass: 2 },
+  {
+    ...none,
+    panels: { 900: 2, 600: 1, 300: 1 },
+    doors: 1,
+    glass: { 1200: 1, 600: 1 },
+  },
 );
 
 // Imported walls and their openings are left out.
@@ -83,7 +88,7 @@ assert.deepEqual(
       [{ wallId: "w0", type: "door", offset: 0, width: 900 }],
     ),
   ),
-  { ...none, panels: {}, doors: 0, glass: 0 },
+  { ...none, panels: {}, doors: 0, glass: {} },
 );
 
 const corners = (d: Doc) => countPanels(d)!.adaptors;
@@ -166,7 +171,7 @@ assert.deepEqual(countPanels(onBuilding), {
   ...none,
   panels: { 900: 2, 600: 1 },
   doors: 0,
-  glass: 0,
+  glass: {},
   starters: 1,
 });
 
@@ -175,30 +180,56 @@ assert.deepEqual(countPanels(doc({ a: [0, 0], b: [1237, 0] }, [["a", "b"]])), {
   ...none,
   panels: { 900: 1, 300: 1 },
   doors: 0,
-  glass: 0,
+  glass: {},
   gapMm: 37,
 });
 
 assert.equal(countPanels({ ...doc({}, []), scale: null }), null);
 
-// Openings on user walls are exactly one 900 mm panel; plan walls keep any width.
+// A door on a user wall is the 900 mm module; glass is a run of 600, 900 and
+// 1200 mm panels, so whole 300 mm steps from 600. Plan walls keep any width.
 const docOf = (op: Op) => (assert.ok(op.ok, !op.ok ? op.error : ""), op.doc);
 const long = doc({ a: [0, 0], b: [5400, 0] }, [["a", "b"]]);
 const add = (d: Doc, type: "door" | "window", width: number) =>
   docOf(addOpening(d, "edit", { wallId: "w0", type, centre: 2700, width }));
 assert.equal(add(long, "door", 1200).openings[0].width, 900);
 const glass = add(long, "window", 1300);
-assert.equal(glass.openings[0].width, 900);
-assert.equal(
-  docOf(setOpeningWidth(glass, "edit", glass.openings[0].id, 1500)).openings[0]
-    .width,
-  900,
+assert.equal(glass.openings[0].width, 1200);
+const resized = (mm: number) =>
+  docOf(setOpeningWidth(glass, "edit", glass.openings[0].id, mm)).openings[0]
+    .width;
+assert.equal(resized(1500), 1500);
+assert.equal(resized(1640), 1500);
+assert.equal(resized(200), 600);
+// 1500 mm of glass is a 900 and a 600 panel, counted by size.
+assert.deepEqual(
+  countPanels(docOf(setOpeningWidth(glass, "edit", glass.openings[0].id, 1500)))
+    ?.glass,
+  {
+    900: 1,
+    600: 1,
+  },
 );
+// A partition too short for the glass asked for gets the widest run that fits.
+const short = doc({ a: [0, 0], b: [750, 0] }, [["a", "b"]]);
 assert.equal(
-  docOf(setOpeningWidth(glass, "edit", glass.openings[0].id, 200)).openings[0]
-    .width,
-  900,
+  docOf(
+    addOpening(short, "edit", {
+      wallId: "w0",
+      type: "window",
+      centre: 375,
+      width: 900,
+    }),
+  ).openings[0].width,
+  600,
 );
+const tiny = addOpening(doc({ a: [0, 0], b: [450, 0] }, [["a", "b"]]), "edit", {
+  wallId: "w0",
+  type: "window",
+  centre: 225,
+  width: 900,
+});
+assert.ok(!tiny.ok && /at least 600 mm/.test(tiny.error));
 const plan = doc({ a: [0, 0], b: [5400, 0] }, [["a", "b", "imported"]]);
 const planWidth = (w: number) =>
   docOf(
@@ -338,7 +369,7 @@ assert.deepEqual(countPanels(across), {
   ...none,
   panels: { 900: 2 },
   doors: 0,
-  glass: 0,
+  glass: {},
 });
 // 1925 mm: a starter at each end.
 across.nodes[1 + 3] = { id: "a", x: 37.5, y: 0 };

@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { cn } from "@/lib/utils";
 import { OPENING_PANEL_MM } from "../geometry";
+import { GLASS_WIDTHS_MM } from "../glass";
 import {
   PANEL_WIDTHS_MM,
   STARTER_MAX_MM,
@@ -77,7 +78,10 @@ export function PanelCard({ doc }: { doc: Doc }) {
           count.starters,
         ],
         [`Door panel (${OPENING_PANEL_MM} mm)`, count.doors],
-        [`Glass panel (${OPENING_PANEL_MM} mm)`, count.glass],
+        ...GLASS_WIDTHS_MM.map((w): [string, number] => [
+          `Glass panel (${w} mm)`,
+          count.glass[w] ?? 0,
+        ]),
         ["90° adaptor", count.adaptors],
         ["T joint", count.tJoints],
         ["Cross joint", count.crosses],

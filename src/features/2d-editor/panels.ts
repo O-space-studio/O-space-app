@@ -1,12 +1,12 @@
 import {
   EPS,
-  OPENING_PANEL_MM,
   fromMetres,
   solidSpans,
   toMetres,
   wallEnds,
   wallLength,
 } from "./geometry";
+import { splitGlass } from "./glass";
 import { builtSpan, isCapWall, nodeRole } from "./ops";
 import {
   fromIsFirst,
@@ -48,7 +48,8 @@ export interface PanelCount {
   /** Panel width in mm -> how many. Only widths that are used. */
   panels: Record<number, number>;
   doors: number;
-  glass: number;
+  /** Glass panel width in mm -> how many. Only widths that are used. */
+  glass: Record<number, number>;
   /** One per 90° corner between two user walls. */
   adaptors: number;
   /** Where three user walls meet. */
@@ -77,7 +78,7 @@ export function fillSpan(mm: number) {
 
 /**
  * One piece of a wall as built, along it from its `from` end in drawing
- * units: a panel, a starter, a door or glass opening, or a leftover gap no
+ * units: a panel, a starter, a door, one glass panel, or a leftover gap no
  * panel fits.
  */
 export interface WallPiece {
@@ -90,8 +91,8 @@ export interface WallPiece {
 /**
  * A wall the user drew, as it will be built: each solid stretch planned by
  * `planSpan`, a starter at an end on a building wall when it needs one, then
- * its doors and glass, in order along the wall. Null without a scale, or for
- * a wall from the floor plan.
+ * its doors and glass panels, in order along the wall. Null without a scale,
+ * or for a wall from the floor plan.
  */
 export function wallPieces(doc: Doc, wall: EditorWall): WallPiece[] | null {
   const { scale } = doc;
@@ -137,12 +138,18 @@ export function wallPieces(doc: Doc, wall: EditorWall): WallPiece[] | null {
   }
   for (const o of doc.openings) {
     if (o.wallId !== wall.id) continue;
-    pieces.push({
-      kind: o.type === "door" ? "door" : "glass",
-      from: o.offset,
-      to: o.offset + o.width,
-      mm: Math.round(toMetres(scale, o.width) * 1000),
-    });
+    const mm = Math.round(toMetres(scale, o.width) * 1000);
+    if (o.type === "door") {
+      pieces.push({ kind: "door", from: o.offset, to: o.offset + o.width, mm });
+      continue;
+    }
+    // A run of glass is built from separate panels, largest first.
+    let at = o.offset;
+    for (const w of splitGlass(mm)) {
+      const next = at + fromMetres(scale, w / 1000);
+      pieces.push({ kind: "glass", from: at, to: next, mm: w });
+      at = next;
+    }
   }
   return pieces.sort((p, q) => p.from - q.from);
 }
@@ -154,7 +161,7 @@ export function countPanels(doc: Doc): PanelCount | null {
   const count: PanelCount = {
     panels: {},
     doors: 0,
-    glass: 0,
+    glass: {},
     adaptors: 0,
     tJoints: 0,
     crosses: 0,
@@ -178,7 +185,7 @@ export function countPanels(doc: Doc): PanelCount | null {
       } else if (piece.kind === "door") {
         count.doors++;
       } else {
-        count.glass += Math.max(1, Math.round(piece.mm / OPENING_PANEL_MM));
+        count.glass[piece.mm] = (count.glass[piece.mm] ?? 0) + 1;
       }
     }
   }

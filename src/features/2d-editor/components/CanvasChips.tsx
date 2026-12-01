@@ -110,6 +110,18 @@ function KeyLegend() {
       </KeyRow>
       <KeyRow
         swatch={
+          <path
+            d="M1 3.5v7M18 3.5v7M29 3.5v7M1 6h28M1 8h28"
+            strokeWidth="1"
+            fill="none"
+            className="stroke-ring"
+          />
+        }
+      >
+        Glass panel (ö.Wall)
+      </KeyRow>
+      <KeyRow
+        swatch={
           <>
             <path d="M2 14V1" strokeWidth="1.5" className="stroke-foreground" />
             <path
