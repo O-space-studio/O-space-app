@@ -4,9 +4,11 @@ import { Maximize, Minus, Plus } from "lucide-react";
 import {
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type Dispatch,
   type ReactNode,
   type Ref,
@@ -175,6 +177,8 @@ export interface AnalysisLayer {
     selected: boolean;
   }[];
   onRoom: (index: number) => void;
+  /** Closes the open room card or room numbers. */
+  onRoomClose: () => void;
   /** Shown under the selected room's label: that room's numbers. */
   roomCard: ReactNode | null;
   /** The user's room dividers, in drawing units. */
@@ -299,6 +303,66 @@ interface Props {
    */
   partitions?: boolean;
   ref?: Ref<CanvasHandle>;
+}
+
+/**
+ * A card by a room's label, kept inside the canvas: under the label, above it
+ * when there isn't room below, else as high as fits, scrolling if it must.
+ */
+function CardSpot({
+  x,
+  top,
+  bottom,
+  canvas,
+  onPress,
+  children,
+}: {
+  /** The label's middle, top and bottom, px on the canvas. */
+  x: number;
+  top: number;
+  bottom: number;
+  canvas: { w: number; h: number };
+  /** A press on the card, which lets go of any selected wall or door. */
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () =>
+      setSize({ w: el.offsetWidth, h: el.firstElementChild!.scrollHeight });
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el.firstElementChild!);
+    return () => watch.disconnect();
+  }, []);
+  const gap = 6;
+  const h = Math.min(size.h, canvas.h - 2 * gap);
+  const y =
+    bottom + gap + h <= canvas.h - gap
+      ? bottom + gap
+      : top - gap - h >= gap
+        ? top - gap - h
+        : Math.max(gap, canvas.h - gap - h);
+  const left = Math.max(gap, Math.min(x - size.w / 2, canvas.w - size.w - gap));
+  return (
+    <div
+      ref={ref}
+      onPointerDown={onPress}
+      className="absolute top-(--card-y) left-(--card-x) z-20 max-h-(--card-max) overflow-y-auto rounded-lg"
+      style={
+        {
+          "--card-x": `${left}px`,
+          "--card-y": `${y}px`,
+          "--card-max": `${canvas.h - 2 * gap}px`,
+        } as CSSProperties
+      }
+    >
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -1091,6 +1155,10 @@ export function EditorCanvas({
     if (tool === "select") {
       // A face handle of the selected wall moves that face.
       const handle = handles.find((h) => dist(h.at, world) <= 9 / view.k);
+      // Pressing a wall, door or handle leaves the room card (empty floor is on release).
+      if (analysis?.roomCard && (handle || hitTest(doc, world, view.k))) {
+        analysis.onRoomClose();
+      }
       if (handle && selected) {
         reclick.current = false;
         const wall = doc.walls.find((w) => w.id === selection?.id);
@@ -1254,6 +1322,15 @@ export function EditorCanvas({
   const endDrag = (e: React.PointerEvent<SVGSVGElement>) => {
     const d = drag.current;
     drag.current = null;
+    // A click (not a pan) on empty floor closes the room card.
+    if (
+      e.type === "pointerup" &&
+      d?.kind === "pan" &&
+      d.floor &&
+      Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4
+    ) {
+      analysis?.onRoomClose();
+    }
     // A second click on the selection, not a drag, lets it go.
     if (reclick.current && e.type === "pointerup") {
       const moved = !!d && "started" in d && d.started;
@@ -1540,6 +1617,18 @@ export function EditorCanvas({
           : r.at;
         return { ...r, at, h, index };
       });
+  // The toolbar's height, so the card stays above it.
+  const dockRef = useRef<HTMLDivElement>(null);
+  const [dockH, setDockH] = useState(0);
+  useLayoutEffect(() => {
+    const el = dockRef.current;
+    if (!el) return;
+    const measure = () => setDockH(el.offsetHeight + 12);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
   const cardSpot = analysis?.roomCard
     ? roomSpots.find((r) => r.selected)
     : undefined;
@@ -1686,7 +1775,6 @@ export function EditorCanvas({
               status={null}
               selected
               k={k}
-              onSelect={() => {}}
             />
           )}
           {roomSpots.map(({ index, name, at, status, selected }) => (
@@ -1697,7 +1785,9 @@ export function EditorCanvas({
               status={status}
               selected={selected}
               k={k}
-              onSelect={() => analysis?.onRoom(index)}
+              onSelect={() =>
+                selected ? analysis?.onRoomClose() : analysis?.onRoom(index)
+              }
             />
           ))}
           {analysis?.appliances &&
@@ -1928,21 +2018,24 @@ export function EditorCanvas({
         </g>
       </svg>
 
-      {/* The selected room's numbers, just under its label. */}
+      {/* The selected room's card, by its label. */}
       {cardSpot && analysis?.roomCard && (
-        <div
-          className="absolute z-20 -translate-x-1/2"
-          style={{
-            left: cardSpot.at.x * k + view.tx,
-            top: (cardSpot.at.y + cardSpot.h / 2) * k + view.ty + 6,
-          }}
+        <CardSpot
+          x={cardSpot.at.x * k + view.tx}
+          top={(cardSpot.at.y - cardSpot.h / 2) * k + view.ty}
+          bottom={(cardSpot.at.y + cardSpot.h / 2) * k + view.ty}
+          canvas={{ w: nav.size.w, h: nav.size.h - dockH }}
+          onPress={() => onSelect(null)}
         >
           {analysis.roomCard}
-        </div>
+        </CardSpot>
       )}
 
       {/* Tools centred along the bottom, zoom at the right; stacked when narrow. */}
-      <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col items-center gap-2 @3xl:grid @3xl:grid-cols-[1fr_auto_1fr] @3xl:items-end">
+      <div
+        ref={dockRef}
+        className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col items-center gap-2 @3xl:grid @3xl:grid-cols-[1fr_auto_1fr] @3xl:items-end"
+      >
         <div
           role="group"
           aria-label="Zoom"

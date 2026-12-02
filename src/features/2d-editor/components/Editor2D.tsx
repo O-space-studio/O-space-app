@@ -44,7 +44,7 @@ import {
   describeRooms,
   dividerEnd,
   retag,
-  untag,
+  tagRooms,
   type RoomChange,
   type RoomDivider,
   type RoomTag,
@@ -105,6 +105,7 @@ import { CheckPanel } from "./check/CheckPanel";
 import { CoolingCard, type PlacedAppliance } from "./check/CoolingCard";
 import { CoolModeCard } from "./check/CoolModeCard";
 import { RoomCoolCard } from "./check/RoomCoolCard";
+import { RoomCard } from "./RoomCard";
 import { IdeaCard } from "./check/IdeaCard";
 import { ViewSwitcher, type Overlay } from "./check/ViewSwitcher";
 import {
@@ -853,6 +854,7 @@ export function Editor2D() {
           : [];
       }),
       onRoom: setPickedRoom,
+      onRoomClose: () => setPickedRoom(null),
       dividers,
       divider: splitting ? { from: dividerFrom } : null,
       onDividerPoint: () => {},
@@ -899,23 +901,46 @@ export function Editor2D() {
     ideaRoom,
     furniture,
   ]);
+  /** Change a room's name, what it's for, how visible it should be, or what it needs. */
+  const changeRoom = (room: number, change: RoomChange) => {
+    const info = infos[room];
+    const at =
+      info && fromFloor(airDoc, { x: info.anchor.x, y: info.anchor.z });
+    if (!grid || !roomMap || !at) return;
+    setTags((t) => retag(grid, airDoc, roomMap, t, room, at, change, info));
+  };
+  /** `changeRoom` from the room's card: a new type keeps the user's own name. */
+  const nameRoom = (room: number, change: RoomChange) => {
+    const name =
+      change.type && grid && roomMap
+        ? tags[tagRooms(grid, airDoc, roomMap, tags).indexOf(room)]?.name
+        : undefined;
+    changeRoom(room, name ? { ...change, name } : change);
+  };
   // Picking a room, or finishing a boundary a fix asked for, starts a search
   // with the latest plan and settings, so they're attached each render
   // rather than kept in the memo.
   const pickedInfo = selectedRoom !== null ? infos[selectedRoom] : undefined;
   const canvasAnalysis: AnalysisLayer | undefined = analysis && {
     ...analysis,
-    // On Check & improve, a room's label opens its numbers.
-    roomCard:
-      inAnalyse && pickedInfo ? (
-        <RoomCoolCard
-          name={pickedInfo.name}
-          comfort={comfortByRoom?.[pickedInfo.room] ?? null}
-          aircon={!!air?.temp}
-          mode={coolMode}
-          onClose={() => setPickedRoom(null)}
-        />
-      ) : null,
+    // A room's label opens its numbers on Check & improve, and its name and
+    // type on New walls.
+    roomCard: !pickedInfo ? null : inAnalyse ? (
+      <RoomCoolCard
+        name={pickedInfo.name}
+        comfort={comfortByRoom?.[pickedInfo.room] ?? null}
+        aircon={!!air?.temp}
+        mode={coolMode}
+        onClose={() => setPickedRoom(null)}
+      />
+    ) : designing && !goalPicking && !splitting ? (
+      <RoomCard
+        key={pickedInfo.room}
+        info={pickedInfo}
+        onChange={(change) => nameRoom(pickedInfo.room, change)}
+        onClose={() => setPickedRoom(null)}
+      />
+    ) : null,
     appliances: inAnalyse
       ? {
           selected: pickedAppliance,
@@ -977,19 +1002,6 @@ export function Editor2D() {
     },
   };
 
-  /** Change a room's name, what it's for, how visible it should be, or what it needs. */
-  const changeRoom = (room: number, change: RoomChange) => {
-    const info = infos[room];
-    const at =
-      info && fromFloor(airDoc, { x: info.anchor.x, y: info.anchor.z });
-    if (!grid || !roomMap || !at) return;
-    setTags((t) => retag(grid, airDoc, roomMap, t, room, at, change, info));
-  };
-  /** Forget what the user said about a room. */
-  const resetRoom = (room: number) => {
-    if (!grid || !roomMap) return;
-    setTags((t) => untag(grid, airDoc, roomMap, t, room));
-  };
   /**
    * Undo, also taking back the room name and boundaries of an idea when it's
    * the idea's walls being undone.
@@ -1337,7 +1349,7 @@ export function Editor2D() {
       } else if (key === "escape") {
         setPlacing(null);
         setPickedAppliance(null);
-        if (inAnalyse) setPickedRoom(null);
+        setPickedRoom(null);
         setGoalPicking(null);
         setHoverRoom(-1);
         setSplitting(false);
@@ -1628,13 +1640,6 @@ export function Editor2D() {
         <LayoutCard />
         <NewWallsPanel
           ideasShown={shownIdeas.length}
-          infos={infos}
-          scores={scores}
-          goals={goals}
-          selected={selectedRoom}
-          onSelect={setPickedRoom}
-          onChange={changeRoom}
-          onReset={resetRoom}
           picking={goalPicking}
           onPickSpace={(on) => {
             setSplitting(false);
@@ -1668,7 +1673,6 @@ export function Editor2D() {
           onRemoveDivider={(i) =>
             setDividers((ds) => ds.filter((_, n) => n !== i))
           }
-          onShowSight={() => {}}
         />
       </>
     ) : null;

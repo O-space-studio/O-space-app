@@ -186,7 +186,7 @@ export function fixesFor(
       case "daylight":
         fixes.push({
           ...base,
-          why: `${goal.detail} Best used for storage, or a room you mostly sleep in. Or switch daylight off for it in Rooms.`,
+          why: `${goal.detail} Best used for storage, or a room you mostly sleep in. Or change what the room is, in New walls.`,
           impact: 0.5 * s.areaM2,
         });
         break;
