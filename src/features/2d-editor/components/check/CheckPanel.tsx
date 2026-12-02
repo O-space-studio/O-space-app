@@ -7,7 +7,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Button } from "@/lib/ui/button";
 import {
   Collapsible,
@@ -28,6 +28,61 @@ export function GoalMark({ met }: { met: boolean | null }) {
     <Check className="size-3.5 shrink-0 text-primary" />
   ) : (
     <X className="size-3.5 shrink-0 text-destructive" />
+  );
+}
+
+/**
+ * One thing to fix. Knocking walls down asks first: "Show me" says what it
+ * would do, and only "Find walls" looks for ideas.
+ */
+function FixRow({
+  fix,
+  busy,
+  onFix,
+}: {
+  fix: Fix;
+  busy: boolean;
+  onFix: (fix: Fix) => void;
+}) {
+  const [asked, setAsked] = useState(false);
+  const question = fix.id.startsWith("merged-");
+  const Icon = question ? CircleHelp : TriangleAlert;
+  const knock = fix.action?.kind === "ideas" && !!fix.action.knockDown;
+  const action = shortAction(fix);
+  const button = knock ? (asked ? "Find walls" : "Show me") : action;
+  return (
+    <li className="border-b py-2 last:border-b-0">
+      <Collapsible>
+        <div className="flex items-center gap-2">
+          <Icon
+            aria-hidden="true"
+            className={`size-4 shrink-0 ${question ? "text-primary" : "text-destructive"}`}
+          />
+          <CollapsibleTrigger className="w-auto min-w-0 flex-1 rounded-sm font-medium">
+            <span className="min-w-0 flex-1">{shortTitle(fix)}</span>
+          </CollapsibleTrigger>
+          {button && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                if (knock && !asked) setAsked(true);
+                else onFix(fix);
+              }}
+            >
+              {button}
+            </Button>
+          )}
+        </div>
+        {knock && asked && (
+          <p className="pt-1.5 pl-6">Take out non-structural walls?</p>
+        )}
+        <CollapsibleContent className="pt-1.5 pl-6 text-muted-foreground">
+          {fix.why}
+        </CollapsibleContent>
+      </Collapsible>
+    </li>
   );
 }
 
@@ -73,40 +128,10 @@ export function CheckPanel({
         {goals && !toFix.length && fixes[0] && (
           <Details>{fixes[0].why}</Details>
         )}
-        <ul className="flex flex-col gap-1.5">
-          {toFix.map((f) => {
-            const question = f.id.startsWith("merged-");
-            const Icon = question ? CircleHelp : TriangleAlert;
-            const action = shortAction(f);
-            return (
-              <li key={f.id} className="rounded-lg border px-2.5 py-2">
-                <Collapsible>
-                  <div className="flex items-center gap-2">
-                    <Icon
-                      aria-hidden="true"
-                      className={`size-4 shrink-0 ${question ? "text-primary" : "text-destructive"}`}
-                    />
-                    <CollapsibleTrigger className="w-auto min-w-0 flex-1 rounded-sm font-medium">
-                      <span className="min-w-0 flex-1">{shortTitle(f)}</span>
-                    </CollapsibleTrigger>
-                    {action && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => onFix(f)}
-                      >
-                        {action}
-                      </Button>
-                    )}
-                  </div>
-                  <CollapsibleContent className="pt-1.5 pl-6 text-muted-foreground">
-                    {f.why}
-                  </CollapsibleContent>
-                </Collapsible>
-              </li>
-            );
-          })}
+        <ul className="flex flex-col">
+          {toFix.map((f) => (
+            <FixRow key={f.id} fix={f} busy={busy} onFix={onFix} />
+          ))}
         </ul>
         {pending > 0 && (
           <p className="text-sm text-muted-foreground">Checking fresh air…</p>

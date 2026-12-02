@@ -276,8 +276,6 @@ export function Editor2D() {
   // and whether non-structural walls may come down to make room.
   const [otherSpaces, setOtherSpaces] = useState<Space[]>([]);
   const [hack, setHack] = useState(false);
-  // A fix is pointing at the knock-down controls in New walls.
-  const [pointToKnock, setPointToKnock] = useState(false);
   // What the user said about each room, kept as points so it survives edits.
   const [tags, setTags] = useState<RoomTag[]>(() => loadRooms().tags);
   // Lines splitting rooms the plan merged, for the analysis only.
@@ -697,6 +695,7 @@ export function Editor2D() {
     goalId: GoalId,
     target: Vec | null,
     withDividers = dividers,
+    knockDown = false,
   ) => {
     setGoalPicking(null);
     setHoverRoom(-1);
@@ -712,7 +711,7 @@ export function Editor2D() {
         goalId === "space" && otherSpaces.length
           ? [...otherSpaces, space]
           : undefined,
-      hack,
+      hack: knockDown || hack,
       tags,
       dividers: withDividers,
       thickness: partitionThickness,
@@ -720,7 +719,6 @@ export function Editor2D() {
     });
   };
   const chooseGoal = (goalId: GoalId | null) => {
-    setPointToKnock(false);
     setSplitting(false);
     setDividerFrom(null);
     if (!goalId) setGoalPicking(null);
@@ -776,11 +774,8 @@ export function Editor2D() {
     if (action.kind === "ideas" || action.kind === "boundary") {
       setAnalysing(false);
     }
-    setPointToKnock(false);
     if (action.kind === "ideas") {
-      // Knocking walls down is the user's call: show where, don't run it.
-      if (action.knockDown) setPointToKnock(true);
-      else startIdeas(action.goalId, action.target);
+      startIdeas(action.goalId, action.target, dividers, !!action.knockDown);
     } else if (action.kind === "boundary") {
       setDrawThen(action.then ?? null);
       setGoalPicking(null);
@@ -1667,7 +1662,6 @@ export function Editor2D() {
           }
           hack={hack}
           onHack={setHack}
-          pointToKnock={pointToKnock}
           onGoal={chooseGoal}
           state={ideas}
           stale={staleIdeas}
