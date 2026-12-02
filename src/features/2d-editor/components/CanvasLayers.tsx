@@ -1109,18 +1109,39 @@ export function RoomLabel({
   status: "ok" | "fix" | null;
   selected: boolean;
   k: number;
-  onSelect: () => void;
+  /** Absent: the label only says the name. */
+  onSelect?: () => void;
 }) {
   const { text, w, h } = roomLabelSize(name, status, k);
   return (
     <g
-      className="cursor-pointer"
+      className="group cursor-pointer outline-none"
+      role={onSelect && "button"}
+      tabIndex={onSelect && 0}
+      aria-label={onSelect && `Room: ${text}`}
       onPointerDown={(e) => {
         // Selecting a room, not moving the eye or panning underneath.
+        e.stopPropagation();
+        onSelect?.();
+      }}
+      onKeyDown={(e) => {
+        if (!onSelect || (e.key !== "Enter" && e.key !== " ")) return;
+        // Not the editor's shortcuts too (Space pans).
+        e.preventDefault();
         e.stopPropagation();
         onSelect();
       }}
     >
+      {/* The keyboard focus ring. */}
+      <rect
+        x={at.x - w / 2 - 3 / k}
+        y={at.y - h / 2 - 3 / k}
+        width={w + 6 / k}
+        height={h + 6 / k}
+        rx={h / 2 + 3 / k}
+        strokeWidth={2 / k}
+        className="fill-none stroke-ring opacity-0 group-focus-visible:opacity-100"
+      />
       <rect
         x={at.x - w / 2}
         y={at.y - h / 2}

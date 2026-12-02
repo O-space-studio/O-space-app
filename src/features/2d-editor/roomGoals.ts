@@ -27,10 +27,17 @@ export interface RoomGoal {
   target?: SightCheck["target"];
 }
 
-/** Rooms that daylight matters in, unless the user says otherwise. */
+/** Rooms that daylight matters in. */
 const DAYLIGHT: RoomType[] = ["living", "bedroom", "study", "kitchen", "other"];
-/** Rooms fresh air matters in, unless the user says otherwise. */
-const AIR: RoomType[] = ["living", "bedroom", "study", "kitchen", "bathroom"];
+/** Rooms fresh air matters in. "other" covers a gym, a play room and the like. */
+const AIR: RoomType[] = [
+  "living",
+  "bedroom",
+  "study",
+  "kitchen",
+  "bathroom",
+  "other",
+];
 /** Rooms where staying cool matters, when there's an aircon or fan. */
 const COOL: RoomType[] = ["living", "bedroom"];
 /** Air hardly moves over more than this share: stuffy. */
@@ -40,10 +47,14 @@ const OPEN_REACH = 0.5;
 
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 
-/** Whether daylight and fresh air count for a room: as the user set, or by its type. */
-export const wanted = (info: RoomInfo) => ({
-  daylight: info.wants.daylight ?? DAYLIGHT.includes(info.type),
-  air: info.wants.air ?? AIR.includes(info.type),
+/**
+ * Whether daylight and fresh air count for a room, by its type alone. Plans
+ * may still hold per-room choices (`wants`) from switches since removed;
+ * they're ignored, so nothing hidden changes the result.
+ */
+const wanted = (info: RoomInfo) => ({
+  daylight: DAYLIGHT.includes(info.type),
+  air: AIR.includes(info.type),
 });
 
 /**
