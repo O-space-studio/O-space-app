@@ -272,28 +272,9 @@ export function WallsTab({
 
   return (
     <>
-      <div className="flex items-center justify-between gap-2">
-        <p role="status" className="text-sm font-medium">
-          {status}
-        </p>
-        {/* Rarely wanted and hard to miss once done, so it's tucked away. */}
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={<Button variant="ghost" size="icon-sm" />}
-            aria-label="More wall actions"
-          >
-            <EllipsisVertical />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-auto">
-            <DropdownMenuItem
-              disabled={doc.surfaces.length === 0}
-              onClick={() => dispatch({ type: "clear-finishes" })}
-            >
-              Remove all finishes
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+      <p role="status" className="text-sm font-medium">
+        {status}
+      </p>
       {!door && all.length > 1 && (
         <p className="text-sm text-muted-foreground">
           Shift-click to select several walls.
@@ -317,6 +298,25 @@ export function WallsTab({
         >
           Remove finish
         </Button>
+        {/* Beside the finish buttons, pushed to the far end, and kept out of reach of Remove finish. */}
+        <div className="ml-auto">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="icon-sm" />}
+              aria-label="More wall actions"
+            >
+              <EllipsisVertical />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto">
+              <DropdownMenuItem
+                disabled={doc.surfaces.length === 0}
+                onClick={() => dispatch({ type: "clear-finishes" })}
+              >
+                Remove all finishes
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
       {!door && all.length === 0 && (
         <p className="py-2 text-sm text-muted-foreground">
