@@ -1,6 +1,7 @@
 import { Heart } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FLOORS, LOOKS, type FloorId, type SofaId } from "@/lib/looks";
+import { FieldRequirement } from "@/lib/ui/field";
 import {
   IssueGroup,
   OptionTile,
@@ -41,10 +42,13 @@ export function MoodStep({
         em="love"
         sub={`Pick up to ${MAX_LIKES}. We'll match your style.`}
       />
+      <h2 className="mt-8 text-h4">
+        Rooms you like <FieldRequirement required />
+      </h2>
       <IssueGroup
         id="quiz-likes"
         issue={issues.shown ? (issue?.message ?? null) : null}
-        className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+        className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
       >
         {LOOKS.map((look) => {
           const on = liked.includes(look.id);

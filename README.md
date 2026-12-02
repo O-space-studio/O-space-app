@@ -449,6 +449,43 @@ The 3D view's **Feng shui** button lays the year's **annual flying stars** over 
 | `components/View3D.tsx`       | Draws the grid, the North arrow and the arrow out of the wall being read.                   |
 | `fengshui.test.ts`            | Li Chun times, annual charts for 2024–2027, which cell is North, missing corners, elements. |
 
+### Orders and order emails
+
+The app takes no payment. When a buyer clicks **Place order** at checkout, the app emails the order out, and O.space and the buyer agree on the invoice and payment between themselves.
+
+**What happens on Place order** (`placeOrder` in `src/features/buy/server/actions.ts`):
+
+1. The server checks the buyer's details and the design's part counts, then prices the design again from its own price list. It never uses a price sent by the browser.
+2. It makes a reference ID and emails an order summary to O.space (`ORDER_CLIENT_EMAIL`). If that email fails, the order fails and the buyer is asked to try again, because otherwise O.space would never hear about it.
+3. It emails a copy to the buyer. If only this one fails, the order still stands, and the buyer is told to note down their reference.
+
+Replying to O.space's email writes to the buyer, and replying to the buyer's copy writes to O.space.
+
+**The reference ID is random and not stored.**
+
+- It's `OS-` followed by the first 8 characters of a random UUID (`crypto.randomUUID()`), in capitals, like `OS-D752984D`. Those 8 characters are hexadecimal, so there are about 4.3 billion possible references.
+- **Nothing is saved.** There is no orders table and no database lookup. The two emails are the only record of an order.
+- **So two orders can get the same reference.** Nothing checks for this. The chance is small: about 0.01 % across 1,000 orders and about 1 % across 10,000. Each email also carries the buyer's name, contact details and the time the order was placed, so two orders with the same reference can still be told apart.
+- **We accept this on purpose.** Invoices, payment and the money changing hands are O.space's job, not this app's. The app only has to get each order to O.space and the buyer reliably, so we haven't built a database for it.
+- **If O.space takes the project over** and needs unique references or an order history, they can save each order before sending its emails, and reject or regenerate a reference that's already taken. A database (Drizzle and PostgreSQL in `src/lib/db`) or their own order system would do.
+
+**Settings.** Copy them from `.env.example` into `.env.local`, and into the hosting provider's environment settings for a deployment. Without them, every order shows "We couldn't send your order", and the server log names the missing setting.
+
+| Setting                  | What it is                                                                          |
+| ------------------------ | ----------------------------------------------------------------------------------- |
+| `SMTP_USER`              | The Gmail address the emails are sent from.                                         |
+| `SMTP_PASS`              | A Gmail app password for that account (needs 2-Step Verification turned on).        |
+| `ORDER_CLIENT_EMAIL`     | Where new orders go. During testing it's a team member's inbox, not O.space's.      |
+| `SMTP_HOST`, `SMTP_PORT` | Leave blank for Gmail (`smtp.gmail.com`, 465). Set them to use another mail server. |
+
+| File (in `src/features/buy`) | What it does                                                                                |
+| ---------------------------- | ------------------------------------------------------------------------------------------- |
+| `server/actions.ts`          | `placeOrder`: checks the order, prices it again, makes the reference and sends both emails. |
+| `server/email.ts`            | Reads the mail settings and sends an email through SMTP (nodemailer).                       |
+| `email.json`                 | Wording for both emails: sender name, subjects, and the text above and below the table.     |
+| `orderEmail.ts`              | Builds each email's HTML and plain text, including the parts table.                         |
+| `orderEmail.test.ts`         | Placeholders, escaping of what buyers type, the parts table, totals and the order schema.   |
+
 ### Desktop notice on touch devices and small screens
 
 The floor plan editor is built for a computer, so the app nudges phone and tablet users towards one without blocking them.

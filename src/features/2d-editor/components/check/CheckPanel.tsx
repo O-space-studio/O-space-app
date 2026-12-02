@@ -48,6 +48,7 @@ export function CheckPanel({
         title="Check & improve"
         description="What could work better in your home, and a way to fix each."
         step
+        required={false}
       />
       {children}
       <section className="flex flex-col gap-2" aria-label="To fix">

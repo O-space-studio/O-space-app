@@ -4,6 +4,7 @@ import { Minus, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/lib/ui/button";
+import { FieldRequirement } from "@/lib/ui/field";
 import { Input } from "@/lib/ui/input";
 
 /**
@@ -19,6 +20,7 @@ export function Section({
   children,
   className,
   step = false,
+  required,
 }: {
   id?: string;
   title?: string;
@@ -27,6 +29,8 @@ export function Section({
   children?: ReactNode;
   className?: string;
   step?: boolean;
+  /** Marks the section as required or optional; leave out to mark neither. */
+  required?: boolean;
 }) {
   return (
     <section id={id} className={cn("flex flex-col gap-5", className)}>
@@ -36,6 +40,12 @@ export function Section({
             <div className="flex items-center justify-between gap-2">
               <h2 className={step ? "font-heading text-h3" : "text-h4"}>
                 {title}
+                {required !== undefined && (
+                  <>
+                    {" "}
+                    <FieldRequirement required={required} />
+                  </>
+                )}
               </h2>
               {badge}
             </div>

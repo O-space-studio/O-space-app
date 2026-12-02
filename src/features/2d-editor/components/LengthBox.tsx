@@ -60,8 +60,8 @@ export function LengthBox({
   return (
     <Section title="Drawing a wall" description={description}>
       <Field>
-        <FieldLabel htmlFor="wall-length">
-          {asking === "thickness" ? "Wall thickness (mm)" : "Wall length (mm)"}
+        <FieldLabel htmlFor="wall-length" required={false}>
+          Wall length (mm)
         </FieldLabel>
         <Input
           ref={inputRef}

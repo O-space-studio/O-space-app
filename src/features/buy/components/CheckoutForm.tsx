@@ -4,11 +4,12 @@ import { CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition, type ReactNode } from "react";
 import { buttonVariants } from "@/lib/ui/button";
+import { FieldRequirement } from "@/lib/ui/field";
 import { StepNav } from "@/lib/ui/step-nav";
 import { Input } from "@/lib/ui/input";
 import { Label } from "@/lib/ui/label";
 import { cn } from "@/lib/utils";
-import type { Quote } from "../pricing";
+import type { PriceInput, Quote } from "../pricing";
 import { CheckoutInput } from "../schema";
 import { placeOrder } from "../server/actions";
 import { quotedNames } from "./summary";
@@ -39,9 +40,14 @@ function TextField({
 } & React.ComponentProps<typeof Input>) {
   return (
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor={`k-${id}`}>{label}</Label>
+      <Label htmlFor={`k-${id}`} className="gap-1">
+        {label}
+        <FieldRequirement required inControl />
+      </Label>
       <Input
         id={`k-${id}`}
+        // Every text field at checkout is needed (see `CheckoutInput`).
+        required
         aria-invalid={!!error}
         aria-describedby={error ? `k-${id}-error` : undefined}
         className="h-11 bg-card"
@@ -61,12 +67,14 @@ function Agree({
   checked,
   onChange,
   error,
+  required = false,
   children,
 }: {
   id: Key;
   checked: boolean;
   onChange: (on: boolean) => void;
   error?: string;
+  required?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -79,26 +87,40 @@ function Agree({
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
         aria-invalid={!!error}
+        required={required}
         className="mt-0.5 size-5 shrink-0 accent-primary"
       />
-      <span>{children}</span>
+      <span>
+        {children} <FieldRequirement required={required} inControl />
+      </span>
     </label>
   );
 }
 
-/** Step 3: contact and delivery details, then send the order for review. No payment is taken. */
+/**
+ * Step 3: contact and delivery details, then send the order for review. The
+ * server emails it to O.space with a copy to the buyer. No payment is taken.
+ */
 export function CheckoutForm({
+  input,
   quote,
   designName,
   onBack,
 }: {
+  /** The design's parts, sent so the server can price them itself. */
+  input: PriceInput;
   quote: Quote;
   designName: string;
   onBack: () => void;
 }) {
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState<Partial<Record<Key, string>>>({});
-  const [reference, setReference] = useState<string | null>(null);
+  // A problem that isn't one field's, like the email not going out.
+  const [formError, setFormError] = useState<string | null>(null);
+  const [placed, setPlaced] = useState<{
+    reference: string;
+    buyerCopySent: boolean;
+  } | null>(null);
   const [sending, startSending] = useTransition();
   const quoted = quotedNames(quote);
 
@@ -136,21 +158,38 @@ export function CheckoutForm({
       });
       return;
     }
+    setFormError(null);
     startSending(async () => {
-      const result = await placeOrder(local.data);
-      if (result.ok) setReference(result.reference);
-      else setErrors(result.errors);
+      const result = await placeOrder({
+        contact: local.data,
+        design: input,
+        designName,
+      });
+      if (result.ok) setPlaced(result);
+      else if ("errors" in result) setErrors(result.errors);
+      else setFormError(result.message);
     });
   };
 
-  if (reference) {
+  if (placed) {
     return (
       <section className="mx-auto flex max-w-xl flex-col items-center gap-4 py-10 text-center">
         <CircleCheck aria-hidden="true" className="size-12 text-primary" />
         <h1 className="font-heading text-h1">Order sent for review</h1>
         <p className="text-muted-foreground">
-          Your reference is <b className="text-foreground">{reference}</b>. The
-          O.space team will check your design and email you an invoice. No
+          Your reference is{" "}
+          <b className="text-foreground">{placed.reference}</b>.{" "}
+          {placed.buyerCopySent ? (
+            <>
+              We&apos;ve emailed a summary to{" "}
+              <b className="text-foreground">{form.email}</b>.
+            </>
+          ) : (
+            <>
+              We couldn&apos;t email you a copy, so please note your reference.
+            </>
+          )}{" "}
+          The O.space team will check your design and email you an invoice. No
           payment has been taken.
         </p>
         <Link
@@ -228,6 +267,7 @@ export function CheckoutForm({
               checked={form.pdpa}
               onChange={(on) => set("pdpa", on)}
               error={errors.pdpa}
+              required
             >
               I agree that O.space may collect and use my details and floor plan
               to process this order and contact me about it.
@@ -237,6 +277,7 @@ export function CheckoutForm({
               checked={form.terms}
               onChange={(on) => set("terms", on)}
               error={errors.terms}
+              required
             >
               I agree to the Terms &amp; Conditions, including how changes and
               cancellations work.
@@ -246,9 +287,14 @@ export function CheckoutForm({
               checked={form.marketing}
               onChange={(on) => set("marketing", on)}
             >
-              Send me tips and offers (optional)
+              Send me tips and offers
             </Agree>
           </div>
+          {formError && (
+            <p role="alert" className="text-sm text-destructive">
+              {formError}
+            </p>
+          )}
           <p className="text-sm text-muted-foreground">
             No account needed. No payment is taken now: we email an invoice
             after the team reviews your order.

@@ -6,7 +6,9 @@ import { AIRCON_C, OUTDOOR_C, blowDir, type AirField } from "./airflow";
 import { facingVector, type SurfaceGeo } from "./faces";
 import { starInfo, type Chart } from "./fengshui";
 import { body, furnitureParts, resizable, sizeOf } from "./furniture3d";
+import { pointOnWall } from "./geometry";
 import { LIGHTINGS, type Lighting } from "./lighting";
+import { wallPieces } from "./panels";
 import type { Rooms } from "./rooms";
 import { CATALOGUE, materialById } from "./schema";
 import type { Doc } from "./types";
@@ -29,6 +31,13 @@ export const WALL = {
     color: WHITE_PAINT,
     roughness: 0.92,
   }),
+  // The top of an O.space wall: the plan editor's partition olive, with a light
+  // seam where its panels meet. The legend card uses the same two colours.
+  owallTop: new THREE.MeshBasicMaterial({
+    color: "#717850",
+    toneMapped: false,
+  }),
+  seam: new THREE.MeshBasicMaterial({ color: "#e4e6d6", toneMapped: false }),
   trim: new THREE.MeshStandardMaterial({ color: "#f7f6f2", roughness: 0.6 }),
   door: new THREE.MeshStandardMaterial({ color: "#f5f4f0", roughness: 0.45 }),
   handle: new THREE.MeshStandardMaterial({
@@ -136,11 +145,50 @@ export function prismMesh(p: Prism) {
   });
   geometry.rotateX(-Math.PI / 2);
   geometry.translate(0, p.bottom, 0);
-  const mesh = new THREE.Mesh(geometry, p.glass ? WALL.glass : WALL.paint);
+  const side = p.glass ? WALL.glass : WALL.paint;
+  // An extrusion's two materials go on its top and bottom, then its sides.
+  const mesh = new THREE.Mesh(
+    geometry,
+    p.origin === "user" ? [WALL.owallTop, side] : side,
+  );
   // Glass lets the sun through.
   mesh.castShadow = !p.glass;
   mesh.receiveShadow = true;
   return mesh;
+}
+
+const SEAM_M = 0.012;
+
+/**
+ * A line across the top of each O.space wall where one piece (panel, door or
+ * glass) meets the next. Not clickable.
+ */
+export function seamMeshes(doc: Doc) {
+  const m = doc.scale?.metresPerUnit;
+  const ceiling = doc.ceilingHeightM;
+  if (!m || ceiling === null) return [];
+  return doc.walls.flatMap((wall) => {
+    const pieces = wallPieces(doc, wall) ?? [];
+    return pieces.slice(1).flatMap((next, i) => {
+      // Pieces with a corner or other break between them don't share a seam.
+      // Within 1 mm: panel widths are whole mm, openings needn't be.
+      if (Math.abs(next.from - pieces[i].to) * m > 0.001) return [];
+      const on = pointOnWall(doc, wall, next.from);
+      const at = on && toFloor(doc, on.point);
+      if (!on || !at) return [];
+      const group = alongWall(
+        [at.x, ceiling + 0.002, at.y],
+        [on.u.x, 0, on.u.y],
+      );
+      box(
+        [SEAM_M, 0.002, wall.thickness * m],
+        [0, 0, 0],
+        WALL.seam,
+        group,
+      ).castShadow = false;
+      return [group];
+    });
+  });
 }
 
 const FRAME_M = 0.05;

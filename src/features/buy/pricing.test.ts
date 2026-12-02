@@ -136,6 +136,26 @@ assert.deepEqual(
 assert.equal(formatSgd(1304400), "SGD 13,044.00");
 assert.equal(formatSgd(5), "SGD 0.05");
 
+// Cladding behind finishes on the plan's own walls: a third of the ö.Wall
+// it stands in for, core and middle core, in its own group.
+q = priceDesign({ ...empty, cladding: { 900: 3, 300: 1 } }, PRICE_LIST);
+const clad = q.groups.find((g) => g.id === "cladding")!;
+assert.ok(clad, "a cladding group");
+assert.equal(
+  clad.totalCents,
+  Math.round(3 * (780 / 3) * 100) + Math.round((580 / 3) * 100),
+);
+q = priceDesign({ ...empty, cladding: { 900: 3 }, heightM: 2.6 }, PRICE_LIST);
+assert.equal(
+  q.groups.find((g) => g.id === "cladding")!.totalCents,
+  Math.round(3 * (780 / 3) * 100) + Math.round(3 * (110 / 3) * 100),
+);
+// No cladding, no group.
+assert.equal(
+  priceDesign(empty, PRICE_LIST).groups.some((g) => g.id === "cladding"),
+  false,
+);
+
 // Checkout details: Singapore phone and postal code, both agreements required.
 const ok = {
   name: "Tan Mei Ling",

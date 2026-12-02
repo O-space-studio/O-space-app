@@ -325,10 +325,10 @@ function SectorAdvice({
           </div>
           <p className="text-sm text-muted-foreground">
             {sector.walls.length === 0
-              ? "No walls you drew cross this area, and only walls you drew can take a finish."
+              ? "No walls that can take a finish cross this area."
               : face
                 ? "Click a finish to put it on the wall face you picked."
-                : `${sector.walls.length} wall face${sector.walls.length > 1 ? "s" : ""} you drew ${sector.walls.length > 1 ? "cross" : "crosses"} this area, shown in amber. Click one, then a finish.`}
+                : `${sector.walls.length} wall face${sector.walls.length > 1 ? "s" : ""} ${sector.walls.length > 1 ? "cross" : "crosses"} this area, shown in amber. Click one, then a finish.`}
           </p>
         </>
       )}

@@ -3,6 +3,7 @@ import {
   computeFaces,
   computeSurfaces,
   facingVector,
+  matchSurface,
   surfaceNeedsRedo,
   type SurfaceGeo,
 } from "./faces";
@@ -253,10 +254,19 @@ function makeScene(doc: Doc, lowPlan: boolean): Scene3D | null {
       stale++;
       continue;
     }
+    // On the plan's own walls, a finish is cut down with the wall when the
+    // plan's walls are lowered.
+    const onPlan =
+      lowPlan &&
+      !!matchSurface(saved, surfaces)?.parts.some(
+        (p) => p.wall.origin === "imported",
+      );
     for (const f of saved.finishes) {
+      const top = onPlan ? Math.min(f.top, height / 2) : f.top;
+      if (top - f.bottom < 0.001) continue;
       finishes.push({
         material: f.material,
-        ...faceRect(doc, saved, f, FINISH_GAP_M)!,
+        ...faceRect(doc, saved, { ...f, top }, FINISH_GAP_M)!,
       });
     }
   }
@@ -390,7 +400,3 @@ export function surfaceAtHit(
     )[0] ?? null
   );
 }
-
-/** Whether a face can take a finish: every wall in it was drawn by the user. */
-export const canFinish = (surface: SurfaceGeo) =>
-  surface.parts.every((p) => p.wall.origin === "user");

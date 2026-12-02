@@ -31,6 +31,7 @@ import {
 } from "./faces";
 import { GLASS_MIN_MM, GLASS_STEP_MM, glassRunMm } from "./glass";
 import type { Surface } from "@/lib/schema";
+import { canFinish } from "./finishable";
 import { starterSpan } from "./runPlan";
 import type {
   Anchor,
@@ -1121,8 +1122,9 @@ type Place = Pick<Surface, "runs" | "facing" | "at" | "from" | "to">;
 
 /**
  * Cover a whole wall face with one material, floor to ceiling, around its
- * openings (and above doors). `null` takes the finish off. Only faces made
- * entirely of walls the user drew can be finished.
+ * openings (and above doors). `null` takes the finish off. Faces of walls
+ * the user drew can be finished, and the plan's own walls (structural ones
+ * too) on the side facing into the home: see `canFinish`.
  */
 export function paintSurface(
   doc: Doc,
@@ -1131,8 +1133,8 @@ export function paintSurface(
 ): Op {
   const surface = matchSurface(place, computeSurfaces(doc, computeFaces(doc)));
   if (!surface) return fail("That wall face has changed. Pick it again.");
-  if (surface.parts.some((p) => p.wall.origin !== "user")) {
-    return fail("Only walls you drew can take a finish.");
+  if (!canFinish(doc, surface)) {
+    return fail("That side of the wall faces outside your home.");
   }
   const snapshot = surfaceSnapshot(doc, surface);
   if (!snapshot) return fail("Set the scale and ceiling height first.");
