@@ -177,6 +177,8 @@ export interface AnalysisLayer {
   onRoom: (index: number) => void;
   /** Shown under the selected room's label: that room's numbers. */
   roomCard: ReactNode | null;
+  /** A click on the plan, off the room card. */
+  onCloseCard?: () => void;
   /** The user's room dividers, in drawing units. */
   dividers: { a: Vec; b: Vec }[];
   /** While drawing a divider: where it starts, once the first click is in. */
@@ -226,6 +228,8 @@ type Drag =
       view: View;
       /** Pressed on empty floor with Select: a click there picks the room. */
       floor?: boolean;
+      /** A room card was open: a click closes it and does nothing else. */
+      closeCard?: boolean;
     }
   | { kind: "eye" }
   /** Dragging an aircon or fan; `x`, `y` are where the press began, on screen. */
@@ -1085,6 +1089,11 @@ export function EditorCanvas({
       else onNotice(analysis.placing.miss);
       return;
     }
+    if (analysis?.roomCard) {
+      startPan(e);
+      if (drag.current?.kind === "pan") drag.current.closeCard = true;
+      return;
+    }
     // Clicking anywhere else lets go of the aircon or fan.
     if (analysis?.appliances?.selected) analysis.appliances.onSelect(null);
 
@@ -1276,6 +1285,14 @@ export function EditorCanvas({
       Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_PX
     ) {
       analysis?.onFloor?.(nav.toWorld(e.clientX, e.clientY));
+    }
+    if (
+      d?.kind === "pan" &&
+      d.closeCard &&
+      e.type === "pointerup" &&
+      Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_PX
+    ) {
+      analysis?.onCloseCard?.();
     }
     // A moved wall may have new ids: select the piece where it was.
     if (d?.kind === "face" && d.started && d.selectedAt) {

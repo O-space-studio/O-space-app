@@ -56,6 +56,7 @@ export function NewWallsPanel({
   onRemoveSpace,
   hack,
   onHack,
+  pointToKnock,
   onGoal,
   state,
   stale,
@@ -88,6 +89,8 @@ export function NewWallsPanel({
   /** Whether non-structural walls may be knocked down. */
   hack: boolean;
   onHack: (on: boolean) => void;
+  /** Highlight the knock-down switch and the button that uses it. */
+  pointToKnock: boolean;
   onGoal: (goal: GoalId | null) => void;
   state: SuggestState;
   stale: boolean;
@@ -221,6 +224,7 @@ export function NewWallsPanel({
           onRemove={onRemoveSpace}
           hack={hack}
           onHack={onHack}
+          highlightHack={pointToKnock}
           onFind={() => onGoal("space")}
           onPick={() => onPickSpace(picking !== "space")}
           picking={picking === "space"}
@@ -234,6 +238,11 @@ export function NewWallsPanel({
               variant={asked === id ? "secondary" : "ghost"}
               disabled={running}
               title={GOALS[id].description}
+              className={
+                pointToKnock && id === "open"
+                  ? "ring-2 ring-primary"
+                  : undefined
+              }
               onClick={() => onGoal(id)}
             >
               {GOALS[id].label}

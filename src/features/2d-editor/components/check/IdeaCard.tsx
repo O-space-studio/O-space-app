@@ -96,7 +96,7 @@ export function IdeaCard({
             aria-hidden="true"
             className="size-4 shrink-0 text-destructive"
           />
-          Knocks down a wall
+          Knocks down a wall (check HDB approval)
         </p>
       )}
       {roomStyles.length > 1 && (
@@ -170,8 +170,10 @@ export function IdeaCard({
               <dd>{idea.facts.fits.join(", ")} (drawn on the plan)</dd>
               <dt className="text-muted-foreground">Window</dt>
               <dd>{idea.facts.window ? "Yes" : "No"}</dd>
+              {/* Off while walking routes ignore furniture.
               <dt className="text-muted-foreground">Walking past</dt>
               <dd>About {idea.facts.passing} trips a day</dd>
+              */}
               <dt className="text-muted-foreground">Seen from</dt>
               <dd>
                 {idea.facts.seenFrom.length

@@ -254,7 +254,7 @@ export function Editor2D() {
   // The Analyse step: the 2D plan with isovists and airflow over it.
   const [analysing, setAnalysing] = useState(false);
   const [eye, setEye] = useState<Vec | null>(null);
-  const [overlay, setOverlay] = useState<Overlay>("footfall");
+  const [overlay, setOverlay] = useState<Overlay>("seen");
   // Adding an aircon or fan in Check & improve; the one selected, and its
   // slider being dragged.
   const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
@@ -275,6 +275,8 @@ export function Editor2D() {
   // and whether non-structural walls may come down to make room.
   const [otherSpaces, setOtherSpaces] = useState<Space[]>([]);
   const [hack, setHack] = useState(false);
+  // A fix is pointing at the knock-down controls in New walls.
+  const [pointToKnock, setPointToKnock] = useState(false);
   // What the user said about each room, kept as points so it survives edits.
   const [tags, setTags] = useState<RoomTag[]>(() => loadRooms().tags);
   // Lines splitting rooms the plan merged, for the analysis only.
@@ -443,12 +445,8 @@ export function Editor2D() {
   // panel checks routes, sightlines, views and fresh air, so those run there,
   // plus the one heat map picked.
   const dayOn = inAnalyse && (overlay === "footfall" || overlay === "seen");
-  // Only "Seen from where you sit" looks from the eye; the other lenses pan.
+  // Only "Line of sight" looks from the eye; the other lenses pan.
   const eyeOn = inAnalyse && overlay === "seen";
-  const eyeView = useMemo(() => {
-    const at = eyeOn && grid && eye && toFloor(airDoc, eye);
-    return grid && at ? isovist(grid, at.x, at.y) : null;
-  }, [eyeOn, grid, eye, airDoc]);
   const roomMap = useMemo(
     () => (grid ? rooms(grid, dividerCells(grid, airDoc, dividers)) : null),
     [grid, airDoc, dividers],
@@ -457,6 +455,16 @@ export function Editor2D() {
     () => (grid && roomMap ? describeRooms(grid, airDoc, roomMap, tags) : []),
     [grid, roomMap, airDoc, tags],
   );
+  // Where the viewer stands: where the user put them, or the living room.
+  const viewer = useMemo(() => {
+    if (eye) return eye;
+    const at = infos.find((i) => i.type === "living")?.anchor;
+    return at ? fromFloor(airDoc, { x: at.x, y: at.z }) : null;
+  }, [eye, infos, airDoc]);
+  const eyeView = useMemo(() => {
+    const at = eyeOn && grid && viewer && toFloor(airDoc, viewer);
+    return grid && at ? isovist(grid, at.x, at.y) : null;
+  }, [eyeOn, grid, viewer, airDoc]);
   // A day at home: how busy each spot is, and what's seen from where
   // people sit.
   const day = useMemo(
@@ -711,6 +719,7 @@ export function Editor2D() {
     });
   };
   const chooseGoal = (goalId: GoalId | null) => {
+    setPointToKnock(false);
     setSplitting(false);
     setDividerFrom(null);
     if (!goalId) setGoalPicking(null);
@@ -766,8 +775,12 @@ export function Editor2D() {
     if (action.kind === "ideas" || action.kind === "boundary") {
       setAnalysing(false);
     }
-    if (action.kind === "ideas") startIdeas(action.goalId, action.target);
-    else if (action.kind === "boundary") {
+    setPointToKnock(false);
+    if (action.kind === "ideas") {
+      // Knocking walls down is the user's call: show where, don't run it.
+      if (action.knockDown) setPointToKnock(true);
+      else startIdeas(action.goalId, action.target);
+    } else if (action.kind === "boundary") {
       setDrawThen(action.then ?? null);
       setGoalPicking(null);
       setSplitting(true);
@@ -819,7 +832,7 @@ export function Editor2D() {
             : undefined,
       scale: !hoverField && overlay === "airflow" ? "sqrt" : "linear",
       arrows: !hoverField && overlay === "airflow" && arrows ? air : null,
-      eye: eyeOn ? eye : null,
+      eye: eyeOn ? viewer : null,
       isovist: eyeOn ? eyeView : null,
       // Without the eye, a press on open floor pans, as with Move.
       onEye: eyeOn ? setEye : undefined,
@@ -881,7 +894,7 @@ export function Editor2D() {
     arrows,
     grid,
     air,
-    eye,
+    viewer,
     eyeView,
     infos,
     airDoc,
@@ -916,6 +929,7 @@ export function Editor2D() {
           onClose={() => setPickedRoom(null)}
         />
       ) : null,
+    onCloseCard: () => setPickedRoom(null),
     appliances: inAnalyse
       ? {
           selected: pickedAppliance,
@@ -1649,6 +1663,7 @@ export function Editor2D() {
           }
           hack={hack}
           onHack={setHack}
+          pointToKnock={pointToKnock}
           onGoal={chooseGoal}
           state={ideas}
           stale={staleIdeas}

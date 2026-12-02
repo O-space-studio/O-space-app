@@ -63,7 +63,7 @@ export function ColourKey({
       )}
       {isovist ? (
         <p>
-          From the dot you can see{" "}
+          The viewer can see{" "}
           <span className="font-medium tabular-nums">
             {isovist.areaM2.toFixed(0)} m²
           </span>

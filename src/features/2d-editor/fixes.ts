@@ -19,7 +19,13 @@ import { fromFloor } from "./walls3d";
 
 export type FixAction =
   /** Look for layout ideas for a goal, in the room at `target` (or anywhere). */
-  | { kind: "ideas"; goalId: GoalId; target: Vec | null }
+  | {
+      kind: "ideas";
+      goalId: GoalId;
+      target: Vec | null;
+      /** Also try taking out walls the plan marks non-structural. */
+      knockDown?: boolean;
+    }
   /**
    * Draw a room boundary, to mark a room the plan merged; then, if given,
    * look for ideas for that goal there.
@@ -171,16 +177,14 @@ export function fixesFor(
         fixes.push({
           ...base,
           why: `${goal.detail} Under half feels closed in.`,
-          ...(userWalls
-            ? {
-                actionLabel: "Show ways to open up",
-                action: {
-                  kind: "ideas" as const,
-                  goalId: "open" as const,
-                  target: null,
-                },
-              }
-            : {}),
+          actionLabel: "Show ways to open up",
+          // With none of the user's walls to move, look at knocking down.
+          action: {
+            kind: "ideas",
+            goalId: "open",
+            target: null,
+            ...(!userWalls && { knockDown: true }),
+          },
         });
         break;
       case "daylight":
