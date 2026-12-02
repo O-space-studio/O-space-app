@@ -164,6 +164,8 @@ export type Action =
       places: Pick<Surface, "runs" | "facing" | "at" | "from" | "to">[];
       material: string | null;
     }
+  /** Take every finish off the walls, out-of-date ones too. Doors keep theirs. */
+  | { type: "clear-finishes" }
   | { type: "apply-look"; lookId: string }
   | { type: "set-floor"; floor: Floor }
   /** One room's floor: `point` is inside it. `null` goes back to the plan's floor. */
@@ -639,6 +641,10 @@ export function reducer(state: EditorState, action: Action): EditorState {
           : { ok: true, doc: next },
       );
     }
+    case "clear-finishes":
+      return doc.surfaces.length
+        ? commit(state, { ok: true, doc: { ...doc, surfaces: [] } })
+        : state;
     case "apply-look": {
       const look = LOOKS.find((l) => l.id === action.lookId);
       if (!look)

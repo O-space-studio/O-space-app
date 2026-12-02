@@ -1,6 +1,6 @@
 "use client";
 
-import { Search, TriangleAlert, X } from "lucide-react";
+import { EllipsisVertical, Search, TriangleAlert, X } from "lucide-react";
 import Image from "next/image";
 import { useMemo, useState, type Dispatch } from "react";
 import { LOOKS, ROLE_LABEL, ROLES } from "@/lib/looks";
@@ -12,6 +12,12 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/lib/ui/collapsible";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/lib/ui/dropdown-menu";
 import { Input } from "@/lib/ui/input";
 import { cn } from "@/lib/utils";
 import { computeFaces, computeSurfaces, matchSurface } from "../faces";
@@ -266,9 +272,28 @@ export function WallsTab({
 
   return (
     <>
-      <p role="status" className="text-sm font-medium">
-        {status}
-      </p>
+      <div className="flex items-center justify-between gap-2">
+        <p role="status" className="text-sm font-medium">
+          {status}
+        </p>
+        {/* Rarely wanted and hard to miss once done, so it's tucked away. */}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={<Button variant="ghost" size="icon-sm" />}
+            aria-label="More wall actions"
+          >
+            <EllipsisVertical />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-auto">
+            <DropdownMenuItem
+              disabled={doc.surfaces.length === 0}
+              onClick={() => dispatch({ type: "clear-finishes" })}
+            >
+              Remove all finishes
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
       {!door && all.length > 1 && (
         <p className="text-sm text-muted-foreground">
           Shift-click to select several walls.

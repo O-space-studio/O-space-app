@@ -3,6 +3,7 @@
 //
 // Step 1b: correcting the flat's own walls after the plan is confirmed.
 import assert from "node:assert/strict";
+import type { Surface } from "@/lib/schema";
 import layout from "@/lib/schema/samples/layout-2room-flexi.json";
 import { Layout } from "@/lib/schema";
 import { doorSwing, hitTest } from "./geometry";
@@ -211,5 +212,20 @@ assert.equal(
 
 // Reopen does nothing before a plan is confirmed.
 assert.equal(run(initialState, { type: "reopen" }).phase, "empty");
+
+// Removing all finishes is one undo step, and does nothing without any.
+{
+  const finished = {
+    ...initialState,
+    doc: {
+      ...initialState.doc,
+      surfaces: [{ id: "s1" }, { id: "s2" }] as unknown as Surface[],
+    },
+  };
+  const cleared = run(finished, { type: "clear-finishes" });
+  assert.deepEqual(cleared.doc.surfaces, []);
+  assert.equal(run(cleared, { type: "undo" }).doc.surfaces.length, 2);
+  assert.equal(run(cleared, { type: "clear-finishes" }), cleared);
+}
 
 console.log("state ok");
