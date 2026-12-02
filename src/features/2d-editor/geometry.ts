@@ -466,6 +466,12 @@ export const DOOR_RETURN_MM = 150;
 /** Height of a door panel. Above it the wall carries on up to the ceiling. */
 export const DOOR_HEIGHT_M = 2.1;
 
+/**
+ * Where a plan window starts above the floor; its head is at door height. The
+ * plan doesn't give either, so these are assumed.
+ */
+export const WINDOW_SILL_M = 0.9;
+
 /** Standard sizes, converted to drawing units when the scale is known. */
 export function defaultOpeningWidth(
   type: "door" | "window",

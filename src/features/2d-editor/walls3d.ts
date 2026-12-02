@@ -9,6 +9,7 @@ import {
 } from "./faces";
 import {
   DOOR_HEIGHT_M,
+  WINDOW_SILL_M,
   EPS,
   boundingBox,
   dist,
@@ -29,8 +30,6 @@ export const WHITE_PAINT = "#f3f1ec";
 /** Used when the plan doesn't pick a floor. */
 export const DEFAULT_FLOOR: Floor = { color: "#d9d2c6", pattern: "plain" };
 
-/** Plan windows are ordinary windows; the user's glass panels are full height. */
-const WINDOW_SILL_M = 0.9;
 /** Finishes float this far off their face so they don't flicker into it. */
 const FINISH_GAP_M = 0.001;
 
