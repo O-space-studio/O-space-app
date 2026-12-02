@@ -485,6 +485,10 @@ Replying to O.space's email writes to the buyer, and replying to the buyer's cop
 | `orderEmail.ts`              | Builds each email's HTML and plain text, including the parts table.                         |
 | `orderEmail.test.ts`         | Placeholders, escaping of what buyers type, the parts table, totals and the order schema.   |
 
+### Running total
+
+A **Price** line sits at the bottom left of the editor, quiz and buy pages, and updates after each save. It shows the same total as the buy page, because both read the plan through `src/app/readPriceInput.ts`; prices come from `src/lib/pricing/`. Items without a price are counted as "not priced" and left out of the total. The code is in `src/app/JourneyBill.tsx` and `src/features/running-bill/`.
+
 ### Desktop notice on touch devices and small screens
 
 The floor plan editor is built for a computer, so the app nudges phone and tablet users towards one without blocking them.
