@@ -1199,7 +1199,8 @@ export function EditorCanvas({
       reclick.current =
         !!hit && hit.kind === selection?.kind && hit.id === selection.id;
       onSelect(hit);
-      if (!hit && analysis?.onEye) {
+      // With a room card open, a floor click only closes it (on release).
+      if (!hit && analysis?.onEye && !analysis.roomCard) {
         analysis.onEye(world);
         drag.current = { kind: "eye" };
         e.currentTarget.setPointerCapture(e.pointerId);
