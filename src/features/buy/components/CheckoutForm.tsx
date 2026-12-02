@@ -9,7 +9,7 @@ import { StepNav } from "@/lib/ui/step-nav";
 import { Input } from "@/lib/ui/input";
 import { Label } from "@/lib/ui/label";
 import { cn } from "@/lib/utils";
-import type { Quote } from "../pricing";
+import type { PriceInput, Quote } from "../pricing";
 import { CheckoutInput } from "../schema";
 import { placeOrder } from "../server/actions";
 import { quotedNames } from "./summary";
@@ -97,19 +97,30 @@ function Agree({
   );
 }
 
-/** Step 3: contact and delivery details, then send the order for review. No payment is taken. */
+/**
+ * Step 3: contact and delivery details, then send the order for review. The
+ * server emails it to O.space with a copy to the buyer. No payment is taken.
+ */
 export function CheckoutForm({
+  input,
   quote,
   designName,
   onBack,
 }: {
+  /** The design's parts, sent so the server can price them itself. */
+  input: PriceInput;
   quote: Quote;
   designName: string;
   onBack: () => void;
 }) {
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState<Partial<Record<Key, string>>>({});
-  const [reference, setReference] = useState<string | null>(null);
+  // A problem that isn't one field's, like the email not going out.
+  const [formError, setFormError] = useState<string | null>(null);
+  const [placed, setPlaced] = useState<{
+    reference: string;
+    buyerCopySent: boolean;
+  } | null>(null);
   const [sending, startSending] = useTransition();
   const quoted = quotedNames(quote);
 
@@ -147,21 +158,38 @@ export function CheckoutForm({
       });
       return;
     }
+    setFormError(null);
     startSending(async () => {
-      const result = await placeOrder(local.data);
-      if (result.ok) setReference(result.reference);
-      else setErrors(result.errors);
+      const result = await placeOrder({
+        contact: local.data,
+        design: input,
+        designName,
+      });
+      if (result.ok) setPlaced(result);
+      else if ("errors" in result) setErrors(result.errors);
+      else setFormError(result.message);
     });
   };
 
-  if (reference) {
+  if (placed) {
     return (
       <section className="mx-auto flex max-w-xl flex-col items-center gap-4 py-10 text-center">
         <CircleCheck aria-hidden="true" className="size-12 text-primary" />
         <h1 className="font-heading text-h1">Order sent for review</h1>
         <p className="text-muted-foreground">
-          Your reference is <b className="text-foreground">{reference}</b>. The
-          O.space team will check your design and email you an invoice. No
+          Your reference is{" "}
+          <b className="text-foreground">{placed.reference}</b>.{" "}
+          {placed.buyerCopySent ? (
+            <>
+              We&apos;ve emailed a summary to{" "}
+              <b className="text-foreground">{form.email}</b>.
+            </>
+          ) : (
+            <>
+              We couldn&apos;t email you a copy, so please note your reference.
+            </>
+          )}{" "}
+          The O.space team will check your design and email you an invoice. No
           payment has been taken.
         </p>
         <Link
@@ -262,6 +290,11 @@ export function CheckoutForm({
               Send me tips and offers
             </Agree>
           </div>
+          {formError && (
+            <p role="alert" className="text-sm text-destructive">
+              {formError}
+            </p>
+          )}
           <p className="text-sm text-muted-foreground">
             No account needed. No payment is taken now: we email an invoice
             after the team reviews your order.
