@@ -12,6 +12,8 @@ export type Overlay = "footfall" | "seen" | "airflow" | "coolness" | "none";
 export const OVERLAYS: {
   id: Overlay;
   label: string;
+  /** The map key's heading. */
+  title: string;
   about: string;
   /** What blue and red mean. */
   ends: [string, string] | null;
@@ -27,25 +29,26 @@ export const OVERLAYS: {
   {
     id: "seen",
     label: "Line of sight",
-    about:
-      "What you can see from the sofa, the dining table and the kitchen. Good for a kids' corner; a bedroom wants the opposite. Click a spot to see from there.",
-    ends: ["Out of view", "Seen from all"],
+    title: "Line of sight",
+    about: "What can be seen from the sofa, dining table and kitchen.",
+    ends: ["Hidden", "In view"],
   },
   {
     id: "airflow",
     label: "Airflow",
-    about:
-      "Where the breeze goes when the windows are open. A room with its aircon on keeps its doors and windows shut.",
-    ends: ["Still air", "Strong breeze"],
+    title: "Breeze",
+    about: "Where air moves with the windows open. Aircon rooms stay shut.",
+    ends: ["Still", "Breezy"],
   },
   {
     id: "coolness",
     label: "Coolness",
-    about:
-      "How cool each spot feels with your aircons and fans on: the breeze cools your skin, so moving air feels cooler than the air is. Click a room’s name for its numbers.",
-    ends: ["Feels cool", "Feels warm"],
+    title: "How cool it feels",
+    about: "A breeze makes a spot feel cooler than the air is.",
+    ends: ["Cool", "Warm"],
   },
-  { id: "none", label: "Off", about: "Just the plan.", ends: null },
+  // No button of its own: clicking the lens that's on turns it off.
+  { id: "none", label: "Off", title: "", about: "", ends: null },
 ];
 
 const WIND_NAME: Record<Wind, string> = {
@@ -55,13 +58,12 @@ const WIND_NAME: Record<Wind, string> = {
   W: "West",
 };
 
-const BAR =
-  "rounded-xl bg-background/95 p-1 shadow-sm ring-1 ring-foreground/10 backdrop-blur";
+const BAR = "rounded-xl bg-background/95 p-1 shadow-sm backdrop-blur";
 
 /** The Coolness map's other reading: the air's own temperature, with no breeze. */
 export const AIR_TEMP_ABOUT =
-  "The air’s actual temperature, before any breeze: fans move air but don’t cool it, so only an aircon changes this. Click a room’s name for its numbers.";
-export const AIR_TEMP_ENDS: [string, string] = ["Cool air", "Warm air"];
+  "The air itself. Fans don’t cool it; only an aircon does.";
+export const AIR_TEMP_ENDS: [string, string] = ["Cool", "Warm"];
 
 /**
  * Over the Coolness button, once an aircon or fan has been added: the map is ready
@@ -144,7 +146,7 @@ export function ViewSwitcher({
         aria-label="Show on the plan"
         className={BAR}
       >
-        {OVERLAYS.map((o) => {
+        {OVERLAYS.filter((o) => o.id !== "none").map((o) => {
           const item = (
             <ToggleGroupItem
               key={o.id}

@@ -46,8 +46,8 @@ import { cn } from "@/lib/utils";
 import { computeFaces, computeSurfaces } from "../faces";
 import { fromMetres, wallEnds, type Vec } from "../geometry";
 import { OWALL_THICKNESS_MM } from "../panels";
-import { GOALS, type GoalId } from "../goalPresets";
-import { spaceName, type Space } from "../spaces";
+import { type GoalId } from "../goalPresets";
+import { type Space } from "../spaces";
 import type { Idea, Style, Variant } from "../suggest";
 import type { Fix, FixAction } from "../fixes";
 import { keepClear } from "../circulation";
@@ -137,11 +137,9 @@ import { Visualiser } from "./Visualiser";
 /** The feels-like scale's cool end: a breeze in an aircon room feels this cool, or near it. */
 const FEELS_MIN_C = AIRCON_C - 5;
 
-const HINT_ANALYSE =
-  "Click anywhere to see what you’d see standing there. Drag one of your own walls to try another layout.";
-/** The other lenses have no eye: dragging the floor moves the plan instead. */
-const HINT_ANALYSE_PAN =
-  "Drag to move around the plan. Drag one of your own walls to try another layout.";
+const HINT_VIEWER = "Click to move the viewer";
+const HINT_COOL = "Click a room name for details";
+const HINT_PAN = "Drag to move around";
 
 /** The next free divider id: d1, d2, … */
 const nextDividerId = (ds: { id: string }[]) =>
@@ -1896,18 +1894,20 @@ export function Editor2D() {
                   coolRange={coolRange}
                   hint={
                     goalPicking
-                      ? `Click where${goalPicking === "space" ? ` the ${spaceName(space).toLowerCase()}` : GOALS[goalPicking].newRoomLabel ? ` the ${GOALS[goalPicking].newRoomLabel.toLowerCase()}` : ""} should go. Esc cancels.`
+                      ? "Click where it should go (Esc cancels)"
                       : placing && inAnalyse
                         ? placing === "aircon"
-                          ? "Click near a wall inside your home to hang the aircon on it. Esc cancels."
-                          : "Click the floor inside your home to put the fan there. Esc cancels."
+                          ? "Click a wall (Esc cancels)"
+                          : "Click the floor (Esc cancels)"
                         : splitting
-                          ? "Click where the room starts, then where it ends. Esc cancels."
+                          ? "Click the start, then the end (Esc cancels)"
                           : rejected.length
-                            ? "Dashed lines are spots we tried that don’t work: amber blocks the way through, purple is at a window, orange is at a door, grey is too small or an odd shape. Hover one to see why."
+                            ? "Hover a dashed line to see why it won’t work"
                             : eyeOn
-                              ? HINT_ANALYSE
-                              : HINT_ANALYSE_PAN
+                              ? HINT_VIEWER
+                              : overlay === "coolness"
+                                ? HINT_COOL
+                                : HINT_PAN
                   }
                 />
                 <ViewSwitcher

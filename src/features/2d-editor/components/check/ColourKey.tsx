@@ -8,10 +8,10 @@ import {
   OVERLAYS,
   type Overlay,
 } from "./ViewSwitcher";
+import { Details } from "./Details";
 
 /**
- * What the colours mean, in words, and what can be seen from where the user
- * clicked. Sits in the plan's bottom-right corner, next to the Check panel.
+ * The map's name and colour scale, what the viewer can see, and what to do. Sits in the plan's bottom-right corner, next to the Check panel.
  */
 export function ColourKey({
   overlay,
@@ -37,19 +37,14 @@ export function ColourKey({
       ? { ...lens, about: AIR_TEMP_ABOUT, ends: AIR_TEMP_ENDS }
       : lens;
   return (
-    <div className="pointer-events-none flex w-72 max-w-full flex-col gap-1.5 rounded-xl bg-background/95 px-3 py-2 text-xs shadow-sm ring-1 ring-foreground/10 backdrop-blur">
-      {cool && (
-        <p className="font-medium text-foreground">
-          {coolMode === "feels"
-            ? "Feels-like temperature, not the air’s"
-            : "Air temperature"}
-        </p>
-      )}
-      <p className="text-foreground">{shown.about}</p>
+    <div className="pointer-events-none flex w-72 max-w-full flex-col gap-1.5 rounded-xl bg-background/95 px-3 py-2 text-sm shadow-sm backdrop-blur">
       {shown.ends && (
-        <div className="flex flex-col gap-0.5">
-          <div className="h-1.5 rounded-full bg-linear-to-r from-blue-600 via-green-500 to-red-600 opacity-80" />
-          <div className="flex justify-between text-muted-foreground">
+        <div className="flex flex-col gap-1">
+          <p className="font-medium text-foreground">
+            {cool && coolMode === "air" ? "Air temperature" : shown.title}
+          </p>
+          <div className="h-2.5 rounded-full bg-linear-to-r from-blue-600 via-green-500 to-red-600 opacity-80" />
+          <div className="flex justify-between text-foreground">
             <span>
               {shown.ends[0]}
               {cool && ` ${coolRange[0]} °C`}
@@ -80,6 +75,13 @@ export function ColourKey({
         </p>
       ) : null}
       <p className="text-muted-foreground">{hint}</p>
+      {shown.ends && (
+        <div className="pointer-events-auto">
+          <Details key={overlay}>
+            <p className="text-muted-foreground">{shown.about}</p>
+          </Details>
+        </div>
+      )}
     </div>
   );
 }
