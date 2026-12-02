@@ -204,14 +204,15 @@ export function countPanels(doc: Doc): PanelCount | null {
   return count;
 }
 
-/** Finish strips lower than this off the floor are above a door, not a wall's solid part. */
+/** How close a finish must come to the floor and ceiling to be full height. */
 const FLOOR_M = 0.001;
 
 /**
  * The cladding that finishes on the plan's own walls need to mount on, as
  * the core panels an ö.Wall the same length would use (width in mm -> how
  * many). Only the wall's solid parts are clad: a finish is laid floor to
- * ceiling between the openings, and the strips above doors are skipped.
+ * ceiling between the openings, and the shorter strips above doors and around
+ * windows are skipped.
  * Faces of walls the user drew need none; the wall itself is the mount.
  */
 export function claddingPanels(doc: Doc): Record<number, number> {
@@ -222,7 +223,9 @@ export function claddingPanels(doc: Doc): Record<number, number> {
     const geo = matchSurface(saved, surfaces);
     if (!geo || !geo.parts.some((p) => p.wall.origin === "imported")) continue;
     for (const f of saved.finishes) {
-      if (f.bottom > FLOOR_M) continue;
+      const full =
+        f.bottom <= FLOOR_M && f.top >= saved.finishedAgainst.heightM - FLOOR_M;
+      if (!full) continue;
       const fill = fillSpan(Math.round((f.to - f.from) * 1000));
       for (const [w, n] of Object.entries(fill.panels)) {
         panels[+w] = (panels[+w] ?? 0) + n;

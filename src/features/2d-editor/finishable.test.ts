@@ -106,4 +106,29 @@ const cladMm = Object.entries(
 assert.ok(cladMm <= doorFace.to - doorFace.from - 900 + 1);
 assert.ok(cladMm > doorFace.to - doorFace.from - 900 - 300);
 
+// A plan window is finished below its sill and above its head, and neither
+// strip is clad. A user's glass panel is full height, so it gets no strips.
+const windowed = (origin: "imported" | "user") => {
+  const withWindow: Doc = {
+    ...withDoor,
+    openings: [{ ...withDoor.openings[0], type: "window", origin }],
+  };
+  const done = paintSurface(withWindow, doorFace, stone);
+  assert.ok(done.ok);
+  return done.ok ? done.doc : withWindow;
+};
+const strips = (d: Doc) =>
+  d.surfaces[0].finishes
+    .filter((f) => Math.abs(f.to - f.from - 0.9) < 0.001)
+    .map((f) => [f.bottom, f.top]);
+assert.deepEqual(strips(windowed("imported")), [
+  [0, 0.9],
+  [2.1, 2.6],
+]);
+assert.deepEqual(strips(windowed("user")), []);
+assert.deepEqual(
+  claddingPanels(windowed("imported")),
+  claddingPanels(windowed("user")),
+);
+
 console.log("finishable ok");
