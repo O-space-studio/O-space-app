@@ -39,17 +39,26 @@ function FixRow({
   fix,
   busy,
   onFix,
+  onAircon,
 }: {
   fix: Fix;
   busy: boolean;
   onFix: (fix: Fix) => void;
+  /** Set when this item offers an aircon instead of its own action. */
+  onAircon?: () => void;
 }) {
   const [asked, setAsked] = useState(false);
   const question = fix.id.startsWith("merged-");
   const Icon = question ? CircleHelp : TriangleAlert;
   const knock = fix.action?.kind === "ideas" && !!fix.action.knockDown;
   const action = shortAction(fix);
-  const button = knock ? (asked ? "Find walls" : "Show me") : action;
+  const button = onAircon
+    ? "Add aircon"
+    : knock
+      ? asked
+        ? "Find walls"
+        : "Show me"
+      : action;
   return (
     <li className="border-b py-2 last:border-b-0">
       <Collapsible>
@@ -67,7 +76,8 @@ function FixRow({
               variant="outline"
               disabled={busy}
               onClick={() => {
-                if (knock && !asked) setAsked(true);
+                if (onAircon) onAircon();
+                else if (knock && !asked) setAsked(true);
                 else onFix(fix);
               }}
             >
@@ -94,12 +104,17 @@ function FixRow({
  */
 export function CheckPanel({
   fixes,
+  airconFixes,
+  onAircon,
   onFix,
   goals,
   busy,
   children,
 }: {
   fixes: Fix[];
+  /** Items that offer an aircon: too warm, with none in the room. */
+  airconFixes: Set<string>;
+  onAircon: () => void;
   onFix: (fix: Fix) => void;
   goals: RoomGoal[] | null;
   /** Layout ideas are being worked out, so fixes wait. */
@@ -130,7 +145,13 @@ export function CheckPanel({
         )}
         <ul className="flex flex-col">
           {toFix.map((f) => (
-            <FixRow key={f.id} fix={f} busy={busy} onFix={onFix} />
+            <FixRow
+              key={f.id}
+              fix={f}
+              busy={busy}
+              onFix={onFix}
+              onAircon={airconFixes.has(f.id) ? onAircon : undefined}
+            />
           ))}
         </ul>
         {pending > 0 && (

@@ -1,14 +1,14 @@
 import { placed, type AirField, type Grid } from "./airflow";
 import type { Rooms } from "./analysis";
 import { facingVector, type SurfaceGeo } from "./faces";
+import { wallEnds } from "./geometry";
 import { STILL_MS } from "./fluid";
 import { airconSpot, fanSpot, type ApplianceSpot } from "./placeAppliance";
-import type { RoomInfo } from "./roomTypes";
 import type { Doc } from "./types";
 import { fromFloor } from "./walls3d";
 
 /**
- * Where an aircon or fan could go in each living room and bedroom. These are
+ * Where an aircon or fan could go in the rooms that need one. These are
  * rules of thumb, not a simulation of every spot: an aircon faces the most
  * open floor, and a fan goes where it reaches the most still air.
  */
@@ -20,16 +20,52 @@ export interface Suggestion {
   spot: ApplianceSpot;
 }
 
-type Room = Pick<RoomInfo, "room" | "type" | "name">;
+/**
+ * A room to suggest for, and why: "stuffy" wants a fan, "warm" an aircon (a
+ * fan if it has one), and "aircon" only an aircon, asked for by the user.
+ */
+export interface Want {
+  room: number;
+  name: string;
+  need: "stuffy" | "warm" | "aircon";
+}
 
 /** How far apart aircon spots are tried along a wall, in metres. */
-const STEP_M = 0.5;
+const STEP_M = 0.25;
 /** How far an aircon's air is followed, in metres. */
 const THROW_M = 6;
 /** Fan spots are tried every this many grid cells. */
 const FAN_EVERY = 5;
 /** How far a floor fan is taken to reach, in metres. */
 const FAN_REACH_M = 2;
+
+/** Whether an aircon there would hang over a window or door. */
+function onOpening(doc: Doc, spot: ApplianceSpot) {
+  const half = 0.4 / doc.scale!.metresPerUnit;
+  const eastWest = spot.facing === "north" || spot.facing === "south";
+  const [along, across] = eastWest
+    ? (["x", "y"] as const)
+    : (["y", "x"] as const);
+  return doc.openings.some((o) => {
+    const wall = doc.walls.find((w) => w.id === o.wallId);
+    const ends = wall && wallEnds(doc, wall);
+    if (!wall || !ends) return false;
+    const [a, b] = ends;
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    const at = (d: number) => ({
+      x: a.x + ((b.x - a.x) * d) / length,
+      y: a.y + ((b.y - a.y) * d) / length,
+    });
+    const from = at(o.offset);
+    const to = at(o.offset + o.width);
+    return (
+      Math.abs(to[along] - from[along]) > Math.abs(to[across] - from[across]) &&
+      Math.abs(spot[across] - from[across]) <= wall.thickness &&
+      spot[along] + half > Math.min(from[along], to[along]) &&
+      spot[along] - half < Math.max(from[along], to[along])
+    );
+  });
+}
 
 /** The floor open to a straight line from the outlet, within 45° of ahead. */
 function reach(
@@ -75,7 +111,7 @@ function bestAircon(
           ? { x: pos, y: s.at + (dir.y * 0.1) / m }
           : { x: s.at + (dir.x * 0.1) / m, y: pos },
       );
-      if (!spot) continue;
+      if (!spot || onOpening(doc, spot)) continue;
       const [on] = placed(
         { ...doc, appliances: [{ ...spot, id: "try", on: true }] },
         grid,
@@ -134,33 +170,48 @@ function bestFan(
   return best?.spot ?? null;
 }
 
+/** What's on the plan, by room. Switched-off ones still count as there. */
+function there(doc: Doc, grid: Grid, roomMap: Rooms) {
+  return placed(
+    { ...doc, appliances: doc.appliances?.map((a) => ({ ...a, on: true })) },
+    grid,
+  ).map((p) => ({ type: p.a.type, room: roomMap.id[p.k] }));
+}
+
+/** The rooms that already have an aircon. */
+export function airconRooms(doc: Doc, grid: Grid, roomMap: Rooms) {
+  return new Set(
+    there(doc, grid, roomMap)
+      .filter((a) => a.type === "aircon")
+      .map((a) => a.room),
+  );
+}
+
 /**
- * One suggestion at most per living room or bedroom: an aircon if it has
- * none, otherwise a fan if it has none and the airflow is known.
+ * At most one suggestion for each room asked about. A fan needs the airflow
+ * to be known.
  */
 export function suggestAppliances(
   doc: Doc,
   grid: Grid,
   surfaces: SurfaceGeo[],
   roomMap: Rooms,
-  rooms: Room[],
+  wants: Want[],
   air: AirField | null,
 ): Suggestion[] {
   if (!doc.scale) return [];
-  // Switched-off ones still count as being there.
-  const there = placed(
-    { ...doc, appliances: doc.appliances?.map((a) => ({ ...a, on: true })) },
-    grid,
-  ).map((p) => ({ type: p.a.type, room: roomMap.id[p.k] }));
+  const all = there(doc, grid, roomMap);
 
-  return rooms.flatMap(({ room, type, name }) => {
-    if (type !== "living" && type !== "bedroom") return [];
-    const mine = there.filter((a) => a.room === room);
-    const spot = !mine.some((a) => a.type === "aircon")
-      ? bestAircon(doc, grid, surfaces, roomMap, room)
-      : air && mine.every((a) => a.type === "aircon")
-        ? bestFan(doc, grid, roomMap, room, air)
-        : null;
+  return wants.flatMap(({ room, name, need }) => {
+    const mine = all.filter((a) => a.room === room);
+    const cooled = mine.some((a) => a.type === "aircon");
+    const fanned = mine.some((a) => a.type !== "aircon");
+    const spot =
+      need !== "stuffy" && !cooled
+        ? bestAircon(doc, grid, surfaces, roomMap, room)
+        : need !== "aircon" && !fanned && air
+          ? bestFan(doc, grid, roomMap, room, air)
+          : null;
     return spot ? [{ id: `${spot.type}-${name}`, room: name, spot }] : [];
   });
 }

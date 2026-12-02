@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { gridFor, placed, type AirField } from "./airflow";
 import { rooms } from "./analysis";
 import { computeFaces, computeSurfaces } from "./faces";
-import { suggestAppliances } from "./suggestAppliance";
+import { suggestAppliances, type Want } from "./suggestAppliance";
 import { emptyDoc, type Doc } from "./types";
 
 /** A 4 × 4 m room at 1 unit = 1 mm, with 100 mm walls on the drawn lines. */
@@ -34,14 +34,15 @@ const doc: Doc = {
 const grid = gridFor(doc)!;
 const surfaces = computeSurfaces(doc, computeFaces(doc));
 const roomMap = rooms(grid);
-const bedroom = [{ room: 0, type: "bedroom" as const, name: "Bedroom" }];
+const want = (need: Want["need"]) => [{ room: 0, name: "Bedroom", need }];
 const suggest = (
   d: Doc,
-  list: Parameters<typeof suggestAppliances>[4] = bedroom,
+  need: Want["need"] = "warm",
   air: AirField | null = null,
-) => suggestAppliances(d, grid, surfaces, roomMap, list, air);
+) => suggestAppliances(d, grid, surfaces, roomMap, want(need), air);
 
-// An empty bedroom: one aircon, on a wall's inner face, inside the room.
+// A warm bedroom with none: one aircon, on a wall's inner face. The same
+// when the user asks for an aircon.
 const [first, ...rest] = suggest(doc);
 assert.equal(rest.length, 0);
 assert.equal(first.spot.type, "aircon");
@@ -49,24 +50,41 @@ assert.ok(
   [first.spot.x, first.spot.y].some((v) => v === 50 || v === 3950),
   JSON.stringify(first.spot),
 );
+assert.deepEqual(suggest(doc, "aircon"), [first]);
 const withAircon: Doc = {
   ...doc,
   appliances: [{ ...first.spot, id: "a1", on: true }],
 };
 assert.equal(placed(withAircon, grid).length, 1);
 
-// Rooms that don't need cooling get nothing, and nor does a plan with no scale.
-assert.deepEqual(
-  suggest(doc, [{ room: 0, type: "bathroom" as const, name: "Bathroom" }]),
-  [],
-);
+// Nothing asked about, or a plan with no scale: nothing.
+assert.deepEqual(suggestAppliances(doc, grid, surfaces, roomMap, [], null), []);
 assert.deepEqual(suggest({ ...doc, scale: null }), []);
 
-// It has an aircon, switched on or off: no second one, and no fan until the
-// airflow is known.
-assert.deepEqual(suggest(withAircon), []);
+// Never over a window: a wide one across the middle of a wall.
+const windows = (walls: number[]): Doc => ({
+  ...doc,
+  openings: walls.map((i) => ({
+    id: `o${i}`,
+    wallId: `w${i}`,
+    type: "window" as const,
+    offset: 200,
+    width: 3600,
+    origin: "imported" as const,
+  })),
+});
+const [clear] = suggest(windows([0]));
+assert.ok(clear.spot.y !== 50, JSON.stringify(clear.spot));
+// Windows on every wall leave nowhere for it.
+assert.deepEqual(suggest(windows([0, 1, 2, 3])), []);
+
+// It has an aircon, switched on or off: no second one.
+assert.deepEqual(suggest(withAircon, "aircon"), []);
 assert.deepEqual(
-  suggest({ ...doc, appliances: [{ ...first.spot, id: "a1", on: false }] }),
+  suggest(
+    { ...doc, appliances: [{ ...first.spot, id: "a1", on: false }] },
+    "aircon",
+  ),
   [],
 );
 
@@ -92,13 +110,16 @@ const still: AirField = {
   elapsedMin: null,
   tempSettled: false,
 };
-const [fan] = suggest(withAircon, bedroom, still);
+// Stuffy wants a fan, never an aircon; warm with an aircon already, a fan.
+const [fan] = suggest(doc, "stuffy", still);
 assert.equal(fan.spot.type, "floor-fan");
 assert.ok(fan.spot.x > 0 && fan.spot.x < 4000);
 assert.ok(fan.spot.y > 0 && fan.spot.y < 4000);
+assert.equal(suggest(withAircon, "warm", still)[0].spot.type, "floor-fan");
 
-// A breeze everywhere: nothing for a fan to do.
+// No fan until the airflow is known, or when there's already a breeze.
+assert.deepEqual(suggest(doc, "stuffy"), []);
 const breezy = { ...still, speed: new Float32Array(grid.n).fill(1) };
-assert.deepEqual(suggest(withAircon, bedroom, breezy), []);
+assert.deepEqual(suggest(doc, "stuffy", breezy), []);
 
 console.log("suggestAppliance: ok");
