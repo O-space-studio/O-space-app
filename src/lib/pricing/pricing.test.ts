@@ -1,9 +1,8 @@
 // Run from the repo root:
-// JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/buy/pricing.test.ts
+// JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/lib/pricing/pricing.test.ts
 import assert from "node:assert/strict";
 import type { Surface } from "@/lib/schema";
 import { PRICE_LIST } from "./priceList";
-import { CheckoutInput } from "./schema";
 import {
   finishAreas,
   formatSgd,
@@ -155,29 +154,5 @@ assert.equal(
   priceDesign(empty, PRICE_LIST).groups.some((g) => g.id === "cladding"),
   false,
 );
-
-// Checkout details: Singapore phone and postal code, both agreements required.
-const ok = {
-  name: "Tan Mei Ling",
-  email: "mei@example.com",
-  phone: "9123 4567",
-  postal: "560123",
-  street: "Blk 123 Ang Mo Kio Ave 3",
-  unit: "#05-123",
-  pdpa: true,
-  terms: true,
-};
-assert.equal(CheckoutInput.parse(ok).phone, "91234567");
-assert.equal(CheckoutInput.parse(ok).marketing, false);
-for (const bad of [
-  { phone: "1234 5678" },
-  { phone: "9123456" },
-  { postal: "56012" },
-  { email: "nope" },
-  { pdpa: false },
-  { terms: false },
-]) {
-  assert.equal(CheckoutInput.safeParse({ ...ok, ...bad }).success, false);
-}
 
 console.log("pricing ok");

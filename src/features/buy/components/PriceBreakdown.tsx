@@ -8,7 +8,7 @@ import {
   CollapsibleTrigger,
 } from "@/lib/ui/collapsible";
 import { StepNav } from "@/lib/ui/step-nav";
-import { formatSgd, type PriceLine, type Quote } from "../pricing";
+import { formatSgd, type PriceLine, type Quote } from "@/lib/pricing/pricing";
 import { groupSummary } from "./summary";
 
 const qty = (l: PriceLine) =>
