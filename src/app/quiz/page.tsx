@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { QuizPage } from "@/features/quiz/components/QuizPage";
+import { JourneyBill } from "../JourneyBill";
 
 export const metadata: Metadata = {
   title: "Find your look · O.space",
@@ -8,5 +9,10 @@ export const metadata: Metadata = {
 };
 
 export default function Quiz() {
-  return <QuizPage />;
+  return (
+    <>
+      <QuizPage />
+      <JourneyBill />
+    </>
+  );
 }

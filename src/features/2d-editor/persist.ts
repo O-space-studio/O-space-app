@@ -12,6 +12,15 @@ import type { Doc } from "./types";
  */
 const KEY = "ospace:plan";
 
+/** Sent on `window` after the plan is saved or forgotten, for the running total. */
+export const PLAN_SAVED = "ospace:plan-saved";
+
+function announceSave() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent?.(new Event(PLAN_SAVED));
+  }
+}
+
 /**
  * For testing only, in development: with `?save=fail` in the address bar,
  * every save fails, so the "Not saved" status can be seen.
@@ -66,6 +75,7 @@ export function savePlan(doc: Doc): boolean {
         : { ...layout, underlay: undefined };
     if (!underlay) saveImage(undefined);
     localStorage.setItem(KEY, JSON.stringify(stored));
+    announceSave();
     return true;
   } catch {
     // Storage full or blocked: keep editing, and say it isn't saved.
@@ -131,6 +141,7 @@ export function clearPlan() {
     localStorage.removeItem(IMAGE_KEY);
     localStorage.removeItem(ROOMS_KEY);
     savedImage = null;
+    announceSave();
   } catch {
     // Storage blocked: nothing was saved to forget.
   }
