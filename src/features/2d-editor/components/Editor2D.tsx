@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { FloorplanDraft, type Appliance } from "@/lib/schema";
+import type { Appliance } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { Card, CardContent } from "@/lib/ui/card";
 import { resetJourney, updateJourney, useJourney } from "@/lib/journey";
@@ -76,7 +76,6 @@ import {
   loadPlan,
   loadRooms,
   saveRooms,
-  savePlan,
   takeArrival,
 } from "../persist";
 import type { EditorFile } from "../schema";
@@ -135,6 +134,8 @@ import { Toast, type ToastMessage } from "./Toast";
 import { ToolPalette } from "./ToolPalette";
 import { useUndoKeys } from "./useIsMac";
 import { useAirflow } from "./useAirflow";
+import { usePlanSave } from "./usePlanSave";
+import { useReadPlan } from "./useReadPlan";
 import { useVisibility } from "./useVisibility";
 import { useSuggestions } from "./useSuggestions";
 import { Visualiser } from "./Visualiser";
@@ -239,7 +240,6 @@ export function Editor2D() {
       ? "length"
       : "thickness";
   const [toast, setToast] = useState<ToastMessage | null>(null);
-  const [reading, setReading] = useState(false);
   // Which side of a measured mark a new wall goes; reset with each measurement.
   const [flipped, setFlipped] = useState(false);
   const [view, setView] = useState<View>("2d");
@@ -321,7 +321,6 @@ export function Editor2D() {
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
   const planInput = useRef<HTMLInputElement>(null);
-  const readAbort = useRef<AbortController | null>(null);
   const undoKeys = useUndoKeys();
 
   const { doc, phase } = state;
@@ -1197,71 +1196,14 @@ export function Editor2D() {
   }, [notify]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // Keep the plan in this browser, so it survives the other steps and
-  // closing the tab. Saved after every finished input (anything that adds
-  // an undo step, or the end of a drag), a second after any other change,
-  // and straight away on Next, the Save button and leaving the page. A drag
-  // in progress changes the plan on every move but isn't saved until it ends.
-  const unsaved = useRef<Doc | null>(null);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // The plan as last saved, and whether that save failed, for the status
-  // beside the bar: saving while the plan differs, then saved or not.
-  const [savedDoc, setSavedDoc] = useState<Doc | null>(null);
-  const [saveFailed, setSaveFailed] = useState(false);
-  // Saving on request, shown even when nothing has changed.
-  const [savingNow, setSavingNow] = useState(false);
   // Saved while confirmed, and while a confirmed plan is opened again to fix
   // its walls, so going back never stops saving.
   const saving = phase === "edit" || !!state.reopened;
-  const writeSave = useCallback((plan: Doc) => {
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = null;
-    setSaveFailed(!savePlan(plan));
-    setSavedDoc(plan);
-    unsaved.current = null;
-  }, []);
-  /** Save now, showing "Saving…" first so the status always moves. */
-  const saveNow = () => {
-    if (!saving) return;
-    const plan = doc;
-    setSavingNow(true);
-    // Two frames: the status paints "Saving…" before the save runs.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        writeSave(plan);
-        setSavingNow(false);
-      }),
-    );
-  };
-  const undoSteps = state.past.length;
-  const lastSteps = useRef(undoSteps);
-  useEffect(() => {
-    if (!saving) return;
-    unsaved.current = doc;
-    // A finished input adds an undo step: save on the next frame. Anything
-    // else waits for a second's quiet.
-    const finished = undoSteps !== lastSteps.current;
-    lastSteps.current = undoSteps;
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => writeSave(doc), finished ? 16 : 1000);
-  }, [doc, saving, undoSteps, writeSave]);
-  // Leaving the page or switching away saves what's waiting.
-  useEffect(() => {
-    const flush = () => {
-      if (unsaved.current) writeSave(unsaved.current);
-    };
-    const onHide = () => {
-      if (document.visibilityState === "hidden") flush();
-    };
-    document.addEventListener("visibilitychange", onHide);
-    window.addEventListener("pagehide", flush);
-    return () => {
-      document.removeEventListener("visibilitychange", onHide);
-      window.removeEventListener("pagehide", flush);
-      // Leaving the editor for another step saves too.
-      if (unsaved.current) savePlan(unsaved.current);
-    };
-  }, [writeSave]);
+  const { saveNow, saveFailed, savingNow, savedDoc } = usePlanSave(
+    doc,
+    saving,
+    state.past.length,
+  );
   useEffect(() => saveRooms({ tags, dividers }), [tags, dividers]);
 
   // Open the quiz in the nav bar once the plan is ready for it. Skipped until
@@ -1336,70 +1278,10 @@ export function Editor2D() {
     notify(null);
   };
 
-  /**
-   * Send an image to the floor plan reader and open its draft for review. The server queues
-   * uploads when it's busy; if even the queue is full it answers 503, and we quietly try again
-   * so the user just sees one wait. The server's queue limits are in
-   * src/features/plan-vectorizer/server/PlanVectorizerQueue.ts.
-   */
-  const readPlan = async (file: File) => {
-    const abort = new AbortController();
-    readAbort.current = abort;
-    setReading(true);
-    notify(null);
-    const giveUpAt = Date.now() + 3 * 60_000;
-    try {
-      const body = new FormData();
-      body.append("file", file);
-      let res = await fetch("/api/plans/vectorize", {
-        method: "POST",
-        body,
-        signal: abort.signal,
-      });
-      while (res.status === 503 && Date.now() < giveUpAt) {
-        const after = Number(res.headers.get("Retry-After"));
-        const seconds = Number.isFinite(after) ? after : 5;
-        // Wait before retrying, but stop waiting at once if the user cancels.
-        await new Promise<void>((done) => {
-          const timer = setTimeout(
-            done,
-            Math.min(Math.max(seconds, 2), 15) * 1000,
-          );
-          abort.signal.addEventListener(
-            "abort",
-            () => {
-              clearTimeout(timer);
-              done();
-            },
-            { once: true },
-          );
-        });
-        if (abort.signal.aborted) return;
-        res = await fetch("/api/plans/vectorize", {
-          method: "POST",
-          body,
-          signal: abort.signal,
-        });
-      }
-      const json: unknown = await res.json().catch(() => null);
-      if (!res.ok) {
-        const error = (json as { error?: unknown } | null)?.error;
-        notify(
-          typeof error === "string"
-            ? error
-            : "Reading floor plans isn't available here.",
-        );
-        return;
-      }
-      open({ kind: "draft", draft: FloorplanDraft.parse(json) });
-    } catch {
-      // Cancelling is the user's choice, not an error worth a notice.
-      if (!abort.signal.aborted) notify("Couldn't read that floor plan.");
-    } finally {
-      if (readAbort.current === abort) readAbort.current = null;
-      setReading(false);
-    }
-  };
+  const { reading, readPlan, cancelRead } = useReadPlan(
+    (draft) => open({ kind: "draft", draft }),
+    notify,
+  );
 
   const deleteSelected = () => {
     if (!selection) return;
@@ -1978,11 +1860,7 @@ export function Editor2D() {
                         This can take up to a minute.
                       </p>
                     </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => readAbort.current?.abort()}
-                    >
+                    <Button variant="ghost" size="sm" onClick={cancelRead}>
                       Cancel
                     </Button>
                   </CardContent>
