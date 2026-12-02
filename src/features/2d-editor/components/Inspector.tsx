@@ -3,7 +3,6 @@
 import type { ReactNode } from "react";
 import { Separator } from "@/lib/ui/separator";
 import type { EditorState } from "../state";
-import { WallSummary } from "./PanelCard";
 import { SidePanel } from "./SidePanel";
 
 /**
@@ -25,15 +24,9 @@ export function Inspector({
   /** The part of the editor that's open, as in the nav bar. */
   part: number;
 }) {
-  const { doc, phase } = state;
+  const { phase } = state;
   return (
-    <SidePanel
-      label="Selection properties"
-      // The ö.Wall summary, pinned at the foot of New walls, always in view.
-      footer={
-        part === 3 && phase !== "empty" ? <WallSummary doc={doc} /> : undefined
-      }
-    >
+    <SidePanel label="Selection properties">
       {phase === "empty" ? (
         <p className="text-sm text-muted-foreground">
           Open a floor plan to begin: start with a template, upload a plan, or

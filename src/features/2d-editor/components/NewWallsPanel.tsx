@@ -11,7 +11,7 @@ import type { SuggestState } from "./useSuggestions";
 /**
  * New walls' panel while nothing is selected: room boundaries, and spaces to
  * add, with layout ideas found for them. Rooms are named on the plan
- * (`RoomCard`); the ö.Wall summary follows below.
+ * (`RoomCard`).
  */
 export function NewWallsPanel({
   ideasShown,
