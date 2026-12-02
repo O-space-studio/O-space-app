@@ -7,6 +7,11 @@ import { LOOKS } from "@/lib/looks";
 import { useJourney } from "@/lib/journey";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { Button } from "@/lib/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/lib/ui/collapsible";
 import { cn } from "@/lib/utils";
 import { computeFaces, computeSurfaces, matchSurface } from "../faces";
 import {
@@ -30,10 +35,13 @@ function Finish({
   on,
   onPick,
   suits,
+  disabled,
 }: {
   id: string;
   on: boolean;
   onPick: (id: string) => void;
+  /** Nothing is selected to put it on. */
+  disabled: boolean;
   /** Suits where the picked face is, by the feng shui lens. */
   suits: boolean;
 }) {
@@ -43,10 +51,11 @@ function Finish({
     <button
       type="button"
       aria-pressed={on}
+      disabled={disabled}
       onClick={() => onPick(id)}
       className={cn(
-        "relative flex flex-col overflow-hidden rounded-xl border bg-card pb-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-        on ? "border-2 border-primary" : "hover:border-foreground/40",
+        "relative flex flex-col overflow-hidden rounded-xl border bg-card pb-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60",
+        on ? "border-2 border-primary" : "enabled:hover:border-foreground/40",
       )}
     >
       <span
@@ -89,27 +98,30 @@ function Group({
   onPick,
   open,
   marked,
+  disabled,
 }: {
   title: string;
   note: string;
   ids: string[];
   current: string | null;
   onPick: (id: string) => void;
-  open?: boolean;
+  /** Whether it's open to start with; a change opens or closes it again. */
+  open: boolean;
   /** Finishes in these elements get a dot. */
   marked: Element[];
+  disabled: boolean;
 }) {
   const preview = ids.slice(0, 4).map((id) => materialById.get(id)!.color);
   return (
-    <details open={open} className="group border-b">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2.5 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">
-        <span className="flex flex-col">
+    <Collapsible key={String(open)} defaultOpen={open} className="border-b">
+      <CollapsibleTrigger className="gap-2.5 py-3 text-sm font-semibold">
+        <span className="flex flex-1 flex-col">
           {title}
           <small className="text-sm font-normal text-muted-foreground">
             {ids.length} finishes · {note}
           </small>
         </span>
-        <span className="flex items-center gap-1 group-open:[&>u]:hidden">
+        <span className="flex items-center gap-1 group-data-panel-open/collapsible-trigger:hidden">
           {preview.map((c, i) => (
             <u
               key={i}
@@ -117,23 +129,24 @@ function Group({
               style={{ backgroundColor: c }}
             />
           ))}
-          <span className="ml-2 text-xl leading-none text-muted-foreground transition-transform group-open:rotate-90">
-            ›
-          </span>
         </span>
-      </summary>
-      <div className="grid grid-cols-2 gap-2.5 pb-3.5">
-        {ids.map((id) => (
-          <Finish
-            key={id}
-            id={id}
-            on={id === current}
-            onPick={onPick}
-            suits={marked.includes(finishElement(id))}
-          />
-        ))}
-      </div>
-    </details>
+      </CollapsibleTrigger>
+      {/* Kept findable by the browser's find-in-page while closed. */}
+      <CollapsibleContent hiddenUntilFound>
+        <div className="grid grid-cols-2 gap-2.5 pb-3.5">
+          {ids.map((id) => (
+            <Finish
+              key={id}
+              id={id}
+              on={id === current}
+              onPick={onPick}
+              suits={marked.includes(finishElement(id))}
+              disabled={disabled}
+            />
+          ))}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -170,7 +183,9 @@ export function WallsTab({
     picked?.kind === "opening"
       ? doc.openings.find((o) => o.id === picked.id && o.type === "door")
       : undefined;
-  const targets = chosen.length ? chosen : all;
+  // Only the faces picked: with none picked, a finish goes nowhere.
+  const targets = chosen;
+  const none = !door && chosen.length === 0;
 
   const used = door
     ? [door.finish ?? null]
@@ -182,10 +197,12 @@ export function WallsTab({
   const current =
     used.length > 0 && used.every((u) => u === used[0]) ? used[0] : null;
 
-  const apply = (material: string | null) =>
-    door
-      ? dispatch({ type: "set-door-finish", id: door.id, material })
-      : dispatch({ type: "paint-surfaces", places: targets, material });
+  const apply = (material: string | null) => {
+    if (door) dispatch({ type: "set-door-finish", id: door.id, material });
+    else if (targets.length) {
+      dispatch({ type: "paint-surfaces", places: targets, material });
+    }
+  };
 
   const look = LOOKS.find((l) => l.id === journey.look);
   const picks = look ? [look.main, look.highlight, look.accent] : [];
@@ -218,10 +235,12 @@ export function WallsTab({
   const applying = door
     ? `Door, ${formatMetres(toMetres(doc.scale!, door.width))} wide`
     : chosen.length
-      ? chosen.length === 1
-        ? "1 wall face"
-        : `${chosen.length} wall faces`
-      : "All walls you drew";
+      ? chosen.length === all.length && all.length > 1
+        ? "All walls you drew"
+        : chosen.length === 1
+          ? "1 wall face"
+          : `${chosen.length} wall faces`
+      : "No walls selected";
 
   return (
     <>
@@ -234,7 +253,7 @@ export function WallsTab({
         aria-label="Search finishes"
         className="w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
       />
-      <div className="mt-2 mb-0.5 flex items-center justify-between text-sm text-muted-foreground">
+      <div className="mt-2 mb-0.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm text-muted-foreground">
         <span>
           Applying to: <b className="text-foreground">{applying}</b>
         </span>
@@ -254,11 +273,17 @@ export function WallsTab({
               className="underline"
               onClick={() => onPick(null)}
             >
-              Clear
+              {door ? "Deselect" : "Deselect all"}
             </button>
           )}
         </span>
       </div>
+      {none && all.length > 0 && !blocked && (
+        <p className="py-2 text-sm text-muted-foreground">
+          Click a wall in the 3D view to choose it, or Select all. Shift-click
+          to add more walls; click a chosen wall again to deselect it.
+        </p>
+      )}
       {!door && all.length === 0 && (
         <p className="py-2 text-sm text-muted-foreground">
           Walls from your plan can&apos;t take a finish. Draw a wall in the
@@ -279,7 +304,7 @@ export function WallsTab({
           wall you drew.
         </p>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto pr-2">
+      <div>
         {door && (
           <Button
             variant={current ? "outline" : "secondary"}
@@ -304,9 +329,10 @@ export function WallsTab({
               marked={
                 !door && chosen.length > 0 ? (suggest?.elements ?? []) : []
               }
+              disabled={none}
             />
           ))}
-        {!door && all.length > 0 && current && (
+        {!door && chosen.length > 0 && current && (
           <Button
             variant="outline"
             size="sm"

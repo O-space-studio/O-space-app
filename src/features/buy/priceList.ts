@@ -26,17 +26,19 @@ export const PRICE_LIST: PriceList = {
     600: 580,
     300: 580,
     150: 380,
-    // Starter core, 50–100mm.
-    100: 140,
-    50: 140,
   },
-  // No middle core for the starter widths on the list, so those are quoted.
+  // One piece that stretches to any width from 50 to 100 mm, one price.
+  starter: 140,
+  // No middle core for starters on the list, so those are quoted.
   middleCoreMm: {
     300: { 900: 110, 600: 85, 300: 60, 150: 45 },
     600: { 900: 135, 600: 110, 300: 85, 150: 70 },
   },
+  // Every joint is priced as the 90° adaptor for now.
   adaptor: 95,
-  tJoint: null,
+  tJoint: 95,
+  crossJoint: 95,
+  cap: 95,
   door: 980,
   powerTrack: 180,
   threePinSocket: 40,

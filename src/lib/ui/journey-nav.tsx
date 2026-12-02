@@ -96,8 +96,8 @@ function OnPill({ children }: { children: ReactNode }) {
 
 /**
  * The current step's bar, split into one thin segment per part, each named
- * underneath: brown once explored, olive for the part open now, pale until
- * reached. Explored parts can be clicked to go there.
+ * underneath: soft brown once explored, olive for the part open now, pale until
+ * reached (its name in the muted text colour). Explored parts can be clicked to go there.
  */
 function Segments({ parts }: { parts: StepParts }) {
   return (
@@ -113,17 +113,23 @@ function Segments({ parts }: { parts: StepParts }) {
                 aria-hidden="true"
                 className={cn(
                   BAR,
-                  now ? "bg-ring" : explored ? "bg-primary" : "bg-border",
+                  now
+                    ? "bg-ring dark:bg-accent-strong"
+                    : explored
+                      ? "bg-primary/70 dark:bg-primary"
+                      : "bg-border dark:bg-foreground/25",
                 )}
               />
               <span
                 className={cn(
                   "mt-2.5 block truncate text-xs",
+                  // Explored parts (which can be clicked) are darker than
+                  // the ones still ahead; both stay readable (WCAG AA).
                   now
                     ? "font-medium text-foreground"
                     : explored
-                      ? "text-muted-foreground"
-                      : "text-muted-foreground/60",
+                      ? "text-foreground"
+                      : "text-muted-foreground",
                 )}
               >
                 {label}
@@ -248,7 +254,11 @@ export function JourneyNav({
                 className={cn(
                   BAR,
                   // Explored steps are brown, the rest stay pale.
-                  now ? "bg-ring" : i <= explored ? "bg-primary" : "bg-border",
+                  now
+                    ? "bg-ring dark:bg-accent-strong"
+                    : i <= explored
+                      ? "bg-primary/70 dark:bg-primary"
+                      : "bg-border dark:bg-foreground/25",
                 )}
               />
             );
