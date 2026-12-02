@@ -1,4 +1,3 @@
-import { cn } from "@/lib/utils";
 import {
   FLOORS,
   LOOKS,
@@ -10,14 +9,7 @@ import {
   type Look,
   type SofaId,
 } from "@/lib/looks";
-import { FieldRequirement } from "@/lib/ui/field";
-import {
-  IssueGroup,
-  StepFooter,
-  StepHeading,
-  TextButton,
-  type Issues,
-} from "./parts";
+import { StepFooter, StepHeading, TextButton, type Issues } from "./parts";
 import { RoomPreview } from "./RoomPreview";
 
 const TAGS = ["Best match", "Close second", "A different take"];
@@ -53,15 +45,14 @@ function FinishBoard({ look }: { look: Look }) {
   );
 }
 
-/** Step 3: the three best looks; pick one to start from. */
+/** Step 3: the three best looks, to try on the walls in 3D. */
 export function LooksStep({
   floor,
   sofa,
   liked,
   ranked,
-  pick,
-  onPick,
-  onChoose,
+  startId,
+  onContinue,
   onChangeLikes,
   onChangeHome,
   issues,
@@ -70,25 +61,21 @@ export function LooksStep({
   sofa: SofaId | null;
   liked: string[];
   ranked: Look[];
-  pick: number | null;
-  onPick: (i: number) => void;
-  /** Called as the user leaves for 3D with the picked look. */
-  onChoose: (lookId: string) => void;
+  /** The look the walls start with in 3D. */
+  startId: string;
+  /** Called as the user leaves for 3D. */
+  onContinue: () => void;
   onChangeLikes: () => void;
   onChangeHome: () => void;
   issues: Issues;
 }) {
-  const chosen = pick === null ? null : ranked[pick];
-  const issue = chosen
-    ? null
-    : { id: "quiz-looks", message: "Pick a starting look." };
   const likedLooks = LOOKS.filter((l) => liked.includes(l.id));
   return (
     <>
       <StepHeading
-        before="Pick a starting "
-        em="look"
-        sub="Your best matches. Fine-tune every wall in 3D."
+        before="Your starting "
+        em="looks"
+        sub="Your best matches. Try each on your walls in 3D."
       />
 
       <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
@@ -113,49 +100,34 @@ export function LooksStep({
         <TextButton onClick={onChangeHome}>Change</TextButton>
       </div>
 
-      <h2 className="mt-8 text-h4">
-        Starting look <FieldRequirement required />
-      </h2>
-      <IssueGroup
-        id="quiz-looks"
-        issue={issues.shown ? (issue?.message ?? null) : null}
-        className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-      >
+      <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {ranked.map((look, i) => (
-          <button
+          <article
             key={look.id}
-            type="button"
-            aria-pressed={pick === i}
-            onClick={() => onPick(i)}
-            className={cn(
-              "flex flex-col overflow-hidden rounded-xl border bg-background/60 text-left transition-[border-color,box-shadow] duration-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
-              pick === i
-                ? "border-primary shadow-[0_0_0_1px_var(--color-primary),0_16px_32px_-20px_rgba(72,44,37,0.45)]"
-                : "border-border hover:border-primary/40",
-            )}
+            className="flex flex-col overflow-hidden rounded-xl border border-border bg-background/60"
           >
             <RoomPreview look={look} floor={floor} sofa={sofa} />
             <div className="flex flex-1 flex-col gap-3 p-4">
               <div className="flex items-baseline justify-between gap-3">
-                <span className="font-heading text-h3">{look.name}</span>
+                <h2 className="font-heading text-h3">{look.name}</h2>
                 <span className="shrink-0 text-caption tracking-[0.08em] text-primary uppercase">
                   {TAGS[i]}
                 </span>
               </div>
               <FinishBoard look={look} />
             </div>
-          </button>
+          </article>
         ))}
-      </IssueGroup>
+      </div>
 
       <StepFooter
         back={{ onClick: onChangeLikes }}
         next={{
           label: "Next: 3D visualiser",
-          onClick: () => chosen && onChoose(chosen.id),
-          href: chosen ? `/editor?view=3d&look=${chosen.id}` : undefined,
+          onClick: onContinue,
+          href: `/editor?view=3d&look=${startId}`,
         }}
-        issue={issue}
+        issue={null}
         issues={issues}
       />
     </>
