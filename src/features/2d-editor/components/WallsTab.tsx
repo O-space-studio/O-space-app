@@ -24,7 +24,9 @@ import { formatMetres, toMetres } from "../geometry";
 import { CATALOGUE, materialById } from "../schema";
 import type { Action } from "../state";
 import type { Doc, Picked } from "../types";
-import { buildScene, canFinish, WHITE_PAINT } from "../walls3d";
+import { gridFor } from "../airflow";
+import { canFinish } from "../finishable";
+import { buildScene, WHITE_PAINT } from "../walls3d";
 import { ColourInput, PAINTS, Swatch } from "./pickers";
 
 const price = (from: number | null) =>
@@ -152,7 +154,8 @@ function Group({
 
 /**
  * Wall finishes. They go on the faces picked in the 3D view (shift-click adds
- * more), or on every wall you drew when none is picked. A door picked in the
+ * more), or on every finishable wall when none is picked: walls the user
+ * drew, and the plan's own walls facing into the home. A door picked in the
  * view takes a finish too.
  */
 export function WallsTab({
@@ -172,12 +175,20 @@ export function WallsTab({
   const journey = useJourney();
   const [query, setQuery] = useState("");
   const stale = useMemo(() => buildScene(doc)?.stale ?? 0, [doc]);
+  // Every face that can take a finish: walls the user drew, and the plan's
+  // own walls on the side facing into the home.
+  const grid = useMemo(() => gridFor(doc), [doc]);
   const all = useMemo(
-    () => computeSurfaces(doc, computeFaces(doc)).filter(canFinish),
-    [doc],
+    () =>
+      computeSurfaces(doc, computeFaces(doc)).filter((s) =>
+        canFinish(doc, s, grid),
+      ),
+    [doc, grid],
   );
   const chosen =
-    picked?.kind === "face" ? picked.surfaces.filter(canFinish) : [];
+    picked?.kind === "face"
+      ? picked.surfaces.filter((s) => canFinish(doc, s, grid))
+      : [];
   const blocked = picked?.kind === "face" && chosen.length === 0;
   const door =
     picked?.kind === "opening"
@@ -236,7 +247,7 @@ export function WallsTab({
     ? `Door, ${formatMetres(toMetres(doc.scale!, door.width))} wide`
     : chosen.length
       ? chosen.length === all.length && all.length > 1
-        ? "All walls you drew"
+        ? "All walls"
         : chosen.length === 1
           ? "1 wall face"
           : `${chosen.length} wall faces`
@@ -286,8 +297,8 @@ export function WallsTab({
       )}
       {!door && all.length === 0 && (
         <p className="py-2 text-sm text-muted-foreground">
-          Walls from your plan can&apos;t take a finish. Draw a wall in the
-          editor, then come back to finish it.
+          There are no walls to finish yet. Set up your plan in the editor, then
+          come back to finish its walls.
         </p>
       )}
       {suggest && !door && chosen.length > 0 && (
@@ -300,8 +311,8 @@ export function WallsTab({
       )}
       {blocked && (
         <p className="py-2 text-sm text-muted-foreground">
-          That wall is part of your plan, so it can&apos;t take a finish. Pick a
-          wall you drew.
+          That side of the wall faces outside your home, so it can&apos;t take a
+          finish. Pick a wall facing into a room.
         </p>
       )}
       <div>
