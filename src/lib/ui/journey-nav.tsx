@@ -6,6 +6,7 @@ import { useEffect, type ReactNode } from "react";
 import { updateJourney, useJourney, type Journey } from "@/lib/journey";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
+import { FieldRequirement } from "./field";
 import { Logo } from "./logo";
 
 export type JourneyStep = "editor" | "analyse" | "quiz" | "3d" | "buy";
@@ -23,6 +24,8 @@ const STEPS: {
   id: JourneyStep;
   label: string;
   href?: string;
+  /** Said to be optional beside its name while it's the current step. */
+  optional?: boolean;
   locked: (j: Journey) => string | null;
 }[] = [
   { id: "editor", label: "Editor", href: "/editor", locked: () => null },
@@ -31,6 +34,7 @@ const STEPS: {
     id: "analyse",
     label: "Check & improve",
     href: "/editor?view=analyse",
+    optional: true,
     locked: (j) => (j.planReady ? null : EDITOR_FIRST),
   },
   {
@@ -236,6 +240,12 @@ export function JourneyNav({
                 )}
               >
                 {step.label}
+                {now && step.optional && (
+                  <>
+                    {" "}
+                    <FieldRequirement required={false} />
+                  </>
+                )}
               </span>
             );
             const bar = (

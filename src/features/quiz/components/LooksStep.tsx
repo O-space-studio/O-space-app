@@ -10,6 +10,7 @@ import {
   type Look,
   type SofaId,
 } from "@/lib/looks";
+import { FieldRequirement } from "@/lib/ui/field";
 import {
   IssueGroup,
   StepFooter,
@@ -112,10 +113,13 @@ export function LooksStep({
         <TextButton onClick={onChangeHome}>Change</TextButton>
       </div>
 
+      <h2 className="mt-8 text-h4">
+        Starting look <FieldRequirement required />
+      </h2>
       <IssueGroup
         id="quiz-looks"
         issue={issues.shown ? (issue?.message ?? null) : null}
-        className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+        className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
       >
         {ranked.map((look, i) => (
           <button

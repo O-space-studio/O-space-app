@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/lib/ui/button";
+import { FieldRequirement } from "@/lib/ui/field";
 import { Input } from "@/lib/ui/input";
 import {
   ROOM_LABEL,
@@ -26,7 +27,9 @@ export function RoomFields({
   return (
     <>
       <label className="flex flex-col gap-1">
-        <span className="text-muted-foreground">Name</span>
+        <span className="text-muted-foreground">
+          Name <FieldRequirement required={false} />
+        </span>
         <Input
           // A fresh field when the name changes from elsewhere (type, reset).
           key={info.name}
@@ -43,7 +46,9 @@ export function RoomFields({
           Named from the label on your plan.
         </p>
       )}
-      <span className="text-muted-foreground">What is this room?</span>
+      <span className="text-muted-foreground">
+        What is this room? <FieldRequirement required={false} />
+      </span>
       <div className="flex flex-wrap gap-1">
         {ROOM_TYPES.map((t) => (
           <Button

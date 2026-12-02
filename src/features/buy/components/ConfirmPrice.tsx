@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { FieldRequirement } from "@/lib/ui/field";
 import { ISSUE_RING, IssueNote, StepNav } from "@/lib/ui/step-nav";
 import { cn } from "@/lib/utils";
 import type { Quote } from "../pricing";
@@ -51,11 +52,14 @@ export function ConfirmPrice({
           aria-invalid={(shown && !!issue) || undefined}
           checked={ok}
           onChange={(e) => setOk(e.target.checked)}
+          required
           className="mt-0.5 size-5 shrink-0 accent-primary"
         />
         <span>
           I&apos;ve reviewed the parts, finishes and extras
-          {quoted ? `, and understand ${quoted} are quoted separately` : ""}.
+          {quoted
+            ? `, and understand ${quoted} are quoted separately`
+            : ""}. <FieldRequirement required inControl />
         </span>
       </label>
       {shown && issue && <IssueNote>{issue.message}</IssueNote>}
