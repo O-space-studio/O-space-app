@@ -50,8 +50,10 @@ export function FloorsTab({
 
   return (
     <>
-      <h3 className="mb-2.5 text-h4">Floors</h3>
-      <div className="mb-2 flex flex-wrap gap-1.5">
+      <p className="mb-3 text-sm text-muted-foreground">
+        {room === "all" ? "Every room" : "This room only"}. Not priced yet.
+      </p>
+      <div className="mb-4 flex flex-wrap gap-1.5">
         {[
           { key: "all" as const, label: "All rooms", color: null },
           ...(found?.rooms.map((r, i) => ({
@@ -66,7 +68,7 @@ export function FloorsTab({
             aria-pressed={room === key}
             onClick={() => onRoom(key)}
             className={cn(
-              "flex items-center gap-1.5 rounded-full border bg-background px-3 py-1.5 text-sm",
+              "flex items-center gap-1.5 rounded-full border border-transparent bg-muted/50 px-3 py-1.5 text-sm hover:bg-muted",
               room === key && "border-primary bg-muted",
             )}
           >
@@ -80,12 +82,6 @@ export function FloorsTab({
           </button>
         ))}
       </div>
-      <p className="mb-3 text-sm text-muted-foreground">
-        {room === "all"
-          ? "Applies to every room. Pick a room to change just its floor, or click a floor in the 3D view."
-          : `Applies to ${found?.rooms[room]?.name ?? "this room"} only.`}{" "}
-        Floors are for visualising only and aren&apos;t priced yet.
-      </p>
       <div>
         <div className="grid grid-cols-2 gap-2.5">
           {FLOOR_PRESETS.map((p) => (
@@ -95,10 +91,10 @@ export function FloorsTab({
               aria-pressed={on(p.floor)}
               onClick={() => set(p.floor)}
               className={cn(
-                "relative flex flex-col overflow-hidden rounded-xl border bg-card pb-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                "relative flex flex-col overflow-hidden rounded-xl border border-transparent bg-muted/50 pb-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
                 on(p.floor)
-                  ? "border-2 border-primary"
-                  : "hover:border-foreground/40",
+                  ? "border-primary ring-1 ring-primary"
+                  : "hover:bg-muted",
               )}
             >
               <span
@@ -124,25 +120,23 @@ export function FloorsTab({
               set({ ...(shown[0] ?? { pattern: "plain" }), color })
             }
           />
-          Pick any colour
-          {own && (
-            <button
-              type="button"
-              className="ml-auto underline"
-              onClick={() => {
-                const point = found && roomSeed(doc, found, room as number);
-                if (point)
-                  dispatch({
-                    type: "set-room-floor",
-                    point,
-                    floor: null,
-                    dividers,
-                  });
-              }}
-            >
-              Use the plan&apos;s floor
-            </button>
-          )}
+          <button
+            type="button"
+            className="ml-auto underline disabled:no-underline disabled:opacity-50"
+            disabled={!own}
+            onClick={() => {
+              const point = found && roomSeed(doc, found, room as number);
+              if (point)
+                dispatch({
+                  type: "set-room-floor",
+                  point,
+                  floor: null,
+                  dividers,
+                });
+            }}
+          >
+            Use the plan&apos;s floor
+          </button>
         </div>
       </div>
     </>

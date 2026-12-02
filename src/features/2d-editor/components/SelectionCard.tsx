@@ -65,16 +65,16 @@ import { Group, MmField, Row, Section } from "./Section";
 const KIND_LABEL: Record<WallKind, string> = {
   structural: "Structural",
   "non-structural": "Non-structural",
-  "gable-end": "Outer end wall",
+  "gable-end": "Structural",
 };
 /** What each kind of wall means for changing it. */
 const KIND_NOTE: Record<WallKind, string> = {
   structural: "Holds the building up, so it can't be hacked or moved.",
   "non-structural": "Can be hacked or moved.",
-  "gable-end":
-    'The outside wall at the end of your block (a "gable end" on HDB plans). It can\'t be hacked.',
+  "gable-end": "Holds the building up, so it can't be hacked or moved.",
 };
-const WALL_KINDS = Object.keys(KIND_LABEL) as WallKind[];
+/** The kinds offered. A plan's "gable-end" wall counts as structural. */
+const WALL_KINDS: WallKind[] = ["structural", "non-structural"];
 
 /** Typical door widths in Singapore homes, by where they're used. */
 const DOOR_SIZES: { mm: number; use: string }[] = [
@@ -518,7 +518,11 @@ export function SelectionCard({
             note={wall.kind ? KIND_NOTE[wall.kind] : undefined}
           >
             <ToggleGroup
-              value={wall.kind ? [wall.kind] : []}
+              value={
+                wall.kind
+                  ? [wall.kind === "gable-end" ? "structural" : wall.kind]
+                  : []
+              }
               onValueChange={(v) =>
                 v[0] &&
                 dispatch({
