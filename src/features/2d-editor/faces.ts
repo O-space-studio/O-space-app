@@ -301,9 +301,10 @@ export interface SurfaceGeo {
 const SAME_UNITS = 0.01;
 
 /**
- * A wall face, cut where another wall butts into it partway along without a
- * node there: an ö.Wall drawn out from a plan wall's face, or a T the plan
- * left unsplit. The face stops either side of it, as it does at a node.
+ * A wall face, cut where another wall butts into it without sharing a node
+ * with it: an ö.Wall drawn out from a plan wall's face, a T the plan left
+ * unsplit, or a wall crossing a run right where two of its walls meet. The
+ * face stops either side of it, as it does at a node.
  */
 function cutAtButts(
   doc: Doc,
@@ -332,8 +333,12 @@ function cutAtButts(
       // ...from an end inside this wall or on its face.
       const into = (piece.at - p[across]) * out;
       if (into < -SAME_UNITS || into > wall.thickness + SAME_UNITS) continue;
-      if (p[along] <= piece.from + EPS || p[along] >= piece.to - EPS) continue;
-      gaps.push([p[along] - s.thickness / 2, p[along] + s.thickness / 2]);
+      // Anywhere it covers part of the face, even right where two walls of
+      // a straight run meet: their faces would join across it otherwise.
+      const lo = p[along] - s.thickness / 2;
+      const hi = p[along] + s.thickness / 2;
+      if (hi <= piece.from + EPS || lo >= piece.to - EPS) continue;
+      gaps.push([lo, hi]);
     }
   }
   if (gaps.length === 0) return [piece];

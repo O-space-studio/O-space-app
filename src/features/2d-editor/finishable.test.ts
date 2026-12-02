@@ -189,6 +189,17 @@ const split: Doc = {
   ],
 };
 assert.deepEqual(eastWest(stem(split, "c")), eastWest(stem(bar, "c")));
+// A wall crossing the run right where two of its walls meet, from its own
+// node on the far face: without the cut, the two faces would join across it.
+const across = stem(
+  { ...split, nodes: [...split.nodes, { id: "g", x: 3000, y: -75 }] },
+  "g",
+);
+assert.deepEqual(eastWest(across), [
+  ["north", 0, 6000],
+  ["south", 0, 2925],
+  ["south", 3075, 6000],
+]);
 // Each piece holds only its own openings.
 const teeWindow: Doc = {
   ...tee,
