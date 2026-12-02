@@ -1,5 +1,5 @@
 import templates from "./email.json";
-import { formatSgd, type PriceLine, type Quote } from "./pricing";
+import { formatSgd, type PriceLine, type Quote } from "@/lib/pricing/pricing";
 import type { CheckoutInput } from "./schema";
 
 /**
