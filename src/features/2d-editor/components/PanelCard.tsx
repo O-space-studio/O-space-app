@@ -1,11 +1,21 @@
 "use client";
 
-import { ChevronUp, TriangleAlert } from "lucide-react";
-import { useMemo, useState } from "react";
+import { TriangleAlert } from "lucide-react";
+import { useMemo } from "react";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
-import { cn } from "@/lib/utils";
-import { OPENING_PANEL_MM, PANEL_STEP_MM } from "../geometry";
-import { PANEL_WIDTHS_MM, countPanels } from "../panels";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/lib/ui/collapsible";
+import { OPENING_PANEL_MM } from "../geometry";
+import { GLASS_WIDTHS_MM } from "../glass";
+import {
+  PANEL_WIDTHS_MM,
+  STARTER_MAX_MM,
+  STARTER_MIN_MM,
+  countPanels,
+} from "../panels";
 import type { Doc } from "../types";
 import { Section } from "./Section";
 
@@ -14,28 +24,22 @@ import { Section } from "./Section";
  * panel counts, always in view, opening to the full breakdown.
  */
 export function WallSummary({ doc }: { doc: Doc }) {
-  const [open, setOpen] = useState(false);
   const count = useMemo(() => countPanels(doc), [doc]);
-  const warn = !!count && (count.gapMm > 0 || count.crosses > 0);
+  const warn = !!count && count.gapMm > 0;
   return (
-    <div className="flex flex-col">
-      {open && (
-        <div className="max-h-72 overflow-y-auto border-b p-5">
-          <PanelCard doc={doc} />
-        </div>
-      )}
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 px-5 py-3 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
-      >
+    <Collapsible className="flex flex-col">
+      {/* Above its row, since the row is pinned to the panel's foot. */}
+      <CollapsibleContent className="max-h-72 overflow-y-auto border-b p-5">
+        <PanelCard doc={doc} />
+      </CollapsibleContent>
+      <CollapsibleTrigger className="px-5 py-3 text-sm hover:bg-muted focus-visible:ring-inset">
         <span className="font-medium">ö.Wall</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground tabular-nums">
           {count
-            ? PANEL_WIDTHS_MM.map((w) => `${w} × ${count.panels[w] ?? 0}`).join(
-                " · ",
-              )
+            ? [
+                ...PANEL_WIDTHS_MM.map((w) => `${w} × ${count.panels[w] ?? 0}`),
+                ...(count.starters ? [`starter × ${count.starters}`] : []),
+              ].join(" · ")
             : "Set the scale to count panels"}
         </span>
         {warn && (
@@ -44,15 +48,8 @@ export function WallSummary({ doc }: { doc: Doc }) {
             className="size-4 shrink-0 text-amber-600"
           />
         )}
-        <ChevronUp
-          aria-hidden="true"
-          className={cn(
-            "size-4 shrink-0 transition-transform",
-            !open && "rotate-180",
-          )}
-        />
-      </button>
-    </div>
+      </CollapsibleTrigger>
+    </Collapsible>
   );
 }
 
@@ -66,10 +63,19 @@ export function PanelCard({ doc }: { doc: Doc }) {
           `${w} mm panel`,
           count.panels[w] ?? 0,
         ]),
+        [
+          `Starter panel (${STARTER_MIN_MM}–${STARTER_MAX_MM} mm)`,
+          count.starters,
+        ],
         [`Door panel (${OPENING_PANEL_MM} mm)`, count.doors],
-        [`Glass panel (${OPENING_PANEL_MM} mm)`, count.glass],
+        ...GLASS_WIDTHS_MM.map((w): [string, number] => [
+          `Glass panel (${w} mm)`,
+          count.glass[w] ?? 0,
+        ]),
         ["90° adaptor", count.adaptors],
         ["T joint", count.tJoints],
+        ["Cross joint", count.crosses],
+        ["End cap", count.caps],
       ]
     : [];
 
@@ -100,17 +106,9 @@ export function PanelCard({ doc }: { doc: Doc }) {
               <Alert>
                 <TriangleAlert />
                 <AlertDescription>
-                  {count.gapMm} mm isn&apos;t covered by panels, where walls end
-                  off the {PANEL_STEP_MM} mm grid.
-                </AlertDescription>
-              </Alert>
-            )}
-            {count.crosses > 0 && (
-              <Alert>
-                <TriangleAlert />
-                <AlertDescription>
-                  {count.crosses} place{count.crosses > 1 ? "s" : ""} where four
-                  walls cross. Check those joints by hand.
+                  {count.gapMm} mm isn&apos;t covered by panels: a wall&apos;s
+                  length can&apos;t be built as it is. Select it and change its
+                  length to fix it.
                 </AlertDescription>
               </Alert>
             )}

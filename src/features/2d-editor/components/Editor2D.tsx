@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { FloorplanDraft, type Appliance } from "@/lib/schema";
+import type { Appliance } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { Card, CardContent } from "@/lib/ui/card";
 import { resetJourney, updateJourney, useJourney } from "@/lib/journey";
@@ -76,7 +76,6 @@ import {
   loadPlan,
   loadRooms,
   saveRooms,
-  savePlan,
   takeArrival,
 } from "../persist";
 import type { EditorFile } from "../schema";
@@ -91,7 +90,9 @@ import {
   type Selection,
   type Settings,
   type Tool,
+  type WallSide,
 } from "../types";
+import type { JointSpot } from "../outlineDoc";
 import { CanvasChips, Legend } from "./CanvasChips";
 import { fromFloor, toFloor } from "../walls3d";
 import {
@@ -133,6 +134,8 @@ import { Toast, type ToastMessage } from "./Toast";
 import { ToolPalette } from "./ToolPalette";
 import { useUndoKeys } from "./useIsMac";
 import { useAirflow } from "./useAirflow";
+import { usePlanSave } from "./usePlanSave";
+import { useReadPlan } from "./useReadPlan";
 import { useVisibility } from "./useVisibility";
 import { useSuggestions } from "./useSuggestions";
 import { Visualiser } from "./Visualiser";
@@ -159,9 +162,16 @@ const INITIAL_SETTINGS: Settings = {
   showUnderlay: true,
 };
 
+/** What a door or window is called: glass in an ö.Wall is a glass panel. */
+function openingName(doc: Doc, id: string) {
+  const opening = doc.openings.find((o) => o.id === id);
+  if (opening?.type === "door") return "Door";
+  const wall = opening && doc.walls.find((w) => w.id === opening.wallId);
+  return wall?.origin === "user" ? "Glass panel" : "Window";
+}
+
 const TOOL_KEYS: Record<string, Tool> = {
   v: "select",
-  h: "move",
   w: "wall",
   d: "door",
   n: "window",
@@ -177,16 +187,25 @@ const TOOL_KEYS: Record<string, Tool> = {
  * What to do with the tool in hand, in one line, shown just above the
  * toolbar where the eye already is. Selecting and moving around need none.
  */
-function toolHint(tool: Tool, drawing: boolean, scaleKnown: boolean) {
+function toolHint(
+  tool: Tool,
+  step: "thickness" | "length" | null,
+  scaleKnown: boolean,
+  partitions: boolean,
+) {
   switch (tool) {
     case "wall":
-      return drawing
-        ? "Click where the wall ends, or type its length. Esc stops."
-        : "Click where a wall starts, then where it ends. Type a length for an exact size.";
+      return step === "thickness"
+        ? "Move to the side the wall's thickness goes, then click. Esc stops."
+        : step === "length"
+          ? "Click where the wall ends, or type its length. Esc stops."
+          : "Click open floor or a wall's face to start a wall. On an ö.Wall, click the + at its end or a spot along it for a joint; hold Alt to swap a panel for it.";
     case "door":
       return "Click a dashed slot on your walls, or a non-structural wall.";
     case "window":
-      return "Click a wall to place a window.";
+      return partitions
+        ? "Click an ö.Wall partition to put in glass panels. Drag the ends to widen it."
+        : "Click one of your flat's walls where it has a window.";
     case "measure":
       return scaleKnown
         ? "Click two points to measure between them."
@@ -205,8 +224,22 @@ export function Editor2D() {
   const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS);
   const [ruler, setRuler] = useState<Ruler | null>(null);
   const [drawFrom, setDrawFrom] = useState<Anchor | null>(null);
+  // The thickness picked for the wall being drawn, for the start it was picked at.
+  const [drawSide, setDrawSide] = useState<{
+    from: Anchor;
+    side: WallSide;
+  } | null>(null);
+  // Or the joint it starts from, for an ö.Wall joining another.
+  const [drawJoint, setDrawJoint] = useState<{
+    from: Anchor;
+    spot: JointSpot;
+  } | null>(null);
+  const drawStep: "thickness" | "length" | null = !drawFrom
+    ? null
+    : drawSide?.from === drawFrom || drawJoint?.from === drawFrom
+      ? "length"
+      : "thickness";
   const [toast, setToast] = useState<ToastMessage | null>(null);
-  const [reading, setReading] = useState(false);
   // Which side of a measured mark a new wall goes; reset with each measurement.
   const [flipped, setFlipped] = useState(false);
   const [view, setView] = useState<View>("2d");
@@ -288,7 +321,6 @@ export function Editor2D() {
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
   const planInput = useRef<HTMLInputElement>(null);
-  const readAbort = useRef<AbortController | null>(null);
   const undoKeys = useUndoKeys();
 
   const { doc, phase } = state;
@@ -373,7 +405,16 @@ export function Editor2D() {
   const designing =
     partAt === 3 && phase === "edit" && view === "2d" && !analysing;
   const roomsOn = inAnalyse || designing;
-  const { walls, openings, nodes, scale, ceilingHeightM, appliances } = doc;
+  // While a wall face, door or window is dragged, the rooms, routes and
+  // sightlines stay on the plan from before the drag, and catch up on
+  // release: working them out on every mouse move made dragging lag.
+  const [heldDoc, setHeldDoc] = useState<Doc | null>(null);
+  const holdAnalysis = useCallback(
+    (on: boolean) => setHeldDoc((held) => (on ? (held ?? doc) : null)),
+    [doc],
+  );
+  const { walls, openings, nodes, scale, ceilingHeightM, appliances } =
+    heldDoc ?? doc;
   // Only the geometry matters, so painting finishes doesn't re-run these.
   const airDoc = useMemo(
     () => ({
@@ -397,6 +438,11 @@ export function Editor2D() {
     () => (roomsOn ? gridFor(airDoc) : null),
     [roomsOn, airDoc],
   );
+  // Lenses: each analysis is worked out only while something shows it, and
+  // dropped when nothing does. New walls shows the rooms. Check & improve's
+  // panel checks routes, sightlines, views and fresh air, so those run there,
+  // plus the one heat map picked.
+  const dayOn = inAnalyse && (overlay === "footfall" || overlay === "seen");
   // Only "Seen from where you sit" looks from the eye; the other lenses pan.
   const eyeOn = inAnalyse && overlay === "seen";
   const eyeView = useMemo(() => {
@@ -415,15 +461,16 @@ export function Editor2D() {
   // people sit.
   const day = useMemo(
     () =>
-      grid && roomMap && infos.length
+      dayOn && grid && roomMap && infos.length
         ? dayMaps(grid, airDoc, roomMap, infos)
         : null,
-    [grid, roomMap, airDoc, infos],
+    [dayOn, grid, roomMap, airDoc, infos],
   );
   // How people walk through the home.
   const circ = useMemo(
-    () => (grid && roomMap ? circulation(grid, airDoc, roomMap) : null),
-    [grid, roomMap, airDoc],
+    () =>
+      inAnalyse && grid && roomMap ? circulation(grid, airDoc, roomMap) : null,
+    [inAnalyse, grid, roomMap, airDoc],
   );
   // Which open floor a guest can see, from the front door and walking to
   // the shared rooms, with the inside doors open, and shut; and whether each
@@ -1041,7 +1088,21 @@ export function Editor2D() {
     if (!placement) return;
     setTool("wall");
     updateRuler(null);
-    setDrawFrom({ x: placement.anchor.x, y: placement.anchor.y });
+    // The wall starts at the measured point on the face, its near face on
+    // the mark. An ö.Wall's thickness is set, so it goes past the mark
+    // (or before it, flipped) and only its length is left to choose.
+    const from = { x: placement.mark.x, y: placement.mark.y };
+    setDrawFrom(from);
+    if (phase === "edit") {
+      const dx = placement.farEdge.x - from.x;
+      const dy = placement.farEdge.y - from.y;
+      const axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+      const off = axis === "x" ? dx : dy;
+      setDrawSide({
+        from,
+        side: { axis, sign: off < 0 ? -1 : 1, thickness: partitionThickness },
+      });
+    }
     notify(null);
   };
 
@@ -1135,71 +1196,14 @@ export function Editor2D() {
   }, [notify]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // Keep the plan in this browser, so it survives the other steps and
-  // closing the tab. Saved after every finished input (anything that adds
-  // an undo step, or the end of a drag), a second after any other change,
-  // and straight away on Next, the Save button and leaving the page. A drag
-  // in progress changes the plan on every move but isn't saved until it ends.
-  const unsaved = useRef<Doc | null>(null);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // The plan as last saved, and whether that save failed, for the status
-  // beside the bar: saving while the plan differs, then saved or not.
-  const [savedDoc, setSavedDoc] = useState<Doc | null>(null);
-  const [saveFailed, setSaveFailed] = useState(false);
-  // Saving on request, shown even when nothing has changed.
-  const [savingNow, setSavingNow] = useState(false);
   // Saved while confirmed, and while a confirmed plan is opened again to fix
   // its walls, so going back never stops saving.
   const saving = phase === "edit" || !!state.reopened;
-  const writeSave = useCallback((plan: Doc) => {
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = null;
-    setSaveFailed(!savePlan(plan));
-    setSavedDoc(plan);
-    unsaved.current = null;
-  }, []);
-  /** Save now, showing "Saving…" first so the status always moves. */
-  const saveNow = () => {
-    if (!saving) return;
-    const plan = doc;
-    setSavingNow(true);
-    // Two frames: the status paints "Saving…" before the save runs.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        writeSave(plan);
-        setSavingNow(false);
-      }),
-    );
-  };
-  const undoSteps = state.past.length;
-  const lastSteps = useRef(undoSteps);
-  useEffect(() => {
-    if (!saving) return;
-    unsaved.current = doc;
-    // A finished input adds an undo step: save on the next frame. Anything
-    // else waits for a second's quiet.
-    const finished = undoSteps !== lastSteps.current;
-    lastSteps.current = undoSteps;
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => writeSave(doc), finished ? 16 : 1000);
-  }, [doc, saving, undoSteps, writeSave]);
-  // Leaving the page or switching away saves what's waiting.
-  useEffect(() => {
-    const flush = () => {
-      if (unsaved.current) writeSave(unsaved.current);
-    };
-    const onHide = () => {
-      if (document.visibilityState === "hidden") flush();
-    };
-    document.addEventListener("visibilitychange", onHide);
-    window.addEventListener("pagehide", flush);
-    return () => {
-      document.removeEventListener("visibilitychange", onHide);
-      window.removeEventListener("pagehide", flush);
-      // Leaving the editor for another step saves too.
-      if (unsaved.current) savePlan(unsaved.current);
-    };
-  }, [writeSave]);
+  const { saveNow, saveFailed, savingNow, savedDoc } = usePlanSave(
+    doc,
+    saving,
+    state.past.length,
+  );
   useEffect(() => saveRooms({ tags, dividers }), [tags, dividers]);
 
   // Open the quiz in the nav bar once the plan is ready for it. Skipped until
@@ -1274,70 +1278,10 @@ export function Editor2D() {
     notify(null);
   };
 
-  /**
-   * Send an image to the floor plan reader and open its draft for review. The server queues
-   * uploads when it's busy; if even the queue is full it answers 503, and we quietly try again
-   * so the user just sees one wait. The server's queue limits are in
-   * src/features/plan-vectorizer/server/PlanVectorizerQueue.ts.
-   */
-  const readPlan = async (file: File) => {
-    const abort = new AbortController();
-    readAbort.current = abort;
-    setReading(true);
-    notify(null);
-    const giveUpAt = Date.now() + 3 * 60_000;
-    try {
-      const body = new FormData();
-      body.append("file", file);
-      let res = await fetch("/api/plans/vectorize", {
-        method: "POST",
-        body,
-        signal: abort.signal,
-      });
-      while (res.status === 503 && Date.now() < giveUpAt) {
-        const after = Number(res.headers.get("Retry-After"));
-        const seconds = Number.isFinite(after) ? after : 5;
-        // Wait before retrying, but stop waiting at once if the user cancels.
-        await new Promise<void>((done) => {
-          const timer = setTimeout(
-            done,
-            Math.min(Math.max(seconds, 2), 15) * 1000,
-          );
-          abort.signal.addEventListener(
-            "abort",
-            () => {
-              clearTimeout(timer);
-              done();
-            },
-            { once: true },
-          );
-        });
-        if (abort.signal.aborted) return;
-        res = await fetch("/api/plans/vectorize", {
-          method: "POST",
-          body,
-          signal: abort.signal,
-        });
-      }
-      const json: unknown = await res.json().catch(() => null);
-      if (!res.ok) {
-        const error = (json as { error?: unknown } | null)?.error;
-        notify(
-          typeof error === "string"
-            ? error
-            : "Reading floor plans isn't available here.",
-        );
-        return;
-      }
-      open({ kind: "draft", draft: FloorplanDraft.parse(json) });
-    } catch {
-      // Cancelling is the user's choice, not an error worth a notice.
-      if (!abort.signal.aborted) notify("Couldn't read that floor plan.");
-    } finally {
-      if (readAbort.current === abort) readAbort.current = null;
-      setReading(false);
-    }
-  };
+  const { reading, readPlan, cancelRead } = useReadPlan(
+    (draft) => open({ kind: "draft", draft }),
+    notify,
+  );
 
   const deleteSelected = () => {
     if (!selection) return;
@@ -1358,9 +1302,7 @@ export function Editor2D() {
           : "Wall"
         : selection.kind === "node"
           ? "Point"
-          : doc.openings.find((o) => o.id === selection.id)?.type === "door"
-            ? "Door"
-            : "Window";
+          : openingName(doc, selection.id);
     dispatch({ type: "delete", kind: selection.kind, id: selection.id });
     setSelection(null);
     notify(`${what} deleted`, true);
@@ -1411,7 +1353,8 @@ export function Editor2D() {
           setSelection(null);
         }
       } else if (key === "enter") {
-        setDrawFrom(null);
+        // Enter takes the step in hand, as a click where the cursor is.
+        if (drawFrom) canvas.current?.confirmStep();
       } else if (
         (key === "delete" || key === "backspace") &&
         inAnalyse &&
@@ -1430,8 +1373,6 @@ export function Editor2D() {
         canvas.current?.fit();
       } else if (TOOL_KEYS[key] && !inAnalyse) {
         const next = TOOL_KEYS[key];
-        // New walls has no window or point tools; they're for the flat's walls.
-        if (partAt === 3 && next === "window") return;
         selectTool(next);
       }
     };
@@ -1469,6 +1410,8 @@ export function Editor2D() {
     tool === "calibrate" ? null : tool === "wall" && drawFrom && doc.scale ? (
       <LengthBox
         inputRef={lengthInput}
+        step={drawStep ?? "length"}
+        thicknessSet={phase !== "review"}
         onPlace={(m) => {
           const problem = canvas.current?.placeWall(m) ?? null;
           // Back to the canvas, ready for the next wall in the chain.
@@ -1827,9 +1770,15 @@ export function Editor2D() {
               onRuler={canMeasure && !measuring ? () => {} : updateRuler}
               drawFrom={drawFrom}
               onDrawFrom={setDrawFrom}
+              drawSide={drawSide}
+              onDrawSide={setDrawSide}
+              drawJoint={drawJoint}
+              onDrawJoint={setDrawJoint}
               partition={placement}
+              partitions={editorParts.at === 3}
               onNotice={notify}
               onDragEnd={saveNow}
+              onDragging={holdAnalysis}
               analysis={canvasAnalysis}
               toolbar={
                 phase !== "empty" &&
@@ -1911,11 +1860,7 @@ export function Editor2D() {
                         This can take up to a minute.
                       </p>
                     </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => readAbort.current?.abort()}
-                    >
+                    <Button variant="ghost" size="sm" onClick={cancelRead}>
                       Cancel
                     </Button>
                   </CardContent>
@@ -1929,10 +1874,15 @@ export function Editor2D() {
               !onPlan &&
               !inAnalyse &&
               editorParts.at >= 2 &&
-              toolHint(tool, !!drawFrom, !!doc.scale) && (
+              toolHint(tool, drawStep, !!doc.scale, editorParts.at === 3) && (
                 <div className="pointer-events-none absolute inset-x-3 bottom-36 flex justify-center @3xl:bottom-24">
                   <p className="max-w-md rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs">
-                    {toolHint(tool, !!drawFrom, !!doc.scale)}
+                    {toolHint(
+                      tool,
+                      drawStep,
+                      !!doc.scale,
+                      editorParts.at === 3,
+                    )}
                   </p>
                 </div>
               )}
@@ -1961,6 +1911,23 @@ export function Editor2D() {
                 />
               </div>
             )}
+
+            {inAnalyse &&
+              (overlay === "airflow" || overlay === "coolness") &&
+              !air && (
+                // Airflow runs in a worker, so the plan stays usable while
+                // its first frame is worked out; the dim says it's coming.
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center bg-background/50"
+                >
+                  <div className="flex items-center gap-2 rounded-xl bg-background/95 px-3 py-2 text-sm shadow-sm ring-1 ring-foreground/10">
+                    <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
+                    Working out the airflow…
+                  </div>
+                </div>
+              )}
 
             {inAnalyse && (
               // What the colours mean and which to show, in the corner next

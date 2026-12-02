@@ -14,7 +14,7 @@ const cormorant = Cormorant_Garamond({
   variable: "--font-display",
   subsets: ["latin"],
   // Only the weights headings use; each one is a separate download.
-  weight: ["400", "500"],
+  weight: ["400", "500", "600"],
   style: ["normal", "italic"],
 });
 
@@ -34,8 +34,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         <ThemeProvider
           attribute="class"
-          defaultTheme="system"
-          enableSystem
+          // Light mode only for now, while light mode is polished. To bring
+          // dark mode back (following the computer's setting), delete
+          // `forcedTheme` and uncomment the two lines below. The dark
+          // colours are kept in globals.css under `.dark`, and the
+          // components' `dark:` classes are untouched.
+          forcedTheme="light"
+          // defaultTheme="system"
+          // enableSystem
           disableTransitionOnChange
         >
           {children}

@@ -7,6 +7,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
 import { packTracks, TRACK_M, type Track } from "@/lib/power-track";
 import type { Appliance, Floor, Furniture, Socket } from "@/lib/schema";
+import { Card, CardContent, CardHeader, CardTitle } from "@/lib/ui/card";
 import { AIRCON_C, OUTDOOR_C, blowDir, type AirField } from "../airflow";
 import { facingVector, matchSurface, type SurfaceGeo } from "../faces";
 import { starInfo, type Chart } from "../fengshui";
@@ -15,11 +16,16 @@ import {
   floorWalls,
   furnitureParts,
   hitsWall,
+  resizable,
+  resizeFrom,
   sizeOf,
+  turnToward,
+  turned,
 } from "../furniture3d";
+import { pointOnWall, type Vec } from "../geometry";
 import { LIGHTINGS, type Lighting } from "../lighting";
+import { wallPieces } from "../panels";
 import { detectRooms, roomAtFloor, roomFloors, type Rooms } from "../rooms";
-import type { Vec } from "../geometry";
 import type { RoomDivider } from "../roomTypes";
 import { CATALOGUE, materialById } from "../schema";
 import type { Doc, Picked } from "../types";
@@ -50,6 +56,13 @@ const WALL = {
     color: WHITE_PAINT,
     roughness: 0.92,
   }),
+  // The top of an O.space wall: the plan editor's partition olive, with a light
+  // seam where its panels meet. The legend card uses the same two colours.
+  owallTop: new THREE.MeshBasicMaterial({
+    color: "#717850",
+    toneMapped: false,
+  }),
+  seam: new THREE.MeshBasicMaterial({ color: "#e4e6d6", toneMapped: false }),
   trim: new THREE.MeshStandardMaterial({ color: "#f7f6f2", roughness: 0.6 }),
   door: new THREE.MeshStandardMaterial({ color: "#f5f4f0", roughness: 0.45 }),
   handle: new THREE.MeshStandardMaterial({
@@ -154,11 +167,50 @@ function prismMesh(p: Prism) {
   });
   geometry.rotateX(-Math.PI / 2);
   geometry.translate(0, p.bottom, 0);
-  const mesh = new THREE.Mesh(geometry, p.glass ? WALL.glass : WALL.paint);
+  const side = p.glass ? WALL.glass : WALL.paint;
+  // An extrusion's two materials go on its top and bottom, then its sides.
+  const mesh = new THREE.Mesh(
+    geometry,
+    p.origin === "user" ? [WALL.owallTop, side] : side,
+  );
   // Glass lets the sun through.
   mesh.castShadow = !p.glass;
   mesh.receiveShadow = true;
   return mesh;
+}
+
+const SEAM_M = 0.012;
+
+/**
+ * A line across the top of each O.space wall where one piece (panel, door or
+ * glass) meets the next. Not clickable.
+ */
+function seamMeshes(doc: Doc) {
+  const m = doc.scale?.metresPerUnit;
+  const ceiling = doc.ceilingHeightM;
+  if (!m || ceiling === null) return [];
+  return doc.walls.flatMap((wall) => {
+    const pieces = wallPieces(doc, wall) ?? [];
+    return pieces.slice(1).flatMap((next, i) => {
+      // Pieces with a corner or other break between them don't share a seam.
+      // Within 1 mm: panel widths are whole mm, openings needn't be.
+      if (Math.abs(next.from - pieces[i].to) * m > 0.001) return [];
+      const on = pointOnWall(doc, wall, next.from);
+      const at = on && toFloor(doc, on.point);
+      if (!on || !at) return [];
+      const group = alongWall(
+        [at.x, ceiling + 0.002, at.y],
+        [on.u.x, 0, on.u.y],
+      );
+      box(
+        [SEAM_M, 0.002, wall.thickness * m],
+        [0, 0, 0],
+        WALL.seam,
+        group,
+      ).castShadow = false;
+      return [group];
+    });
+  });
 }
 
 const FRAME_M = 0.05;
@@ -681,6 +733,19 @@ const PLACE = {
   }),
 };
 
+/** The handles on a picked piece, drawn over it so a bed or sofa never hides them. */
+const HANDLE = new THREE.MeshBasicMaterial({
+  color: "#2563eb",
+  depthTest: false,
+  toneMapped: false,
+});
+/** How far in front of a piece its turning handle sits, metres. */
+const ROTATE_REACH_M = 0.4;
+/** Where the handles go: each corner, and the middle of each side. */
+const HANDLES = [-1, 0, 1].flatMap((sx) =>
+  [-1, 0, 1].filter((sz) => sx || sz).map((sz) => [sx, sz] as const),
+);
+
 /** See-through copies of the furniture colours, for a piece being moved. */
 const ghostMaterials = new Map<string, THREE.MeshStandardMaterial>();
 function ghostMaterial(color: string) {
@@ -754,6 +819,43 @@ function furnitureMesh(
       WALL.highlight,
       glow,
     );
+  }
+  // Handles while picked and not being dragged, even left in a wall, so it
+  // can be resized or turned out of it.
+  if (highlight && moving !== "ok" && moving !== "bad") {
+    // Drag a corner to change both sides, or a side's middle for that side.
+    if (resizable(f.type)) {
+      for (const [sx, sz] of HANDLES) {
+        const handle = box(
+          [0.14, 0.06, 0.14],
+          [(sx * size.w) / 2, 0.03, (sz * size.d) / 2],
+          HANDLE,
+          glow,
+          { resizeId: f.id, sx, sz },
+        );
+        handle.castShadow = false;
+        handle.renderOrder = 10;
+      }
+    }
+    // Out in front of it on a stem: drag it round to turn the piece.
+    const reach = size.d / 2 + ROTATE_REACH_M;
+    const stem = box(
+      [0.03, 0.02, ROTATE_REACH_M],
+      [0, 0.03, reach - ROTATE_REACH_M / 2],
+      HANDLE,
+      glow,
+    );
+    const knob = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.1, 0.1, 0.06, 20),
+      HANDLE,
+    );
+    knob.position.set(0, 0.03, reach);
+    knob.userData = { rotateId: f.id };
+    glow.add(knob);
+    for (const part of [stem, knob]) {
+      part.castShadow = false;
+      part.renderOrder = 10;
+    }
   }
   return [group, glow];
 }
@@ -1273,10 +1375,13 @@ export default function View3D({
   onPlaceSocket: (socket: Omit<Socket, "id">) => void;
   /** The floor was clicked: which room, or -1 outside the rooms. */
   onFloor: (room: number) => void;
-  /** A piece of furniture was dragged: where it is now (drawing units), and whether it was let go. */
+  /**
+   * A piece of furniture was dragged, or one of its handles: where it is now
+   * (drawing units), its size or turn if that changed, and whether it was let go.
+   */
   onMoveFurniture: (
     id: string,
-    at: { x: number; y: number },
+    change: Partial<Pick<Furniture, "x" | "y" | "w" | "d" | "turnDeg">>,
     done: boolean,
   ) => void;
   /** A socket was dragged along the walls: where it is now, and whether it was let go. */
@@ -1463,6 +1568,25 @@ export default function View3D({
           id: string;
           to: Pick<Socket, "x" | "y" | "facing" | "heightM"> | null;
         }
+      | {
+          kind: "resize";
+          id: string;
+          /** The handle grabbed: its side across and deep, -1, 0 or 1. */
+          sx: -1 | 0 | 1;
+          sz: -1 | 0 | 1;
+          /** The opposite handle, on the 3D floor: it stays put. */
+          anchor: Vec;
+          walls: Vec[][];
+          to: Pick<Furniture, "x" | "y" | "w" | "d"> | null;
+        }
+      | {
+          kind: "rotate";
+          id: string;
+          /** The piece's middle, on the 3D floor: it turns about it. */
+          centre: Vec;
+          walls: Vec[][];
+          to: Pick<Furniture, "turnDeg"> | null;
+        }
       | null = null;
     const rayAt = (e: PointerEvent) => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -1536,11 +1660,50 @@ export default function View3D({
       if (e.button !== 0) return;
       const { doc, placing, placingSocket } = latest.current;
       if (placing || placingSocket) return;
-      const grabbed = rayAt(e)
-        .intersectObjects(walls.children)
-        .find(
-          (h) => h.object.userData.furnitureId || h.object.userData.socketId,
+      const hits = rayAt(e).intersectObjects(walls.children);
+      // A picked piece's handles are drawn over it, so they come first.
+      const handle = hits.find(
+        (h) => h.object.userData.resizeId || h.object.userData.rotateId,
+      )?.object.userData;
+      const sized = doc.furniture?.find(
+        (f) => f.id === (handle?.resizeId ?? handle?.rotateId),
+      );
+      const centre = sized && toFloor(doc, sized);
+      if (handle?.rotateId && sized && centre) {
+        controls.enabled = false;
+        renderer.domElement.setPointerCapture(e.pointerId);
+        drag = {
+          kind: "rotate",
+          id: sized.id,
+          centre,
+          walls: floorWalls(doc),
+          to: null,
+        };
+        return;
+      }
+      if (handle && sized && centre) {
+        const { w, d } = sizeOf(sized);
+        const back = turned(
+          sized.turnDeg,
+          (-handle.sx * w) / 2,
+          (-handle.sz * d) / 2,
         );
+        controls.enabled = false;
+        renderer.domElement.setPointerCapture(e.pointerId);
+        drag = {
+          kind: "resize",
+          id: sized.id,
+          sx: handle.sx,
+          sz: handle.sz,
+          anchor: { x: centre.x + back.x, y: centre.y + back.y },
+          walls: floorWalls(doc),
+          to: null,
+        };
+        return;
+      }
+      const grabbed = hits.find(
+        (h) => h.object.userData.furnitureId || h.object.userData.socketId,
+      );
       const socketId = grabbed?.object.userData.socketId;
       if (socketId) {
         // Grabbing a socket moves it along the walls; it doesn't turn the camera.
@@ -1579,6 +1742,37 @@ export default function View3D({
         latest.current.onMoveSocket(drag.id, to, false);
         return;
       }
+      if (drag.kind === "rotate") {
+        const { id, centre, walls } = drag;
+        const { doc } = latest.current;
+        const piece = doc.furniture?.find((f) => f.id === id);
+        const ground = groundAt(e);
+        if (!piece || !ground) return;
+        const change = { turnDeg: turnToward(centre, ground) };
+        if (change.turnDeg === piece.turnDeg) return;
+        drag.to = change;
+        setMoving({ id, ok: placeable({ ...piece, ...change }, walls) });
+        latest.current.onMoveFurniture(id, change, false);
+        return;
+      }
+      if (drag.kind === "resize") {
+        const { id, anchor, sx, sz, walls } = drag;
+        const { doc } = latest.current;
+        const piece = doc.furniture?.find((f) => f.id === id);
+        const ground = groundAt(e);
+        const size =
+          piece && ground && resizeFrom(piece, anchor, ground, sx, sz);
+        const at = size && fromFloor(doc, size.centre);
+        if (!piece || !size || !at) return;
+        const was = sizeOf(piece);
+        if (size.w === was.w && size.d === was.d) return;
+        // Over a wall it goes see-through over red, as when it's moved.
+        const change = { ...at, w: size.w, d: size.d };
+        drag.to = change;
+        setMoving({ id, ok: placeable({ ...piece, ...change }, walls) });
+        latest.current.onMoveFurniture(id, change, false);
+        return;
+      }
       const ground = groundAt(e);
       const w = world.current;
       if (!ground || !w) return;
@@ -1600,23 +1794,32 @@ export default function View3D({
       setMoving({ id, ok: placeable({ ...piece, ...want }, drag.walls) });
       latest.current.onMoveFurniture(id, want, false);
     };
-    const onUp = (e: PointerEvent) => {
+    /** End a drag. Says whether there was one that moved something. */
+    const finishDrag = () => {
       const dragged = drag;
       drag = null;
       controls.enabled = true;
-      if (dragged?.to) {
-        down = null;
-        if (dragged.kind === "socket" && dragged.to) {
-          latest.current.onMoveSocket(dragged.id, dragged.to, true);
-        } else if (dragged.kind === "furniture" && dragged.to) {
-          // It stays where it's let go, even in a wall (it's then shown red),
-          // and is picked, so its yellow box shows.
-          latest.current.onMoveFurniture(dragged.id, dragged.to, true);
-          latest.current.onPick({ kind: "furniture", id: dragged.id });
-        }
-        setMoving(null);
-        return;
+      if (!dragged?.to) return false;
+      down = null;
+      if (dragged.kind === "socket" && dragged.to) {
+        latest.current.onMoveSocket(dragged.id, dragged.to, true);
+      } else if (dragged.kind !== "socket" && dragged.to) {
+        // It stays where it's let go, even in a wall (it's then shown red),
+        // and is picked, so its yellow box shows.
+        latest.current.onMoveFurniture(dragged.id, dragged.to, true);
+        latest.current.onPick({ kind: "furniture", id: dragged.id });
       }
+      setMoving(null);
+      return true;
+    };
+    // Interrupted (a system gesture, a lost pointer): it ends where it is,
+    // as if let go, so the camera and undo don't stay mid-drag.
+    const onCancel = () => {
+      finishDrag();
+      down = null;
+    };
+    const onUp = (e: PointerEvent) => {
+      if (finishDrag()) return;
       if (!down || e.button !== 0) return;
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
       down = null;
@@ -1698,6 +1901,7 @@ export default function View3D({
     renderer.domElement.addEventListener("pointerdown", onDown, true);
     renderer.domElement.addEventListener("pointermove", onMove);
     renderer.domElement.addEventListener("pointerup", onUp);
+    renderer.domElement.addEventListener("pointercancel", onCancel);
 
     return () => {
       renderer.setAnimationLoop(null);
@@ -1803,6 +2007,8 @@ export default function View3D({
       mesh.userData.pickable = !p.glass;
       w.walls.add(mesh);
     }
+    // `add` with nothing to add logs an error, so one at a time.
+    for (const seam of seamMeshes(doc)) w.walls.add(seam);
     for (const f of built.finishes) {
       const mesh = quadMesh(f, finishMaterial(f.material));
       mesh.userData.pickable = true;
@@ -1896,9 +2102,43 @@ export default function View3D({
   }, [doc, fengShui, aim]);
 
   return (
-    <div
-      ref={host}
-      className={`absolute inset-0 ${placing || placingSocket ? "cursor-crosshair" : ""}`}
-    />
+    <>
+      <div
+        ref={host}
+        className={`absolute inset-0 ${placing || placingSocket ? "cursor-crosshair" : ""}`}
+      />
+      <WallLegend />
+    </>
+  );
+}
+
+/** What the two kinds of wall look like. Lets clicks through to the view. */
+function WallLegend() {
+  return (
+    <Card size="sm" className="pointer-events-none absolute top-3 right-3 z-10">
+      <CardHeader>
+        <CardTitle>Wall types</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <ul className="flex flex-col gap-1.5">
+          <li className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="flex h-3 w-8 justify-center rounded-xs bg-[#717850]"
+            >
+              <span className="w-0.5 bg-[#e4e6d6]" />
+            </span>
+            O-space wall
+          </li>
+          <li className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="h-3 w-8 rounded-xs border border-input bg-card"
+            />
+            Plan wall
+          </li>
+        </ul>
+      </CardContent>
+    </Card>
   );
 }

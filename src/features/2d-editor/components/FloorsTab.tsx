@@ -86,7 +86,7 @@ export function FloorsTab({
           : `Applies to ${found?.rooms[room]?.name ?? "this room"} only.`}{" "}
         Floors are for visualising only and aren&apos;t priced yet.
       </p>
-      <div className="min-h-0 flex-1 overflow-y-auto pr-2">
+      <div>
         <div className="grid grid-cols-2 gap-2.5">
           {FLOOR_PRESETS.map((p) => (
             <button

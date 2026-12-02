@@ -13,6 +13,7 @@ import {
   nodeMap,
   openingsOn,
   projectOnSegment,
+  toMetres,
   wallEnds,
   wallLength,
   bodiesOverlap,
@@ -22,13 +23,16 @@ import {
 import {
   buildingOffset,
   computeFaces,
+  exitOffset,
   computeSurfaces,
   direction,
   matchSurface,
   surfaceSnapshot,
 } from "./faces";
+import { GLASS_MIN_MM, GLASS_STEP_MM, glassRunMm } from "./glass";
 import type { Surface } from "@/lib/schema";
 import { canFinish } from "./finishable";
+import { starterSpan } from "./runPlan";
 import type {
   Anchor,
   Doc,
@@ -59,20 +63,7 @@ export const isWallLocked = (
   wall.origin === "imported" &&
   wall.kind !== "non-structural";
 
-/** A door or window from the floor plan is fixed when the wall it's on is. */
-export function isOpeningLocked(
-  doc: Doc,
-  phase: Phase,
-  opening: Pick<EditorOpening, "origin" | "wallId">,
-) {
-  if (phase !== "edit" || opening.origin !== "imported") return false;
-  const wall = doc.walls.find((w) => w.id === opening.wallId);
-  return !wall || isWallLocked(phase, wall);
-}
-
 const LOCKED_WALL = "Structural walls from the floor plan can't be changed.";
-const LOCKED_OPENING =
-  "This is on a structural wall from the floor plan, so it can't be changed.";
 
 /** Items added while reviewing belong to the imported plan; later ones are the user's. */
 export const originFor = (phase: Phase): Origin =>
@@ -334,6 +325,27 @@ export function nodeRole(
     axis === axisOf(q) &&
     Math.sign(p[axis] - node[axis]) * Math.sign(q[axis] - node[axis]) < 0;
   return straight ? "split" : "corner";
+}
+
+/**
+ * An ö.Wall end cap: a joint with only one run, saved as a wall of its own
+ * as long as it is thick, carrying straight on from the end of its run.
+ */
+export function isCapWall(doc: Doc, wall: EditorWall): boolean {
+  if (wall.origin !== "user") return false;
+  const ends = wallEnds(doc, wall);
+  if (!ends || Math.abs(dist(ends[0], ends[1]) - wall.thickness) > EPS) {
+    return false;
+  }
+  const partitions = {
+    ...doc,
+    walls: doc.walls.filter((w) => w.origin === "user"),
+  };
+  const roles = [
+    nodeRole(partitions, wall.from),
+    nodeRole(partitions, wall.to),
+  ];
+  return roles.includes("end") && roles.includes("split");
 }
 
 /**
@@ -673,9 +685,13 @@ export function moveNode(doc: Doc, phase: Phase, id: string, p: Vec): Op {
 }
 
 /**
- * The part of a wall that gets built, in drawing units along it from its
- * `from` end. A wall the user draws is built from panels only outside the
- * building walls it starts or ends on; any other wall is all of it.
+ * The part of a wall that gets built from panels, in drawing units along it
+ * from its `from` end. ö.Walls go together like building blocks: straight
+ * runs of panels, and joints (a square the wall's thickness) where they
+ * turn or meet. A run's panels start outside any building wall it starts
+ * on, and outside any joint: walls meet at the joint's centre, so half a
+ * thickness of each end there is joint, not panel. Any other wall is all
+ * of it.
  */
 export function builtSpan(doc: Doc, wall: EditorWall) {
   const ends = wallEnds(doc, wall);
@@ -683,9 +699,15 @@ export function builtSpan(doc: Doc, wall: EditorWall) {
   const [a, b] = ends;
   const length = dist(a, b);
   if (wall.origin !== "user") return { start: 0, end: length };
+  const partitions = {
+    ...doc,
+    walls: doc.walls.filter((w) => w.origin === "user"),
+  };
+  const outside = (p: Vec, d: Vec) =>
+    buildingOffset(doc, p, d) + exitOffset(partitions, p, d);
   return {
-    start: buildingOffset(doc, a, direction(a, b)),
-    end: length - buildingOffset(doc, b, direction(b, a)),
+    start: outside(a, direction(a, b)),
+    end: length - outside(b, direction(b, a)),
   };
 }
 
@@ -757,8 +779,9 @@ export function setWallLength(
 // ---------------------------------------------------------------- openings
 
 /**
- * Openings on walls the user draws are built from 900 mm panels: a door is
- * exactly one, glass is a whole number of them. Plan walls keep any width.
+ * Openings on walls the user draws are built from ö.Wall modules: a door is
+ * exactly one 900 mm door, glass is a run of 600, 900 and 1200 mm glass
+ * panels, so any whole 300 mm step from 600 mm. Plan walls keep any width.
  */
 function panelWidth(
   doc: Doc,
@@ -767,10 +790,28 @@ function panelWidth(
   width: number,
 ) {
   if (wall.origin !== "user" || !doc.scale) return width;
-  const panel = fromMetres(doc.scale, OPENING_PANEL_MM / 1000);
-  return type === "door"
-    ? panel
-    : Math.max(1, Math.round(width / panel)) * panel;
+  const mm =
+    type === "door"
+      ? OPENING_PANEL_MM
+      : glassRunMm(toMetres(doc.scale, width) * 1000);
+  return fromMetres(doc.scale, mm / 1000);
+}
+
+/**
+ * New glass on a wall the user drew: as wide as asked if the wall takes it,
+ * else the widest run that fits, so a short partition still gets glass.
+ */
+function glassThatFits(doc: Doc, wall: EditorWall, width: number) {
+  if (!doc.scale) return width;
+  const { start, end } = builtSpan(doc, wall);
+  // Glass goes between any starters, as panels do.
+  const starters = starterSpan(doc, wall, start, end);
+  const free = end - start - starters.from - starters.to;
+  const room = Math.round(toMetres(doc.scale, free) * 1000);
+  const wanted = Math.round(toMetres(doc.scale, width) * 1000);
+  const widest = Math.floor(room / GLASS_STEP_MM) * GLASS_STEP_MM;
+  if (wanted <= room || widest < GLASS_MIN_MM) return width;
+  return fromMetres(doc.scale, widest / 1000);
 }
 
 /**
@@ -794,6 +835,10 @@ export function placeOpening(
   let step = 0;
   if (wall.origin === "user" && doc.scale) {
     ({ start, end } = builtSpan(doc, wall));
+    // Panels, and so doors and windows, start after any starter.
+    const starters = starterSpan(doc, wall, start, end);
+    start += starters.from;
+    end -= starters.to;
     step = fromMetres(doc.scale, PANEL_STEP_MM / 1000);
     if (type === "door") {
       const ret = fromMetres(doc.scale, DOOR_RETURN_MM / 1000);
@@ -807,7 +852,9 @@ export function placeOpening(
       error:
         type === "door" && step
           ? `That wall is too short for a door. It needs at least ${formatMmNumber(OPENING_PANEL_MM + 2 * DOOR_RETURN_MM)} mm.`
-          : "That wall is too short for it.",
+          : step
+            ? `That wall is too short for glass. It needs at least ${formatMmNumber(GLASS_MIN_MM)} mm.`
+            : "That wall is too short for it.",
     };
   }
   let offset = centre - width / 2;
@@ -840,8 +887,10 @@ export function doorSlots(doc: Doc, wall: EditorWall): number[] {
   const step = units(PANEL_STEP_MM);
   const door = units(OPENING_PANEL_MM);
   const span = builtSpan(doc, wall);
-  const start = span.start + units(DOOR_RETURN_MM);
-  const room = span.end - units(DOOR_RETURN_MM) - start;
+  // Panels start after any starter, so door positions do too.
+  const starters = starterSpan(doc, wall, span.start, span.end);
+  const start = span.start + starters.from + units(DOOR_RETURN_MM);
+  const room = span.end - starters.to - units(DOOR_RETURN_MM) - start;
   const count = Math.floor((room + EPS) / door);
   if (count < 1) return [];
   const first =
@@ -867,7 +916,11 @@ export function addOpening(
       "Structural walls from the floor plan can't take new doors or windows.",
     );
   }
-  const width = panelWidth(doc, wall, input.type, input.width);
+  const asked =
+    input.type === "window" && wall.origin === "user"
+      ? glassThatFits(doc, wall, input.width)
+      : input.width;
+  const width = panelWidth(doc, wall, input.type, asked);
   const placed = placeOpening(
     doc,
     input.wallId,
@@ -899,7 +952,8 @@ function editOpening(
 ): Op {
   const opening = doc.openings.find((o) => o.id === id);
   if (!opening) return fail("That opening no longer exists.");
-  if (isOpeningLocked(doc, phase, opening)) return fail(LOCKED_OPENING);
+  // Doors and windows from the plan move and resize even on a structural
+  // wall: the user decides what's real.
   const wall = doc.walls.find((w) => w.id === opening.wallId);
   if (!wall) return fail("That wall no longer exists.");
   const wanted = change(opening);
@@ -956,7 +1010,6 @@ export const resizeOpening = (
 export function deleteOpening(doc: Doc, phase: Phase, id: string): Op {
   const opening = doc.openings.find((o) => o.id === id);
   if (!opening) return fail("That opening no longer exists.");
-  if (isOpeningLocked(doc, phase, opening)) return fail(LOCKED_OPENING);
   return ok({ ...doc, openings: doc.openings.filter((o) => o.id !== id) });
 }
 
