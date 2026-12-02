@@ -96,7 +96,9 @@ export function SidePanel({
         aria-label={label}
         className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card"
       >
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5">
+        {/* Sections keep their full height and the panel scrolls; without
+            `shrink-0` they'd be squashed to fit and their ends cut off. */}
+        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5 *:shrink-0">
           {children}
         </div>
         {footer && <footer className="shrink-0 border-t">{footer}</footer>}
