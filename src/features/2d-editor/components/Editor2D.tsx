@@ -24,7 +24,7 @@ import {
 } from "@/lib/ui/step-nav";
 import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
-import { AIRCON_C, OUTDOOR_C, placed, type Wind } from "../airflow";
+import { AIRCON_C, OUTDOOR_C, type Wind } from "../airflow";
 import {
   cooling,
   fieldFromAir,
@@ -94,8 +94,7 @@ import {
 } from "./EditorCanvas";
 import { ColourKey } from "./check/ColourKey";
 import { CheckPanel } from "./check/CheckPanel";
-import { CoolingCard, type PlacedAppliance } from "./check/CoolingCard";
-import { CoolModeCard } from "./check/CoolModeCard";
+import { CoolingCard } from "./check/CoolingCard";
 import { RoomCoolCard } from "./check/RoomCoolCard";
 import { RoomCard } from "./RoomCard";
 import { IdeaCard } from "./check/IdeaCard";
@@ -249,8 +248,6 @@ export function Editor2D() {
   const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
   const [pickedAppliance, setPickedAppliance] = useState<string | null>(null);
   const [tuning, setTuning] = useState<Tuning | null>(null);
-  // Points out the Coolness map once the first aircon or fan unlocks it.
-  const [coolHint, setCoolHint] = useState(false);
   // The Coolness map: how warm it feels (the default), or the air's own temperature.
   const [coolMode, setCoolMode] = useState<CoolMode>("feels");
   const [arrows, setArrows] = useState(true);
@@ -463,34 +460,6 @@ export function Editor2D() {
       inAnalyse && hasCool && air && roomMap ? roomComfort(air, roomMap) : null,
     [inAnalyse, hasCool, air, roomMap],
   );
-  // The hint waits for the first temperatures, then goes after 10 seconds.
-  const showCoolHint = coolHint && hasCool && inAnalyse;
-  useEffect(() => {
-    if (!showCoolHint) return;
-    const timer = setTimeout(() => setCoolHint(false), 10_000);
-    return () => clearTimeout(timer);
-  }, [showCoolHint]);
-  // The aircons and fans on the plan, each named by the room it acts in.
-  const placedAppliances = useMemo((): PlacedAppliance[] => {
-    const list = appliances ?? [];
-    const acting =
-      grid && roomsOn
-        ? placed(
-            { ...airDoc, appliances: list.map((a) => ({ ...a, on: true })) },
-            grid,
-          )
-        : [];
-    return list.map((a) => {
-      const k = acting.find((p) => p.a.id === a.id)?.k;
-      const room = k !== undefined && roomMap ? roomMap.id[k] : -1;
-      return {
-        id: a.id,
-        type: a.type,
-        on: a.on !== false,
-        room: room >= 0 ? (infos[room]?.name ?? null) : null,
-      };
-    });
-  }, [appliances, airDoc, grid, roomsOn, roomMap, infos]);
   // Wall faces an aircon can hang on, for placing or dragging one.
   const airconSurfaces = useMemo(
     () => (inAnalyse ? computeSurfaces(airDoc, computeFaces(airDoc)) : null),
@@ -747,9 +716,7 @@ export function Editor2D() {
   const addAppliance = (spot: ApplianceSpot) => {
     dispatch({ type: "place-appliance", appliance: spot });
     setPlacing(null);
-    // The first aircon or fan unlocks the Coolness map: point it out. A fan
-    // also shows on the Airflow map straight away.
-    if (!hasCool) setCoolHint(true);
+    // A fan shows on the Airflow map straight away.
     if (
       spot.type !== "aircon" &&
       overlay !== "airflow" &&
@@ -854,7 +821,10 @@ export function Editor2D() {
             ]
           : [];
       }),
-      onRoom: setPickedRoom,
+      onRoom: (index) => {
+        setPickedAppliance(null);
+        setPickedRoom(index);
+      },
       onRoomClose: () => setPickedRoom(null),
       dividers,
       divider: splitting ? { from: dividerFrom } : null,
@@ -958,10 +928,33 @@ export function Editor2D() {
     appliances: inAnalyse
       ? {
           selected: pickedAppliance,
+          // One card at a time.
           onSelect: (id) => {
             setPickedAppliance(id);
             setTuning(null);
+            if (id) {
+              setPlacing(null);
+              setPickedRoom(null);
+            }
           },
+          card: appliances?.some((a) => a.id === pickedAppliance) ? (
+            <ApplianceCard
+              doc={
+                tuning
+                  ? {
+                      ...doc,
+                      appliances: doc.appliances?.map((a) =>
+                        a.id === tuning.id ? { ...a, ...tuning } : a,
+                      ),
+                    }
+                  : doc
+              }
+              picked={{ kind: "appliance", id: pickedAppliance! }}
+              dispatch={dispatch}
+              onTune={setTuning}
+              onRemoved={() => setPickedAppliance(null)}
+            />
+          ) : null,
           // An aircon slides along the walls, never off them; a fan goes
           // anywhere on open floor indoors.
           spotFor: (id, at) => {
@@ -1957,6 +1950,7 @@ export function Editor2D() {
                   homeM2={roomMap?.areaM2.reduce((a, b) => a + b, 0) ?? 0}
                   coolMode={coolMode}
                   coolRange={coolRange}
+                  nothingCooling={!!air && !hasCool}
                   hint={
                     goalPicking
                       ? "Click where it should go (Esc cancels)"
@@ -1971,8 +1965,8 @@ export function Editor2D() {
                   overlay={overlay}
                   onOverlay={setOverlay}
                   hasCool={hasCool}
-                  coolHint={showCoolHint}
-                  onCoolHintClose={() => setCoolHint(false)}
+                  coolMode={coolMode}
+                  onCoolMode={setCoolMode}
                   wind={wind}
                   onWind={setWind}
                   arrows={arrows}
@@ -2001,45 +1995,8 @@ export function Editor2D() {
                     setPlacing(type);
                     if (type) setPickedAppliance(null);
                   }}
-                  appliances={placedAppliances}
-                  selected={pickedAppliance}
-                  onSelect={(id) => {
-                    setPlacing(null);
-                    setTuning(null);
-                    setPickedAppliance(pickedAppliance === id ? null : id);
-                  }}
-                  selectedCard={
-                    pickedAppliance && (
-                      <ApplianceCard
-                        doc={
-                          tuning
-                            ? {
-                                ...doc,
-                                appliances: doc.appliances?.map((a) =>
-                                  a.id === tuning.id ? { ...a, ...tuning } : a,
-                                ),
-                              }
-                            : doc
-                        }
-                        picked={{ kind: "appliance", id: pickedAppliance }}
-                        dispatch={dispatch}
-                        onTune={setTuning}
-                        onRemoved={() => setPickedAppliance(null)}
-                      />
-                    )
-                  }
                   air={air}
                   suggested={shownSuggestions.length > 0}
-                />
-                <CoolModeCard
-                  mode={coolMode}
-                  onMode={(mode) => {
-                    setCoolMode(mode);
-                    // Picking how to read it means looking at it.
-                    setOverlay("coolness");
-                    setCoolHint(false);
-                  }}
-                  enabled={hasCool}
                 />
               </CheckPanel>
             </SidePanel>

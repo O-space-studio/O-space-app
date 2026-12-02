@@ -272,6 +272,8 @@ export interface AnalysisLayer {
     onSelect: (id: string | null) => void;
     spotFor: (id: string, at: Vec) => ApplianceSpot | null;
     onMove: (id: string, spot: ApplianceSpot) => void;
+    /** The selected one's controls, shown beside its icon. */
+    card: ReactNode | null;
   } | null;
   /**
    * While adding an aircon or fan: where a click would put it (null where it
@@ -1270,8 +1272,9 @@ export function EditorCanvas({
       reclick.current =
         !!hit && hit.kind === selection?.kind && hit.id === selection.id;
       onSelect(hit);
-      // With a room card open, a floor click only closes it (on release).
-      if (!hit && analysis?.onEye && !analysis.roomCard) {
+      // With a card open, a floor click only closes it.
+      const cardOpen = analysis?.roomCard || analysis?.appliances?.card;
+      if (!hit && analysis?.onEye && !cardOpen) {
         analysis.onEye(world);
         drag.current = { kind: "eye" };
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -1705,6 +1708,13 @@ export function EditorCanvas({
     ? roomSpots.find((r) => r.selected)
     : undefined;
 
+  // Beside the selected aircon or fan, and out of the way while it's dragged.
+  const picked = analysis?.appliances?.card
+    ? doc.appliances?.find((a) => a.id === analysis.appliances?.selected)
+    : undefined;
+  const pickedAt =
+    picked && !movingAppliance ? applianceBadge(picked, k).c : null;
+
   // 100% is the whole plan fitted to the canvas.
   const fitK = fitView(boundingBox(doc), nav.size).k;
   const zoomPct = Math.round((k / fitK) * 100);
@@ -1879,6 +1889,7 @@ export function EditorCanvas({
                 }
                 k={k}
                 selected={analysis.appliances?.selected === a.id}
+                onOpen={() => analysis.appliances?.onSelect(a.id)}
                 onPress={(e) => {
                   analysis.appliances?.onSelect(a.id);
                   drag.current = {
@@ -2110,6 +2121,20 @@ export function EditorCanvas({
           onPress={() => onSelect(null)}
         >
           {analysis.roomCard}
+        </CardSpot>
+      )}
+
+      {picked && pickedAt && (
+        <CardSpot
+          key={picked.id}
+          x={pickedAt.x * k + view.tx}
+          // Clear of the badge and its arrow, in screen pixels.
+          top={pickedAt.y * k + view.ty - 28}
+          bottom={pickedAt.y * k + view.ty + 28}
+          canvas={{ w: nav.size.w, h: nav.size.h - dockH }}
+          onPress={() => onSelect(null)}
+        >
+          <div className="w-56">{analysis?.appliances?.card}</div>
         </CardSpot>
       )}
 

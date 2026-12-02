@@ -1,11 +1,10 @@
 "use client";
 
-import { X } from "lucide-react";
-import { Button } from "@/lib/ui/button";
 import { Label } from "@/lib/ui/label";
 import { Switch } from "@/lib/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { WINDS, type Wind } from "../../airflow";
+import type { CoolMode } from "../../analysis";
 
 export type Overlay = "footfall" | "seen" | "airflow" | "coolness" | "none";
 
@@ -66,59 +65,13 @@ export const AIR_TEMP_ABOUT =
   "The air itself. Fans don’t cool it; only an aircon does.";
 export const AIR_TEMP_ENDS: [string, string] = ["Cool", "Warm"];
 
-/**
- * Over the Coolness button, once an aircon or fan has been added: the map is ready
- * to look at. Editor2D closes it after a while; ✕ closes it now.
- */
-function CoolHint({
-  onView,
-  onClose,
-}: {
-  onView: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <>
-      <span
-        aria-hidden
-        className="absolute bottom-full left-1/2 z-20 mb-[7px] size-2.5 -translate-x-1/2 rotate-45 bg-foreground"
-      />
-      <div
-        role="status"
-        className="absolute right-0 bottom-full z-20 mb-2.5 flex w-60 flex-col gap-2 rounded-lg bg-foreground p-3 text-sm text-background shadow-md"
-      >
-        <div className="flex items-start gap-2">
-          <p className="flex-1 font-medium">Coolness map ready</p>
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label="Close"
-            className="-mt-0.5 -mr-1 text-background/70 hover:bg-background/15 hover:text-background"
-            onClick={onClose}
-          >
-            <X />
-          </Button>
-        </div>
-        <Button
-          size="sm"
-          variant="secondary"
-          className="self-start"
-          onClick={onView}
-        >
-          View
-        </Button>
-      </div>
-    </>
-  );
-}
-
 /** What to show on the plan, floating over it like a map's layer switcher. */
 export function ViewSwitcher({
   overlay,
   onOverlay,
   hasCool,
-  coolHint,
-  onCoolHintClose,
+  coolMode,
+  onCoolMode,
   wind,
   onWind,
   arrows,
@@ -127,9 +80,9 @@ export function ViewSwitcher({
   overlay: Overlay;
   onOverlay: (overlay: Overlay) => void;
   hasCool: boolean;
-  /** Point out the Coolness map, just unlocked by an aircon or fan. */
-  coolHint: boolean;
-  onCoolHintClose: () => void;
+  /** How the Coolness map reads: how warm it feels, or the air itself. */
+  coolMode: CoolMode;
+  onCoolMode: (mode: CoolMode) => void;
   wind: Wind;
   onWind: (wind: Wind) => void;
   arrows: boolean;
@@ -166,6 +119,21 @@ export function ViewSwitcher({
           </div>
         </div>
       )}
+      {overlay === "coolness" && hasCool && (
+        <ToggleGroup
+          value={[coolMode]}
+          onValueChange={(v) => v[0] && onCoolMode(v[0] as CoolMode)}
+          aria-label="Feels like or air temperature"
+          className={BAR}
+        >
+          <ToggleGroupItem value="feels" size="sm">
+            Feels like
+          </ToggleGroupItem>
+          <ToggleGroupItem value="air" size="sm">
+            Air temp
+          </ToggleGroupItem>
+        </ToggleGroup>
+      )}
       <ToggleGroup
         value={[overlay]}
         // Clicking the lens that's on turns it off. Only the lens on is
@@ -176,39 +144,11 @@ export function ViewSwitcher({
         aria-label="Show on the plan"
         className={BAR}
       >
-        {OVERLAYS.filter((o) => o.id !== "none").map((o) => {
-          const item = (
-            <ToggleGroupItem
-              key={o.id}
-              value={o.id}
-              size="sm"
-              disabled={o.id === "coolness" && !hasCool}
-              title={
-                o.id === "coolness" && !hasCool
-                  ? "Add an aircon or fan to see this"
-                  : o.about
-              }
-            >
-              {o.label}
-            </ToggleGroupItem>
-          );
-          if (o.id !== "coolness") return item;
-          // Wrapped so the hint can sit above this button.
-          return (
-            <span key={o.id} className="relative flex">
-              {item}
-              {coolHint && hasCool && (
-                <CoolHint
-                  onView={() => {
-                    onOverlay("coolness");
-                    onCoolHintClose();
-                  }}
-                  onClose={onCoolHintClose}
-                />
-              )}
-            </span>
-          );
-        })}
+        {OVERLAYS.filter((o) => o.id !== "none").map((o) => (
+          <ToggleGroupItem key={o.id} value={o.id} size="sm" title={o.about}>
+            {o.label}
+          </ToggleGroupItem>
+        ))}
       </ToggleGroup>
     </div>
   );

@@ -1203,6 +1203,10 @@ export function applianceBadge(a: Omit<Appliance, "id">, k: number) {
       r: 5 / k,
     });
   }
+  // The "Off" label under it.
+  if (a.on === false) {
+    keepOut.push({ c: { x: c.x, y: c.y + r + 9 / k }, r: 8 / k });
+  }
   return { dir, r, c, keepOut };
 }
 
@@ -1218,6 +1222,7 @@ export function ApplianceMarker({
   selected = false,
   ghost = false,
   onPress,
+  onOpen,
 }: {
   doc: Doc;
   appliance: Omit<Appliance, "id">;
@@ -1226,10 +1231,13 @@ export function ApplianceMarker({
   ghost?: boolean;
   /** A left press on it: to select it and start dragging it. */
   onPress?: (e: React.PointerEvent<SVGGElement>) => void;
+  /** Enter or Space on it, to open it from the keyboard. */
+  onOpen?: () => void;
 }) {
   const m = doc.scale?.metresPerUnit;
   if (!m) return null;
   const on = a.on !== false;
+  const name = `${APPLIANCE_NAMES[a.type]}${on ? "" : " (off)"}`;
   const { dir, r, c } = applianceBadge(a, k);
   const Icon = a.type === "aircon" ? AirVent : Fan;
   const icon = 14 / k;
@@ -1247,7 +1255,18 @@ export function ApplianceMarker({
     <g
       opacity={ghost ? 0.6 : 1}
       pointerEvents={ghost ? "none" : undefined}
-      className={onPress ? "cursor-grab" : undefined}
+      className={onPress ? "group cursor-grab outline-none" : undefined}
+      role={onOpen ? "button" : undefined}
+      tabIndex={onOpen ? 0 : undefined}
+      aria-label={onOpen ? name : undefined}
+      onKeyDown={
+        onOpen &&
+        ((e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          onOpen();
+        })
+      }
       onPointerDown={
         onPress &&
         ((e) => {
@@ -1259,7 +1278,7 @@ export function ApplianceMarker({
         })
       }
     >
-      <title>{`${APPLIANCE_NAMES[a.type]}${on ? "" : " (off)"}`}</title>
+      <title>{name}</title>
       {a.type === "ceiling-fan" && (
         <circle
           cx={c.x}
@@ -1315,6 +1334,40 @@ export function ApplianceMarker({
         className="text-white"
         aria-hidden
       />
+      {!on && (
+        // Struck through and labelled, so off doesn't rest on colour alone.
+        <g>
+          <line
+            x1={c.x - r * 0.75}
+            y1={c.y + r * 0.75}
+            x2={c.x + r * 0.75}
+            y2={c.y - r * 0.75}
+            strokeWidth={2.5 / k}
+            strokeLinecap="round"
+            className="stroke-foreground"
+          />
+          <text
+            x={c.x}
+            y={c.y + r + 12 / k}
+            textAnchor="middle"
+            fontSize={11 / k}
+            strokeWidth={3 / k}
+            paintOrder="stroke"
+            className="fill-foreground stroke-background font-medium"
+          >
+            Off
+          </text>
+        </g>
+      )}
+      {onOpen && (
+        <circle
+          cx={c.x}
+          cy={c.y}
+          r={r + 6 / k}
+          strokeWidth={2 / k}
+          className="fill-none stroke-ring opacity-0 group-focus-visible:opacity-100"
+        />
+      )}
     </g>
   );
 }

@@ -110,12 +110,31 @@ const still: AirField = {
   elapsedMin: null,
   tempSettled: false,
 };
-// Stuffy wants a fan, never an aircon; warm with an aircon already, a fan.
-const [fan] = suggest(doc, "stuffy", still);
+// Stuffy wants a fan, never an aircon: a floor and a ceiling one, apart.
+// Warm with an aircon already, the same.
+const [fan, ceiling, ...others] = suggest(doc, "stuffy", still);
 assert.equal(fan.spot.type, "floor-fan");
 assert.ok(fan.spot.x > 0 && fan.spot.x < 4000);
 assert.ok(fan.spot.y > 0 && fan.spot.y < 4000);
-assert.equal(suggest(withAircon, "warm", still)[0].spot.type, "floor-fan");
+assert.equal(others.length, 0);
+assert.equal(ceiling.spot.type, "ceiling-fan");
+assert.notEqual(ceiling.id, fan.id);
+assert.ok(
+  Math.hypot(ceiling.spot.x - fan.spot.x, ceiling.spot.y - fan.spot.y) >= 1000,
+);
+assert.deepEqual(
+  suggest(withAircon, "warm", still).map((s) => s.spot.type),
+  ["floor-fan", "ceiling-fan"],
+);
+// Taking one of them drops the other.
+assert.deepEqual(
+  suggest(
+    { ...doc, appliances: [{ ...ceiling.spot, id: "f1", on: true }] },
+    "stuffy",
+    still,
+  ),
+  [],
+);
 
 // No fan until the airflow is known, or when there's already a breeze.
 assert.deepEqual(suggest(doc, "stuffy"), []);
