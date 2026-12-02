@@ -1003,7 +1003,7 @@ export function Editor2D() {
     dispatch({ type: "undo" });
     setToast(null);
   };
-  const labels = ["Plan", "Size & height", "Existing walls", "New walls"];
+  const labels = ["Plan", "Set the scale", "Existing walls", "New walls"];
   const editorParts = {
     labels,
     at: partAt,
@@ -1542,7 +1542,7 @@ export function Editor2D() {
       ? {
           next: choosing
             ? { label: "Keep my plan", onClick: () => setChoosing(false) }
-            : withIssues({ label: "Next: Size & height" }),
+            : withIssues({ label: "Next: Set the scale" }),
         }
       : inAnalyse
         ? {
