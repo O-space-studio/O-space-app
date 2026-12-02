@@ -7,12 +7,14 @@ import { DesignInput, OrderRequest } from "./schema";
 
 const design = {
   panels: { 900: 4, 600: 1 },
+  starters: 0,
   heightM: 2.4,
   doors: 1,
   glass: 2,
   adaptors: 1,
   tJoints: 0,
   crosses: 0,
+  caps: 0,
   finishes: [],
   tracks: 0,
   outlets: { threePin: 0, usb: 0 },
@@ -65,6 +67,18 @@ const sent = JSON.parse(
   JSON.stringify({ contact: order.contact, design, designName: "Calm study" }),
 );
 assert.ok(OrderRequest.safeParse(sent).success);
+// Starters, end caps and cladding reach the server's price, not just the page's.
+const fuller = JSON.parse(
+  JSON.stringify({
+    ...sent,
+    design: { ...design, starters: 1, caps: 1, cladding: { 900: 2 } },
+  }),
+);
+const received = OrderRequest.parse(fuller).design;
+assert.deepEqual(
+  [received.starters, received.caps, received.cladding],
+  [1, 1, { 900: 2 }],
+);
 // A tampered request with absurd counts is refused.
 assert.ok(
   !OrderRequest.safeParse({ ...sent, design: { ...design, doors: 1e9 } })
