@@ -11,7 +11,8 @@ import {
 import { Details } from "./Details";
 
 /**
- * The map's name and colour scale, what the viewer can see, and what to do. Sits in the plan's bottom-right corner, next to the Check panel.
+ * The map's name and colour scale, and what the viewer can see. Sits in the
+ * plan's bottom-right corner, next to the Check panel.
  */
 export function ColourKey({
   overlay,
@@ -27,7 +28,7 @@ export function ColourKey({
   coolRange: [number, number];
   isovist: Isovist | null;
   homeM2: number;
-  /** What to do on the canvas right now. */
+  /** What to do on the canvas, for a drawing or picking mode; else empty. */
   hint: string;
 }) {
   const lens = OVERLAYS.find((o) => o.id === overlay)!;
@@ -36,6 +37,7 @@ export function ColourKey({
     cool && coolMode === "air"
       ? { ...lens, about: AIR_TEMP_ABOUT, ends: AIR_TEMP_ENDS }
       : lens;
+  if (!shown.ends && !hint && !isovist) return null;
   return (
     <div className="pointer-events-none flex w-72 max-w-full flex-col gap-1.5 rounded-xl bg-background/95 px-3 py-2 text-sm shadow-sm backdrop-blur">
       {shown.ends && (
@@ -74,7 +76,7 @@ export function ColourKey({
           .
         </p>
       ) : null}
-      <p className="text-muted-foreground">{hint}</p>
+      {hint && <p className="text-muted-foreground">{hint}</p>}
       {shown.ends && (
         <div className="pointer-events-auto">
           <Details key={overlay}>

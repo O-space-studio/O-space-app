@@ -137,10 +137,6 @@ import { Visualiser } from "./Visualiser";
 /** The feels-like scale's cool end: a breeze in an aircon room feels this cool, or near it. */
 const FEELS_MIN_C = AIRCON_C - 5;
 
-const HINT_VIEWER = "Click to move the viewer";
-const HINT_COOL = "Click a room name for details";
-const HINT_PAN = "Drag to move around";
-
 /** The next free divider id: d1, d2, … */
 const nextDividerId = (ds: { id: string }[]) =>
   `d${Math.max(0, ...ds.map((d) => Number(d.id.slice(1)) || 0)) + 1}`;
@@ -1895,19 +1891,11 @@ export function Editor2D() {
                   hint={
                     goalPicking
                       ? "Click where it should go (Esc cancels)"
-                      : placing && inAnalyse
-                        ? placing === "aircon"
-                          ? "Click a wall (Esc cancels)"
-                          : "Click the floor (Esc cancels)"
-                        : splitting
-                          ? "Click the start, then the end (Esc cancels)"
-                          : rejected.length
-                            ? "Hover a dashed line to see why it won’t work"
-                            : eyeOn
-                              ? HINT_VIEWER
-                              : overlay === "coolness"
-                                ? HINT_COOL
-                                : HINT_PAN
+                      : splitting
+                        ? "Click the start, then the end (Esc cancels)"
+                        : rejected.length
+                          ? "Hover a dashed line to see why it won’t work"
+                          : ""
                   }
                 />
                 <ViewSwitcher

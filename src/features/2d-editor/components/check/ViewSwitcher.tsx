@@ -30,7 +30,8 @@ export const OVERLAYS: {
     id: "seen",
     label: "Line of sight",
     title: "Line of sight",
-    about: "What can be seen from the sofa, dining table and kitchen.",
+    about:
+      "What can be seen from the sofa, dining table and kitchen. Click the floor to move the viewer.",
     ends: ["Hidden", "In view"],
   },
   {
@@ -136,6 +137,35 @@ export function ViewSwitcher({
 }) {
   return (
     <div className="flex flex-col items-center gap-1.5">
+      {overlay === "airflow" && (
+        <div className={`flex items-center gap-3 px-2 text-sm ${BAR}`}>
+          <span className="pl-1 text-muted-foreground">Breeze from</span>
+          <ToggleGroup
+            value={[wind]}
+            onValueChange={(v) => v[0] && onWind(v[0] as Wind)}
+            aria-label="Where the breeze comes from"
+          >
+            {(Object.keys(WINDS) as Wind[]).map((id) => (
+              <ToggleGroupItem
+                key={id}
+                value={id}
+                size="sm"
+                aria-label={WIND_NAME[id]}
+              >
+                {id}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <div className="flex items-center gap-1.5 pr-1">
+            <Switch
+              id="wind-arrows"
+              checked={arrows}
+              onCheckedChange={onArrows}
+            />
+            <Label htmlFor="wind-arrows">Arrows</Label>
+          </div>
+        </div>
+      )}
       <ToggleGroup
         value={[overlay]}
         // Clicking the lens that's on turns it off. Only the lens on is
@@ -180,35 +210,6 @@ export function ViewSwitcher({
           );
         })}
       </ToggleGroup>
-      {overlay === "airflow" && (
-        <div className={`flex items-center gap-3 px-2 text-sm ${BAR}`}>
-          <span className="pl-1 text-muted-foreground">Breeze from</span>
-          <ToggleGroup
-            value={[wind]}
-            onValueChange={(v) => v[0] && onWind(v[0] as Wind)}
-            aria-label="Where the breeze comes from"
-          >
-            {(Object.keys(WINDS) as Wind[]).map((id) => (
-              <ToggleGroupItem
-                key={id}
-                value={id}
-                size="sm"
-                aria-label={WIND_NAME[id]}
-              >
-                {id}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <div className="flex items-center gap-1.5 pr-1">
-            <Switch
-              id="wind-arrows"
-              checked={arrows}
-              onCheckedChange={onArrows}
-            />
-            <Label htmlFor="wind-arrows">Arrows</Label>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
