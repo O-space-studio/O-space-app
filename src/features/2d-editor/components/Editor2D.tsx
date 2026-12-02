@@ -42,7 +42,6 @@ import {
 import { roomGoals } from "../roomGoals";
 import {
   describeRooms,
-  dividerEnd,
   retag,
   tagRooms,
   type RoomChange,
@@ -96,6 +95,7 @@ import type { JointSpot } from "../outlineDoc";
 import { CanvasChips, Legend } from "./CanvasChips";
 import { fromFloor, toFloor } from "../walls3d";
 import {
+  type DividerJoin,
   EditorCanvas,
   type AnalysisLayer,
   type CanvasHandle,
@@ -162,14 +162,6 @@ const INITIAL_SETTINGS: Settings = {
   thickness: 8,
   showUnderlay: true,
 };
-
-/** What a door or window is called: glass in an ö.Wall is a glass panel. */
-function openingName(doc: Doc, id: string) {
-  const opening = doc.openings.find((o) => o.id === id);
-  if (opening?.type === "door") return "Door";
-  const wall = opening && doc.walls.find((w) => w.id === opening.wallId);
-  return wall?.origin === "user" ? "Glass panel" : "Window";
-}
 
 const TOOL_KEYS: Record<string, Tool> = {
   v: "select",
@@ -284,6 +276,12 @@ export function Editor2D() {
   );
   const [splitting, setSplitting] = useState(false);
   const [dividerFrom, setDividerFrom] = useState<Vec | null>(null);
+  // Boundaries added or removed, so undo can take them back in order with walls.
+  const [dividerLog, setDividerLog] = useState<
+    { before: RoomDivider[]; at: number }[]
+  >([]);
+  // The boundary picked on the plan or pointed at in the panel.
+  const [activeDivider, setActiveDivider] = useState<number | null>(null);
   const [pickedRoom, setPickedRoom] = useState<number | null>(null);
   // Layout ideas: the goal waiting for a room to be clicked, the cursor while
   // choosing, and the idea being previewed.
@@ -917,6 +915,36 @@ export function Editor2D() {
         : undefined;
     changeRoom(room, name ? { ...change, name } : change);
   };
+
+  /** Change the boundaries, remembering the old ones for undo. */
+  const changeDividers = (next: RoomDivider[]) => {
+    setDividerLog((log) => [
+      ...log,
+      { before: dividers, at: state.past.length },
+    ]);
+    setDividers(next);
+  };
+
+  const removeDivider = (index: number) => {
+    changeDividers(dividers.filter((_, n) => n !== index));
+    setActiveDivider(null);
+  };
+
+  /** Start or stop drawing room boundaries. */
+  const toggleBoundary = () => {
+    // Boundaries take the clicks, so nothing else is half drawn meanwhile.
+    if (!splitting) {
+      setTool("select");
+      setDrawFrom(null);
+      setRuler(null);
+    }
+    setSplitting(!splitting);
+    setDrawThen(null);
+    setDividerFrom(null);
+    setGoalPicking(null);
+    setActiveDivider(null);
+    setSelection(null);
+  };
   // Picking a room, or finishing a boundary a fix asked for, starts a search
   // with the latest plan and settings, so they're attached each render
   // rather than kept in the memo.
@@ -981,25 +1009,42 @@ export function Editor2D() {
           }
         : null,
     pickRoom: goalPicking ? (at) => startIdeas(goalPicking, at) : null,
-    onDividerPoint: (at: Vec) => {
-      if (!dividerFrom) {
+    onDividerPoint: (
+      at: Vec,
+      across?: Vec,
+      join?: DividerJoin,
+      closes = false,
+    ) => {
+      const from = dividerFrom ?? (across ? at : null);
+      const to = dividerFrom ? at : across;
+      if (!from || !to) {
         setDividerFrom(at);
         return;
       }
-      const end = dividerEnd(dividerFrom, at);
-      if (end.x !== dividerFrom.x || end.y !== dividerFrom.y) {
-        const next = [
-          ...dividers,
-          { id: nextDividerId(dividers), a: dividerFrom, b: end },
-        ];
-        setDividers(next);
-        // A fix asked for this boundary: now look for its ideas.
-        if (drawThen) startIdeas(drawThen.goalId, drawThen.target, next);
+      // Clicking the last point again ends the chain.
+      if (from.x === to.x && from.y === to.y) {
+        setDividerFrom(null);
+        return;
       }
-      setDrawThen(null);
-      setDividerFrom(null);
-      setSplitting(false);
+      // Lines chain: the next one starts where this one ended, until one
+      // ends on a wall or a boundary, or ran across in one click.
+      setDividerFrom(dividerFrom && !closes && !drawThen ? to : null);
+      // The boundary this one meets moves its end onto it.
+      const joined = dividers.map((d, i) =>
+        join && i === join.index ? { ...d, [join.end]: join.to } : d,
+      );
+      const next = [...joined, { id: nextDividerId(dividers), a: from, b: to }];
+      changeDividers(next);
+      // A fix asked for this boundary: stop drawing and look for its ideas.
+      if (drawThen) {
+        startIdeas(drawThen.goalId, drawThen.target, next);
+        setDrawThen(null);
+        setSplitting(false);
+      }
     },
+    activeDivider,
+    onDividerSelect: setActiveDivider,
+    onDividerDelete: removeDivider,
   };
 
   /**
@@ -1007,6 +1052,16 @@ export function Editor2D() {
    * the idea's walls being undone.
    */
   const undo = () => {
+    const last = dividerLog[dividerLog.length - 1];
+    if (last && last.at === state.past.length) {
+      setDividers(last.before);
+      setDividerLog((log) => log.slice(0, -1));
+      setActiveDivider(null);
+      setToast(null);
+      return;
+    }
+    // Boundary changes beyond where the walls go back to no longer apply.
+    setDividerLog((log) => log.filter((e) => e.at < state.past.length));
     if (lastApply && lastApply.after.walls === doc.walls) {
       setTags(lastApply.tags);
       setDividers(lastApply.dividers);
@@ -1131,6 +1186,8 @@ export function Editor2D() {
         return;
       }
       setTool(next);
+      setSplitting(false);
+      setDividerFrom(null);
       setRuler(null);
       setDrawFrom(null);
       notify(null);
@@ -1156,6 +1213,7 @@ export function Editor2D() {
     setChoosing(false);
     setTags([]);
     setDividers([]);
+    setDividerLog([]);
     setSplitting(false);
     setDividerFrom(null);
     setPickedRoom(null);
@@ -1278,6 +1336,7 @@ export function Editor2D() {
     setChoosing(false);
     setTags([]);
     setDividers([]);
+    setDividerLog([]);
     setSplitting(false);
     setDividerFrom(null);
     setPickedRoom(null);
@@ -1296,6 +1355,10 @@ export function Editor2D() {
   );
 
   const deleteSelected = () => {
+    if (activeDivider !== null && dividers[activeDivider]) {
+      removeDivider(activeDivider);
+      return;
+    }
     if (!selection) return;
     const op =
       selection.kind === "wall"
@@ -1307,17 +1370,9 @@ export function Editor2D() {
       notify(op.error);
       return;
     }
-    const what =
-      selection.kind === "wall"
-        ? doc.walls.find((w) => w.id === selection.id)?.origin === "user"
-          ? "Partition wall"
-          : "Wall"
-        : selection.kind === "node"
-          ? "Point"
-          : openingName(doc, selection.id);
     dispatch({ type: "delete", kind: selection.kind, id: selection.id });
     setSelection(null);
-    notify(`${what} deleted`, true);
+    notify(null);
   };
 
   useEffect(() => {
@@ -1347,6 +1402,13 @@ export function Editor2D() {
         // The visualiser handles its own keys.
         return;
       } else if (key === "escape") {
+        setActiveDivider(null);
+        // A half-drawn boundary goes first; Esc again stops drawing.
+        if (dividerFrom) {
+          setDividerFrom(null);
+          return;
+        }
+        setDrawThen(null);
         setPlacing(null);
         setPickedAppliance(null);
         setPickedRoom(null);
@@ -1383,6 +1445,8 @@ export function Editor2D() {
         setFlipped((f) => !f);
       } else if (key === "f") {
         canvas.current?.fit();
+      } else if (key === "b" && editorParts.at === 3 && !inAnalyse) {
+        toggleBoundary();
       } else if (TOOL_KEYS[key] && !inAnalyse) {
         const next = TOOL_KEYS[key];
         selectTool(next);
@@ -1659,23 +1723,16 @@ export function Editor2D() {
           stale={staleIdeas}
           dividers={dividers.length}
           drawing={splitting}
-          drawHint={
-            drawThen
-              ? `Draw a line across the opening between ${drawThen.room} and the living room: click where it starts, then where it ends. Then we’ll suggest a door or screen there.`
-              : null
-          }
-          onSplit={() => {
-            setSplitting((on) => !on);
-            setDrawThen(null);
-            setDividerFrom(null);
-            setGoalPicking(null);
-          }}
-          onRemoveDivider={(i) =>
-            setDividers((ds) => ds.filter((_, n) => n !== i))
-          }
         />
       </>
     ) : null;
+
+  // The line above the toolbar: boundary drawing's, else the tool in hand's.
+  const hint = !splitting
+    ? toolHint(tool, drawStep, !!doc.scale, editorParts.at === 3)
+    : drawThen
+      ? `Draw a line between ${drawThen.room} and the living room. Esc stops.`
+      : "Click each corner, or just once by a wall end. Esc stops.";
 
   return (
     <TooltipProvider>
@@ -1795,7 +1852,9 @@ export function Editor2D() {
                     onlyScale={measuring}
                     partitions={editorParts.at === 3}
                     onTool={selectTool}
-                    canUndo={state.past.length > 0}
+                    boundary={splitting}
+                    onBoundary={toggleBoundary}
+                    canUndo={state.past.length > 0 || dividerLog.length > 0}
                     canRedo={state.future.length > 0}
                     onUndo={undo}
                     onRedo={() => dispatch({ type: "redo" })}
@@ -1809,7 +1868,7 @@ export function Editor2D() {
               <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-col-reverse items-start gap-2 @3xl:flex-row @3xl:justify-between">
                 <span />
                 {!in3d && (
-                  <div className="pointer-events-auto flex flex-col items-end gap-2 self-end">
+                  <div className="pointer-events-none flex flex-col items-end gap-2 self-end *:pointer-events-auto">
                     <CanvasChips
                       showLengths={settings.showDimensions}
                       canShowLengths={!!doc.scale}
@@ -1878,15 +1937,10 @@ export function Editor2D() {
               !onPlan &&
               !inAnalyse &&
               editorParts.at >= 2 &&
-              toolHint(tool, drawStep, !!doc.scale, editorParts.at === 3) && (
+              hint && (
                 <div className="pointer-events-none absolute inset-x-3 bottom-36 flex justify-center @3xl:bottom-24">
                   <p className="max-w-md rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs">
-                    {toolHint(
-                      tool,
-                      drawStep,
-                      !!doc.scale,
-                      editorParts.at === 3,
-                    )}
+                    {hint}
                   </p>
                 </div>
               )}

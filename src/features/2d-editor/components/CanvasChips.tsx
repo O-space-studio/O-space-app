@@ -180,7 +180,7 @@ export function CanvasChips({
 }) {
   const lengthsOn = showLengths && canShowLengths;
   return (
-    <div className="flex flex-wrap items-start justify-end gap-2">
+    <div className="pointer-events-none flex flex-wrap items-start justify-end gap-2 *:pointer-events-auto">
       <button
         type="button"
         aria-pressed={lengthsOn}

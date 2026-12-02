@@ -8,9 +8,10 @@ import {
   PenLine,
   Redo2,
   Ruler,
+  SquareSplitHorizontal,
   Undo2,
 } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import { Fragment, type ReactElement, type ReactNode } from "react";
 import { cn } from "cn";
 import { Kbd } from "@/lib/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/lib/ui/tooltip";
@@ -69,6 +70,8 @@ export function ToolPalette({
   onlyScale = false,
   partitions = false,
   onTool,
+  boundary = false,
+  onBoundary,
   canUndo,
   canRedo,
   onUndo,
@@ -84,6 +87,10 @@ export function ToolPalette({
    */
   partitions?: boolean;
   onTool: (tool: Tool) => void;
+  /** Room boundaries are being drawn, so no other tool shows as in hand. */
+  boundary?: boolean;
+  /** New walls: start or stop drawing room boundaries. */
+  onBoundary?: () => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -108,29 +115,55 @@ export function ToolPalette({
         const needsScale = onlyScale || (t === "measure" && !scaleKnown);
         const more = explain(t, partitions);
         return (
-          <WithTip
-            key={t}
-            tip={
-              <span className="flex flex-col gap-1">
-                <span>
-                  {DESCRIBE[t] ?? label} <Kbd>{key}</Kbd>
-                  {needsScale && <span> · set the scale first</span>}
+          <Fragment key={t}>
+            <WithTip
+              tip={
+                <span className="flex flex-col gap-1">
+                  <span>
+                    {DESCRIBE[t] ?? label} <Kbd>{key}</Kbd>
+                    {needsScale && <span> · set the scale first</span>}
+                  </span>
+                  {more && <span className="text-background/70">{more}</span>}
                 </span>
-                {more && <span className="text-background/70">{more}</span>}
-              </span>
-            }
-          >
-            <button
-              type="button"
-              aria-pressed={tool === t}
-              aria-keyshortcuts={key}
-              onClick={() => onTool(t)}
-              className={cn(BUTTON, needsScale && "opacity-50")}
+              }
             >
-              {icon}
-              {label}
-            </button>
-          </WithTip>
+              <button
+                type="button"
+                aria-pressed={tool === t && !boundary}
+                aria-keyshortcuts={key}
+                onClick={() => onTool(t)}
+                className={cn(BUTTON, needsScale && "opacity-50")}
+              >
+                {icon}
+                {label}
+              </button>
+            </WithTip>
+            {t === "wall" && partitions && onBoundary && (
+              <WithTip
+                tip={
+                  <span className="flex flex-col gap-1">
+                    <span>
+                      Draw a room boundary <Kbd>B</Kbd>
+                    </span>
+                    <span className="text-background/70">
+                      Splits a room virtually (without a physical wall)
+                    </span>
+                  </span>
+                }
+              >
+                <button
+                  type="button"
+                  aria-pressed={boundary}
+                  aria-keyshortcuts="B"
+                  onClick={onBoundary}
+                  className={BUTTON}
+                >
+                  <SquareSplitHorizontal />
+                  Boundary
+                </button>
+              </WithTip>
+            )}
+          </Fragment>
         );
       })}
       <span aria-hidden="true" className="mx-1.5 h-8 w-px shrink-0 bg-border" />

@@ -99,6 +99,7 @@ import {
   CornerDots,
   roomLabelSize,
   DimensionLine,
+  DividerDelete,
   DividerLine,
   DoorSlots,
   FaceDimensions,
@@ -185,7 +186,21 @@ export interface AnalysisLayer {
   dividers: { a: Vec; b: Vec }[];
   /** While drawing a divider: where it starts, once the first click is in. */
   divider: { from: Vec | null } | null;
-  onDividerPoint: (at: Vec) => void;
+  /**
+   * A click while drawing. `across` makes the whole line in one; `join`
+   * moves another boundary's end onto this one's, so the two meet.
+   */
+  /** `closes`: the line ends on a wall or another boundary, so it stops there. */
+  onDividerPoint: (
+    at: Vec,
+    across?: Vec,
+    join?: DividerJoin,
+    closes?: boolean,
+  ) => void;
+  /** The picked boundary, and picking one (absent: they can't be picked). */
+  activeDivider?: number | null;
+  onDividerSelect?: (index: number | null) => void;
+  onDividerDelete?: (index: number) => void;
   /** While picking a room for a suggestion: a click picks, the cursor highlights. */
   pickRoom: ((at: Vec) => void) | null;
   onHover: ((at: Vec) => void) | null;
@@ -221,6 +236,13 @@ export interface AnalysisLayer {
 
 /** Where a click on an ö.Wall starts: a joint, or (`cap`) an end cap. */
 type StartSpot = JointSpot & { cap?: boolean };
+
+/** Move boundary `index`'s end `end` to `to`, where a new one meets it. */
+export interface DividerJoin {
+  index: number;
+  end: "a" | "b";
+  to: Vec;
+}
 
 type Drag =
   | {
@@ -551,6 +573,163 @@ export function EditorCanvas({
     return inside
       ? { point: inside, kind: "face" }
       : { point: world, kind: "none" };
+  };
+
+  /**
+   * From a wall's corner, the point straight across on the wall facing it, the
+   * way `toward` leans; null when there's none close enough.
+   */
+  const lineAcross = (corner: Vec, toward: Vec): Vec | null => {
+    // Right on the corner there's no way to tell which way is meant.
+    if (dist(corner, toward) < 4 / view.k) return null;
+    const axis =
+      Math.abs(toward.x - corner.x) >= Math.abs(toward.y - corner.y)
+        ? "x"
+        : "y";
+    const cross = axis === "x" ? "y" : "x";
+    const dir = toward[axis] < corner[axis] ? -1 : 1;
+    const band = minWallLength(doc) / 4;
+    const ahead = faceAhead(
+      shapes,
+      axis,
+      corner[axis],
+      dir,
+      corner[cross] - band,
+      corner[cross] + band,
+    );
+    // Shorter than a narrow doorway is a wall's own thickness or a sliver.
+    const shortest = doc.scale ? unitsOf(500) : minWallLength(doc) * 3;
+    if (ahead === null || ahead < shortest) return null;
+    if (doc.scale && ahead > unitsOf(4000)) return null;
+    const to = corner[axis] + dir * ahead;
+    const lo = Math.min(corner[axis], to);
+    const hi = Math.max(corner[axis], to);
+    // Not a line down the side of a wall: that closes no gap.
+    const alongAWall = shapes.some((s) =>
+      s.faces.some(
+        (f) =>
+          f.axis === cross &&
+          Math.abs(f.at - corner[cross]) <= band &&
+          Math.min(f.to, hi) - Math.max(f.from, lo) > band,
+      ),
+    );
+    // Nor one through a wall itself.
+    const mid = { ...corner, [axis]: (lo + hi) / 2 };
+    const inAWall = shapes.some((s) =>
+      s.pieces.some(
+        (p) => mid.x > p.x0 && mid.x < p.x1 && mid.y > p.y0 && mid.y < p.y1,
+      ),
+    );
+    return alongAWall || inAWall ? null : { ...corner, [axis]: to };
+  };
+
+  /** The boundaries already drawn, and which way each runs. */
+  const others = (analysis?.dividers ?? []).map((d, index) => ({
+    ...d,
+    index,
+    axis: Math.abs(d.a.y - d.b.y) <= EPS ? ("x" as const) : ("y" as const),
+  }));
+
+  /**
+   * How far straight ahead the nearest boundary is, going along `axis` from
+   * `from` the way `dir` points; null when none crosses the way.
+   */
+  const boundaryAhead = (from: Vec, axis: "x" | "y", dir: 1 | -1) => {
+    const cross = axis === "x" ? "y" : "x";
+    let best: number | null = null;
+    for (const d of others) {
+      if (d.axis === axis) continue;
+      const [lo, hi] = [d.a[cross], d.b[cross]].sort((p, q) => p - q);
+      if (from[cross] < lo - EPS || from[cross] > hi + EPS) continue;
+      const ahead = (d.a[axis] - from[axis]) * dir;
+      if (ahead > EPS && (best === null || ahead < best)) best = ahead;
+    }
+    return best;
+  };
+
+  /**
+   * Where a room boundary's point lands. It joins another boundary first (at
+   * its end, then anywhere along it), then a wall's corner or face. An end
+   * stays straight across or down from `from`, and where it reaches another
+   * boundary near that one's end, that end moves to meet it: no stubs.
+   */
+  const dividerSnap = (world: Vec, from: Vec | null) => {
+    const reach = snapRadius * 1.5;
+    if (!from) {
+      let end: Vec | null = null;
+      let best = reach;
+      for (const d of others) {
+        for (const p of [d.a, d.b]) {
+          if (dist(p, world) <= best) {
+            end = p;
+            best = dist(p, world);
+          }
+        }
+      }
+      if (end) return { point: end, kind: "node" as const, across: null };
+      for (const d of others) {
+        const proj = projectOnSegment(world, d.a, d.b);
+        if (proj.distance <= snapRadius) {
+          return { point: proj.point, kind: "face" as const, across: null };
+        }
+      }
+      const { point, kind } = outlineSnap(world);
+      let across = kind === "corner" ? lineAcross(point, world) : null;
+      // A boundary in the way, nearer than the facing wall, is where it stops.
+      if (across) {
+        const axis = across.x !== point.x ? "x" : "y";
+        const dir = across[axis] > point[axis] ? 1 : -1;
+        const near = boundaryAhead(point, axis, dir);
+        if (near !== null && near < Math.abs(across[axis] - point[axis])) {
+          across = { ...point, [axis]: point[axis] + dir * near };
+        }
+      }
+      return { point, kind, across };
+    }
+    const end = dividerEnd(from, world);
+    const axis = end.y === from.y ? "x" : "y";
+    const cross = axis === "x" ? "y" : "x";
+    // Another boundary across the way, near the cursor.
+    let met: { point: Vec; join?: DividerJoin } | null = null;
+    let best = reach;
+    for (const d of others) {
+      if (d.axis === axis) continue;
+      const at = { ...from, [axis]: d.a[axis] } as Vec;
+      const gap = Math.abs(at[axis] - end[axis]);
+      if (gap > best || dist(at, from) <= EPS) continue;
+      const [lo, hi] = [d.a[cross], d.b[cross]].sort((p, q) => p - q);
+      if (from[cross] < lo - snapRadius || from[cross] > hi + snapRadius) {
+        continue;
+      }
+      // Near one of its ends: that end moves onto this line (an L corner).
+      const nearEnd = (["a", "b"] as const).find(
+        (k) => Math.abs(d[k][cross] - from[cross]) <= snapRadius,
+      );
+      best = gap;
+      met = {
+        point: at,
+        join:
+          nearEnd && dist(d[nearEnd], at) > EPS
+            ? { index: d.index, end: nearEnd, to: at }
+            : undefined,
+      };
+    }
+    if (met) {
+      return {
+        point: met.point,
+        kind: "node" as const,
+        across: null,
+        join: met.join,
+      };
+    }
+    const near = outlineSnap(end);
+    const onLine =
+      near.kind !== "none" && Math.abs(near.point[cross] - from[cross]) <= EPS;
+    return {
+      point: onLine ? near.point : end,
+      kind: onLine ? near.kind : ("none" as const),
+      across: null,
+    };
   };
 
   /** The thickness the cursor picks: the side it's on, and how far for free ones. */
@@ -1126,6 +1305,12 @@ export function EditorCanvas({
     return hit ? { id: w.id, fixed: hit.fixed } : null;
   };
 
+  /** The boundary within a few pixels of `world`, or -1. */
+  const dividerAt = (world: Vec) =>
+    (analysis?.dividers ?? []).findIndex(
+      (d) => projectOnSegment(world, d.a, d.b).distance <= 6 / view.k,
+    );
+
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button === 1 || e.button === 2 || spaceHeld.current) {
       startPan(e);
@@ -1140,7 +1325,15 @@ export function EditorCanvas({
       return;
     }
     if (analysis?.divider) {
-      analysis.onDividerPoint(world);
+      const { from } = analysis.divider;
+      const s = dividerSnap(world, from);
+      analysis.onDividerPoint(
+        s.point,
+        s.across ?? undefined,
+        "join" in s ? s.join : undefined,
+        // An end on a wall or another boundary closes the room.
+        !!from && s.kind !== "none",
+      );
       return;
     }
     if (analysis?.placing) {
@@ -1153,6 +1346,16 @@ export function EditorCanvas({
     if (analysis?.appliances?.selected) analysis.appliances.onSelect(null);
 
     if (tool === "select") {
+      // A press on a room boundary picks it, to delete it.
+      if (analysis?.onDividerSelect) {
+        const i = dividerAt(world);
+        analysis.onDividerSelect(i < 0 ? null : i);
+        if (i >= 0) {
+          analysis.onRoomClose();
+          onSelect(null);
+          return;
+        }
+      }
       // A face handle of the selected wall moves that face.
       const handle = handles.find((h) => dist(h.at, world) <= 9 / view.k);
       // Pressing a wall, door or handle leaves the room card (empty floor is on release).
@@ -1593,15 +1796,26 @@ export function EditorCanvas({
     reference?.along && reference.along !== "centre"
       ? facingVector(reference.along)
       : undefined;
+  // The boundary under the cursor, to pick it.
+  const overDivider =
+    tool === "select" &&
+    hover &&
+    dragKind === null &&
+    !analysis?.divider &&
+    analysis?.onDividerSelect
+      ? dividerAt(hover)
+      : -1;
   const cursor =
     dragKind === "pan" || dragKind === "appliance"
       ? "cursor-grabbing"
-      : tool === "select" &&
-          !analysis?.divider &&
-          !analysis?.pickRoom &&
-          !analysis?.placing
-        ? "cursor-default"
-        : "cursor-crosshair";
+      : overDivider >= 0
+        ? "cursor-pointer"
+        : tool === "select" &&
+            !analysis?.divider &&
+            !analysis?.pickRoom &&
+            !analysis?.placing
+          ? "cursor-default"
+          : "cursor-crosshair";
 
   // Room labels: hidden while placing an aircon or fan, so any spot can be
   // clicked, and moved off any aircon or fan they'd cover.
@@ -1629,6 +1843,10 @@ export function EditorCanvas({
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
+  const divHover =
+    analysis?.divider && hover
+      ? dividerSnap(hover, analysis.divider.from)
+      : null;
   const cardSpot = analysis?.roomCard
     ? roomSpots.find((r) => r.selected)
     : undefined;
@@ -1758,15 +1976,48 @@ export function EditorCanvas({
             <DividerLine key={`p${i}`} a={d.a} b={d.b} k={k} ghost />
           ))}
           {analysis?.dividers.map((d, i) => (
-            <DividerLine key={i} a={d.a} b={d.b} k={k} />
-          ))}
-          {analysis?.divider?.from && hover && (
             <DividerLine
-              a={analysis.divider.from}
-              b={dividerEnd(analysis.divider.from, hover)}
+              key={i}
+              a={d.a}
+              b={d.b}
               k={k}
-              ghost
+              active={analysis.activeDivider === i}
+              hovered={overDivider === i}
             />
+          ))}
+          {analysis?.onDividerDelete &&
+            analysis.activeDivider != null &&
+            analysis.dividers[analysis.activeDivider] && (
+              <DividerDelete
+                a={analysis.dividers[analysis.activeDivider].a}
+                b={analysis.dividers[analysis.activeDivider].b}
+                k={k}
+                onDelete={() =>
+                  analysis.onDividerDelete?.(analysis.activeDivider!)
+                }
+              />
+            )}
+          {divHover && analysis?.divider && (
+            <>
+              {analysis.divider.from ? (
+                <DividerLine
+                  a={analysis.divider.from}
+                  b={divHover.point}
+                  k={k}
+                  ghost
+                />
+              ) : (
+                divHover.across && (
+                  <DividerLine
+                    a={divHover.point}
+                    b={divHover.across}
+                    k={k}
+                    ghost
+                  />
+                )
+              )}
+              <SnapMarker at={divHover.point} kind={divHover.kind} k={k} />
+            </>
           )}
           {analysis?.ideaRoom && (
             <RoomLabel
