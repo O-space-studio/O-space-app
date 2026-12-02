@@ -83,6 +83,8 @@ import { dividerEnd } from "../roomTypes";
 import type { Placement } from "../partition";
 import { labelClearOf } from "../labelLayout";
 import type { ApplianceSpot } from "../placeAppliance";
+import { APPLIANCE_NAMES } from "./ApplianceCard";
+import type { Suggestion } from "../suggestAppliance";
 import type { Action, EditorState } from "../state";
 import type {
   Anchor,
@@ -148,8 +150,77 @@ export interface CanvasHandle {
   confirmStep(): void;
 }
 
+/** A press or Enter on part of a ghost, without panning the plan under it. */
+function pressable(label: string, run: () => void) {
+  return {
+    role: "button",
+    tabIndex: 0,
+    "aria-label": label,
+    className: "cursor-pointer outline-none focus-visible:stroke-ring",
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      run();
+    },
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === "Enter" || e.key === " ") run();
+    },
+  };
+}
+
+/** A suggested aircon or fan: click it to add it, ✕ to ignore it. */
+function SuggestionGhost({
+  doc,
+  suggestion,
+  k,
+  onAccept,
+  onIgnore,
+}: {
+  doc: Doc;
+  suggestion: Suggestion;
+  k: number;
+  onAccept: () => void;
+  onIgnore: () => void;
+}) {
+  const { spot, room } = suggestion;
+  const name = APPLIANCE_NAMES[spot.type].toLowerCase();
+  const { c, r } = applianceBadge(spot, k);
+  const x = { x: c.x + r + 6 / k, y: c.y - r - 6 / k };
+  const arm = 3 / k;
+  return (
+    <g>
+      <ApplianceMarker doc={doc} appliance={spot} k={k} ghost />
+      <circle
+        cx={c.x}
+        cy={c.y}
+        r={r + 4 / k}
+        strokeWidth={2 / k}
+        fill="transparent"
+        {...pressable(`Add ${name} to ${room}`, onAccept)}
+      >
+        <title>{`Add ${name}`}</title>
+      </circle>
+      <g {...pressable(`Ignore ${name} for ${room}`, onIgnore)}>
+        <title>Ignore</title>
+        <circle cx={x.x} cy={x.y} r={8 / k} className="fill-card" />
+        <path
+          d={`M ${x.x - arm} ${x.y - arm} l ${2 * arm} ${2 * arm} m 0 ${-2 * arm} l ${-2 * arm} ${2 * arm}`}
+          strokeWidth={1.5 / k}
+          className="stroke-foreground"
+        />
+      </g>
+    </g>
+  );
+}
+
 /** The Analyse view's layers: a heatmap, and what can be seen from the eye. */
 export interface AnalysisLayer {
+  /** Suggested aircons and fans, drawn faintly until added or ignored. */
+  suggestions: {
+    list: Suggestion[];
+    onAccept: (suggestion: Suggestion) => void;
+    onIgnore: (id: string) => void;
+  } | null;
   field: CellField | null;
   /** The heatmap's colour range, when not the field's own, and how it's spread. */
   range?: [number, number];
@@ -1822,6 +1893,16 @@ export function EditorCanvas({
                 }}
               />
             ))}
+          {analysis?.suggestions?.list.map((s) => (
+            <SuggestionGhost
+              key={s.id}
+              doc={doc}
+              suggestion={s}
+              k={k}
+              onAccept={() => analysis.suggestions?.onAccept(s)}
+              onIgnore={() => analysis.suggestions?.onIgnore(s.id)}
+            />
+          ))}
           {applianceGhost && (
             <ApplianceMarker doc={doc} appliance={applianceGhost} k={k} ghost />
           )}

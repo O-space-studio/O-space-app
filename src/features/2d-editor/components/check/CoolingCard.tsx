@@ -32,6 +32,7 @@ export function CoolingCard({
   onSelect,
   selectedCard,
   air,
+  suggested,
 }: {
   placing: Appliance["type"] | null;
   onPlacing: (type: Appliance["type"] | null) => void;
@@ -40,6 +41,8 @@ export function CoolingCard({
   onSelect: (id: string) => void;
   selectedCard: ReactNode;
   air: AirField | null;
+  /** Faded suggestions are on the plan. */
+  suggested: boolean;
 }) {
   const fan = placing === "floor-fan" || placing === "ceiling-fan";
   const temp = air?.meanTempC;
@@ -47,7 +50,9 @@ export function CoolingCard({
   return (
     <section className="flex flex-col gap-2" aria-label="Aircon and fans">
       <h3 className="text-h4">Aircon and fans</h3>
-      <p className="text-sm text-muted-foreground">See how cool it feels</p>
+      <p className="text-sm text-muted-foreground">
+        {suggested ? "Tap a faded icon to add it" : "See how cool it feels"}
+      </p>
       <div className="flex flex-wrap gap-1.5">
         <Button
           size="sm"

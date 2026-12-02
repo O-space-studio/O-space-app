@@ -49,6 +49,7 @@ import { OWALL_THICKNESS_MM } from "../panels";
 import { type GoalId } from "../goalPresets";
 import { type Space } from "../spaces";
 import type { Idea, Style, Variant } from "../suggest";
+import { suggestAppliances } from "../suggestAppliance";
 import type { Fix, FixAction } from "../fixes";
 import { keepClear } from "../circulation";
 
@@ -495,6 +496,27 @@ export function Editor2D() {
     () => (inAnalyse ? computeSurfaces(airDoc, computeFaces(airDoc)) : null),
     [inAnalyse, airDoc],
   );
+  // Suggested aircons and fans, and the ones ignored since the page loaded.
+  const [ignored, setIgnored] = useState<string[]>([]);
+  // Fans need a settled airflow, so they don't jump about while it moves.
+  const settledAir = airflow && !airflow.settling ? airflow.current : null;
+  const suggested = useMemo(
+    () =>
+      inAnalyse && grid && roomMap && airconSurfaces
+        ? suggestAppliances(
+            airDoc,
+            grid,
+            airconSurfaces,
+            roomMap,
+            infos,
+            settledAir,
+          )
+        : [],
+    [inAnalyse, grid, roomMap, airconSurfaces, airDoc, infos, settledAir],
+  );
+  const shownSuggestions = placing
+    ? []
+    : suggested.filter((s) => !ignored.includes(s.id));
   // Walls moving can renumber the rooms; a stale pick is dropped.
   const selectedRoom =
     pickedRoom !== null && pickedRoom < infos.length ? pickedRoom : null;
@@ -807,6 +829,7 @@ export function Editor2D() {
       preview,
       appliances: null,
       placing: null,
+      suggestions: null,
       roomCard: null,
     };
   }, [
@@ -886,6 +909,13 @@ export function Editor2D() {
         onClose={() => setPickedRoom(null)}
       />
     ) : null,
+    suggestions: inAnalyse
+      ? {
+          list: shownSuggestions,
+          onAccept: (s) => addAppliance(s.spot),
+          onIgnore: (id) => setIgnored((list) => [...list, id]),
+        }
+      : null,
     appliances: inAnalyse
       ? {
           selected: pickedAppliance,
@@ -1955,6 +1985,7 @@ export function Editor2D() {
                     )
                   }
                   air={air}
+                  suggested={shownSuggestions.length > 0}
                 />
                 <CoolModeCard
                   mode={coolMode}
