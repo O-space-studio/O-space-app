@@ -870,12 +870,11 @@ export function reducer(state: EditorState, action: Action): EditorState {
       // wall can still be moved, so it can be taken out of it.
       const was = doc.furniture?.find((f) => f.id === action.id);
       const next = was && { ...was, ...action.change };
-      const walls = next && floorWalls(doc);
+      // Built only when checked: a drag sends this on every pointer move.
+      const walls = !action.free && was && next && floorWalls(doc);
       if (
-        !action.free &&
-        was &&
-        next &&
         walls &&
+        next &&
         hitsWall(doc, next, walls) &&
         !hitsWall(doc, was, walls)
       ) {

@@ -17,6 +17,7 @@ import {
   FURNITURE_COLOURS,
   FURNITURE_TYPES,
   fitSpot,
+  floorWalls,
   hitsWall,
   placeSpot,
   resizable,
@@ -119,6 +120,11 @@ function PieceEditor({
   const set = (change: Partial<Furniture> | null) =>
     change && dispatch({ type: "set-furniture", id: piece.id, change });
   const resized = size.w !== usual.w || size.d !== usual.d;
+  // Each is a search for a spot, so worked out once per render.
+  const back = turn(-15);
+  const on = turn(15);
+  const quarter = turn(90);
+  const usualSize = resized ? fit({ w: usual.w, d: usual.d }) : null;
 
   return (
     <div className="flex flex-col gap-3.5 border-t px-3.5 pt-3 pb-3.5">
@@ -143,8 +149,8 @@ function PieceEditor({
             variant="outline"
             size="icon-sm"
             aria-label="Turn 15° anticlockwise"
-            disabled={!turn(-15)}
-            onClick={() => set(turn(-15))}
+            disabled={!back}
+            onClick={() => set(back)}
           >
             <RotateCcw />
           </Button>
@@ -162,17 +168,17 @@ function PieceEditor({
             variant="outline"
             size="icon-sm"
             aria-label="Turn 15° clockwise"
-            disabled={!turn(15)}
-            onClick={() => set(turn(15))}
+            disabled={!on}
+            onClick={() => set(on)}
           >
             <RotateCw />
           </Button>
           <Button
             variant="outline"
             size="sm"
-            disabled={!turn(90)}
-            title={turn(90) ? undefined : "There isn't room to turn it here"}
-            onClick={() => set(turn(90))}
+            disabled={!quarter}
+            title={quarter ? undefined : "There isn't room to turn it here"}
+            onClick={() => set(quarter)}
           >
             90°
           </Button>
@@ -211,8 +217,8 @@ function PieceEditor({
               variant="ghost"
               size="sm"
               className="self-start"
-              disabled={!fit({ w: usual.w, d: usual.d })}
-              onClick={() => set(fit({ w: usual.w, d: usual.d }))}
+              disabled={!usualSize}
+              onClick={() => set(usualSize)}
             >
               Back to usual size
             </Button>
@@ -261,6 +267,8 @@ export function FurnitureTab({
     ? Math.min(Math.max(room, 0), found.rooms.length - 1)
     : -1;
   const [noRoom, setNoRoom] = useState<string | null>(null);
+  // The walls, built once per render for every piece's wall check.
+  const walls = floorWalls(doc);
   const roomOf = (p: { x: number; y: number }) =>
     found ? roomAtPoint(doc, found, p) : -1;
 
@@ -396,7 +404,7 @@ export function FurnitureTab({
                 const isOpen = f.id === chosenId;
                 const { w, d } = sizeOf(f);
                 // Put down in a wall or outside the rooms: shown red in 3D too.
-                const misplaced = g.key < 0 || hitsWall(doc, f);
+                const misplaced = g.key < 0 || hitsWall(doc, f, walls);
                 return (
                   <li
                     key={f.id}

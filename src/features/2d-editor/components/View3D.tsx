@@ -771,6 +771,10 @@ function furnitureMesh(
       WALL.highlight,
       glow,
     );
+  }
+  // Handles while picked and not being dragged, even left in a wall, so it
+  // can be resized or turned out of it.
+  if (highlight && moving !== "ok" && moving !== "bad") {
     // Drag a corner to change both sides, or a side's middle for that side.
     if (resizable(f.type)) {
       for (const [sx, sz] of HANDLES) {
@@ -1742,23 +1746,32 @@ export default function View3D({
       setMoving({ id, ok: placeable({ ...piece, ...want }, drag.walls) });
       latest.current.onMoveFurniture(id, want, false);
     };
-    const onUp = (e: PointerEvent) => {
+    /** End a drag. Says whether there was one that moved something. */
+    const finishDrag = () => {
       const dragged = drag;
       drag = null;
       controls.enabled = true;
-      if (dragged?.to) {
-        down = null;
-        if (dragged.kind === "socket" && dragged.to) {
-          latest.current.onMoveSocket(dragged.id, dragged.to, true);
-        } else if (dragged.kind !== "socket" && dragged.to) {
-          // It stays where it's let go, even in a wall (it's then shown red),
-          // and is picked, so its yellow box shows.
-          latest.current.onMoveFurniture(dragged.id, dragged.to, true);
-          latest.current.onPick({ kind: "furniture", id: dragged.id });
-        }
-        setMoving(null);
-        return;
+      if (!dragged?.to) return false;
+      down = null;
+      if (dragged.kind === "socket" && dragged.to) {
+        latest.current.onMoveSocket(dragged.id, dragged.to, true);
+      } else if (dragged.kind !== "socket" && dragged.to) {
+        // It stays where it's let go, even in a wall (it's then shown red),
+        // and is picked, so its yellow box shows.
+        latest.current.onMoveFurniture(dragged.id, dragged.to, true);
+        latest.current.onPick({ kind: "furniture", id: dragged.id });
       }
+      setMoving(null);
+      return true;
+    };
+    // Interrupted (a system gesture, a lost pointer): it ends where it is,
+    // as if let go, so the camera and undo don't stay mid-drag.
+    const onCancel = () => {
+      finishDrag();
+      down = null;
+    };
+    const onUp = (e: PointerEvent) => {
+      if (finishDrag()) return;
       if (!down || e.button !== 0) return;
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
       down = null;
@@ -1840,6 +1853,7 @@ export default function View3D({
     renderer.domElement.addEventListener("pointerdown", onDown, true);
     renderer.domElement.addEventListener("pointermove", onMove);
     renderer.domElement.addEventListener("pointerup", onUp);
+    renderer.domElement.addEventListener("pointercancel", onCancel);
 
     return () => {
       renderer.setAnimationLoop(null);
