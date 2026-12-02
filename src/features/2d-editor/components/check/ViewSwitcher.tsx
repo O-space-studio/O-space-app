@@ -84,10 +84,7 @@ function CoolHint({
         className="absolute right-0 bottom-full z-20 mb-2.5 flex w-60 flex-col gap-2 rounded-lg bg-foreground p-3 text-sm text-background shadow-md"
       >
         <div className="flex items-start gap-2">
-          <p className="flex-1">
-            <span className="font-medium">Your coolness map is ready.</span> See
-            how cool each spot feels with your aircons and fans on.
-          </p>
+          <p className="flex-1 font-medium">Coolness map ready</p>
           <Button
             size="icon-xs"
             variant="ghost"
@@ -104,7 +101,7 @@ function CoolHint({
           className="self-start"
           onClick={onView}
         >
-          View coolness map
+          View
         </Button>
       </div>
     </>
