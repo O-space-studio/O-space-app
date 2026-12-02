@@ -1,5 +1,6 @@
 "use client";
 
+import { Pipette } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { FLOORS } from "@/lib/looks";
 import type { Floor } from "@/lib/schema";
@@ -18,12 +19,7 @@ export const FLOOR_PRESETS = Object.entries(FLOORS)
     } satisfies Floor,
   }));
 
-export const PAINTS = [
-  { name: "Warm white", color: WHITE_PAINT },
-  { name: "Pure white", color: "#ffffff" },
-  { name: "Cream", color: "#ece6da" },
-  { name: "Cool white", color: "#e4e5e2" },
-];
+export const PAINTS = [{ name: "Warm white", color: WHITE_PAINT }];
 
 /**
  * A colour picker that reports once, when the picker closes: React's onChange
@@ -50,14 +46,25 @@ export function ColourInput({
     return () => el.removeEventListener("change", changed);
   }, []);
   return (
-    <input
-      ref={ref}
-      type="color"
-      defaultValue={value}
-      aria-label={label}
+    <label
       title={label}
-      className="h-8 w-10 cursor-pointer rounded-md border border-input bg-transparent p-0.5"
-    />
+      className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground"
+    >
+      {/* The rainbow ring is fixed in both modes: it stands for "any colour". */}
+      <span className="relative flex size-8 items-center justify-center rounded-full bg-[conic-gradient(red,yellow,lime,cyan,blue,magenta,red)] p-[3px] has-focus-visible:ring-2 has-focus-visible:ring-ring">
+        <span className="flex size-full items-center justify-center rounded-full bg-card text-foreground">
+          <Pipette className="size-3.5" aria-hidden="true" />
+        </span>
+        <input
+          ref={ref}
+          type="color"
+          defaultValue={value}
+          aria-label={label}
+          className="absolute inset-0 size-full cursor-pointer opacity-0"
+        />
+      </span>
+      Custom
+    </label>
   );
 }
 

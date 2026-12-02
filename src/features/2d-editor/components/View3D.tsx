@@ -1345,6 +1345,7 @@ export default function View3D({
   onMoveFurniture,
   onMoveSocket,
   focus,
+  zoom,
   lowPlan,
   socketPads,
   dividers,
@@ -1395,6 +1396,8 @@ export default function View3D({
     key: number;
     room: { centre: { x: number; y: number }; radius: number } | null;
   } | null;
+  /** Move the camera closer (factor under 1) or further; a new key does it again. */
+  zoom: { key: number; factor: number } | null;
   lowPlan: boolean;
   /** Draw the grab pad behind each socket. */
   socketPads: boolean;
@@ -2061,6 +2064,20 @@ export default function View3D({
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
   }, [focus]);
+
+  useEffect(() => {
+    const w = world.current;
+    if (!zoom || !w) return;
+    const { camera, controls } = w;
+    const offset = camera.position.clone().sub(controls.target);
+    // No closer than a metre, no further than a few homes away.
+    offset.setLength(
+      THREE.MathUtils.clamp(offset.length() * zoom.factor, 1, w.radius * 8),
+    );
+    camera.position.copy(controls.target).add(offset);
+    controls.update();
+    dirty.current = true;
+  }, [zoom]);
 
   // Apart from the walls, so a new airflow (each step of a fan's slider)
   // only redraws the air.

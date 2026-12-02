@@ -127,7 +127,7 @@ function PieceEditor({
   const usualSize = resized ? fit({ w: usual.w, d: usual.d }) : null;
 
   return (
-    <div className="flex flex-col gap-3.5 border-t px-3.5 pt-3 pb-3.5">
+    <div className="flex flex-col gap-3.5 px-3.5 pt-3 pb-3.5">
       <Row label="Colour">
         <div className="flex flex-wrap gap-1.5">
           {FURNITURE_COLOURS.map((c) => (
@@ -315,10 +315,8 @@ export function FurnitureTab({
 
   return (
     <>
-      <h3 className="mb-1 text-h4">Furniture</h3>
       <p className="mb-3 text-sm text-muted-foreground">
-        Drag a piece in the 3D view to move it, or its blue handles to resize
-        it. Furniture is for visualising only and isn&apos;t priced.
+        Drag pieces in 3D to move them. Not priced.
       </p>
       <div>
         {!found ? (
@@ -339,10 +337,10 @@ export function FurnitureTab({
                     onRoom(i);
                   }}
                   className={cn(
-                    "rounded-full border px-2.5 py-1 text-sm",
+                    "rounded-full border border-transparent px-2.5 py-1 text-sm",
                     i === target
                       ? "border-primary bg-primary text-primary-foreground"
-                      : "bg-background hover:border-foreground/40",
+                      : "bg-muted/50 hover:bg-muted",
                   )}
                 >
                   {r.name}
@@ -357,7 +355,7 @@ export function FurnitureTab({
                     key={kind}
                     type="button"
                     onClick={() => add(kind)}
-                    className="flex items-center gap-2.5 rounded-xl border bg-card px-3 py-2 text-left text-sm hover:border-foreground/40"
+                    className="flex items-center gap-2.5 rounded-xl bg-muted/50 px-3 py-2 text-left text-sm hover:bg-muted"
                   >
                     <Icon className="size-5 shrink-0" aria-hidden="true" />
                     <span>
@@ -414,7 +412,7 @@ export function FurnitureTab({
                     ref={isOpen ? open : undefined}
                     className={cn(
                       // Clear of the tab bar when scrolled into view.
-                      "scroll-mt-20 rounded-xl border bg-card",
+                      "scroll-mt-20 rounded-xl border border-transparent bg-muted/50",
                       isOpen && "border-primary",
                       misplaced && "border-destructive",
                     )}
