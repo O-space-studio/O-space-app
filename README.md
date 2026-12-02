@@ -487,7 +487,7 @@ Replying to O.space's email writes to the buyer, and replying to the buyer's cop
 
 ### Running total
 
-A **Price** line sits at the bottom left of the editor, quiz and buy pages, and updates after each save. It shows the same total as the buy page, because both read the plan through `src/app/readPriceInput.ts`; prices come from `src/lib/pricing/`. Items without a price are counted as "not priced" and left out of the total. The code is in `src/app/JourneyBill.tsx` and `src/features/running-bill/`.
+A **Price** line sits at the bottom left of the editor, quiz and buy pages, and updates after each save. It shows the same total as the buy page, because both read the plan through `src/app/readPriceInput.ts`; prices come from `src/lib/pricing/`. Items without a price are counted as "not priced" and left out of the total. Opening it lists every room with its amount; pressing a room (or clicking it on the plan) shows its items, one room at a time. A finish or socket belongs to the room it faces, a new wall, door or joint between rooms is split equally and marked "shared", and furniture, appliances and flooring show as "not priced". Room amounts are shares of the whole-home lines (`split.ts`), so with "Others" (anything no room could be found for) they add up to the total. `src/features/2d-editor/roomItems.ts` works out what is in each room. The code is in `src/app/JourneyBill.tsx` and `src/features/running-bill/`.
 
 ### Desktop notice on touch devices and small screens
 
