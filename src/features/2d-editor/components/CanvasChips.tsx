@@ -3,6 +3,7 @@
 import { Check, ChevronDown, Image as ImageIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "cn";
+import { CollapsibleLegend } from "@/lib/ui/collapsible-legend";
 import { Popover, PopoverContent, PopoverTrigger } from "@/lib/ui/popover";
 import { Label } from "@/lib/ui/label";
 import { Slider } from "@/lib/ui/slider";
@@ -140,16 +141,15 @@ function KeyLegend() {
   );
 }
 
-/** What the lines on the plan mean, always open under the canvas switches. */
+/**
+ * What the lines on the plan mean, under the canvas switches. Open until the
+ * user collapses it to the word "Legend".
+ */
 export function Legend() {
   return (
-    <section
-      aria-label="Legend"
-      className="w-64 rounded-xl border bg-card p-3 shadow-xs"
-    >
-      <h2 className="mb-2 text-h4">Legend</h2>
+    <CollapsibleLegend title="Legend" className="data-open:w-64">
       <KeyLegend />
-    </section>
+    </CollapsibleLegend>
   );
 }
 
