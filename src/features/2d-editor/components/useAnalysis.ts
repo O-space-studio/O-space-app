@@ -34,13 +34,15 @@ export function useAnalysis(
   tags: RoomTag[],
   visibility: VisField | null,
   air: AirField | null,
+  /** Which lenses are shown: only those are worked out. */
+  lenses: { eye: boolean; day: boolean; walks: boolean },
 ) {
   const doc = useDeferredValue(liveDoc);
   const grid = useMemo(() => (on ? gridFor(doc) : null), [on, doc]);
   const eyeView = useMemo(() => {
-    const at = grid && eye && toFloor(doc, eye);
+    const at = lenses.eye && grid && eye && toFloor(doc, eye);
     return grid && at ? isovist(grid, at.x, at.y) : null;
-  }, [grid, eye, doc]);
+  }, [lenses.eye, grid, eye, doc]);
   const roomMap = useMemo(
     () => (grid ? rooms(grid, dividerCells(grid, doc, dividers)) : null),
     [grid, doc, dividers],
@@ -53,15 +55,16 @@ export function useAnalysis(
   // people sit.
   const day = useMemo(
     () =>
-      grid && roomMap && infos.length
+      lenses.day && grid && roomMap && infos.length
         ? dayMaps(grid, doc, roomMap, infos)
         : null,
-    [grid, roomMap, doc, infos],
+    [lenses.day, grid, roomMap, doc, infos],
   );
   // How people walk through the home.
   const circ = useMemo(
-    () => (grid && roomMap ? circulation(grid, doc, roomMap) : null),
-    [grid, roomMap, doc],
+    () =>
+      lenses.walks && grid && roomMap ? circulation(grid, doc, roomMap) : null,
+    [lenses.walks, grid, roomMap, doc],
   );
   // Which open floor a guest can see, from the front door and walking to
   // the shared rooms, with the inside doors open, and shut; and whether each

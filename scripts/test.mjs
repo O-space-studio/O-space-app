@@ -15,9 +15,14 @@ const jiti = path.join(
   "lib",
   "jiti-cli.mjs",
 );
-// Resolve "@/..." imports the way tsconfig does. Forward slashes keep
-// Windows paths valid inside the alias.
-const alias = JSON.stringify({ "@/": `${src.replaceAll("\\", "/")}/` });
+// Resolve "@/..." imports the way tsconfig does, and "server-only" to its
+// no-op build (what Next uses on the server), so server code can be tested.
+// Forward slashes keep Windows paths valid inside the alias.
+const slash = (p) => p.replaceAll("\\", "/");
+const alias = JSON.stringify({
+  "@/": `${slash(src)}/`,
+  "server-only": slash(path.join(root, "node_modules/server-only/empty.js")),
+});
 
 const filter = process.argv[2];
 const files = readdirSync(src, { recursive: true })

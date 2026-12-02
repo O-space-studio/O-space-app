@@ -1,13 +1,19 @@
 "use client";
 
-import { Compass, Redo2, Undo2, Wind as WindIcon } from "lucide-react";
+import { Compass, Wind as WindIcon } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState, type Dispatch } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+} from "react";
 import type { Appliance, Socket } from "@/lib/schema";
-import { LOOKS } from "@/lib/looks";
-import { updateJourney, useJourney } from "@/lib/journey";
 import { Button } from "@/lib/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
+import { Toggle } from "@/lib/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { STEP_BAR_SPACE, StepNav } from "@/lib/ui/step-nav";
@@ -16,16 +22,7 @@ import { openness, placed, type Wind } from "../airflow";
 import { chartFor, fengShuiYear, remedy } from "../fengshui";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { describeFound, detectRooms, nameRooms } from "../rooms";
-import {
-  dividerEnd,
-  retag,
-  untag,
-  type RoomChange,
-  type RoomDivider,
-  type RoomTag,
-} from "../roomTypes";
-import type { Vec } from "../geometry";
-import { fromFloor } from "../walls3d";
+import type { RoomDivider, RoomTag } from "../roomTypes";
 import { type Action } from "../state";
 import type { Doc, Picked } from "../types";
 import { AirflowCard, type RoomTemp } from "./AirflowCard";
@@ -34,13 +31,12 @@ import { FengShuiCard, lastFace, sectorOfFace } from "./FengShuiCard";
 import { FloorsTab, type FloorRoom } from "./FloorsTab";
 import { FurnitureTab } from "./FurnitureTab";
 import { OpeningCard } from "./OpeningCard";
-import { PanelCard } from "./PanelCard";
 import { SidePanel } from "./SidePanel";
 import { PlugsTab } from "./PlugsTab";
 import { RoomMinimap } from "./RoomMinimap";
-import { RoomsTab } from "./RoomsTab";
 import { useAirflow } from "./useAirflow";
 import type { FengShuiView, Heat } from "../scene3d";
+import { LooksTab } from "./LooksTab";
 import { WallsTab } from "./WallsTab";
 
 // three.js only loads once someone opens the 3D view.
@@ -51,7 +47,11 @@ const View3D = dynamic(() => import("./View3D"), {
   ),
 });
 
-const TABS = ["Walls", "Rooms", "Floors", "Plugs", "Furniture"] as const;
+/** The floating bars over the 3D view, styled like Check & improve's. */
+const STAGE_BAR =
+  "rounded-xl bg-background/95 p-1 shadow-sm ring-1 ring-foreground/10 backdrop-blur";
+
+const TABS = ["Your picks", "Walls", "Floors", "Plugs", "Furniture"] as const;
 type Tab = (typeof TABS)[number];
 
 /**
@@ -61,22 +61,16 @@ type Tab = (typeof TABS)[number];
 export function Visualiser({
   doc,
   dispatch,
-  canUndo,
-  canRedo,
   onBack,
   onAnalyse,
   onSave,
   saved,
   startWithAir = false,
   tags,
-  onTags,
   dividers,
-  onDividers,
 }: {
   doc: Doc;
   dispatch: Dispatch<Action>;
-  canUndo: boolean;
-  canRedo: boolean;
   /** Back to the 2D editor. */
   onBack: () => void;
   /** On to the Analyse step. */
@@ -86,14 +80,11 @@ export function Visualiser({
   saved: boolean | string | { warn: string };
   /** Open with the airflow showing (from the Check panel's fan fix). */
   startWithAir?: boolean;
-  /** Room names and types, shared with Check & improve. */
+  /** Room names and types from Check & improve, where rooms are set up. */
   tags: RoomTag[];
-  onTags: (change: (tags: RoomTag[]) => RoomTag[]) => void;
-  /** Room boundaries, shared with Check & improve. */
+  /** Room boundaries from Check & improve, which split rooms here too. */
   dividers: RoomDivider[];
-  onDividers: (change: (dividers: RoomDivider[]) => RoomDivider[]) => void;
 }) {
-  const journey = useJourney();
   // The panel's tab: what's being finished. One step of the journey, not
   // a part of it, so the tabs can be used in any order.
   const [tab, setTab] = useState<Tab>("Walls");
@@ -118,9 +109,6 @@ export function Visualiser({
   // The room the Floors tab edits ("all" or one), and the one furniture goes in.
   const [floorAt, setFloorRoom] = useState<FloorRoom>("all");
   const [roomAt, setRoom] = useState(0);
-  // The room opened in the Rooms tab, and a boundary being drawn.
-  const [openRoom, setOpenRoom] = useState<number | null>(null);
-  const [drawing, setDrawing] = useState<{ from: Vec | null } | null>(null);
   const [focus, setFocus] = useState<{
     key: number;
     room: { centre: { x: number; y: number }; radius: number } | null;
@@ -274,51 +262,21 @@ export function Visualiser({
     });
   };
 
-  /** Change a room's name or type: a tag at the room, as in Check & improve. */
-  const changeRoom = (i: number, change: RoomChange) => {
-    const info = described?.of[i];
-    const at =
-      info && fromFloor(geometry, { x: info.anchor.x, y: info.anchor.z });
-    if (!unnamed || !described || !info || !at) return;
-    onTags((t) =>
-      retag(
-        unnamed.grid,
-        geometry,
-        described.analysis,
-        t,
-        info.room,
-        at,
-        change,
-        info,
-      ),
-    );
-  };
-  const resetRoom = (i: number) => {
-    const info = described?.of[i];
-    if (!unnamed || !described || !info) return;
-    onTags((t) =>
-      untag(unnamed.grid, geometry, described.analysis, t, info.room),
-    );
-  };
-  /** A floor click while drawing a boundary: its start, then its end. */
-  const boundaryPoint = (at: Vec) => {
-    const from = drawing?.from;
-    if (!from) return setDrawing({ from: at });
-    const end = dividerEnd(from, at);
-    if (end.x !== from.x || end.y !== from.y) {
-      onDividers((ds) => {
-        const used = new Set(ds.map((d) => d.id));
-        let n = 1;
-        while (used.has(`d${n}`)) n++;
-        return [...ds, { id: `d${n}`, a: from, b: end }];
-      });
-    }
-    setDrawing(null);
-  };
+  // A newly opened tab starts at its top, just under the tab bar, even when
+  // the panel was scrolled well down the last one.
+  const tabBar = useRef<HTMLDivElement>(null);
+  const tabCard = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bar = tabBar.current;
+    const card = tabCard.current;
+    if (!bar?.parentElement || !card) return;
+    const hidden =
+      card.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+    if (hidden < 0) bar.parentElement.scrollTop += hidden;
+  }, [tab]);
 
   const choose = (next: Tab) => {
     setTab(next);
-    setDrawing(null);
     setPicked(null);
     setPlacing(null);
     setPlacingSocket(null);
@@ -341,7 +299,6 @@ export function Visualiser({
         return;
       }
       if (e.key === "Escape") {
-        setDrawing(null);
         setPicked(null);
         setPlacing(null);
         setPlacingSocket(null);
@@ -359,8 +316,15 @@ export function Visualiser({
   }, [dispatch]);
 
   return (
-    // The foot is kept clear for the Back and Next bar.
-    <div className={cn("flex h-dvh flex-col bg-background", STEP_BAR_SPACE)}>
+    // The foot is kept clear for the Back and Next bar. Stacked on smaller
+    // screens, the page grows with its content so none of it ends up under
+    // that bar.
+    <div
+      className={cn(
+        "flex min-h-dvh flex-col bg-background lg:h-dvh",
+        STEP_BAR_SPACE,
+      )}
+    >
       <JourneyNav
         current="3d"
         actions={{ editor: onBack, analyse: onAnalyse }}
@@ -368,53 +332,9 @@ export function Visualiser({
         saved={saved}
       />
       <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 lg:flex-row">
-        <section className="flex min-h-96 min-w-0 flex-1 flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="font-heading text-h2 mr-auto">
-              Explore your space in 3D
-            </h1>
-            <Button
-              variant="outline"
-              size="icon-sm"
-              aria-label="Undo"
-              disabled={!canUndo}
-              onClick={() => dispatch({ type: "undo" })}
-            >
-              <Undo2 />
-            </Button>
-            <Button
-              variant="outline"
-              size="icon-sm"
-              aria-label="Redo"
-              disabled={!canRedo}
-              onClick={() => dispatch({ type: "redo" })}
-            >
-              <Redo2 />
-            </Button>
-          </div>
-          <ToggleGroup
-            aria-label="Starting look"
-            className="flex-wrap"
-            value={journey.look ? [journey.look] : []}
-            onValueChange={(v) => {
-              const id = v[0];
-              if (!id) return;
-              dispatch({ type: "apply-look", lookId: id });
-              updateJourney((j) => ({ ...j, look: id }));
-            }}
-          >
-            {LOOKS.map((l) => (
-              <ToggleGroupItem
-                key={l.id}
-                value={l.id}
-                variant="outline"
-                size="sm"
-              >
-                {l.name}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <div className="relative min-h-80 flex-1 overflow-hidden rounded-2xl border bg-card">
+        <section className="flex min-h-96 min-w-0 flex-1 flex-col">
+          {/* No heading or looks above: the 3D view runs the full height, level with the panel. */}
+          <div className="relative min-h-80 flex-1 overflow-hidden rounded-xl border bg-card">
             <View3D
               doc={shown}
               open={opened}
@@ -457,18 +377,24 @@ export function Visualiser({
                 // With the feng shui lens on, floor clicks pick its areas instead.
                 if (r < 0 || showFengShui) return;
                 setRoom(r);
-                // On the Rooms tab, a floor click opens that room's name and type.
-                if (tab === "Rooms") return setOpenRoom(r);
                 setFloorRoom(r);
                 setTab("Floors");
               }}
-              onMoveFurniture={(id, at, done) => {
+              onMoveFurniture={(id, change, done) => {
                 // One undo step for the whole drag.
                 if (!dragging.current) {
                   dispatch({ type: "checkpoint" });
                   dragging.current = true;
                 }
-                dispatch({ type: "set-furniture", id, change: at, live: true });
+                // It may pass over walls mid-drag; the 3D view puts it
+                // somewhere it fits when it's let go.
+                dispatch({
+                  type: "set-furniture",
+                  id,
+                  change,
+                  live: true,
+                  free: true,
+                });
                 if (done) dragging.current = false;
               }}
               onMoveSocket={(id, to, done) => {
@@ -483,8 +409,6 @@ export function Visualiser({
               lowPlan={lowPlan}
               socketPads={tab === "Plugs"}
               dividers={dividers}
-              drawing={drawing}
-              onFloorPoint={boundaryPoint}
               lighting={lighting}
               airflow={airflow?.current ?? null}
               heat={shownHeat}
@@ -492,64 +416,59 @@ export function Visualiser({
               aim={aimingNorth ? pickedFace : null}
               onSectionSelect={pickZone}
             />
-            <div className="absolute top-3 right-3 flex flex-wrap justify-end gap-2">
-              <div className="flex items-center rounded-lg border bg-background p-0.5 shadow-sm">
+            {/* Same place and look as Check & improve's view switcher. */}
+            <div className="absolute right-3 bottom-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center justify-end gap-1.5">
+              <ToggleGroup
+                value={[lighting]}
+                onValueChange={(v) => v[0] && setLighting(v[0] as Lighting)}
+                aria-label="Time of day"
+                className={STAGE_BAR}
+              >
                 {Object.entries(LIGHTINGS).map(([id, preset]) => (
-                  <Button
-                    key={id}
-                    variant={lighting === id ? "secondary" : "ghost"}
-                    size="sm"
-                    aria-pressed={lighting === id}
-                    onClick={() => setLighting(id as Lighting)}
-                  >
+                  <ToggleGroupItem key={id} value={id} size="sm">
                     {preset.label}
-                  </Button>
+                  </ToggleGroupItem>
                 ))}
+              </ToggleGroup>
+              <div
+                role="group"
+                aria-label="Show in 3D"
+                className={cn("flex items-center gap-0.5", STAGE_BAR)}
+              >
+                <Toggle
+                  size="sm"
+                  pressed={lowPlan}
+                  onPressedChange={setLowPlan}
+                >
+                  Lower plan walls
+                </Toggle>
+                <Toggle
+                  size="sm"
+                  pressed={showAir}
+                  onPressedChange={(on) => {
+                    setShowAir(on);
+                    setPlacing(null);
+                  }}
+                >
+                  <WindIcon />
+                  Airflow
+                </Toggle>
+                <Toggle
+                  size="sm"
+                  pressed={showFengShui}
+                  onPressedChange={(on) => {
+                    setShowFengShui(on);
+                    setChangingNorth(false);
+                    setPlacing(null);
+                  }}
+                >
+                  <Compass />
+                  Feng shui
+                </Toggle>
+                <Button variant="ghost" size="sm" onClick={() => goTo(null)}>
+                  All rooms
+                </Button>
               </div>
-              <Button
-                variant={lowPlan ? "secondary" : "outline"}
-                size="sm"
-                aria-pressed={lowPlan}
-                className="shadow-sm"
-                onClick={() => setLowPlan((on) => !on)}
-              >
-                {lowPlan ? "Full-height plan walls" : "Lower plan walls"}
-              </Button>
-              <Button
-                variant={showAir ? "secondary" : "outline"}
-                size="sm"
-                aria-pressed={showAir}
-                className="shadow-sm"
-                onClick={() => {
-                  setShowAir((on) => !on);
-                  setPlacing(null);
-                }}
-              >
-                <WindIcon className="size-4" />
-                Airflow
-              </Button>
-              <Button
-                variant={showFengShui ? "secondary" : "outline"}
-                size="sm"
-                aria-pressed={showFengShui}
-                className="shadow-sm"
-                onClick={() => {
-                  setShowFengShui((on) => !on);
-                  setChangingNorth(false);
-                  setPlacing(null);
-                }}
-              >
-                <Compass className="size-4" />
-                Feng shui
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="shadow-sm"
-                onClick={() => goTo(null)}
-              >
-                All rooms
-              </Button>
             </div>
             {found && found.rooms.length > 1 && (
               <RoomMinimap
@@ -562,11 +481,27 @@ export function Visualiser({
           </div>
         </section>
 
-        <SidePanel label="Finish your design">
-          <Tabs value={tab} onValueChange={(v) => choose(v as Tab)}>
-            <TabsList aria-label="Customise" className="w-full">
+        {/* Under the 3D view on mid-sized screens, it keeps to part of the
+            height and scrolls, rather than running on down the page. */}
+        <SidePanel
+          label="Finish your design"
+          className="md:max-lg:max-h-[55vh]"
+        >
+          {/* Stays in view while the panel scrolls. The negative margins let
+              its background cover the panel's padding. */}
+          <Tabs
+            ref={tabBar}
+            value={tab}
+            onValueChange={(v) => choose(v as Tab)}
+            className="sticky -top-5 z-10 -my-5 bg-card py-5"
+          >
+            {/* On a narrow panel the tabs wrap onto a second row. */}
+            <TabsList
+              aria-label="Customise"
+              className="w-full flex-wrap group-data-horizontal/tabs:h-auto"
+            >
               {TABS.map((t) => (
-                <TabsTrigger key={t} value={t}>
+                <TabsTrigger key={t} value={t} className="h-7 flex-auto">
                   {t}
                 </TabsTrigger>
               ))}
@@ -611,7 +546,11 @@ export function Visualiser({
             onTune={setTuning}
             onRemoved={() => setPicked(null)}
           />
-          <div className="flex min-h-0 flex-col rounded-2xl border bg-card p-4">
+          <div
+            ref={tabCard}
+            className="flex grow flex-col rounded-2xl border bg-card p-4"
+          >
+            {tab === "Your picks" && <LooksTab dispatch={dispatch} />}
             {tab === "Walls" && (
               <WallsTab
                 doc={doc}
@@ -619,30 +558,6 @@ export function Visualiser({
                 onPick={setPicked}
                 dispatch={dispatch}
                 suggest={suggest}
-              />
-            )}
-            {tab === "Rooms" && (
-              <RoomsTab
-                found={found}
-                infoOf={described?.of ?? []}
-                room={
-                  openRoom !== null && openRoom < roomCount ? openRoom : null
-                }
-                onRoom={(r) => {
-                  setOpenRoom(r);
-                  if (r !== null) goTo(r);
-                }}
-                onChange={changeRoom}
-                onReset={resetRoom}
-                dividers={dividers.length}
-                drawing={drawing && { started: !!drawing.from }}
-                onDraw={() => {
-                  setDrawing((d) => (d ? null : { from: null }));
-                  setPicked(null);
-                }}
-                onRemoveDivider={(i) =>
-                  onDividers((ds) => ds.filter((_, n) => n !== i))
-                }
               />
             )}
             {tab === "Floors" && (
@@ -676,13 +591,13 @@ export function Visualiser({
                 doc={doc}
                 found={found}
                 room={room}
+                onRoom={goTo}
                 picked={picked}
                 onPick={setPicked}
                 dispatch={dispatch}
               />
             )}
           </div>
-          {tab === "Walls" && <PanelCard doc={doc} />}
           {/* Back and Next step through the tabs, then on to the price. */}
           <StepNav
             back={{ href: "/quiz" }}

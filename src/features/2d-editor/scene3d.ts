@@ -5,7 +5,7 @@ import type { Appliance, Floor, Furniture, Socket } from "@/lib/schema";
 import { AIRCON_C, OUTDOOR_C, blowDir, type AirField } from "./airflow";
 import { facingVector, type SurfaceGeo } from "./faces";
 import { starInfo, type Chart } from "./fengshui";
-import { FURNITURE, furnitureParts } from "./furniture3d";
+import { body, furnitureParts, resizable, sizeOf } from "./furniture3d";
 import { LIGHTINGS, type Lighting } from "./lighting";
 import type { Rooms } from "./rooms";
 import { CATALOGUE, materialById } from "./schema";
@@ -659,36 +659,148 @@ function furnitureMaterial(color: string) {
 }
 
 /** A piece of furniture on the floor, turned, in its colour. Clickable and draggable, with its id. */
+/** Green where a piece being moved can go, red where it can't. */
+const PLACE = {
+  ok: new THREE.MeshBasicMaterial({
+    color: "#22c55e",
+    transparent: true,
+    opacity: 0.45,
+    depthWrite: false,
+    toneMapped: false,
+  }),
+  bad: new THREE.MeshBasicMaterial({
+    color: "#ef4444",
+    transparent: true,
+    opacity: 0.45,
+    depthWrite: false,
+    toneMapped: false,
+  }),
+};
+
+/** The handles on a picked piece, drawn over it so a bed or sofa never hides them. */
+const HANDLE = new THREE.MeshBasicMaterial({
+  color: "#2563eb",
+  depthTest: false,
+  toneMapped: false,
+});
+/** How far in front of a piece its turning handle sits, metres. */
+const ROTATE_REACH_M = 0.4;
+/** Where the handles go: each corner, and the middle of each side. */
+const HANDLES = [-1, 0, 1].flatMap((sx) =>
+  [-1, 0, 1].filter((sz) => sx || sz).map((sz) => [sx, sz] as const),
+);
+
+/** See-through copies of the furniture colours, for a piece being moved. */
+const ghostMaterials = new Map<string, THREE.MeshStandardMaterial>();
+function ghostMaterial(color: string) {
+  let m = ghostMaterials.get(color);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({
+      color,
+      roughness: 0.85,
+      transparent: true,
+      opacity: 0.4,
+      depthWrite: false,
+    });
+    ghostMaterials.set(color, m);
+  }
+  return m;
+}
+
 export function furnitureMesh(
   f: Furniture,
   at: { x: number; y: number },
   highlight: boolean,
+  /**
+   * Being moved: see-through, over green where it can go or red where it
+   * can't. "misplaced": put down in a wall or outside the rooms, so it stays
+   * see-through over red until it's moved clear.
+   */
+  moving: "ok" | "bad" | "misplaced" | null = null,
 ) {
+  // See-through while it's moved, and while it's left somewhere it can't stay.
+  const seeThrough = moving !== null;
+  const material = seeThrough ? ghostMaterial : furnitureMaterial;
   const tag = { pickable: true, furnitureId: f.id };
   const group = new THREE.Group();
   group.position.set(at.x, 0, at.y);
   group.rotation.y = (-f.turnDeg * Math.PI) / 180; // clockwise from above
-  for (const p of furnitureParts(f.type, f.color)) {
+  const size = sizeOf(f);
+  for (const p of furnitureParts(f.type, f.color, size)) {
     if (p.shape === "box") {
-      const mesh = box(p.size, p.at, furnitureMaterial(p.color), group, tag);
+      const mesh = box(p.size, p.at, material(p.color), group, tag);
       mesh.receiveShadow = f.type !== "rug";
+      if (seeThrough) mesh.castShadow = false;
     } else {
       const mesh = new THREE.Mesh(
         new THREE.SphereGeometry(p.radius, 16, 12),
-        furnitureMaterial(p.color),
+        material(p.color),
       );
       mesh.position.set(...p.at);
-      mesh.castShadow = true;
+      mesh.castShadow = !seeThrough;
       mesh.userData = tag;
       group.add(mesh);
     }
   }
-  if (!highlight) return [group];
-  const { w, d } = FURNITURE[f.type];
+  if (!highlight && !moving) return [group];
   const glow = new THREE.Group();
   glow.position.copy(group.position);
   glow.rotation.y = group.rotation.y;
-  box([w + 0.08, 0.04, d + 0.08], [0, 0.02, 0], WALL.highlight, glow);
+  if (moving) {
+    // Under all of it, chair and all, like the wall check. Red beats the
+    // yellow of being picked: it's the thing to fix.
+    const { x0, x1, z0, z1 } = body(f);
+    box(
+      [x1 - x0 + 0.08, 0.04, z1 - z0 + 0.08],
+      [(x0 + x1) / 2, 0.02, (z0 + z1) / 2],
+      PLACE[moving === "ok" ? "ok" : "bad"],
+      glow,
+    );
+  } else {
+    box(
+      [size.w + 0.08, 0.04, size.d + 0.08],
+      [0, 0.02, 0],
+      WALL.highlight,
+      glow,
+    );
+  }
+  // Handles while picked and not being dragged, even left in a wall, so it
+  // can be resized or turned out of it.
+  if (highlight && moving !== "ok" && moving !== "bad") {
+    // Drag a corner to change both sides, or a side's middle for that side.
+    if (resizable(f.type)) {
+      for (const [sx, sz] of HANDLES) {
+        const handle = box(
+          [0.14, 0.06, 0.14],
+          [(sx * size.w) / 2, 0.03, (sz * size.d) / 2],
+          HANDLE,
+          glow,
+          { resizeId: f.id, sx, sz },
+        );
+        handle.castShadow = false;
+        handle.renderOrder = 10;
+      }
+    }
+    // Out in front of it on a stem: drag it round to turn the piece.
+    const reach = size.d / 2 + ROTATE_REACH_M;
+    const stem = box(
+      [0.03, 0.02, ROTATE_REACH_M],
+      [0, 0.03, reach - ROTATE_REACH_M / 2],
+      HANDLE,
+      glow,
+    );
+    const knob = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.1, 0.1, 0.06, 20),
+      HANDLE,
+    );
+    knob.position.set(0, 0.03, reach);
+    knob.userData = { rotateId: f.id };
+    glow.add(knob);
+    for (const part of [stem, knob]) {
+      part.castShadow = false;
+      part.renderOrder = 10;
+    }
+  }
   return [group, glow];
 }
 

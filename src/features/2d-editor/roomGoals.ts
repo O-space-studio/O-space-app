@@ -1,4 +1,4 @@
-import { COOL_C } from "./airflow";
+import { COOL_C, OUTDOOR_C } from "./airflow";
 import type { RoomScore } from "./analysis";
 import type { RoomInfo, RoomType } from "./roomTypes";
 import type { SightCheck } from "./sightChecks";
@@ -31,7 +31,7 @@ export interface RoomGoal {
 const DAYLIGHT: RoomType[] = ["living", "bedroom", "study", "kitchen", "other"];
 /** Rooms fresh air matters in, unless the user says otherwise. */
 const AIR: RoomType[] = ["living", "bedroom", "study", "kitchen", "bathroom"];
-/** Rooms where staying cool matters, when there's an aircon. */
+/** Rooms where staying cool matters, when there's an aircon or fan. */
 const COOL: RoomType[] = ["living", "bedroom"];
 /** Air hardly moves over more than this share: stuffy. */
 const STUFFY = 0.5;
@@ -107,13 +107,26 @@ export function roomGoals(
               : "The breeze reaches most of it.",
       );
     }
-    if (s.meanTempC !== null && COOL.includes(type)) {
-      add(
-        "cool",
-        `${name} stays cool`,
-        s.meanTempC <= COOL_C,
-        `About ${s.meanTempC.toFixed(0)} °C with the aircon on.`,
-      );
+    // With its aircon on: judged on how cool it feels, so a fan's breeze
+    // helps. Without: on ASHRAE 55's adaptive model, where people used to
+    // open windows and fans are comfortable warmer, more so in a breeze.
+    if (s.feelsC !== null && COOL.includes(type)) {
+      const airC = s.meanTempC ?? OUTDOOR_C;
+      if (s.comfortUpC === null) {
+        add(
+          "cool",
+          `${name} stays cool`,
+          s.feelsC <= COOL_C,
+          `Feels like about ${s.feelsC.toFixed(0)} °C; the air is about ${airC.toFixed(0)} °C.`,
+        );
+      } else {
+        add(
+          "cool",
+          `${name} stays cool`,
+          airC <= s.comfortUpC,
+          `No aircon on: the air is about ${airC.toFixed(0)} °C, and with its ${(s.breezeMs ?? 0).toFixed(1)} m/s breeze it’s comfortable up to ${s.comfortUpC.toFixed(1)} °C (ASHRAE 55’s model for homes cooled by open windows and fans).`,
+        );
+      }
     }
     if (type === "living") {
       add(

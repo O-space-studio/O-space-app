@@ -68,3 +68,17 @@ jobs:
       - name: Build
         if: steps.check.outputs.present == 'true'
         run: npm run build --if-present
+
+  # The floor plan reader checks itself against every sample plan in src/lib/plans.
+  plan-reader:
+    name: plan-reader
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13" # same as the Dockerfile
+          cache: pip
+          cache-dependency-path: src/features/plan-vectorizer/requirements.txt
+      - run: pip install -r src/features/plan-vectorizer/requirements.txt
+      - run: python src/features/plan-vectorizer/vectorize.py

@@ -40,8 +40,8 @@ function post() {
     // The air itself; an aircon's room can keep cooling after (see `elapsedMin`).
     settling: !current.flowSettled || baseAch === null,
   };
-  const { inside, vx, vz, speed, temp } = frame.current;
-  const buffers = [inside, vx, vz, speed, temp].flatMap((a) =>
+  const { inside, vx, vz, speed, temp, airconRoom } = frame.current;
+  const buffers = [inside, vx, vz, speed, temp, airconRoom].flatMap((a) =>
     a ? [a.buffer] : [],
   );
   self.postMessage(frame, { transfer: buffers });

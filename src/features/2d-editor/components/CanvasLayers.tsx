@@ -1,7 +1,10 @@
-import { memo, useMemo, useState } from "react";
+import { AirVent, Fan } from "lucide-react";
+import { memo, useId, useMemo, useState } from "react";
+import { cn } from "cn";
 // Wall, opening, node and dimension layers are memo()ed: panning and hovering
 // re-render the canvas but leave their props unchanged.
-import type { AirField } from "../airflow";
+import type { Appliance } from "@/lib/schema";
+import { blowDir, type AirField } from "../airflow";
 import type { CellField } from "../analysis";
 import {
   faceLength,
@@ -15,13 +18,14 @@ import {
   doorSwing,
   EPS,
   formatMm,
+  fromMetres,
   isAxisAligned,
   pointOnWall,
   solidSpans,
   toMetres,
   type Vec,
 } from "../geometry";
-import { nodeRole } from "../ops";
+import { splitGlass } from "../glass";
 import { wallPieces } from "../panels";
 import {
   CONFIDENCE_LOW,
@@ -33,7 +37,9 @@ import {
   type Phase,
 } from "../types";
 import type { Isovist } from "../isovist";
+import type { DocShape } from "../outlineDoc";
 import { fromFloor } from "../walls3d";
+import { APPLIANCE_NAMES } from "./ApplianceCard";
 
 /**
  * Selection is brown with a sand fill, so it stands out from the dark plan
@@ -145,6 +151,7 @@ export const WallShape = memo(function WallShape({
   phase,
   k,
   highlight,
+  inShape = false,
 }: {
   doc: Doc;
   wall: EditorWall;
@@ -152,6 +159,12 @@ export const WallShape = memo(function WallShape({
   phase: Phase;
   k: number;
   highlight: "selected" | "hover" | null;
+  /**
+   * Its body is drawn by `WallOutlines`, with the walls it meets, so only
+   * its panel lines and highlight are drawn here. Doubtful reads still
+   * draw their own red body.
+   */
+  inShape?: boolean;
 }) {
   const geo = pointOnWall(doc, wall, 0);
   if (!geo || !faces) return null;
@@ -162,9 +175,15 @@ export const WallShape = memo(function WallShape({
   const hollow = wall.kind === "non-structural" || wall.kind === "gable-end";
   // Partitions are outlined too, with a line where each panel meets the next.
   const outlined = hollow || tone === "user";
-  const joints = (wallPieces(doc, wall) ?? [])
-    .filter((p, i, all) => p.kind === "panel" && all[i + 1]?.kind === "panel")
+  const built = wallPieces(doc, wall) ?? [];
+  // A seam wherever a panel or starter meets the next.
+  const solid = (p?: { kind: string }) =>
+    p?.kind === "panel" || p?.kind === "starter";
+  const joints = built
+    .filter((p, i, all) => solid(p) && solid(all[i + 1]))
     .map((p) => p.to);
+  // Starters stretch, so each is tinted, with a spring down its middle.
+  const starters = built.filter((p) => p.kind === "starter");
   const half = wall.thickness / 2;
   const left = leftNormal(u);
   const across = (d: number, sign: 1 | -1) => ({
@@ -174,7 +193,8 @@ export const WallShape = memo(function WallShape({
 
   // Each solid stretch keeps the mitred corners at the wall's own ends.
   const spans = solidSpans(doc, wall, length);
-  const pieces = spans.map(([s0, s1]) => {
+  const ownBody = !inShape || tone === "low" || tone === "medium";
+  const pieces = (ownBody ? spans : []).map(([s0, s1]) => {
     const atStart = s0 < EPS;
     const atEnd = s1 > length - EPS;
     return [
@@ -198,6 +218,39 @@ export const WallShape = memo(function WallShape({
           className={`${hollow ? "fill-background" : FILL[tone]} ${STROKE[tone]}`}
         />
       ))}
+      {starters.map((p) => {
+        const teeth = 4;
+        const spring = Array.from({ length: teeth * 2 + 1 }, (_, i) => {
+          const d = p.from + ((p.to - p.from) * i) / (teeth * 2);
+          const side = i === 0 || i === teeth * 2 ? 0 : i % 2 ? 1 : -1;
+          return {
+            x: a.x + u.x * d + left.x * half * 0.55 * side,
+            y: a.y + u.y * d + left.y * half * 0.55 * side,
+          };
+        });
+        return (
+          <g key={`starter-${p.from}`} pointerEvents="none">
+            <polygon
+              points={[
+                across(p.from, 1),
+                across(p.to, 1),
+                across(p.to, -1),
+                across(p.from, -1),
+              ]
+                .map(pt)
+                .join(" ")}
+              className="fill-primary/20"
+            />
+            <polyline
+              points={spring.map(pt).join(" ")}
+              fill="none"
+              strokeWidth={1 / k}
+              strokeLinejoin="round"
+              className="stroke-primary"
+            />
+          </g>
+        );
+      })}
       {joints.map((d) => (
         <line
           key={d}
@@ -243,6 +296,106 @@ export const WallShape = memo(function WallShape({
   );
 });
 
+/**
+ * The walls' bodies, one outline per shape, so walls that meet are drawn as
+ * one piece: no seams or mitre lines where they join. Doors and windows cut
+ * gaps through them, with a line across the wall at each side of the gap.
+ */
+export const WallOutlines = memo(function WallOutlines({
+  doc,
+  shapes,
+  k,
+}: {
+  doc: Doc;
+  shapes: DocShape[];
+  k: number;
+}) {
+  const mask = useId();
+  // Each opening's footprint, a little deeper than its wall so the outline
+  // stroke is cut too, and its two jambs.
+  const cuts = doc.openings.flatMap((o) => {
+    const wall = doc.walls.find((w) => w.id === o.wallId);
+    const geo = wall && pointOnWall(doc, wall, o.offset);
+    if (!wall || !geo) return [];
+    const { u, n, point: a } = geo;
+    const b = { x: a.x + u.x * o.width, y: a.y + u.y * o.width };
+    const across = (p: Point, d: number) => ({
+      x: p.x + n.x * d,
+      y: p.y + n.y * d,
+    });
+    const half = wall.thickness / 2;
+    const deep = half + 1 / k;
+    return [
+      {
+        id: o.id,
+        tone: toneOf("edit", wall),
+        gap: [
+          across(a, deep),
+          across(b, deep),
+          across(b, -deep),
+          across(a, -deep),
+        ],
+        jambs: [
+          [across(a, half), across(a, -half)],
+          [across(b, half), across(b, -half)],
+        ],
+      },
+    ];
+  });
+  return (
+    <g>
+      <defs>
+        <mask
+          id={mask}
+          maskUnits="userSpaceOnUse"
+          x={-1e6}
+          y={-1e6}
+          width={2e6}
+          height={2e6}
+        >
+          <rect x={-1e6} y={-1e6} width={2e6} height={2e6} fill="white" />
+          {cuts.map((c) => (
+            <polygon key={c.id} points={c.gap.map(pt).join(" ")} fill="black" />
+          ))}
+        </mask>
+      </defs>
+      <g mask={`url(#${mask})`}>
+        {shapes.map((shape, i) => {
+          const [origin, kind] = shape.group.split(":");
+          const tone: Tone = origin === "user" ? "user" : "imported";
+          const hollow = kind === "non-structural" || kind === "gable-end";
+          const outlined = hollow || tone === "user";
+          return (
+            <path
+              key={i}
+              d={shape.rings
+                .map((r) => `M ${r.map(pt).join(" L ")} Z`)
+                .join(" ")}
+              fillRule="evenodd"
+              strokeWidth={(outlined ? 1.5 : 0.75) / k}
+              strokeLinejoin="miter"
+              className={`${hollow ? "fill-background" : FILL[tone]} ${STROKE[tone]}`}
+            />
+          );
+        })}
+      </g>
+      {cuts.flatMap((c) =>
+        c.jambs.map(([p, q], j) => (
+          <line
+            key={`${c.id}-${j}`}
+            x1={p.x}
+            y1={p.y}
+            x2={q.x}
+            y2={q.y}
+            strokeWidth={1.5 / k}
+            className={STROKE[c.tone]}
+          />
+        )),
+      )}
+    </g>
+  );
+});
+
 export const OpeningShape = memo(function OpeningShape({
   doc,
   opening,
@@ -271,6 +424,16 @@ export const OpeningShape = memo(function OpeningShape({
   };
   const t = Math.max(wall.thickness, 1.5 / k);
   const line = 1.5 / k;
+  // Where one glass panel meets the next, along the opening from its start.
+  const glassJoints: number[] = [];
+  if (opening.type === "window" && wall.origin === "user" && doc.scale) {
+    const mm = Math.round(toMetres(doc.scale, opening.width) * 1000);
+    let at = 0;
+    for (const w of splitGlass(mm).slice(0, -1)) {
+      at += fromMetres(doc.scale, w / 1000);
+      glassJoints.push(at);
+    }
+  }
   const tone: Tone = ghost
     ? "user"
     : toneOf(phase, {
@@ -325,6 +488,20 @@ export const OpeningShape = memo(function OpeningShape({
           className={stroke}
         />
       )}
+      {/* Glass in an ö.Wall is separate panels: a tick at each joint. */}
+      {glassJoints.length > 0 && (
+        <path
+          d={glassJoints
+            .map((at) => {
+              const p = { x: start.x + u.x * at, y: start.y + u.y * at };
+              return `M ${pt({ x: p.x - n.x * (t / 2), y: p.y - n.y * (t / 2) })} L ${pt({ x: p.x + n.x * (t / 2), y: p.y + n.y * (t / 2) })}`;
+            })
+            .join(" ")}
+          fill="none"
+          strokeWidth={line}
+          className={stroke}
+        />
+      )}
     </g>
   );
 });
@@ -368,34 +545,206 @@ export const SurfaceDimensions = memo(function SurfaceDimensions({
   );
 });
 
-export const NodeDots = memo(function NodeDots({
-  doc,
+/**
+ * The corners of wall outlines. They aren't dragged; they're where new walls
+ * can start, so they show while drawing and on the selected wall.
+ */
+export function CornerDots({
+  corners,
   k,
-  selectedId,
 }: {
-  doc: Doc;
+  corners: { p: Vec; reflex: boolean }[];
   k: number;
-  selectedId?: string;
 }) {
   return (
     <>
-      {doc.nodes.map((n) => (
+      {/* Shapes that touch share corners, so the position alone isn't unique. */}
+      {corners.map((c, i) => (
         <circle
-          key={n.id}
-          cx={n.x}
-          cy={n.y}
-          r={(n.id === selectedId ? 5.5 : 2.5) / k}
-          strokeWidth={1.5 / k}
+          key={i}
+          cx={c.p.x}
+          cy={c.p.y}
+          r={(c.reflex ? 2.5 : 3) / k}
+          strokeWidth={1 / k}
           className={
-            n.id === selectedId
-              ? `${ACCENT.fill} stroke-card`
-              : "fill-muted-foreground stroke-transparent"
+            c.reflex
+              ? "fill-card stroke-muted-foreground"
+              : "fill-muted-foreground stroke-card"
           }
+          pointerEvents="none"
         />
       ))}
     </>
   );
-});
+}
+
+/** The joints between ö.Wall runs: squares the wall's thickness. */
+export function JointSquares({
+  joints,
+  k,
+}: {
+  joints: { x0: number; y0: number; x1: number; y1: number }[];
+  k: number;
+}) {
+  return (
+    <>
+      {joints.map((j, i) => (
+        <rect
+          key={i}
+          x={j.x0}
+          y={j.y0}
+          width={j.x1 - j.x0}
+          height={j.y1 - j.y0}
+          strokeWidth={1 / k}
+          className="fill-amber-400/80 stroke-amber-700"
+          pointerEvents="none"
+        />
+      ))}
+    </>
+  );
+}
+
+/** A + past each free ö.Wall end, where a corner joint can be added. */
+export function JointPlus({ at, k }: { at: Vec[]; k: number }) {
+  const r = 6 / k;
+  return (
+    <>
+      {at.map((p, i) => (
+        <g key={i} pointerEvents="none">
+          <circle
+            cx={p.x}
+            cy={p.y}
+            r={r}
+            strokeWidth={1.25 / k}
+            className="fill-card stroke-amber-700 dark:stroke-amber-400"
+          />
+          <path
+            d={`M${p.x - r / 2} ${p.y}H${p.x + r / 2}M${p.x} ${p.y - r / 2}V${p.y + r / 2}`}
+            strokeWidth={1.25 / k}
+            className="stroke-amber-700 dark:stroke-amber-400"
+          />
+        </g>
+      ))}
+    </>
+  );
+}
+
+/**
+ * A handle in the middle of each face that can be dragged. A square resizes
+ * the wall: that face moves, the wall gets longer, shorter, thicker or
+ * thinner. A triangle (`move`), pointing out from the face, moves the wall
+ * itself, as an ö.Wall run slides across with its joints.
+ */
+export function FaceHandles({
+  handles,
+  active,
+  k,
+}: {
+  handles: { at: Vec; out: Vec; move?: boolean }[];
+  /** The handle being dragged or hovered, by index. */
+  active?: number;
+  k: number;
+}) {
+  const size = 9 / k;
+  return (
+    <>
+      {handles.map((h, i) => {
+        const className = cn(
+          h.out.x !== 0 ? "cursor-ew-resize" : "cursor-ns-resize",
+          i === active
+            ? `${ACCENT.fill} stroke-card`
+            : "fill-card stroke-primary",
+        );
+        if (h.move) {
+          const s = size * 1.25;
+          const across = { x: -h.out.y, y: h.out.x };
+          const at = (along: number, side: number) => ({
+            x: h.at.x + h.out.x * along * s + across.x * side * s,
+            y: h.at.y + h.out.y * along * s + across.y * side * s,
+          });
+          return (
+            <polygon
+              key={i}
+              points={[at(0.65, 0), at(-0.35, 0.55), at(-0.35, -0.55)]
+                .map((p) => `${p.x},${p.y}`)
+                .join(" ")}
+              strokeWidth={1.5 / k}
+              strokeLinejoin="round"
+              className={className}
+            />
+          );
+        }
+        return (
+          <rect
+            key={i}
+            x={h.at.x - size / 2}
+            y={h.at.y - size / 2}
+            width={size}
+            height={size}
+            rx={2 / k}
+            strokeWidth={1.5 / k}
+            className={className}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+/** The rectangle of wall being drawn; red where it can't go. */
+export function RectGhost({
+  rect,
+  valid,
+  k,
+}: {
+  rect: { x0: number; y0: number; x1: number; y1: number };
+  valid: boolean;
+  k: number;
+}) {
+  return (
+    <rect
+      x={rect.x0}
+      y={rect.y0}
+      width={rect.x1 - rect.x0}
+      height={rect.y1 - rect.y0}
+      strokeWidth={1.5 / k}
+      strokeDasharray={`${4 / k} ${3 / k}`}
+      className={
+        valid
+          ? "fill-ring/25 stroke-ring"
+          : "fill-destructive/20 stroke-destructive"
+      }
+      pointerEvents="none"
+    />
+  );
+}
+
+/** The piece of wall that's selected or under the cursor, outlined. */
+export function PieceOutline({
+  rect,
+  selected,
+  k,
+}: {
+  rect: { x0: number; y0: number; x1: number; y1: number };
+  selected: boolean;
+  k: number;
+}) {
+  return (
+    <rect
+      x={rect.x0}
+      y={rect.y0}
+      width={rect.x1 - rect.x0}
+      height={rect.y1 - rect.y0}
+      strokeWidth={(selected ? 2 : 1.5) / k}
+      className={
+        selected
+          ? "fill-primary/15 stroke-primary"
+          : "fill-primary/5 stroke-primary/60"
+      }
+      pointerEvents="none"
+    />
+  );
+}
 
 export function SnapMarker({
   at,
@@ -562,31 +911,6 @@ export function DimensionLine({
   );
 }
 
-/** The new wall being drawn, from the surface it leaves to where it ends. */
-export function WallGhost({
-  a,
-  b,
-  thickness,
-  k,
-}: {
-  a: Vec;
-  b: Vec;
-  thickness: number;
-  k: number;
-}) {
-  return (
-    <line
-      x1={a.x}
-      y1={a.y}
-      x2={b.x}
-      y2={b.y}
-      strokeWidth={Math.max(thickness, 2 / k)}
-      className="stroke-ring/45"
-      pointerEvents="none"
-    />
-  );
-}
-
 /**
  * Where a new wall will sit after measuring along a face: its footprint
  * starting at the mark, growing out of the face. Shows which side of the mark
@@ -742,6 +1066,18 @@ export function IsovistShape({
 }
 
 /** A room's name on the plan, as a chip that selects the room when clicked. */
+/** A room label's text and size, in drawing units at zoom `k`. */
+export function roomLabelSize(
+  name: string,
+  status: "ok" | "fix" | null,
+  k: number,
+) {
+  const mark = status === "ok" ? " ✓" : status === "fix" ? " !" : "";
+  const text = name + mark;
+  // Sized for the 14 px text below, the app's body size.
+  return { text, w: (text.length * 8 + 18) / k, h: 24 / k };
+}
+
 export function RoomLabel({
   at,
   name,
@@ -758,10 +1094,7 @@ export function RoomLabel({
   k: number;
   onSelect: () => void;
 }) {
-  const mark = status === "ok" ? " ✓" : status === "fix" ? " !" : "";
-  const text = name + mark;
-  const w = (text.length * 7 + 16) / k;
-  const h = 20 / k;
+  const { text, w, h } = roomLabelSize(name, status, k);
   return (
     <g
       className="cursor-pointer"
@@ -782,20 +1115,168 @@ export function RoomLabel({
           selected
             ? "fill-blue-500 stroke-blue-500"
             : status === "fix"
-              ? "fill-amber-50 stroke-amber-500"
+              ? // Amber is a fixed colour, so it needs its own dark shade
+                // (and text to match below), as the theme won't flip it.
+                "fill-amber-50 stroke-amber-500 dark:fill-amber-950"
               : "fill-background/90 stroke-foreground/20"
         }
       />
       <text
         x={at.x}
         y={at.y}
-        fontSize={12 / k}
+        fontSize={14 / k}
         textAnchor="middle"
         dominantBaseline="central"
-        className={selected ? "fill-white" : "fill-foreground"}
+        className={
+          selected
+            ? "fill-white"
+            : status === "fix"
+              ? "fill-amber-950 dark:fill-amber-50"
+              : "fill-foreground"
+        }
       >
         {text}
       </text>
+    </g>
+  );
+}
+
+/** Half an aircon's width along its wall, in metres. */
+const HALF_AIRCON_M = 0.4;
+/** How far round a ceiling fan stirs the air, in metres, drawn faintly. */
+const CEILING_FAN_M = 0.6;
+
+/**
+ * Where an aircon or fan's badge sits, in drawing units at zoom `k`: an
+ * aircon's just off its wall, in the room. `keepOut` are the circles a room
+ * label mustn't cover: the badge with its selection ring, and the tip of the
+ * arrow showing which way it blows.
+ */
+export function applianceBadge(a: Omit<Appliance, "id">, k: number) {
+  const dir = blowDir(a);
+  const r = 11 / k;
+  const off = a.type === "aircon" ? r + 3 / k : 0;
+  const c = { x: a.x + dir.x * off, y: a.y + dir.y * off };
+  const keepOut: { c: Vec; r: number }[] = [{ c, r: r + 3.5 / k }];
+  if (a.on !== false && a.type !== "ceiling-fan") {
+    const tip = r + 14 / k;
+    keepOut.push({
+      c: { x: c.x + dir.x * tip, y: c.y + dir.y * tip },
+      r: 5 / k,
+    });
+  }
+  return { dir, r, c, keepOut };
+}
+
+/**
+ * An aircon or fan on the plan: a badge with its icon and which way it
+ * blows. An aircon also shows its width along the wall; a ceiling fan, the
+ * floor it stirs. `ghost` is one about to be placed.
+ */
+export function ApplianceMarker({
+  doc,
+  appliance: a,
+  k,
+  selected = false,
+  ghost = false,
+  onPress,
+}: {
+  doc: Doc;
+  appliance: Omit<Appliance, "id">;
+  k: number;
+  selected?: boolean;
+  ghost?: boolean;
+  /** A left press on it: to select it and start dragging it. */
+  onPress?: (e: React.PointerEvent<SVGGElement>) => void;
+}) {
+  const m = doc.scale?.metresPerUnit;
+  if (!m) return null;
+  const on = a.on !== false;
+  const { dir, r, c } = applianceBadge(a, k);
+  const Icon = a.type === "aircon" ? AirVent : Fan;
+  const icon = 14 / k;
+  const tone = !on
+    ? { fill: "fill-muted-foreground", stroke: "stroke-muted-foreground" }
+    : a.type === "aircon"
+      ? { fill: "fill-sky-600", stroke: "stroke-sky-600" }
+      : { fill: "fill-teal-600", stroke: "stroke-teal-600" };
+  // The way it blows: a short arrow off the badge.
+  const tail = { x: c.x + dir.x * (r + 2 / k), y: c.y + dir.y * (r + 2 / k) };
+  const head = { x: c.x + dir.x * (r + 14 / k), y: c.y + dir.y * (r + 14 / k) };
+  const side = { x: -dir.y * (4 / k), y: dir.x * (4 / k) };
+  const back = { x: head.x - dir.x * (5 / k), y: head.y - dir.y * (5 / k) };
+  return (
+    <g
+      opacity={ghost ? 0.6 : 1}
+      pointerEvents={ghost ? "none" : undefined}
+      className={onPress ? "cursor-grab" : undefined}
+      onPointerDown={
+        onPress &&
+        ((e) => {
+          // Other buttons still pan the plan underneath.
+          if (e.button !== 0) return;
+          // Picking it up, not moving the eye or panning underneath.
+          e.stopPropagation();
+          onPress(e);
+        })
+      }
+    >
+      <title>{`${APPLIANCE_NAMES[a.type]}${on ? "" : " (off)"}`}</title>
+      {a.type === "ceiling-fan" && (
+        <circle
+          cx={c.x}
+          cy={c.y}
+          r={CEILING_FAN_M / m}
+          strokeWidth={1.5 / k}
+          strokeDasharray={`${5 / k} ${4 / k}`}
+          className={`fill-teal-500/10 ${tone.stroke}`}
+        />
+      )}
+      {a.type === "aircon" && (
+        <line
+          x1={a.x - dir.y * (HALF_AIRCON_M / m)}
+          y1={a.y + dir.x * (HALF_AIRCON_M / m)}
+          x2={a.x + dir.y * (HALF_AIRCON_M / m)}
+          y2={a.y - dir.x * (HALF_AIRCON_M / m)}
+          strokeWidth={5 / k}
+          strokeLinecap="round"
+          className={tone.stroke}
+        />
+      )}
+      {on && a.type !== "ceiling-fan" && (
+        <g strokeWidth={2 / k} strokeLinecap="round" className={tone.stroke}>
+          <line x1={tail.x} y1={tail.y} x2={head.x} y2={head.y} />
+          <polyline
+            fill="none"
+            strokeLinejoin="round"
+            points={`${pt({ x: back.x + side.x, y: back.y + side.y })} ${pt(head)} ${pt({ x: back.x - side.x, y: back.y - side.y })}`}
+          />
+        </g>
+      )}
+      {selected && (
+        <circle
+          cx={c.x}
+          cy={c.y}
+          r={r + 3.5 / k}
+          strokeWidth={2 / k}
+          className="fill-none stroke-primary"
+        />
+      )}
+      <circle
+        cx={c.x}
+        cy={c.y}
+        r={r}
+        strokeWidth={1.5 / k}
+        className={`${tone.fill} stroke-background`}
+      />
+      <Icon
+        x={c.x - icon / 2}
+        y={c.y - icon / 2}
+        width={icon}
+        height={icon}
+        className="text-white"
+        aria-hidden
+      />
     </g>
   );
 }
@@ -1050,43 +1531,6 @@ export function FlowArrows({
     </g>
   );
 }
-/**
- * Square handles on the free ends of the selected wall: drag one to make the
- * wall longer or shorter. Ends joined to other walls don't get one.
- */
-export function EndHandles({
-  doc,
-  wall,
-  k,
-}: {
-  doc: Doc;
-  wall: EditorWall;
-  k: number;
-}) {
-  const size = 12 / k;
-  return (
-    <>
-      {[wall.from, wall.to]
-        .filter((id) => nodeRole(doc, id) === "end")
-        .map((id) => doc.nodes.find((n) => n.id === id))
-        .filter((n) => !!n)
-        .map((n) => (
-          <rect
-            key={n.id}
-            x={n.x - size / 2}
-            y={n.y - size / 2}
-            width={size}
-            height={size}
-            rx={3 / k}
-            strokeWidth={2 / k}
-            className="fill-card stroke-primary"
-            pointerEvents="none"
-          />
-        ))}
-    </>
-  );
-}
-
 /** The places a door panel fits on a partition, as dashed targets with a plus. */
 export function DoorSlots({
   doc,
