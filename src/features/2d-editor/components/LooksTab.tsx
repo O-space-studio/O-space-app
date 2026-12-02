@@ -52,7 +52,7 @@ export function LooksTab({ dispatch }: { dispatch: Dispatch<Action> }) {
       <div
         role="group"
         aria-label="Starting look"
-        className="grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-2.5 overflow-y-auto pr-2 pb-2"
+        className="grid auto-rows-min grid-cols-2 gap-2.5"
       >
         {LOOKS.map((l) => {
           const on = journey.look === l.id;

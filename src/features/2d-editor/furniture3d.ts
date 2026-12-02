@@ -333,16 +333,12 @@ export function body(f: Pick<Furniture, "type" | "w" | "d">) {
  */
 function outline(f: Pick<Furniture, "type" | "turnDeg" | "w" | "d">) {
   const { x0, x1, z0, z1 } = body(f);
-  const t = (-f.turnDeg * Math.PI) / 180;
   return [
     [x0 + TOUCH_M, z0 + TOUCH_M],
     [x1 - TOUCH_M, z0 + TOUCH_M],
     [x1 - TOUCH_M, z1 - TOUCH_M],
     [x0 + TOUCH_M, z1 - TOUCH_M],
-  ].map(([x, z]) => ({
-    x: x * Math.cos(t) + z * Math.sin(t),
-    y: -x * Math.sin(t) + z * Math.cos(t),
-  }));
+  ].map(([x, z]) => turned(f.turnDeg, x, z));
 }
 
 /** Whether two polygons overlap: an edge crosses, or one sits inside the other. */

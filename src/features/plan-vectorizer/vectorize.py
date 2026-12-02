@@ -36,7 +36,14 @@ the plan has only one.
 """
 
 import base64, glob, json, os, re, sys
+
+# A small PNG can unpack to gigabytes (30000 x 30000 px of white) and run the server out of memory.
+# Bigger images are refused before they're decoded. Set before cv2 is imported, which is when OpenCV reads it.
+MAX_PIXELS = 25_000_000
+os.environ["OPENCV_IO_MAX_IMAGE_PIXELS"] = str(MAX_PIXELS)
 import cv2, numpy as np
+
+UNREADABLE = 2  # exit code: the upload isn't an image we can read (corrupt, or over MAX_PIXELS)
 
 PLANS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib/plans")
 
@@ -420,7 +427,12 @@ def check(draft):
 
 
 def vectorize(path):
-    im = cv2.imread(path)
+    try:
+        im = cv2.imread(path)  # None for a file it can't decode
+    except cv2.error:  # over MAX_PIXELS
+        im = None
+    if im is None:
+        sys.exit(UNREADABLE)
     g = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
     wall, t = wall_mask(g)
     # thin dark ink on any floor colour: local contrast, not absolute darkness

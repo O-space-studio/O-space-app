@@ -253,7 +253,7 @@ export function WallsTab({
         aria-label="Search finishes"
         className="w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
       />
-      <div className="mt-2 mb-0.5 flex items-center justify-between text-sm text-muted-foreground">
+      <div className="mt-2 mb-0.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm text-muted-foreground">
         <span>
           Applying to: <b className="text-foreground">{applying}</b>
         </span>
@@ -304,7 +304,7 @@ export function WallsTab({
           wall you drew.
         </p>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto pr-2">
+      <div>
         {door && (
           <Button
             variant={current ? "outline" : "secondary"}

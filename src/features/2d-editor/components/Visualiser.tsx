@@ -2,7 +2,14 @@
 
 import { Compass, Wind as WindIcon } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState, type Dispatch } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+} from "react";
 import type { Appliance, Socket } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
@@ -255,6 +262,19 @@ export function Visualiser({
     });
   };
 
+  // A newly opened tab starts at its top, just under the tab bar, even when
+  // the panel was scrolled well down the last one.
+  const tabBar = useRef<HTMLDivElement>(null);
+  const tabCard = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bar = tabBar.current;
+    const card = tabCard.current;
+    if (!bar?.parentElement || !card) return;
+    const hidden =
+      card.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+    if (hidden < 0) bar.parentElement.scrollTop += hidden;
+  }, [tab]);
+
   const choose = (next: Tab) => {
     setTab(next);
     setPicked(null);
@@ -296,8 +316,15 @@ export function Visualiser({
   }, [dispatch]);
 
   return (
-    // The foot is kept clear for the Back and Next bar.
-    <div className={cn("flex h-dvh flex-col bg-background", STEP_BAR_SPACE)}>
+    // The foot is kept clear for the Back and Next bar. Stacked on smaller
+    // screens, the page grows with its content so none of it ends up under
+    // that bar.
+    <div
+      className={cn(
+        "flex min-h-dvh flex-col bg-background lg:h-dvh",
+        STEP_BAR_SPACE,
+      )}
+    >
       <JourneyNav
         current="3d"
         actions={{ editor: onBack, analyse: onAnalyse }}
@@ -445,11 +472,27 @@ export function Visualiser({
           </div>
         </section>
 
-        <SidePanel label="Finish your design">
-          <Tabs value={tab} onValueChange={(v) => choose(v as Tab)}>
-            <TabsList aria-label="Customise" className="w-full">
+        {/* Under the 3D view on mid-sized screens, it keeps to part of the
+            height and scrolls, rather than running on down the page. */}
+        <SidePanel
+          label="Finish your design"
+          className="md:max-lg:max-h-[55vh]"
+        >
+          {/* Stays in view while the panel scrolls. The negative margins let
+              its background cover the panel's padding. */}
+          <Tabs
+            ref={tabBar}
+            value={tab}
+            onValueChange={(v) => choose(v as Tab)}
+            className="sticky -top-5 z-10 -my-5 bg-card py-5"
+          >
+            {/* On a narrow panel the tabs wrap onto a second row. */}
+            <TabsList
+              aria-label="Customise"
+              className="w-full flex-wrap group-data-horizontal/tabs:h-auto"
+            >
               {TABS.map((t) => (
-                <TabsTrigger key={t} value={t}>
+                <TabsTrigger key={t} value={t} className="h-7 flex-auto">
                   {t}
                 </TabsTrigger>
               ))}
@@ -494,7 +537,10 @@ export function Visualiser({
             onTune={setTuning}
             onRemoved={() => setPicked(null)}
           />
-          <div className="flex min-h-0 flex-1 flex-col rounded-2xl border bg-card p-4">
+          <div
+            ref={tabCard}
+            className="flex grow flex-col rounded-2xl border bg-card p-4"
+          >
             {tab === "Your picks" && <LooksTab dispatch={dispatch} />}
             {tab === "Walls" && (
               <WallsTab
