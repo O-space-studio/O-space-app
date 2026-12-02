@@ -2,6 +2,11 @@
 
 import { Check, TriangleAlert } from "lucide-react";
 import { Button } from "@/lib/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/lib/ui/collapsible";
 import { Progress } from "@/lib/ui/progress";
 import { Separator } from "@/lib/ui/separator";
 import { Switch } from "@/lib/ui/switch";
@@ -126,54 +131,52 @@ export function NewWallsPanel({
             const missed = mine.filter((g) => g.met === false).length;
             const open = selected === info.room;
             return (
-              <li key={info.room} className="flex flex-col">
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  className={cn(
-                    "flex items-center gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-muted",
-                    open && "bg-muted",
-                  )}
-                  onClick={() => onSelect(open ? null : info.room)}
+              <li key={info.room}>
+                <Collapsible
+                  open={open}
+                  onOpenChange={(next) => onSelect(next ? info.room : null)}
+                  className="flex flex-col"
                 >
-                  {missed ? (
-                    <TriangleAlert className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                  ) : mine.length ? (
-                    <>
-                      <Check className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                      <span className="sr-only">Goals met:</span>
-                    </>
-                  ) : (
-                    <span className="size-3.5 shrink-0" />
-                  )}
-                  <span className="font-medium">{info.name}</span>
-                  <span className="text-sm text-muted-foreground tabular-nums">
-                    {s ? `${s.areaM2.toFixed(1)} m²` : ""}
-                  </span>
-                  <span
-                    className={cn(
-                      "ml-auto text-sm",
-                      missed
-                        ? "text-amber-700 dark:text-amber-300"
-                        : "text-muted-foreground",
+                  <CollapsibleTrigger className="rounded-md px-1.5 py-1.5 hover:bg-muted data-panel-open:bg-muted">
+                    {missed ? (
+                      <TriangleAlert className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                    ) : mine.length ? (
+                      <>
+                        <Check className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        <span className="sr-only">Goals met:</span>
+                      </>
+                    ) : (
+                      <span className="size-3.5 shrink-0" />
                     )}
-                  >
-                    {missed
-                      ? `${missed} to fix`
-                      : info.type === "corridor"
-                        ? "Walkway"
-                        : ""}
-                  </span>
-                </button>
-                {open && (
-                  <RoomDetails
-                    info={info}
-                    goals={mine}
-                    onShowSight={onShowSight}
-                    onChange={(change) => onChange(info.room, change)}
-                    onReset={() => onReset(info.room)}
-                  />
-                )}
+                    <span className="font-medium">{info.name}</span>
+                    <span className="text-sm text-muted-foreground tabular-nums">
+                      {s ? `${s.areaM2.toFixed(1)} m²` : ""}
+                    </span>
+                    <span
+                      className={cn(
+                        "ml-auto text-sm",
+                        missed
+                          ? "text-amber-700 dark:text-amber-300"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      {missed
+                        ? `${missed} to fix`
+                        : info.type === "corridor"
+                          ? "Walkway"
+                          : ""}
+                    </span>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <RoomDetails
+                      info={info}
+                      goals={mine}
+                      onShowSight={onShowSight}
+                      onChange={(change) => onChange(info.room, change)}
+                      onReset={() => onReset(info.room)}
+                    />
+                  </CollapsibleContent>
+                </Collapsible>
               </li>
             );
           })}

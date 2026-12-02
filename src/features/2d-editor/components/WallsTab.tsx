@@ -7,6 +7,11 @@ import { LOOKS } from "@/lib/looks";
 import { useJourney } from "@/lib/journey";
 import { Alert, AlertDescription } from "@/lib/ui/alert";
 import { Button } from "@/lib/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/lib/ui/collapsible";
 import { cn } from "@/lib/utils";
 import { computeFaces, computeSurfaces, matchSurface } from "../faces";
 import {
@@ -100,22 +105,23 @@ function Group({
   ids: string[];
   current: string | null;
   onPick: (id: string) => void;
-  open?: boolean;
+  /** Whether it's open to start with; a change opens or closes it again. */
+  open: boolean;
   /** Finishes in these elements get a dot. */
   marked: Element[];
   disabled: boolean;
 }) {
   const preview = ids.slice(0, 4).map((id) => materialById.get(id)!.color);
   return (
-    <details open={open} className="group border-b">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2.5 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">
-        <span className="flex flex-col">
+    <Collapsible key={String(open)} defaultOpen={open} className="border-b">
+      <CollapsibleTrigger className="gap-2.5 py-3 text-sm font-semibold">
+        <span className="flex flex-1 flex-col">
           {title}
           <small className="text-sm font-normal text-muted-foreground">
             {ids.length} finishes · {note}
           </small>
         </span>
-        <span className="flex items-center gap-1 group-open:[&>u]:hidden">
+        <span className="flex items-center gap-1 group-data-panel-open/collapsible-trigger:hidden">
           {preview.map((c, i) => (
             <u
               key={i}
@@ -123,24 +129,24 @@ function Group({
               style={{ backgroundColor: c }}
             />
           ))}
-          <span className="ml-2 text-xl leading-none text-muted-foreground transition-transform group-open:rotate-90">
-            ›
-          </span>
         </span>
-      </summary>
-      <div className="grid grid-cols-2 gap-2.5 pb-3.5">
-        {ids.map((id) => (
-          <Finish
-            key={id}
-            id={id}
-            on={id === current}
-            onPick={onPick}
-            suits={marked.includes(finishElement(id))}
-            disabled={disabled}
-          />
-        ))}
-      </div>
-    </details>
+      </CollapsibleTrigger>
+      {/* Kept findable by the browser's find-in-page while closed. */}
+      <CollapsibleContent hiddenUntilFound>
+        <div className="grid grid-cols-2 gap-2.5 pb-3.5">
+          {ids.map((id) => (
+            <Finish
+              key={id}
+              id={id}
+              on={id === current}
+              onPick={onPick}
+              suits={marked.includes(finishElement(id))}
+              disabled={disabled}
+            />
+          ))}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
