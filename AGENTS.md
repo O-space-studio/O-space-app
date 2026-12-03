@@ -45,3 +45,12 @@ Read `README.md` → Architecture before making changes. In short:
 - **No speculative edits:** If a requested change touches `src/lib/db` or `src/lib/schema` without explicit instruction, stop and ask.
 - **Error recovery:** If `npm run typecheck` fails after an edit, fix the types before suggesting the task is complete. Do not disable strict TypeScript checks or use `any`.
 - **Refactoring rule:** Edit only files related to the specific feature request. Do not refactor unrelated codebase components.
+
+## Commits & PRs
+
+- **Plan first.** For anything beyond a one-file change, list the planned commits before writing code.
+- **One logical change per commit**, ideally under ~200 changed lines. Never mix a refactor, a rename or a formatting change with a feature or fix — give each its own commit.
+- **Commit after each step works.** Run `npm run lint && npm run typecheck && npm run format:check` before _every_ commit, not only at the end.
+- **One feature per PR.** If work spans two features or touches `src/lib/`, split it into separate PRs (the `lib` change first).
+- **Stay current.** Rebase on `origin/main` before starting work and before opening a PR.
+- **Next.js-managed block:** if `next dev` re-adds the block above, commit it on its own as `chore: update next.js agent rules`, never mixed into feature commits.
