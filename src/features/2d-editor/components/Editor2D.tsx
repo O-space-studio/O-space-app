@@ -127,6 +127,7 @@ import { ToolPalette } from "./ToolPalette";
 import { useUndoKeys } from "./useIsMac";
 import { useAirflow } from "./useAirflow";
 import { useAnalysis } from "./useAnalysis";
+import { ROOM_PICKED } from "../roomItems";
 import { usePlanSave } from "./usePlanSave";
 import { useReadPlan } from "./useReadPlan";
 import { useVisibility } from "./useVisibility";
@@ -871,6 +872,11 @@ export function Editor2D() {
   // with the latest plan and settings, so they're attached each render
   // rather than kept in the memo.
   const pickedInfo = selectedRoom !== null ? infos[selectedRoom] : undefined;
+  // Tell the running bill which room's card is open, so it opens there too.
+  const billRoom = inAnalyse || designing ? (pickedInfo?.name ?? null) : null;
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(ROOM_PICKED, { detail: billRoom }));
+  }, [billRoom]);
   const canvasAnalysis: AnalysisLayer | undefined = analysis && {
     ...analysis,
     // A room's label opens its numbers on Check & improve, and its name and
