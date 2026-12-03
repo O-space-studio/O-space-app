@@ -255,4 +255,11 @@ assert.equal(surfaceAtHit(withDoor, [-1, 1, 0.5], [0, 0, 1]), null); // in the a
 // A lone plan wall with no home around it faces outdoors on both sides.
 assert.ok(!canFinish(plan, surfaceAtHit(plan, [-1, 1, -0.05], [0, 0, -1])!));
 
+// Scenes are reused while the geometry is the same, and rebuilt when it changes.
+const built = buildScene(withDoor);
+assert.equal(buildScene(withDoor), built);
+assert.equal(buildScene({ ...withDoor, furniture: [] }), built);
+assert.notEqual(buildScene({ ...withDoor, walls: [...withDoor.walls] }), built);
+assert.notEqual(buildScene(withDoor, true), built);
+
 console.log("walls3d ok");

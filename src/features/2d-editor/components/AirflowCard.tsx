@@ -19,7 +19,7 @@ import {
 } from "../airflow";
 import { STILL_MS, WIND_MS } from "../fluid";
 import { APPLIANCE_NAMES } from "./ApplianceCard";
-import type { Heat } from "./View3D";
+import type { Heat } from "../scene3d";
 
 const pct = (share: number) => `${Math.round(share * 100)} %`;
 
