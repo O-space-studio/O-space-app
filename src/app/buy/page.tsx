@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { BuyFlow } from "./BuyFlow";
+import { JourneyBill } from "../JourneyBill";
 
 export const metadata: Metadata = {
   title: "Your price · O.space",
@@ -8,5 +9,10 @@ export const metadata: Metadata = {
 };
 
 export default function Buy() {
-  return <BuyFlow />;
+  return (
+    <>
+      <BuyFlow />
+      <JourneyBill />
+    </>
+  );
 }
