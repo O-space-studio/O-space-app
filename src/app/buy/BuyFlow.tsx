@@ -9,7 +9,7 @@ import { claddingPanels, countPanels } from "@/features/2d-editor/panels";
 import { loadPlan } from "@/features/2d-editor/persist";
 import { docFromLayout } from "@/features/2d-editor/state";
 import { BuyPage } from "@/features/buy/components/BuyPage";
-import { finishAreas, type PriceInput } from "@/features/buy/pricing";
+import { finishAreas, type PriceInput } from "@/lib/pricing/pricing";
 import { packTracks } from "@/lib/power-track";
 
 /** What the saved plan needs, or null when there's nothing to price. */

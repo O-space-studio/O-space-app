@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { PriceInput } from "./pricing";
+import type { PriceInput } from "@/lib/pricing/pricing";
 
 /** Singapore numbers start with 6, 8 or 9 and have 8 digits. */
 const SG_PHONE = /^[689]\d{7}$/;
