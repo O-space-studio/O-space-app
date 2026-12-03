@@ -4,7 +4,7 @@ import { useState } from "react";
 import { FieldRequirement } from "@/lib/ui/field";
 import { ISSUE_RING, IssueNote, StepNav } from "@/lib/ui/step-nav";
 import { cn } from "@/lib/utils";
-import type { Quote } from "../pricing";
+import type { Quote } from "@/lib/pricing/pricing";
 import { quotedNames } from "./summary";
 import { SummaryRows } from "./SummaryRows";
 

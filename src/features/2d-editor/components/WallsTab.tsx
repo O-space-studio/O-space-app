@@ -1,6 +1,6 @@
 "use client";
 
-import { Search, TriangleAlert, X } from "lucide-react";
+import { EllipsisVertical, Search, TriangleAlert, X } from "lucide-react";
 import Image from "next/image";
 import { useMemo, useState, type Dispatch } from "react";
 import { LOOKS, ROLE_LABEL, ROLES } from "@/lib/looks";
@@ -12,6 +12,12 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/lib/ui/collapsible";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/lib/ui/dropdown-menu";
 import { Input } from "@/lib/ui/input";
 import { cn } from "@/lib/utils";
 import { computeFaces, computeSurfaces, matchSurface } from "../faces";
@@ -292,6 +298,25 @@ export function WallsTab({
         >
           Remove finish
         </Button>
+        {/* Beside the finish buttons, pushed to the far end, and kept out of reach of Remove finish. */}
+        <div className="ml-auto">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="icon-sm" />}
+              aria-label="More wall actions"
+            >
+              <EllipsisVertical />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto">
+              <DropdownMenuItem
+                disabled={doc.surfaces.length === 0}
+                onClick={() => dispatch({ type: "clear-finishes" })}
+              >
+                Remove all finishes
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
       {!door && all.length === 0 && (
         <p className="py-2 text-sm text-muted-foreground">
@@ -391,33 +416,36 @@ export function WallsTab({
               disabled={none}
             />
           ))}
-        <div className="mt-4 flex flex-col gap-1.5 pb-4">
-          <h4 className="font-sans text-base font-medium">
-            Other walls (not priced)
-          </h4>
-          <p className="text-sm text-muted-foreground">
-            Preview a paint colour on walls without an ö.Wall finish.
-          </p>
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            {PAINTS.map((p) => (
-              <Swatch
-                key={p.color}
-                name={p.name}
-                color={p.color}
-                on={paint === p.color}
-                onClick={() =>
-                  dispatch({ type: "set-wall-paint", color: p.color })
-                }
+        {/* Wall paint isn't a door option. */}
+        {!door && (
+          <div className="mt-4 flex flex-col gap-1.5 pb-4">
+            <h4 className="font-sans text-base font-medium">
+              Other walls (not priced)
+            </h4>
+            <p className="text-sm text-muted-foreground">
+              Preview a paint colour on walls without an ö.Wall finish.
+            </p>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              {PAINTS.map((p) => (
+                <Swatch
+                  key={p.color}
+                  name={p.name}
+                  color={p.color}
+                  on={paint === p.color}
+                  onClick={() =>
+                    dispatch({ type: "set-wall-paint", color: p.color })
+                  }
+                />
+              ))}
+              <ColourInput
+                key={paint}
+                value={paint}
+                label="Wall paint colour"
+                onPick={(color) => dispatch({ type: "set-wall-paint", color })}
               />
-            ))}
-            <ColourInput
-              key={paint}
-              value={paint}
-              label="Wall paint colour"
-              onPick={(color) => dispatch({ type: "set-wall-paint", color })}
-            />
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </>
   );

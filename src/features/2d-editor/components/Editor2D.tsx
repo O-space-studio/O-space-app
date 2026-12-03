@@ -24,24 +24,17 @@ import {
 } from "@/lib/ui/step-nav";
 import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
-import { AIRCON_C, OUTDOOR_C, gridFor, placed, type Wind } from "../airflow";
+import { AIRCON_C, OUTDOOR_C, type Wind } from "../airflow";
 import {
-  dividerCells,
-  doorsShut,
-  exposureField,
-  fieldFromAir,
   cooling,
+  fieldFromAir,
   fieldFromComfort,
-  roomComfort,
-  type CoolMode,
   fieldFromSeen,
-  roomScores,
-  rooms,
+  roomComfort,
   type CellField,
+  type CoolMode,
 } from "../analysis";
-import { roomGoals } from "../roomGoals";
 import {
-  describeRooms,
   retag,
   tagRooms,
   type RoomChange,
@@ -52,13 +45,12 @@ import { cn } from "@/lib/utils";
 import { computeFaces, computeSurfaces } from "../faces";
 import { fromMetres, wallEnds, type Vec } from "../geometry";
 import { OWALL_THICKNESS_MM } from "../panels";
-import { GOALS, type GoalId } from "../goalPresets";
-import { spaceName, type Space } from "../spaces";
+import { type GoalId } from "../goalPresets";
+import { type Space } from "../spaces";
 import type { Idea, Style, Variant } from "../suggest";
-import { fixesFor, type Fix, type FixAction } from "../fixes";
-import { circulation, keepClear } from "../circulation";
-import { guestEyes, sightChecks } from "../sightChecks";
-import { dayMaps } from "../dayMaps";
+import { airconRooms, suggestAppliances, type Want } from "../suggestAppliance";
+import type { Fix, FixAction } from "../fixes";
+import { keepClear } from "../circulation";
 
 /** How many of the sit spots see each cell. */
 const seenCount = (seen: Uint8Array) =>
@@ -66,7 +58,7 @@ const seenCount = (seen: Uint8Array) =>
     seen,
     (bits) => (bits & 1) + ((bits >> 1) & 1) + ((bits >> 2) & 1),
   );
-import { isovist, seeThrough } from "../isovist";
+import { seeThrough } from "../isovist";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
 import { airconSpot, fanSpot, type ApplianceSpot } from "../placeAppliance";
@@ -102,8 +94,7 @@ import {
 } from "./EditorCanvas";
 import { ColourKey } from "./check/ColourKey";
 import { CheckPanel } from "./check/CheckPanel";
-import { CoolingCard, type PlacedAppliance } from "./check/CoolingCard";
-import { CoolModeCard } from "./check/CoolModeCard";
+import { CoolingCard } from "./check/CoolingCard";
 import { RoomCoolCard } from "./check/RoomCoolCard";
 import { RoomCard } from "./RoomCard";
 import { IdeaCard } from "./check/IdeaCard";
@@ -135,6 +126,8 @@ import { Toast, type ToastMessage } from "./Toast";
 import { ToolPalette } from "./ToolPalette";
 import { useUndoKeys } from "./useIsMac";
 import { useAirflow } from "./useAirflow";
+import { useAnalysis } from "./useAnalysis";
+import { ROOM_PICKED } from "../roomItems";
 import { usePlanSave } from "./usePlanSave";
 import { useReadPlan } from "./useReadPlan";
 import { useVisibility } from "./useVisibility";
@@ -143,12 +136,6 @@ import { Visualiser } from "./Visualiser";
 
 /** The feels-like scale's cool end: a breeze in an aircon room feels this cool, or near it. */
 const FEELS_MIN_C = AIRCON_C - 5;
-
-const HINT_ANALYSE =
-  "Click anywhere to see what you’d see standing there. Drag one of your own walls to try another layout.";
-/** The other lenses have no eye: dragging the floor moves the plan instead. */
-const HINT_ANALYSE_PAN =
-  "Drag to move around the plan. Drag one of your own walls to try another layout.";
 
 /** The next free divider id: d1, d2, … */
 const nextDividerId = (ds: { id: string }[]) =>
@@ -247,14 +234,12 @@ export function Editor2D() {
   // The Analyse step: the 2D plan with isovists and airflow over it.
   const [analysing, setAnalysing] = useState(false);
   const [eye, setEye] = useState<Vec | null>(null);
-  const [overlay, setOverlay] = useState<Overlay>("footfall");
+  const [overlay, setOverlay] = useState<Overlay>("seen");
   // Adding an aircon or fan in Check & improve; the one selected, and its
   // slider being dragged.
   const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
   const [pickedAppliance, setPickedAppliance] = useState<string | null>(null);
   const [tuning, setTuning] = useState<Tuning | null>(null);
-  // Points out the Coolness map once the first aircon or fan unlocks it.
-  const [coolHint, setCoolHint] = useState(false);
   // The Coolness map: how warm it feels (the default), or the air's own temperature.
   const [coolMode, setCoolMode] = useState<CoolMode>("feels");
   const [arrows, setArrows] = useState(true);
@@ -433,59 +418,32 @@ export function Editor2D() {
   const ideas = suggestions.state;
   // Ideas are for the plan they were worked out on; any wall change retires them.
   const staleIdeas = ideas.status !== "idle" && ideas.req.doc !== airDoc;
-  const grid = useMemo(
-    () => (roomsOn ? gridFor(airDoc) : null),
-    [roomsOn, airDoc],
-  );
   // Lenses: each analysis is worked out only while something shows it, and
   // dropped when nothing does. New walls shows the rooms. Check & improve's
   // panel checks routes, sightlines, views and fresh air, so those run there,
   // plus the one heat map picked.
   const dayOn = inAnalyse && (overlay === "footfall" || overlay === "seen");
-  // Only "Seen from where you sit" looks from the eye; the other lenses pan.
+  // Only "Line of sight" looks from the eye; the other lenses pan.
   const eyeOn = inAnalyse && overlay === "seen";
-  const eyeView = useMemo(() => {
-    const at = eyeOn && grid && eye && toFloor(airDoc, eye);
-    return grid && at ? isovist(grid, at.x, at.y) : null;
-  }, [eyeOn, grid, eye, airDoc]);
-  const roomMap = useMemo(
-    () => (grid ? rooms(grid, dividerCells(grid, airDoc, dividers)) : null),
-    [grid, airDoc, dividers],
-  );
-  const infos = useMemo(
-    () => (grid && roomMap ? describeRooms(grid, airDoc, roomMap, tags) : []),
-    [grid, roomMap, airDoc, tags],
-  );
-  // A day at home: how busy each spot is, and what's seen from where
-  // people sit.
-  const day = useMemo(
-    () =>
-      dayOn && grid && roomMap && infos.length
-        ? dayMaps(grid, airDoc, roomMap, infos)
-        : null,
-    [dayOn, grid, roomMap, airDoc, infos],
-  );
-  // How people walk through the home.
-  const circ = useMemo(
-    () =>
-      inAnalyse && grid && roomMap ? circulation(grid, airDoc, roomMap) : null,
-    [inAnalyse, grid, roomMap, airDoc],
-  );
-  // Which open floor a guest can see, from the front door and walking to
-  // the shared rooms, with the inside doors open, and shut; and whether each
-  // room is out of sight (or in view) as wanted.
-  const sight = useMemo(() => {
-    if (!grid || !roomMap || !circ) return null;
-    const points = guestEyes(grid, airDoc, roomMap, infos, circ);
-    const shut = doorsShut(grid, airDoc);
-    return {
-      seen: exposureField(grid, points),
-      shut: shut === grid ? null : exposureField(shut, points),
-      checks: sightChecks(grid, airDoc, roomMap, infos, circ),
-    };
-  }, [grid, roomMap, airDoc, infos, circ]);
-  const seen = sight?.seen ?? null;
   const air = airflow?.current ?? null;
+  // `analysed` is the plan the analysis was worked out on (it lags a drag);
+  // grid cells and room anchors pair with it, not with the live plan.
+  const {
+    doc: analysed,
+    grid,
+    viewer,
+    eyeView,
+    roomMap,
+    infos,
+    day,
+    circ,
+    goals,
+    fixes,
+  } = useAnalysis(airDoc, roomsOn, eye, dividers, tags, visibility, air, {
+    eye: eyeOn,
+    day: dayOn,
+    walks: inAnalyse,
+  });
   // The Coolness map needs an aircon's temperatures, or a fan's breeze to
   // feel cooler in.
   const hasCool = cooling(air);
@@ -500,60 +458,70 @@ export function Editor2D() {
       inAnalyse && hasCool && air && roomMap ? roomComfort(air, roomMap) : null,
     [inAnalyse, hasCool, air, roomMap],
   );
-  // The hint waits for the first temperatures, then goes after 10 seconds.
-  const showCoolHint = coolHint && hasCool && inAnalyse;
-  useEffect(() => {
-    if (!showCoolHint) return;
-    const timer = setTimeout(() => setCoolHint(false), 10_000);
-    return () => clearTimeout(timer);
-  }, [showCoolHint]);
-  // The aircons and fans on the plan, each named by the room it acts in.
-  const placedAppliances = useMemo((): PlacedAppliance[] => {
-    const list = appliances ?? [];
-    const acting =
-      grid && roomsOn
-        ? placed(
-            { ...airDoc, appliances: list.map((a) => ({ ...a, on: true })) },
-            grid,
-          )
-        : [];
-    return list.map((a) => {
-      const k = acting.find((p) => p.a.id === a.id)?.k;
-      const room = k !== undefined && roomMap ? roomMap.id[k] : -1;
-      return {
-        id: a.id,
-        type: a.type,
-        on: a.on !== false,
-        room: room >= 0 ? (infos[room]?.name ?? null) : null,
-      };
-    });
-  }, [appliances, airDoc, grid, roomsOn, roomMap, infos]);
   // Wall faces an aircon can hang on, for placing or dragging one.
   const airconSurfaces = useMemo(
     () => (inAnalyse ? computeSurfaces(airDoc, computeFaces(airDoc)) : null),
     [inAnalyse, airDoc],
   );
-  const scores = useMemo(
-    () =>
-      grid && roomMap && visibility
-        ? roomScores(grid, roomMap, visibility, air, infos, seen, {
-            doc: airDoc,
-            seenShut: sight?.shut,
-          })
-        : null,
-    [grid, roomMap, visibility, air, infos, seen, sight, airDoc],
-  );
-  const checks = sight?.checks ?? null;
-  const goals = useMemo(
-    () => (scores && checks ? roomGoals(scores, infos, checks) : null),
-    [scores, infos, checks],
-  );
-  const fixes = useMemo(
-    () =>
-      grid && roomMap && scores && goals
-        ? fixesFor(grid, airDoc, roomMap, infos, scores, goals, dividers)
-        : [],
-    [grid, airDoc, roomMap, infos, scores, goals, dividers],
+  // Suggested aircons and fans: where the list says a room needs one, and
+  // for every living room and bedroom while an aircon is being added.
+  const [ignored, setIgnored] = useState<string[]>([]);
+  // Fans need a settled airflow, so they don't jump about while it moves.
+  const settledAir = airflow && !airflow.settling ? airflow.current : null;
+  // "Too warm" with no aircon there: those items offer one.
+  const airconFixes = useMemo(() => {
+    if (!grid || !roomMap) return new Set<string>();
+    const cooled = airconRooms(airDoc, grid, roomMap);
+    return new Set(
+      fixes
+        .filter(
+          (f) =>
+            f.id.startsWith("cool-") && !cooled.has(Number(f.id.split("-")[1])),
+        )
+        .map((f) => f.id),
+    );
+  }, [grid, roomMap, airDoc, fixes]);
+  const suggested = useMemo(() => {
+    if (!inAnalyse || !grid || !roomMap || !airconSurfaces) return [];
+    const wants: Want[] =
+      placing === "aircon"
+        ? infos
+            .filter((i) => i.type === "living" || i.type === "bedroom")
+            .map((i) => ({ room: i.room, name: i.name, need: "aircon" }))
+        : infos.flatMap((i): Want[] => {
+            const mine = fixes.filter(
+              (f) => f.action?.kind === "fan" && f.id.endsWith(`-${i.room}`),
+            );
+            if (!mine.length) return [];
+            const warm = mine.some((f) => f.id.startsWith("cool-"));
+            return [
+              { room: i.room, name: i.name, need: warm ? "warm" : "stuffy" },
+            ];
+          });
+    return suggestAppliances(
+      airDoc,
+      grid,
+      airconSurfaces,
+      roomMap,
+      wants,
+      settledAir,
+    );
+  }, [
+    inAnalyse,
+    grid,
+    roomMap,
+    airconSurfaces,
+    airDoc,
+    infos,
+    fixes,
+    placing,
+    settledAir,
+  ]);
+  // While placing, only the kind being placed.
+  const shownSuggestions = suggested.filter(
+    (s) =>
+      !ignored.includes(s.id) &&
+      (!placing || (s.spot.type === "aircon") === (placing === "aircon")),
   );
   // Walls moving can renumber the rooms; a stale pick is dropped.
   const selectedRoom =
@@ -563,11 +531,11 @@ export function Editor2D() {
   // redraw the highlight.
   const onHoverRoom = useCallback(
     (at: Vec) => {
-      const p = grid && toFloor(airDoc, at);
+      const p = grid && toFloor(analysed, at);
       const k = grid && p ? grid.at(p.x, p.y) : -1;
       setHoverRoom(k >= 0 && roomMap ? roomMap.id[k] : -1);
     },
-    [grid, roomMap, airDoc],
+    [grid, roomMap, analysed],
   );
   const hoverField = useMemo((): CellField | null => {
     if (!goalPicking || !grid || !roomMap) return null;
@@ -687,6 +655,7 @@ export function Editor2D() {
     goalId: GoalId,
     target: Vec | null,
     withDividers = dividers,
+    knockDown = false,
   ) => {
     setGoalPicking(null);
     setHoverRoom(-1);
@@ -702,7 +671,7 @@ export function Editor2D() {
         goalId === "space" && otherSpaces.length
           ? [...otherSpaces, space]
           : undefined,
-      hack,
+      hack: knockDown || hack,
       tags,
       dividers: withDividers,
       thickness: partitionThickness,
@@ -745,9 +714,7 @@ export function Editor2D() {
   const addAppliance = (spot: ApplianceSpot) => {
     dispatch({ type: "place-appliance", appliance: spot });
     setPlacing(null);
-    // The first aircon or fan unlocks the Coolness map: point it out. A fan
-    // also shows on the Airflow map straight away.
-    if (!hasCool) setCoolHint(true);
+    // A fan shows on the Airflow map straight away.
     if (
       spot.type !== "aircon" &&
       overlay !== "airflow" &&
@@ -765,8 +732,9 @@ export function Editor2D() {
     if (action.kind === "ideas" || action.kind === "boundary") {
       setAnalysing(false);
     }
-    if (action.kind === "ideas") startIdeas(action.goalId, action.target);
-    else if (action.kind === "boundary") {
+    if (action.kind === "ideas") {
+      startIdeas(action.goalId, action.target, dividers, !!action.knockDown);
+    } else if (action.kind === "boundary") {
       setDrawThen(action.then ?? null);
       setGoalPicking(null);
       setSplitting(true);
@@ -818,7 +786,7 @@ export function Editor2D() {
             : undefined,
       scale: !hoverField && overlay === "airflow" ? "sqrt" : "linear",
       arrows: !hoverField && overlay === "airflow" && arrows ? air : null,
-      eye: eyeOn ? eye : null,
+      eye: eyeOn ? viewer : null,
       isovist: eyeOn ? eyeView : null,
       // Without the eye, a press on open floor pans, as with Move.
       onEye: eyeOn ? setEye : undefined,
@@ -826,7 +794,7 @@ export function Editor2D() {
       onFloor:
         designing && !goalPicking && !splitting && grid && roomMap
           ? (at: Vec) => {
-              const f = toFloor(airDoc, at);
+              const f = toFloor(analysed, at);
               const k = f ? grid.at(f.x, f.y) : -1;
               setPickedRoom(
                 k >= 0 && roomMap.id[k] >= 0 ? roomMap.id[k] : null,
@@ -834,7 +802,7 @@ export function Editor2D() {
             }
           : undefined,
       rooms: infos.flatMap((info) => {
-        const at = fromFloor(airDoc, { x: info.anchor.x, y: info.anchor.z });
+        const at = fromFloor(analysed, { x: info.anchor.x, y: info.anchor.z });
         const mine = goals?.filter((g) => g.room === info.room) ?? [];
         return at
           ? [
@@ -851,7 +819,10 @@ export function Editor2D() {
             ]
           : [];
       }),
-      onRoom: setPickedRoom,
+      onRoom: (index) => {
+        setPickedAppliance(null);
+        setPickedRoom(index);
+      },
       onRoomClose: () => setPickedRoom(null),
       dividers,
       divider: splitting ? { from: dividerFrom } : null,
@@ -865,6 +836,7 @@ export function Editor2D() {
       preview,
       appliances: null,
       placing: null,
+      suggestions: null,
       roomCard: null,
     };
   }, [
@@ -881,10 +853,10 @@ export function Editor2D() {
     arrows,
     grid,
     air,
-    eye,
+    viewer,
     eyeView,
     infos,
-    airDoc,
+    analysed,
     goals,
     selectedRoom,
     dividers,
@@ -903,15 +875,15 @@ export function Editor2D() {
   const changeRoom = (room: number, change: RoomChange) => {
     const info = infos[room];
     const at =
-      info && fromFloor(airDoc, { x: info.anchor.x, y: info.anchor.z });
+      info && fromFloor(analysed, { x: info.anchor.x, y: info.anchor.z });
     if (!grid || !roomMap || !at) return;
-    setTags((t) => retag(grid, airDoc, roomMap, t, room, at, change, info));
+    setTags((t) => retag(grid, analysed, roomMap, t, room, at, change, info));
   };
   /** `changeRoom` from the room's card: a new type keeps the user's own name. */
   const nameRoom = (room: number, change: RoomChange) => {
     const name =
       change.type && grid && roomMap
-        ? tags[tagRooms(grid, airDoc, roomMap, tags).indexOf(room)]?.name
+        ? tags[tagRooms(grid, analysed, roomMap, tags).indexOf(room)]?.name
         : undefined;
     changeRoom(room, name ? { ...change, name } : change);
   };
@@ -949,6 +921,11 @@ export function Editor2D() {
   // with the latest plan and settings, so they're attached each render
   // rather than kept in the memo.
   const pickedInfo = selectedRoom !== null ? infos[selectedRoom] : undefined;
+  // Tell the running bill which room's card is open, so it opens there too.
+  const billRoom = inAnalyse || designing ? (pickedInfo?.name ?? null) : null;
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(ROOM_PICKED, { detail: billRoom }));
+  }, [billRoom]);
   const canvasAnalysis: AnalysisLayer | undefined = analysis && {
     ...analysis,
     // A room's label opens its numbers on Check & improve, and its name and
@@ -969,13 +946,43 @@ export function Editor2D() {
         onClose={() => setPickedRoom(null)}
       />
     ) : null,
+    suggestions: inAnalyse
+      ? {
+          list: shownSuggestions,
+          onAccept: (s) => addAppliance(s.spot),
+          onIgnore: (id) => setIgnored((list) => [...list, id]),
+        }
+      : null,
     appliances: inAnalyse
       ? {
           selected: pickedAppliance,
+          // One card at a time.
           onSelect: (id) => {
             setPickedAppliance(id);
             setTuning(null);
+            if (id) {
+              setPlacing(null);
+              setPickedRoom(null);
+            }
           },
+          card: appliances?.some((a) => a.id === pickedAppliance) ? (
+            <ApplianceCard
+              doc={
+                tuning
+                  ? {
+                      ...doc,
+                      appliances: doc.appliances?.map((a) =>
+                        a.id === tuning.id ? { ...a, ...tuning } : a,
+                      ),
+                    }
+                  : doc
+              }
+              picked={{ kind: "appliance", id: pickedAppliance! }}
+              dispatch={dispatch}
+              onTune={setTuning}
+              onRemoved={() => setPickedAppliance(null)}
+            />
+          ) : null,
           // An aircon slides along the walls, never off them; a fan goes
           // anywhere on open floor indoors.
           spotFor: (id, at) => {
@@ -1997,28 +2004,23 @@ export function Editor2D() {
                   homeM2={roomMap?.areaM2.reduce((a, b) => a + b, 0) ?? 0}
                   coolMode={coolMode}
                   coolRange={coolRange}
+                  nothingCooling={!!air && !hasCool}
                   hint={
                     goalPicking
-                      ? `Click where${goalPicking === "space" ? ` the ${spaceName(space).toLowerCase()}` : GOALS[goalPicking].newRoomLabel ? ` the ${GOALS[goalPicking].newRoomLabel.toLowerCase()}` : ""} should go. Esc cancels.`
-                      : placing && inAnalyse
-                        ? placing === "aircon"
-                          ? "Click near a wall inside your home to hang the aircon on it. Esc cancels."
-                          : "Click the floor inside your home to put the fan there. Esc cancels."
-                        : splitting
-                          ? "Click where the room starts, then where it ends. Esc cancels."
-                          : rejected.length
-                            ? "Dashed lines are spots we tried that don’t work: amber blocks the way through, purple is at a window, orange is at a door, grey is too small or an odd shape. Hover one to see why."
-                            : eyeOn
-                              ? HINT_ANALYSE
-                              : HINT_ANALYSE_PAN
+                      ? "Click where it should go (Esc cancels)"
+                      : splitting
+                        ? "Click the start, then the end (Esc cancels)"
+                        : rejected.length
+                          ? "Hover a dashed line to see why it won’t work"
+                          : ""
                   }
                 />
                 <ViewSwitcher
                   overlay={overlay}
                   onOverlay={setOverlay}
                   hasCool={hasCool}
-                  coolHint={showCoolHint}
-                  onCoolHintClose={() => setCoolHint(false)}
+                  coolMode={coolMode}
+                  onCoolMode={setCoolMode}
                   wind={wind}
                   onWind={setWind}
                   arrows={arrows}
@@ -2032,6 +2034,11 @@ export function Editor2D() {
             <SidePanel label="Check & improve">
               <CheckPanel
                 fixes={fixes}
+                airconFixes={airconFixes}
+                onAircon={() => {
+                  setPickedAppliance(null);
+                  setPlacing("aircon");
+                }}
                 onFix={runFix}
                 goals={goals}
                 busy={ideas.status === "running"}
@@ -2042,44 +2049,8 @@ export function Editor2D() {
                     setPlacing(type);
                     if (type) setPickedAppliance(null);
                   }}
-                  appliances={placedAppliances}
-                  selected={pickedAppliance}
-                  onSelect={(id) => {
-                    setPlacing(null);
-                    setTuning(null);
-                    setPickedAppliance(pickedAppliance === id ? null : id);
-                  }}
-                  selectedCard={
-                    pickedAppliance && (
-                      <ApplianceCard
-                        doc={
-                          tuning
-                            ? {
-                                ...doc,
-                                appliances: doc.appliances?.map((a) =>
-                                  a.id === tuning.id ? { ...a, ...tuning } : a,
-                                ),
-                              }
-                            : doc
-                        }
-                        picked={{ kind: "appliance", id: pickedAppliance }}
-                        dispatch={dispatch}
-                        onTune={setTuning}
-                        onRemoved={() => setPickedAppliance(null)}
-                      />
-                    )
-                  }
                   air={air}
-                />
-                <CoolModeCard
-                  mode={coolMode}
-                  onMode={(mode) => {
-                    setCoolMode(mode);
-                    // Picking how to read it means looking at it.
-                    setOverlay("coolness");
-                    setCoolHint(false);
-                  }}
-                  enabled={hasCool}
+                  suggested={shownSuggestions.length > 0}
                 />
               </CheckPanel>
             </SidePanel>

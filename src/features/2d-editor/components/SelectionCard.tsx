@@ -10,7 +10,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useState, type Dispatch } from "react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import type { WallKind } from "@/lib/schema";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";

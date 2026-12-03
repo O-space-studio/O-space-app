@@ -5,6 +5,7 @@ import { Button } from "@/lib/ui/button";
 import { OUTDOOR_C } from "../../airflow";
 import type { CoolMode, RoomComfort } from "../../analysis";
 import { COMFORT } from "../../comfort";
+import { Details } from "./Details";
 
 /**
  * A room's numbers on the Coolness lens, under its label on the plan: how
@@ -26,8 +27,6 @@ export function RoomCoolCard({
   mode: CoolMode;
   onClose: () => void;
 }) {
-  const row = (on: boolean) =>
-    on ? "font-medium text-foreground" : "text-muted-foreground";
   return (
     <div
       role="dialog"
@@ -47,45 +46,48 @@ export function RoomCoolCard({
         </Button>
       </div>
       {!comfort ? (
-        <p className="text-muted-foreground">
-          Add an aircon or fan to see how cool this room feels.
-        </p>
+        <p className="text-muted-foreground">Add a fan or aircon first</p>
       ) : (
         <>
-          <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
-            <dt className={row(mode === "feels")}>Feels like</dt>
-            <dd className={`text-right tabular-nums ${row(mode === "feels")}`}>
-              {comfort.feelsC.toFixed(1)} °C
-            </dd>
-            <dt className={row(mode === "air")}>Air temperature</dt>
-            <dd className={`text-right tabular-nums ${row(mode === "air")}`}>
-              {comfort.airC.toFixed(1)} °C
-            </dd>
-            <dt className="text-muted-foreground">Average breeze</dt>
-            <dd className="text-right text-muted-foreground tabular-nums">
-              {comfort.breezeMs.toFixed(1)} m/s
-            </dd>
-            {comfort.comfortUpC !== null && (
-              <>
-                <dt className="text-muted-foreground">Comfortable up to</dt>
-                <dd className="text-right text-muted-foreground tabular-nums">
-                  {comfort.comfortUpC.toFixed(1)} °C
-                </dd>
-              </>
-            )}
-          </dl>
-          <p className="text-xs text-muted-foreground">
-            “Feels like” isn’t the air’s temperature: it’s how warm the room
-            feels sitting down in light clothes, with the breeze cooling your
-            skin (the ASHRAE 55 cooling effect, at{" "}
-            {comfort.aircon ? COMFORT.rhAircon : COMFORT.rhNoAircon} % humidity
-            {comfort.aircon ? ", as the aircon dries the air" : ""}).
-            {aircon
-              ? ""
-              : ` With no aircon, the air itself stays ${OUTDOOR_C} °C, as outside.`}
-            {comfort.comfortUpC !== null &&
-              ` Without its aircon on, ASHRAE 55’s model for homes cooled by open windows and fans counts air up to ${comfort.comfortUpC.toFixed(1)} °C as comfortable with this breeze.`}
+          <p className="font-medium tabular-nums">
+            {mode === "feels"
+              ? `Feels like ${comfort.feelsC.toFixed(1)} °C`
+              : `Air temperature ${comfort.airC.toFixed(1)} °C`}
           </p>
+          <Details>
+            <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-muted-foreground">
+              <dt>{mode === "feels" ? "Air temperature" : "Feels like"}</dt>
+              <dd className="text-right tabular-nums">
+                {(mode === "feels" ? comfort.airC : comfort.feelsC).toFixed(1)}{" "}
+                °C
+              </dd>
+              <dt>Average breeze</dt>
+              <dd className="text-right tabular-nums">
+                {comfort.breezeMs.toFixed(1)} m/s
+              </dd>
+              {comfort.comfortUpC !== null && (
+                <>
+                  <dt>Comfortable up to</dt>
+                  <dd className="text-right tabular-nums">
+                    {comfort.comfortUpC.toFixed(1)} °C
+                  </dd>
+                </>
+              )}
+            </dl>
+            <p className="text-xs text-muted-foreground">
+              “Feels like” isn’t the air’s temperature: it’s how warm the room
+              feels sitting down in light clothes, with the breeze cooling your
+              skin (the ASHRAE 55 cooling effect, at{" "}
+              {comfort.aircon ? COMFORT.rhAircon : COMFORT.rhNoAircon} %
+              humidity
+              {comfort.aircon ? ", as the aircon dries the air" : ""}).
+              {aircon
+                ? ""
+                : ` With no aircon, the air itself stays ${OUTDOOR_C} °C, as outside.`}
+              {comfort.comfortUpC !== null &&
+                ` Without its aircon on, ASHRAE 55’s model for homes cooled by open windows and fans counts air up to ${comfort.comfortUpC.toFixed(1)} °C as comfortable with this breeze.`}
+            </p>
+          </Details>
         </>
       )}
     </div>
