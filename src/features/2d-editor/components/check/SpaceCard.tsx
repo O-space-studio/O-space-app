@@ -14,7 +14,6 @@ import {
   type Space,
 } from "../../spaces";
 import { Switch } from "@/lib/ui/switch";
-import { useEffect, useRef } from "react";
 import { Details } from "./Details";
 
 /**
@@ -30,7 +29,6 @@ export function SpaceCard({
   onRemove,
   hack,
   onHack,
-  highlightHack = false,
   onFind,
   onPick,
   picking,
@@ -46,8 +44,6 @@ export function SpaceCard({
   /** Whether non-structural walls may be knocked down to make room. */
   hack: boolean;
   onHack: (on: boolean) => void;
-  /** Point out the knock-down switch, and scroll to it. */
-  highlightHack?: boolean;
   /** Look for spots everywhere it could go. */
   onFind: () => void;
   /** Let the user click roughly where on the plan. */
@@ -55,10 +51,6 @@ export function SpaceCard({
   picking: boolean;
   busy: boolean;
 }) {
-  const knockRow = useRef<HTMLLabelElement>(null);
-  useEffect(() => {
-    if (highlightHack) knockRow.current?.scrollIntoView({ block: "center" });
-  }, [highlightHack]);
   return (
     <div className="flex flex-col gap-2.5">
       {others.length > 0 && (
@@ -156,13 +148,7 @@ export function SpaceCard({
         </div>
       </div>
 
-      <label
-        ref={knockRow}
-        className={cn(
-          "flex items-center justify-between gap-2 rounded-md text-sm",
-          highlightHack && "p-2 ring-2 ring-primary",
-        )}
-      >
+      <label className="flex items-center justify-between gap-2 text-sm">
         <span>
           Allow knocking down walls
           <span className="block text-muted-foreground">
