@@ -49,6 +49,7 @@ import { OWALL_THICKNESS_MM } from "../panels";
 import { type GoalId } from "../goalPresets";
 import { type Space } from "../spaces";
 import type { Idea, Style, Variant } from "../suggest";
+import { airconRooms, suggestAppliances, type Want } from "../suggestAppliance";
 import type { Fix, FixAction } from "../fixes";
 import { keepClear } from "../circulation";
 
@@ -495,6 +496,66 @@ export function Editor2D() {
     () => (inAnalyse ? computeSurfaces(airDoc, computeFaces(airDoc)) : null),
     [inAnalyse, airDoc],
   );
+  // Suggested aircons and fans: where the list says a room needs one, and
+  // for every living room and bedroom while an aircon is being added.
+  const [ignored, setIgnored] = useState<string[]>([]);
+  // Fans need a settled airflow, so they don't jump about while it moves.
+  const settledAir = airflow && !airflow.settling ? airflow.current : null;
+  // "Too warm" with no aircon there: those items offer one.
+  const airconFixes = useMemo(() => {
+    if (!grid || !roomMap) return new Set<string>();
+    const cooled = airconRooms(airDoc, grid, roomMap);
+    return new Set(
+      fixes
+        .filter(
+          (f) =>
+            f.id.startsWith("cool-") && !cooled.has(Number(f.id.split("-")[1])),
+        )
+        .map((f) => f.id),
+    );
+  }, [grid, roomMap, airDoc, fixes]);
+  const suggested = useMemo(() => {
+    if (!inAnalyse || !grid || !roomMap || !airconSurfaces) return [];
+    const wants: Want[] =
+      placing === "aircon"
+        ? infos
+            .filter((i) => i.type === "living" || i.type === "bedroom")
+            .map((i) => ({ room: i.room, name: i.name, need: "aircon" }))
+        : infos.flatMap((i): Want[] => {
+            const mine = fixes.filter(
+              (f) => f.action?.kind === "fan" && f.id.endsWith(`-${i.room}`),
+            );
+            if (!mine.length) return [];
+            const warm = mine.some((f) => f.id.startsWith("cool-"));
+            return [
+              { room: i.room, name: i.name, need: warm ? "warm" : "stuffy" },
+            ];
+          });
+    return suggestAppliances(
+      airDoc,
+      grid,
+      airconSurfaces,
+      roomMap,
+      wants,
+      settledAir,
+    );
+  }, [
+    inAnalyse,
+    grid,
+    roomMap,
+    airconSurfaces,
+    airDoc,
+    infos,
+    fixes,
+    placing,
+    settledAir,
+  ]);
+  // While placing, only the kind being placed.
+  const shownSuggestions = suggested.filter(
+    (s) =>
+      !ignored.includes(s.id) &&
+      (!placing || (s.spot.type === "aircon") === (placing === "aircon")),
+  );
   // Walls moving can renumber the rooms; a stale pick is dropped.
   const selectedRoom =
     pickedRoom !== null && pickedRoom < infos.length ? pickedRoom : null;
@@ -807,6 +868,7 @@ export function Editor2D() {
       preview,
       appliances: null,
       placing: null,
+      suggestions: null,
       roomCard: null,
     };
   }, [
@@ -886,6 +948,13 @@ export function Editor2D() {
         onClose={() => setPickedRoom(null)}
       />
     ) : null,
+    suggestions: inAnalyse
+      ? {
+          list: shownSuggestions,
+          onAccept: (s) => addAppliance(s.spot),
+          onIgnore: (id) => setIgnored((list) => [...list, id]),
+        }
+      : null,
     appliances: inAnalyse
       ? {
           selected: pickedAppliance,
@@ -1917,6 +1986,11 @@ export function Editor2D() {
             <SidePanel label="Check & improve">
               <CheckPanel
                 fixes={fixes}
+                airconFixes={airconFixes}
+                onAircon={() => {
+                  setPickedAppliance(null);
+                  setPlacing("aircon");
+                }}
                 onFix={runFix}
                 goals={goals}
                 busy={ideas.status === "running"}
@@ -1955,6 +2029,7 @@ export function Editor2D() {
                     )
                   }
                   air={air}
+                  suggested={shownSuggestions.length > 0}
                 />
                 <CoolModeCard
                   mode={coolMode}
