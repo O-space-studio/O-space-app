@@ -156,11 +156,30 @@ assert.match(goal(flat({ southWindow: 0 }), "air")!.detail, /window is closed/);
 assert.equal(goal(flat({ southWindow: null }), "daylight")?.met, false);
 assert.match(goal(flat({ southWindow: null }), "air")!.detail, /no window/);
 
-// The user can say daylight doesn't matter in a room.
+// An old saved "daylight doesn't matter" choice is ignored: the type decides.
 assert.equal(
-  goal(flat({ southWindow: null }), "daylight", { wants: { daylight: false } }),
-  undefined,
+  goal(flat({ southWindow: null }), "daylight", { wants: { daylight: false } })
+    ?.met,
+  false,
 );
+// An "other" room (a gym, a play room) is checked for fresh air too.
+{
+  const doc = flat();
+  const g = gridFor(doc)!;
+  const r = rooms(g);
+  const infos = describeRooms(g, doc, r, [{ x: 3000, y: 4000, type: "other" }]);
+  const unseen = exposureField(g, []);
+  const scores = roomScores(g, r, visibilityField(g), null, infos, unseen, {
+    doc,
+    seenShut: unseen,
+  });
+  const gym = infos.find((i) => i.type === "other")!;
+  assert.ok(
+    roomGoals(scores, infos, []).some(
+      (goal) => goal.kind === "air" && goal.room === gym.room,
+    ),
+  );
+}
 
 // "Stays cool" is judged on how cool the living room feels, so a fan's
 // breeze can meet it. Air made up to be the same everywhere on the grid.

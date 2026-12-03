@@ -416,7 +416,7 @@ The engine works on the sample plans, but these two choices still need research 
 
 ### Feng shui model
 
-The 3D view's **Feng shui** button lays the year's **annual flying stars** over the plan and suggests finishes for each part of it.
+The model lays the year's **annual flying stars** over the plan and suggests finishes for each part of it. The 3D view no longer has a button for it, so none of this is shown to users at the moment.
 
 **Setting north.** The user clicks any wall face and a blue arrow points out of it. They read the bearing of that arrow off a phone compass. The plan stores the bearing of the top of the drawing as `northDeg` (`Layout` in `src/lib/schema`). The editor itself uses no compass words: wall faces are top, bottom, left and right.
 
@@ -445,7 +445,6 @@ The 3D view's **Feng shui** button lays the year's **annual flying stars** over 
 | ----------------------------- | ------------------------------------------------------------------------------------------- |
 | `fengshui.ts`                 | Li Chun, the annual chart, the grid and its directions, floor checks, and finish elements.  |
 | `stars.json`, `elements.json` | What each star means, and the five elements' producing cycle.                               |
-| `components/FengShuiCard.tsx` | Setting north, the year, the star grid and the advice for each part.                        |
 | `components/View3D.tsx`       | Draws the grid, the North arrow and the arrow out of the wall being read.                   |
 | `fengshui.test.ts`            | Li Chun times, annual charts for 2024–2027, which cell is North, missing corners, elements. |
 

@@ -45,7 +45,7 @@ function explain(tool: Tool, partitions: boolean) {
 }
 
 const BUTTON =
-  "flex h-14 w-14 shrink-0 flex-col items-center justify-center gap-1 rounded-lg text-xs text-foreground transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-muted aria-pressed:font-medium disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-5";
+  "flex h-14 min-w-14 shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-2 whitespace-nowrap text-xs text-foreground transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-muted aria-pressed:font-medium disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-5";
 
 function WithTip({
   tip,

@@ -44,11 +44,8 @@ export function PlugsTab({
   };
   return (
     <>
-      <h3 className="mb-2.5 text-h4">Plugs</h3>
       <p className="mb-3 text-sm text-muted-foreground">
-        {placing
-          ? `Now click a wall to place a ${SOCKET_NAMES[placing]} socket.`
-          : "Tap a kind, then tap a wall to place it."}
+        {placing ? "Now click a wall." : "Tap a kind, then a wall."}
       </p>
       <div className="mb-4 grid grid-cols-2 gap-2">
         {(Object.keys(SOCKET_NAMES) as Socket["type"][]).map((type) => {
@@ -60,8 +57,8 @@ export function PlugsTab({
               aria-pressed={placing === type}
               onClick={() => onPlacing(placing === type ? null : type)}
               className={cn(
-                "flex flex-col items-center gap-1.5 rounded-xl border bg-card px-3 py-3 text-center text-sm",
-                placing === type && "border-2 border-primary",
+                "flex flex-col items-center gap-1.5 rounded-xl border border-transparent bg-muted/50 px-3 py-3 text-center text-sm hover:bg-muted",
+                placing === type && "border-primary ring-1 ring-primary",
               )}
             >
               <Icon className="size-6" aria-hidden="true" />
@@ -78,10 +75,7 @@ export function PlugsTab({
         On your walls · {sockets.length}
       </p>
       {sockets.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          None yet. While you are on this tab, placed sockets show with a green
-          pad on the wall to make them easy to find.
-        </p>
+        <p className="text-sm text-muted-foreground">None yet.</p>
       )}
       {sockets.map((s) => {
         const Icon = SOCKET_ICON[s.type];
@@ -90,8 +84,8 @@ export function PlugsTab({
           <div
             key={s.id}
             className={cn(
-              "mb-2 flex items-center gap-2 rounded-xl border bg-card py-1.5 pr-1.5 pl-3.5",
-              on && "border-2 border-primary",
+              "mb-2 flex items-center gap-2 rounded-xl border border-transparent bg-muted/50 py-1.5 pr-1.5 pl-3.5",
+              on && "border-primary ring-1 ring-primary",
             )}
           >
             <button
@@ -119,12 +113,11 @@ export function PlugsTab({
           </div>
         );
       })}
-      <p className="mt-3 text-sm text-muted-foreground">
-        Drag a placed socket in the 3D view to move it along the walls.
-        {sockets.length
-          ? ` Sockets clip into 600mm power tracks: ${tracks} ${tracks === 1 ? "track" : "tracks"} so far. Sockets on the same wall, at about the same height and within 600mm of each other share one.`
-          : " Sockets clip into a 600mm power track, which is added when you place the first one."}
-      </p>
+      {sockets.length > 0 && (
+        <p className="mt-3 text-sm text-muted-foreground">
+          Drag to move. {tracks} power {tracks === 1 ? "track" : "tracks"}.
+        </p>
+      )}
     </>
   );
 }

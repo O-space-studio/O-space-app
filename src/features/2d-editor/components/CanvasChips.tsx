@@ -146,8 +146,12 @@ function KeyLegend() {
  * user collapses it to the word "Legend".
  */
 export function Legend() {
+  // The title is styled like the "Floor plan image" switch above it.
   return (
-    <CollapsibleLegend title="Legend" className="data-open:w-64">
+    <CollapsibleLegend
+      title="Legend"
+      className="data-open:w-64 [&_h2]:font-sans [&_h2]:text-xs [&_h2]:font-normal"
+    >
       <KeyLegend />
     </CollapsibleLegend>
   );

@@ -1,6 +1,7 @@
 import {
   AXIS_EPS,
   DOOR_HEIGHT_M,
+  WINDOW_SILL_M,
   DOOR_RETURN_MM,
   EPS,
   OPENING_PANEL_MM,
@@ -1122,7 +1123,8 @@ type Place = Pick<Surface, "runs" | "facing" | "at" | "from" | "to">;
 
 /**
  * Cover a whole wall face with one material, floor to ceiling, around its
- * openings (and above doors). `null` takes the finish off. Faces of walls
+ * openings (above doors, and above and below the plan's windows). `null` takes
+ * the finish off. Faces of walls
  * the user drew can be finished, and the plan's own walls (structural ones
  * too) on the side facing into the home: see `canFinish`.
  */
@@ -1146,8 +1148,16 @@ export function paintSurface(
   let cursor = 0;
   for (const o of snapshot.openings) {
     if (o.from > cursor + 0.001) rects.push([cursor, o.from, 0, heightM]);
-    const door = doc.openings.find((d) => d.id === o.id)?.type === "door";
-    if (door && heightM > DOOR_HEIGHT_M + 0.001) {
+    const opening = doc.openings.find((d) => d.id === o.id);
+    // The user's glass panels are full height: no wall above or below them.
+    const window = opening?.type === "window" && opening.origin !== "user";
+    if (window) {
+      rects.push([o.from, o.to, 0, Math.min(WINDOW_SILL_M, heightM)]);
+    }
+    if (
+      (window || opening?.type === "door") &&
+      heightM > DOOR_HEIGHT_M + 0.001
+    ) {
       rects.push([o.from, o.to, DOOR_HEIGHT_M, heightM]);
     }
     cursor = Math.max(cursor, o.to);

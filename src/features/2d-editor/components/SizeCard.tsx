@@ -11,7 +11,6 @@ import {
 } from "@/lib/ui/field";
 import { Input } from "@/lib/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/lib/ui/tooltip";
-import { SCALE_SOURCES } from "../scale";
 import type { Action } from "../state";
 import type { Doc, Ruler } from "../types";
 import { Section } from "./Section";
@@ -122,7 +121,6 @@ export function SizeCard({
   doc,
   dispatch,
   canMeasure,
-  kind,
   onStandard,
   measuring,
   onMeasure,
@@ -163,37 +161,13 @@ export function SizeCard({
   // size was set from.
   const line = measuring ? drawn : reference ? reference : null;
   const known = reference ? String(Math.round(reference.lengthM * 1000)) : "";
-  // How the size was set; nothing to add for a template's own.
-  const status = measuring
-    ? "Click both ends of a wall whose length you know, e.g. one with a length printed on the plan."
-    : kind === "blank" && !reference
-      ? "Drawn in real sizes."
-      : onStandard
-        ? "Size set from a wall you measured."
-        : kind === "template"
-          ? null
-          : !doc.scale
-            ? "We need one real length to size your plan."
-            : doc.scale.source === "user"
-              ? "Size set by you."
-              : `Size set ${SCALE_SOURCES[doc.scale.source]}.`;
   return (
-    <Section
-      title="Size & height"
-      description={
-        standard
-          ? "This template is to size."
-          : "Real sizes for the 3D view and your price. You'll fix and add walls next."
-      }
-      step
-      required
-    >
+    <Section title="Set the scale" step required>
       <div
         id="scale-measure"
         tabIndex={-1}
         className="flex flex-col items-start gap-3 outline-none"
       >
-        {status && <p className="text-sm">{status}</p>}
         <div className="w-full">
           <HintField
             // A fresh field for each wall, so a new one takes the focus.
@@ -250,11 +224,6 @@ export function SizeCard({
             </Button>
           )}
         </div>
-        {!canMeasure && (
-          <p className="text-sm text-muted-foreground">
-            Draw a wall first to measure it.
-          </p>
-        )}
       </div>
       <HintField
         key={doc.ceilingHeightM ?? "none"}
