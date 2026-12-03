@@ -36,5 +36,5 @@ export function shortAction({ action }: Fix) {
   if (action.kind === "open-window") return "Open window";
   if (action.kind === "fan") return "Add fan";
   if (action.kind === "boundary" && !action.then) return "Mark it";
-  return "Try this";
+  return action.kind === "ideas" && action.knockDown ? "Show me" : "Try this";
 }

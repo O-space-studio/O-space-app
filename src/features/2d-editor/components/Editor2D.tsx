@@ -247,7 +247,7 @@ export function Editor2D() {
   // The Analyse step: the 2D plan with isovists and airflow over it.
   const [analysing, setAnalysing] = useState(false);
   const [eye, setEye] = useState<Vec | null>(null);
-  const [overlay, setOverlay] = useState<Overlay>("footfall");
+  const [overlay, setOverlay] = useState<Overlay>("seen");
   // Adding an aircon or fan in Check & improve; the one selected, and its
   // slider being dragged.
   const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
@@ -268,6 +268,8 @@ export function Editor2D() {
   // and whether non-structural walls may come down to make room.
   const [otherSpaces, setOtherSpaces] = useState<Space[]>([]);
   const [hack, setHack] = useState(false);
+  // A fix is pointing at the knock-down controls in New walls.
+  const [pointToKnock, setPointToKnock] = useState(false);
   // What the user said about each room, kept as points so it survives edits.
   const [tags, setTags] = useState<RoomTag[]>(() => loadRooms().tags);
   // Lines splitting rooms the plan merged, for the analysis only.
@@ -432,7 +434,7 @@ export function Editor2D() {
   // panel checks routes, sightlines, views and fresh air, so those run there,
   // plus the one heat map picked.
   const dayOn = inAnalyse && (overlay === "footfall" || overlay === "seen");
-  // Only "Seen from where you sit" looks from the eye; the other lenses pan.
+  // Only "Line of sight" looks from the eye; the other lenses pan.
   const eyeOn = inAnalyse && overlay === "seen";
   const air = airflow?.current ?? null;
   // `analysed` is the plan the analysis was worked out on (it lags a drag);
@@ -440,6 +442,7 @@ export function Editor2D() {
   const {
     doc: analysed,
     grid,
+    viewer,
     eyeView,
     roomMap,
     infos,
@@ -654,6 +657,7 @@ export function Editor2D() {
     });
   };
   const chooseGoal = (goalId: GoalId | null) => {
+    setPointToKnock(false);
     setSplitting(false);
     setDividerFrom(null);
     if (!goalId) setGoalPicking(null);
@@ -709,8 +713,12 @@ export function Editor2D() {
     if (action.kind === "ideas" || action.kind === "boundary") {
       setAnalysing(false);
     }
-    if (action.kind === "ideas") startIdeas(action.goalId, action.target);
-    else if (action.kind === "boundary") {
+    setPointToKnock(false);
+    if (action.kind === "ideas") {
+      // Knocking walls down is the user's call: show where, don't run it.
+      if (action.knockDown) setPointToKnock(true);
+      else startIdeas(action.goalId, action.target);
+    } else if (action.kind === "boundary") {
       setDrawThen(action.then ?? null);
       setGoalPicking(null);
       setSplitting(true);
@@ -762,7 +770,7 @@ export function Editor2D() {
             : undefined,
       scale: !hoverField && overlay === "airflow" ? "sqrt" : "linear",
       arrows: !hoverField && overlay === "airflow" && arrows ? air : null,
-      eye: eyeOn ? eye : null,
+      eye: eyeOn ? viewer : null,
       isovist: eyeOn ? eyeView : null,
       // Without the eye, a press on open floor pans, as with Move.
       onEye: eyeOn ? setEye : undefined,
@@ -825,7 +833,7 @@ export function Editor2D() {
     arrows,
     grid,
     air,
-    eye,
+    viewer,
     eyeView,
     infos,
     analysed,
@@ -1596,6 +1604,7 @@ export function Editor2D() {
           }
           hack={hack}
           onHack={setHack}
+          pointToKnock={pointToKnock}
           onGoal={chooseGoal}
           state={ideas}
           stale={staleIdeas}

@@ -18,7 +18,7 @@ import { roomGoals } from "../roomGoals";
 import { describeRooms, type RoomDivider, type RoomTag } from "../roomTypes";
 import { guestEyes, sightChecks } from "../sightChecks";
 import type { Doc } from "../types";
-import { toFloor } from "../walls3d";
+import { fromFloor, toFloor } from "../walls3d";
 
 /**
  * The Analyse step's rooms, scores, goals and fixes for a plan. It works on
@@ -39,10 +39,6 @@ export function useAnalysis(
 ) {
   const doc = useDeferredValue(liveDoc);
   const grid = useMemo(() => (on ? gridFor(doc) : null), [on, doc]);
-  const eyeView = useMemo(() => {
-    const at = lenses.eye && grid && eye && toFloor(doc, eye);
-    return grid && at ? isovist(grid, at.x, at.y) : null;
-  }, [lenses.eye, grid, eye, doc]);
   const roomMap = useMemo(
     () => (grid ? rooms(grid, dividerCells(grid, doc, dividers)) : null),
     [grid, doc, dividers],
@@ -51,6 +47,16 @@ export function useAnalysis(
     () => (grid && roomMap ? describeRooms(grid, doc, roomMap, tags) : []),
     [grid, roomMap, doc, tags],
   );
+  // Where the viewer stands: where the user put them, or the living room.
+  const viewer = useMemo(() => {
+    if (eye) return eye;
+    const at = infos.find((i) => i.type === "living")?.anchor;
+    return at ? fromFloor(doc, { x: at.x, y: at.z }) : null;
+  }, [eye, infos, doc]);
+  const eyeView = useMemo(() => {
+    const at = lenses.eye && grid && viewer && toFloor(doc, viewer);
+    return grid && at ? isovist(grid, at.x, at.y) : null;
+  }, [lenses.eye, grid, viewer, doc]);
   // A day at home: how busy each spot is, and what's seen from where
   // people sit.
   const day = useMemo(
@@ -105,6 +111,7 @@ export function useAnalysis(
   return {
     doc,
     grid,
+    viewer,
     eyeView,
     roomMap,
     infos,
