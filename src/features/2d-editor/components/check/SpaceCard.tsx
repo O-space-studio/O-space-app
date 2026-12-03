@@ -14,6 +14,7 @@ import {
   type Space,
 } from "../../spaces";
 import { Switch } from "@/lib/ui/switch";
+import { Details } from "./Details";
 
 /**
  * Describe a space to add, in the user's words: a room with a door, a nook
@@ -97,9 +98,11 @@ export function SpaceCard({
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <span className="text-sm text-muted-foreground">
-          {KIND_LABEL[space.kind].about}.
-        </span>
+        <Details>
+          <p className="text-muted-foreground">
+            {KIND_LABEL[space.kind].about}.
+          </p>
+        </Details>
       </div>
 
       <div className="flex flex-col gap-1">
@@ -149,12 +152,17 @@ export function SpaceCard({
         <span>
           Allow knocking down walls
           <span className="block text-muted-foreground">
-            Only walls your plan marks non-structural, never a bathroom&rsquo;s
-            or the kitchen&rsquo;s.
+            Non-structural walls only
           </span>
         </span>
         <Switch size="sm" checked={hack} onCheckedChange={onHack} />
       </label>
+      <Details>
+        <p className="text-muted-foreground">
+          Only walls your plan marks non-structural, never a bathroom&rsquo;s or
+          the kitchen&rsquo;s.
+        </p>
+      </Details>
 
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={busy} onClick={onFind}>

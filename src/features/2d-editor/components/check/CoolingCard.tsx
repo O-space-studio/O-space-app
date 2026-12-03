@@ -7,6 +7,7 @@ import { Button } from "@/lib/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { AIRCON_C, COOL_C, type AirField } from "../../airflow";
 import { APPLIANCE_NAMES } from "../ApplianceCard";
+import { Details } from "./Details";
 
 /** An aircon or fan on the plan, and the room it's in. */
 export interface PlacedAppliance {
@@ -46,10 +47,7 @@ export function CoolingCard({
   return (
     <section className="flex flex-col gap-2" aria-label="Aircon and fans">
       <h3 className="text-h4">Aircon and fans</h3>
-      <p className="text-sm text-muted-foreground">
-        Add an aircon or fan to see the Coolness map: how cool each spot feels.
-        Aircons are set to {AIRCON_C} °C.
-      </p>
+      <p className="text-sm text-muted-foreground">See how cool it feels</p>
       <div className="flex flex-wrap gap-1.5">
         <Button
           size="sm"
@@ -84,10 +82,8 @@ export function CoolingCard({
       )}
       {placing && (
         <p className="text-sm text-muted-foreground">
-          {placing === "aircon"
-            ? "Click near a wall inside your home to hang the aircon on it."
-            : "Click the floor inside your home to put the fan there."}{" "}
-          Esc cancels.
+          {placing === "aircon" ? "Click a wall" : "Click the floor"} (Esc
+          cancels)
         </p>
       )}
       {appliances.length > 0 && (
@@ -116,28 +112,29 @@ export function CoolingCard({
           })}
         </ul>
       )}
-      {appliances.length > 0 && !placing && (
-        <p className="text-sm text-muted-foreground">
-          Drag one on the plan to move it. An aircon slides along the walls.
-        </p>
-      )}
       {selectedCard}
-      {temp != null && cool != null && (
-        <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
-          <dt className="text-muted-foreground">
-            {air?.tempSettled ? "Settled after" : "Cooling for"}
-          </dt>
-          <dd className="text-right tabular-nums">
-            {air?.tempSettled ? "~" : ""}
-            {Math.max(1, Math.round(air?.elapsedMin ?? 0))} min
-            {air?.tempSettled ? "" : "…"}
-          </dd>
-          <dt className="text-muted-foreground">Whole-home average</dt>
-          <dd className="text-right tabular-nums">{temp.toFixed(1)} °C</dd>
-          <dt className="text-muted-foreground">At or below {COOL_C} °C</dt>
-          <dd className="text-right tabular-nums">{pct(cool)}</dd>
-        </dl>
-      )}
+      <Details>
+        <p className="text-muted-foreground">
+          Aircons are set to {AIRCON_C} °C. Drag one on the plan to move it. An
+          aircon slides along the walls.
+        </p>
+        {temp != null && cool != null && (
+          <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
+            <dt className="text-muted-foreground">
+              {air?.tempSettled ? "Settled after" : "Cooling for"}
+            </dt>
+            <dd className="text-right tabular-nums">
+              {air?.tempSettled ? "~" : ""}
+              {Math.max(1, Math.round(air?.elapsedMin ?? 0))} min
+              {air?.tempSettled ? "" : "…"}
+            </dd>
+            <dt className="text-muted-foreground">Whole-home average</dt>
+            <dd className="text-right tabular-nums">{temp.toFixed(1)} °C</dd>
+            <dt className="text-muted-foreground">At or below {COOL_C} °C</dt>
+            <dd className="text-right tabular-nums">{pct(cool)}</dd>
+          </dl>
+        )}
+      </Details>
     </section>
   );
 }
