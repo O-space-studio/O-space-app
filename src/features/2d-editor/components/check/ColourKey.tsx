@@ -21,11 +21,14 @@ export function ColourKey({
   hint,
   coolMode,
   coolRange,
+  nothingCooling,
 }: {
   overlay: Overlay;
   /** On Coolness: feels like or air temperature, and the scale's ends in °C. */
   coolMode: CoolMode;
   coolRange: [number, number];
+  /** No aircon or fan is cooling, so there's no Coolness map yet. */
+  nothingCooling: boolean;
   isovist: Isovist | null;
   homeM2: number;
   /** What to do on the canvas, for a drawing or picking mode; else empty. */
@@ -37,6 +40,13 @@ export function ColourKey({
     cool && coolMode === "air"
       ? { ...lens, about: AIR_TEMP_ABOUT, ends: AIR_TEMP_ENDS }
       : lens;
+  if (cool && nothingCooling) {
+    return (
+      <p className="rounded-xl bg-background/95 px-3 py-2 text-sm shadow-sm backdrop-blur">
+        Place an aircon to see it
+      </p>
+    );
+  }
   if (!shown.ends && !hint && !isovist) return null;
   return (
     <div className="pointer-events-none flex w-72 max-w-full flex-col gap-1.5 rounded-xl bg-background/95 px-3 py-2 text-sm shadow-sm backdrop-blur">

@@ -10,7 +10,8 @@ import { fromFloor } from "./walls3d";
 /**
  * Where an aircon or fan could go in the rooms that need one. These are
  * rules of thumb, not a simulation of every spot: an aircon faces the most
- * open floor, and a fan goes where it reaches the most still air.
+ * open floor, a floor fan goes where it reaches the most still air, and a
+ * ceiling fan near the middle of the room.
  */
 
 export interface Suggestion {
@@ -38,6 +39,8 @@ const THROW_M = 6;
 const FAN_EVERY = 5;
 /** How far a floor fan is taken to reach, in metres. */
 const FAN_REACH_M = 2;
+/** How far a ceiling fan's spot is kept from the floor fan's, in metres. */
+const APART_M = 1;
 
 /** Whether an aircon there would hang over a window or door. */
 function onOpening(doc: Doc, spot: ApplianceSpot) {
@@ -124,6 +127,47 @@ function bestAircon(
   return best?.spot ?? null;
 }
 
+/** The middle of a grid cell, in metres. */
+function centre(grid: Grid, k: number) {
+  return {
+    x: grid.minX + ((k % grid.nx) + 0.5) * grid.cell,
+    z: grid.minZ + (Math.floor(k / grid.nx) + 0.5) * grid.cell,
+  };
+}
+
+/** The open floor nearest the room's middle, clear of `avoid`. */
+function ceilingFan(
+  doc: Doc,
+  grid: Grid,
+  roomMap: Rooms,
+  room: number,
+  avoid: ApplianceSpot | null,
+) {
+  const cells: { x: number; z: number }[] = [];
+  for (let k = 0; k < grid.n; k++) {
+    if (roomMap.id[k] === room) cells.push(centre(grid, k));
+  }
+  const mid = {
+    x: cells.reduce((a, p) => a + p.x, 0) / cells.length,
+    z: cells.reduce((a, p) => a + p.z, 0) / cells.length,
+  };
+  const off = (p: { x: number; z: number }) =>
+    Math.hypot(p.x - mid.x, p.z - mid.z);
+  const apart = APART_M / doc.scale!.metresPerUnit;
+  for (const p of cells.sort((a, b) => off(a) - off(b))) {
+    const point = fromFloor(doc, { x: p.x, y: p.z });
+    if (
+      !point ||
+      (avoid && Math.hypot(point.x - avoid.x, point.y - avoid.y) < apart)
+    ) {
+      continue;
+    }
+    const spot = fanSpot(doc, grid, "ceiling-fan", point);
+    if (spot) return spot;
+  }
+  return null;
+}
+
 function bestFan(
   doc: Doc,
   grid: Grid,
@@ -131,10 +175,6 @@ function bestFan(
   room: number,
   air: AirField,
 ) {
-  const centre = (k: number) => ({
-    x: grid.minX + ((k % grid.nx) + 0.5) * grid.cell,
-    z: grid.minZ + (Math.floor(k / grid.nx) + 0.5) * grid.cell,
-  });
   const speed = (p: { x: number; z: number }) => {
     const i = Math.floor((p.x - air.x0) / air.cell);
     const j = Math.floor((p.z - air.z0) / air.cell);
@@ -144,16 +184,18 @@ function bestFan(
   };
   const cells: number[] = [];
   for (let k = 0; k < grid.n; k++) if (roomMap.id[k] === room) cells.push(k);
-  const still = cells.map(centre).filter((p) => {
-    const s = speed(p);
-    return s !== null && s < STILL_MS;
-  });
+  const still = cells
+    .map((k) => centre(grid, k))
+    .filter((p) => {
+      const s = speed(p);
+      return s !== null && s < STILL_MS;
+    });
   let best: { spot: ApplianceSpot; score: number } | null = null;
   for (const k of cells) {
     if ((k % grid.nx) % FAN_EVERY || Math.floor(k / grid.nx) % FAN_EVERY) {
       continue;
     }
-    const at = centre(k);
+    const at = centre(grid, k);
     const near = still.filter(
       (p) => Math.hypot(p.x - at.x, p.z - at.z) <= FAN_REACH_M,
     );
@@ -188,8 +230,8 @@ export function airconRooms(doc: Doc, grid: Grid, roomMap: Rooms) {
 }
 
 /**
- * At most one suggestion for each room asked about. A fan needs the airflow
- * to be known.
+ * For each room asked about: one aircon, or a floor and a ceiling fan to
+ * choose between. Fans need the airflow to be known, and still air nearby.
  */
 export function suggestAppliances(
   doc: Doc,
@@ -206,12 +248,18 @@ export function suggestAppliances(
     const mine = all.filter((a) => a.room === room);
     const cooled = mine.some((a) => a.type === "aircon");
     const fanned = mine.some((a) => a.type !== "aircon");
-    const spot =
-      need !== "stuffy" && !cooled
-        ? bestAircon(doc, grid, surfaces, roomMap, room)
-        : need !== "aircon" && !fanned && air
-          ? bestFan(doc, grid, roomMap, room, air)
-          : null;
-    return spot ? [{ id: `${spot.type}-${name}`, room: name, spot }] : [];
+    let spots: (ApplianceSpot | null)[] = [];
+    if (need !== "stuffy" && !cooled) {
+      spots = [bestAircon(doc, grid, surfaces, roomMap, room)];
+    } else if (need !== "aircon" && !fanned && air) {
+      const floor = bestFan(doc, grid, roomMap, room, air);
+      // No still air to reach: no fan of either kind.
+      if (floor) {
+        spots = [floor, ceilingFan(doc, grid, roomMap, room, floor)];
+      }
+    }
+    return spots.flatMap((spot) =>
+      spot ? [{ id: `${spot.type}-${name}`, room: name, spot }] : [],
+    );
   });
 }

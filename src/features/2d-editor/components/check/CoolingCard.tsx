@@ -1,45 +1,27 @@
 "use client";
 
 import { AirVent, Fan } from "lucide-react";
-import type { ReactNode } from "react";
 import type { Appliance } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { AIRCON_C, COOL_C, type AirField } from "../../airflow";
-import { APPLIANCE_NAMES } from "../ApplianceCard";
 import { Details } from "./Details";
-
-/** An aircon or fan on the plan, and the room it's in. */
-export interface PlacedAppliance {
-  id: string;
-  type: Appliance["type"];
-  on: boolean;
-  room: string | null;
-}
 
 const pct = (share: number) => `${Math.round(share * 100)} %`;
 
 /**
  * Add an aircon or fan on the plan, at the top of Check & improve. An aircon
- * turns on the Coolness map; fans change the Airflow one. Click one on the
- * plan (or in the list) to switch, turn or remove it, in `selectedCard`.
+ * turns on the Coolness map; fans change the Airflow one. Each one's controls
+ * open from its icon on the plan.
  */
 export function CoolingCard({
   placing,
   onPlacing,
-  appliances,
-  selected,
-  onSelect,
-  selectedCard,
   air,
   suggested,
 }: {
   placing: Appliance["type"] | null;
   onPlacing: (type: Appliance["type"] | null) => void;
-  appliances: PlacedAppliance[];
-  selected: string | null;
-  onSelect: (id: string) => void;
-  selectedCard: ReactNode;
   air: AirField | null;
   /** Faded suggestions are on the plan. */
   suggested: boolean;
@@ -91,37 +73,10 @@ export function CoolingCard({
           cancels)
         </p>
       )}
-      {appliances.length > 0 && (
-        <ul className="flex flex-col gap-1">
-          {appliances.map((a) => {
-            const Icon = a.type === "aircon" ? AirVent : Fan;
-            return (
-              <li key={a.id}>
-                <Button
-                  size="sm"
-                  variant={selected === a.id ? "secondary" : "ghost"}
-                  aria-pressed={selected === a.id}
-                  className="w-full justify-start"
-                  onClick={() => onSelect(a.id)}
-                >
-                  <Icon data-icon="inline-start" />
-                  {APPLIANCE_NAMES[a.type]}
-                  <span className="truncate font-normal text-muted-foreground">
-                    {[a.room && `in ${a.room}`, !a.on && "off"]
-                      .filter(Boolean)
-                      .join(", ")}
-                  </span>
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {selectedCard}
       <Details>
         <p className="text-muted-foreground">
-          Aircons are set to {AIRCON_C} °C. Drag one on the plan to move it. An
-          aircon slides along the walls.
+          Click one on the plan to switch it off or remove it. Drag it to move
+          it. Aircons are set to {AIRCON_C} °C.
         </p>
         {temp != null && cool != null && (
           <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
