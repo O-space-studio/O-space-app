@@ -11,7 +11,7 @@ import {
   Undo2,
 } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { Kbd } from "@/lib/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/lib/ui/tooltip";
 import { GLASS_WIDTHS_MM } from "../glass";

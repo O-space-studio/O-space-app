@@ -33,7 +33,7 @@ import { SidePanel } from "./SidePanel";
 import { PlugsTab } from "./PlugsTab";
 import { RoomMinimap } from "./RoomMinimap";
 import { useAirflow } from "./useAirflow";
-import type { Heat } from "./View3D";
+import type { Heat } from "../scene3d";
 import { WallsTab } from "./WallsTab";
 
 // three.js only loads once someone opens the 3D view.
@@ -306,12 +306,21 @@ export function Visualiser({
               open={opened}
               picked={picked}
               onPick={(p) => {
-                // Open its tab first: changing tab clears what's picked.
-                if (p?.kind === "furniture" && tab !== "Furniture") {
-                  choose("Furniture");
-                } else if (p?.kind === "socket" && tab !== "Plugs") {
-                  choose("Plugs");
-                }
+                // The tab that edits what was clicked: a door or wall face
+                // takes a finish, like furniture and plugs have their own tab.
+                // Switch first: choose() clears the pick.
+                const door =
+                  p?.kind === "opening" &&
+                  doc.openings.some((o) => o.id === p.id && o.type === "door");
+                const target: Tab | null =
+                  p?.kind === "furniture"
+                    ? "Furniture"
+                    : p?.kind === "socket"
+                      ? "Plugs"
+                      : p?.kind === "face" || door
+                        ? "Walls"
+                        : null;
+                if (target && target !== tab) choose(target);
                 setPicked(p);
               }}
               placing={placing}

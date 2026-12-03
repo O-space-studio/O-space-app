@@ -3,8 +3,8 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { orderEmail, type Order } from "../orderEmail";
-import { PRICE_LIST, materialName } from "../priceList";
-import { priceDesign } from "../pricing";
+import { PRICE_LIST, materialName } from "@/lib/pricing/priceList";
+import { priceDesign } from "@/lib/pricing/pricing";
 import { OrderRequest } from "../schema";
 import { clientEmail, sendEmail } from "./email";
 

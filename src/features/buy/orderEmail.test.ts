@@ -1,9 +1,9 @@
 // Run from the repo root: npm test -- orderEmail
 import assert from "node:assert/strict";
 import { escapeHtml, fill, orderEmail, type Order } from "./orderEmail";
-import { PRICE_LIST } from "./priceList";
-import { priceDesign } from "./pricing";
-import { DesignInput, OrderRequest } from "./schema";
+import { PRICE_LIST } from "@/lib/pricing/priceList";
+import { priceDesign } from "@/lib/pricing/pricing";
+import { CheckoutInput, DesignInput, OrderRequest } from "./schema";
 
 const design = {
   panels: { 900: 4, 600: 1 },
@@ -84,5 +84,29 @@ assert.ok(
   !OrderRequest.safeParse({ ...sent, design: { ...design, doors: 1e9 } })
     .success,
 );
+
+// Checkout details: Singapore phone and postal code, both agreements required.
+const ok = {
+  name: "Tan Mei Ling",
+  email: "mei@example.com",
+  phone: "9123 4567",
+  postal: "560123",
+  street: "Blk 123 Ang Mo Kio Ave 3",
+  unit: "#05-123",
+  pdpa: true,
+  terms: true,
+};
+assert.equal(CheckoutInput.parse(ok).phone, "91234567");
+assert.equal(CheckoutInput.parse(ok).marketing, false);
+for (const bad of [
+  { phone: "1234 5678" },
+  { phone: "9123456" },
+  { postal: "56012" },
+  { email: "nope" },
+  { pdpa: false },
+  { terms: false },
+]) {
+  assert.equal(CheckoutInput.safeParse({ ...ok, ...bad }).success, false);
+}
 
 console.log("orderEmail: all checks passed");

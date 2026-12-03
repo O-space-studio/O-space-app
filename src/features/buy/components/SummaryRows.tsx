@@ -1,4 +1,4 @@
-import { formatSgd, type Quote } from "../pricing";
+import { formatSgd, type Quote } from "@/lib/pricing/pricing";
 
 /** Each group's total and the overall total, for the confirm and checkout steps. */
 export function SummaryRows({
