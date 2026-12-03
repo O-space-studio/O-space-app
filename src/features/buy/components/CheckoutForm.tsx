@@ -9,7 +9,7 @@ import { StepNav } from "@/lib/ui/step-nav";
 import { Input } from "@/lib/ui/input";
 import { Label } from "@/lib/ui/label";
 import { cn } from "@/lib/utils";
-import type { PriceInput, Quote } from "../pricing";
+import type { PriceInput, Quote } from "@/lib/pricing/pricing";
 import { CheckoutInput } from "../schema";
 import { placeOrder } from "../server/actions";
 import { quotedNames } from "./summary";

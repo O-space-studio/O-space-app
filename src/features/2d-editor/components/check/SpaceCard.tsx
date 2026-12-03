@@ -14,6 +14,8 @@ import {
   type Space,
 } from "../../spaces";
 import { Switch } from "@/lib/ui/switch";
+import { useEffect, useRef } from "react";
+import { Details } from "./Details";
 
 /**
  * Describe a space to add, in the user's words: a room with a door, a nook
@@ -28,6 +30,7 @@ export function SpaceCard({
   onRemove,
   hack,
   onHack,
+  highlightHack = false,
   onFind,
   onPick,
   picking,
@@ -43,6 +46,8 @@ export function SpaceCard({
   /** Whether non-structural walls may be knocked down to make room. */
   hack: boolean;
   onHack: (on: boolean) => void;
+  /** Point out the knock-down switch, and scroll to it. */
+  highlightHack?: boolean;
   /** Look for spots everywhere it could go. */
   onFind: () => void;
   /** Let the user click roughly where on the plan. */
@@ -50,6 +55,10 @@ export function SpaceCard({
   picking: boolean;
   busy: boolean;
 }) {
+  const knockRow = useRef<HTMLLabelElement>(null);
+  useEffect(() => {
+    if (highlightHack) knockRow.current?.scrollIntoView({ block: "center" });
+  }, [highlightHack]);
   return (
     <div className="flex flex-col gap-2.5">
       {others.length > 0 && (
@@ -97,9 +106,11 @@ export function SpaceCard({
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <span className="text-sm text-muted-foreground">
-          {KIND_LABEL[space.kind].about}.
-        </span>
+        <Details>
+          <p className="text-muted-foreground">
+            {KIND_LABEL[space.kind].about}.
+          </p>
+        </Details>
       </div>
 
       <div className="flex flex-col gap-1">
@@ -145,16 +156,27 @@ export function SpaceCard({
         </div>
       </div>
 
-      <label className="flex items-center justify-between gap-2 text-sm">
+      <label
+        ref={knockRow}
+        className={cn(
+          "flex items-center justify-between gap-2 rounded-md text-sm",
+          highlightHack && "p-2 ring-2 ring-primary",
+        )}
+      >
         <span>
           Allow knocking down walls
           <span className="block text-muted-foreground">
-            Only walls your plan marks non-structural, never a bathroom&rsquo;s
-            or the kitchen&rsquo;s.
+            Non-structural walls only
           </span>
         </span>
         <Switch size="sm" checked={hack} onCheckedChange={onHack} />
       </label>
+      <Details>
+        <p className="text-muted-foreground">
+          Only walls your plan marks non-structural, never a bathroom&rsquo;s or
+          the kitchen&rsquo;s.
+        </p>
+      </Details>
 
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={busy} onClick={onFind}>

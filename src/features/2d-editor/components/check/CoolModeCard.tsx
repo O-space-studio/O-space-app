@@ -2,6 +2,7 @@
 
 import type { CoolMode } from "../../analysis";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
+import { Details } from "./Details";
 
 /**
  * How the Coolness map reads, in the Check panel just above what to fix:
@@ -32,13 +33,19 @@ export function CoolModeCard({
         <ToggleGroupItem value="feels">Feels like</ToggleGroupItem>
         <ToggleGroupItem value="air">Air temp</ToggleGroupItem>
       </ToggleGroup>
-      <p className="text-sm text-muted-foreground">
-        {!enabled
-          ? "Add an aircon or fan to see how cool your home is."
-          : mode === "feels"
-            ? "How warm each spot feels: a breeze cools your skin, so moving air feels cooler than it is."
-            : "The air’s actual temperature: fans move air but don’t cool it, so only an aircon changes this."}
-      </p>
+      {!enabled ? (
+        <p className="text-sm text-muted-foreground">
+          Add a fan or aircon first
+        </p>
+      ) : (
+        <Details>
+          <p className="text-muted-foreground">
+            {mode === "feels"
+              ? "How warm each spot feels: a breeze cools your skin, so moving air feels cooler than it is."
+              : "The air’s actual temperature: fans move air but don’t cool it, so only an aircon changes this."}
+          </p>
+        </Details>
+      )}
     </section>
   );
 }

@@ -24,24 +24,17 @@ import {
 } from "@/lib/ui/step-nav";
 import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
-import { AIRCON_C, OUTDOOR_C, gridFor, placed, type Wind } from "../airflow";
+import { AIRCON_C, OUTDOOR_C, placed, type Wind } from "../airflow";
 import {
-  dividerCells,
-  doorsShut,
-  exposureField,
-  fieldFromAir,
   cooling,
+  fieldFromAir,
   fieldFromComfort,
-  roomComfort,
-  type CoolMode,
   fieldFromSeen,
-  roomScores,
-  rooms,
+  roomComfort,
   type CellField,
+  type CoolMode,
 } from "../analysis";
-import { roomGoals } from "../roomGoals";
 import {
-  describeRooms,
   dividerEnd,
   retag,
   tagRooms,
@@ -56,10 +49,8 @@ import { OWALL_THICKNESS_MM } from "../panels";
 import { GOALS, type GoalId } from "../goalPresets";
 import { spaceName, type Space } from "../spaces";
 import type { Idea, Style, Variant } from "../suggest";
-import { fixesFor, type Fix, type FixAction } from "../fixes";
-import { circulation, keepClear } from "../circulation";
-import { guestEyes, sightChecks } from "../sightChecks";
-import { dayMaps } from "../dayMaps";
+import type { Fix, FixAction } from "../fixes";
+import { keepClear } from "../circulation";
 
 /** How many of the sit spots see each cell. */
 const seenCount = (seen: Uint8Array) =>
@@ -67,7 +58,7 @@ const seenCount = (seen: Uint8Array) =>
     seen,
     (bits) => (bits & 1) + ((bits >> 1) & 1) + ((bits >> 2) & 1),
   );
-import { isovist, seeThrough } from "../isovist";
+import { seeThrough } from "../isovist";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
 import { airconSpot, fanSpot, type ApplianceSpot } from "../placeAppliance";
@@ -135,6 +126,8 @@ import { Toast, type ToastMessage } from "./Toast";
 import { ToolPalette } from "./ToolPalette";
 import { useUndoKeys } from "./useIsMac";
 import { useAirflow } from "./useAirflow";
+import { useAnalysis } from "./useAnalysis";
+import { ROOM_PICKED } from "../roomItems";
 import { usePlanSave } from "./usePlanSave";
 import { useReadPlan } from "./useReadPlan";
 import { useVisibility } from "./useVisibility";
@@ -255,7 +248,7 @@ export function Editor2D() {
   // The Analyse step: the 2D plan with isovists and airflow over it.
   const [analysing, setAnalysing] = useState(false);
   const [eye, setEye] = useState<Vec | null>(null);
-  const [overlay, setOverlay] = useState<Overlay>("footfall");
+  const [overlay, setOverlay] = useState<Overlay>("seen");
   // Adding an aircon or fan in Check & improve; the one selected, and its
   // slider being dragged.
   const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
@@ -276,6 +269,8 @@ export function Editor2D() {
   // and whether non-structural walls may come down to make room.
   const [otherSpaces, setOtherSpaces] = useState<Space[]>([]);
   const [hack, setHack] = useState(false);
+  // A fix is pointing at the knock-down controls in New walls.
+  const [pointToKnock, setPointToKnock] = useState(false);
   // What the user said about each room, kept as points so it survives edits.
   const [tags, setTags] = useState<RoomTag[]>(() => loadRooms().tags);
   // Lines splitting rooms the plan merged, for the analysis only.
@@ -435,59 +430,32 @@ export function Editor2D() {
   const ideas = suggestions.state;
   // Ideas are for the plan they were worked out on; any wall change retires them.
   const staleIdeas = ideas.status !== "idle" && ideas.req.doc !== airDoc;
-  const grid = useMemo(
-    () => (roomsOn ? gridFor(airDoc) : null),
-    [roomsOn, airDoc],
-  );
   // Lenses: each analysis is worked out only while something shows it, and
   // dropped when nothing does. New walls shows the rooms. Check & improve's
   // panel checks routes, sightlines, views and fresh air, so those run there,
   // plus the one heat map picked.
   const dayOn = inAnalyse && (overlay === "footfall" || overlay === "seen");
-  // Only "Seen from where you sit" looks from the eye; the other lenses pan.
+  // Only "Line of sight" looks from the eye; the other lenses pan.
   const eyeOn = inAnalyse && overlay === "seen";
-  const eyeView = useMemo(() => {
-    const at = eyeOn && grid && eye && toFloor(airDoc, eye);
-    return grid && at ? isovist(grid, at.x, at.y) : null;
-  }, [eyeOn, grid, eye, airDoc]);
-  const roomMap = useMemo(
-    () => (grid ? rooms(grid, dividerCells(grid, airDoc, dividers)) : null),
-    [grid, airDoc, dividers],
-  );
-  const infos = useMemo(
-    () => (grid && roomMap ? describeRooms(grid, airDoc, roomMap, tags) : []),
-    [grid, roomMap, airDoc, tags],
-  );
-  // A day at home: how busy each spot is, and what's seen from where
-  // people sit.
-  const day = useMemo(
-    () =>
-      dayOn && grid && roomMap && infos.length
-        ? dayMaps(grid, airDoc, roomMap, infos)
-        : null,
-    [dayOn, grid, roomMap, airDoc, infos],
-  );
-  // How people walk through the home.
-  const circ = useMemo(
-    () =>
-      inAnalyse && grid && roomMap ? circulation(grid, airDoc, roomMap) : null,
-    [inAnalyse, grid, roomMap, airDoc],
-  );
-  // Which open floor a guest can see, from the front door and walking to
-  // the shared rooms, with the inside doors open, and shut; and whether each
-  // room is out of sight (or in view) as wanted.
-  const sight = useMemo(() => {
-    if (!grid || !roomMap || !circ) return null;
-    const points = guestEyes(grid, airDoc, roomMap, infos, circ);
-    const shut = doorsShut(grid, airDoc);
-    return {
-      seen: exposureField(grid, points),
-      shut: shut === grid ? null : exposureField(shut, points),
-      checks: sightChecks(grid, airDoc, roomMap, infos, circ),
-    };
-  }, [grid, roomMap, airDoc, infos, circ]);
-  const seen = sight?.seen ?? null;
   const air = airflow?.current ?? null;
+  // `analysed` is the plan the analysis was worked out on (it lags a drag);
+  // grid cells and room anchors pair with it, not with the live plan.
+  const {
+    doc: analysed,
+    grid,
+    viewer,
+    eyeView,
+    roomMap,
+    infos,
+    day,
+    circ,
+    goals,
+    fixes,
+  } = useAnalysis(airDoc, roomsOn, eye, dividers, tags, visibility, air, {
+    eye: eyeOn,
+    day: dayOn,
+    walks: inAnalyse,
+  });
   // The Coolness map needs an aircon's temperatures, or a fan's breeze to
   // feel cooler in.
   const hasCool = cooling(air);
@@ -535,28 +503,6 @@ export function Editor2D() {
     () => (inAnalyse ? computeSurfaces(airDoc, computeFaces(airDoc)) : null),
     [inAnalyse, airDoc],
   );
-  const scores = useMemo(
-    () =>
-      grid && roomMap && visibility
-        ? roomScores(grid, roomMap, visibility, air, infos, seen, {
-            doc: airDoc,
-            seenShut: sight?.shut,
-          })
-        : null,
-    [grid, roomMap, visibility, air, infos, seen, sight, airDoc],
-  );
-  const checks = sight?.checks ?? null;
-  const goals = useMemo(
-    () => (scores && checks ? roomGoals(scores, infos, checks) : null),
-    [scores, infos, checks],
-  );
-  const fixes = useMemo(
-    () =>
-      grid && roomMap && scores && goals
-        ? fixesFor(grid, airDoc, roomMap, infos, scores, goals, dividers)
-        : [],
-    [grid, airDoc, roomMap, infos, scores, goals, dividers],
-  );
   // Walls moving can renumber the rooms; a stale pick is dropped.
   const selectedRoom =
     pickedRoom !== null && pickedRoom < infos.length ? pickedRoom : null;
@@ -565,11 +511,11 @@ export function Editor2D() {
   // redraw the highlight.
   const onHoverRoom = useCallback(
     (at: Vec) => {
-      const p = grid && toFloor(airDoc, at);
+      const p = grid && toFloor(analysed, at);
       const k = grid && p ? grid.at(p.x, p.y) : -1;
       setHoverRoom(k >= 0 && roomMap ? roomMap.id[k] : -1);
     },
-    [grid, roomMap, airDoc],
+    [grid, roomMap, analysed],
   );
   const hoverField = useMemo((): CellField | null => {
     if (!goalPicking || !grid || !roomMap) return null;
@@ -712,6 +658,7 @@ export function Editor2D() {
     });
   };
   const chooseGoal = (goalId: GoalId | null) => {
+    setPointToKnock(false);
     setSplitting(false);
     setDividerFrom(null);
     if (!goalId) setGoalPicking(null);
@@ -767,8 +714,12 @@ export function Editor2D() {
     if (action.kind === "ideas" || action.kind === "boundary") {
       setAnalysing(false);
     }
-    if (action.kind === "ideas") startIdeas(action.goalId, action.target);
-    else if (action.kind === "boundary") {
+    setPointToKnock(false);
+    if (action.kind === "ideas") {
+      // Knocking walls down is the user's call: show where, don't run it.
+      if (action.knockDown) setPointToKnock(true);
+      else startIdeas(action.goalId, action.target);
+    } else if (action.kind === "boundary") {
       setDrawThen(action.then ?? null);
       setGoalPicking(null);
       setSplitting(true);
@@ -820,7 +771,7 @@ export function Editor2D() {
             : undefined,
       scale: !hoverField && overlay === "airflow" ? "sqrt" : "linear",
       arrows: !hoverField && overlay === "airflow" && arrows ? air : null,
-      eye: eyeOn ? eye : null,
+      eye: eyeOn ? viewer : null,
       isovist: eyeOn ? eyeView : null,
       // Without the eye, a press on open floor pans, as with Move.
       onEye: eyeOn ? setEye : undefined,
@@ -828,7 +779,7 @@ export function Editor2D() {
       onFloor:
         designing && !goalPicking && !splitting && grid && roomMap
           ? (at: Vec) => {
-              const f = toFloor(airDoc, at);
+              const f = toFloor(analysed, at);
               const k = f ? grid.at(f.x, f.y) : -1;
               setPickedRoom(
                 k >= 0 && roomMap.id[k] >= 0 ? roomMap.id[k] : null,
@@ -836,7 +787,7 @@ export function Editor2D() {
             }
           : undefined,
       rooms: infos.flatMap((info) => {
-        const at = fromFloor(airDoc, { x: info.anchor.x, y: info.anchor.z });
+        const at = fromFloor(analysed, { x: info.anchor.x, y: info.anchor.z });
         const mine = goals?.filter((g) => g.room === info.room) ?? [];
         return at
           ? [
@@ -883,10 +834,10 @@ export function Editor2D() {
     arrows,
     grid,
     air,
-    eye,
+    viewer,
     eyeView,
     infos,
-    airDoc,
+    analysed,
     goals,
     selectedRoom,
     dividers,
@@ -905,15 +856,15 @@ export function Editor2D() {
   const changeRoom = (room: number, change: RoomChange) => {
     const info = infos[room];
     const at =
-      info && fromFloor(airDoc, { x: info.anchor.x, y: info.anchor.z });
+      info && fromFloor(analysed, { x: info.anchor.x, y: info.anchor.z });
     if (!grid || !roomMap || !at) return;
-    setTags((t) => retag(grid, airDoc, roomMap, t, room, at, change, info));
+    setTags((t) => retag(grid, analysed, roomMap, t, room, at, change, info));
   };
   /** `changeRoom` from the room's card: a new type keeps the user's own name. */
   const nameRoom = (room: number, change: RoomChange) => {
     const name =
       change.type && grid && roomMap
-        ? tags[tagRooms(grid, airDoc, roomMap, tags).indexOf(room)]?.name
+        ? tags[tagRooms(grid, analysed, roomMap, tags).indexOf(room)]?.name
         : undefined;
     changeRoom(room, name ? { ...change, name } : change);
   };
@@ -921,6 +872,11 @@ export function Editor2D() {
   // with the latest plan and settings, so they're attached each render
   // rather than kept in the memo.
   const pickedInfo = selectedRoom !== null ? infos[selectedRoom] : undefined;
+  // Tell the running bill which room's card is open, so it opens there too.
+  const billRoom = inAnalyse || designing ? (pickedInfo?.name ?? null) : null;
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(ROOM_PICKED, { detail: billRoom }));
+  }, [billRoom]);
   const canvasAnalysis: AnalysisLayer | undefined = analysis && {
     ...analysis,
     // A room's label opens its numbers on Check & improve, and its name and
@@ -1654,6 +1610,7 @@ export function Editor2D() {
           }
           hack={hack}
           onHack={setHack}
+          pointToKnock={pointToKnock}
           onGoal={chooseGoal}
           state={ideas}
           stale={staleIdeas}

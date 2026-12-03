@@ -16,16 +16,17 @@ export const OVERLAYS: {
   /** What blue and red mean. */
   ends: [string, string] | null;
 }[] = [
-  {
-    id: "footfall",
-    label: "Footfall",
-    about:
-      "How many trips a day pass each spot, walking a typical day at home: bed to bathroom, front door to the bedrooms, kitchen to the table. Quiet spots suit bedrooms and desks.",
-    ends: ["Quiet", "Busy"],
-  },
+  // Foot traffic is off: its walking routes ignore furniture.
+  // {
+  //   id: "footfall",
+  //   label: "Footfall",
+  //   about:
+  //     "How many trips a day pass each spot, walking a typical day at home: bed to bathroom, front door to the bedrooms, kitchen to the table. Quiet spots suit bedrooms and desks.",
+  //   ends: ["Quiet", "Busy"],
+  // },
   {
     id: "seen",
-    label: "Seen from where you sit",
+    label: "Line of sight",
     about:
       "What you can see from the sofa, the dining table and the kitchen. Good for a kids' corner; a bedroom wants the opposite. Click a spot to see from there.",
     ends: ["Out of view", "Seen from all"],
@@ -84,10 +85,7 @@ function CoolHint({
         className="absolute right-0 bottom-full z-20 mb-2.5 flex w-60 flex-col gap-2 rounded-lg bg-foreground p-3 text-sm text-background shadow-md"
       >
         <div className="flex items-start gap-2">
-          <p className="flex-1">
-            <span className="font-medium">Your coolness map is ready.</span> See
-            how cool each spot feels with your aircons and fans on.
-          </p>
+          <p className="flex-1 font-medium">Coolness map ready</p>
           <Button
             size="icon-xs"
             variant="ghost"
@@ -104,7 +102,7 @@ function CoolHint({
           className="self-start"
           onClick={onView}
         >
-          View coolness map
+          View
         </Button>
       </div>
     </>

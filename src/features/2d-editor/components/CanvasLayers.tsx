@@ -1,4 +1,4 @@
-import { AirVent, Fan } from "lucide-react";
+import { AirVent, Fan, PersonStanding } from "lucide-react";
 import { memo, useId, useMemo, useState } from "react";
 import { cn } from "cn";
 // Wall, opening, node and dimension layers are memo()ed: panning and hovering
@@ -1053,14 +1053,31 @@ export function IsovistShape({
       <circle
         cx={eye.x}
         cy={eye.y}
-        r={6 / k}
+        r={14 / k}
         strokeWidth={2 / k}
-        className={
-          isovist
-            ? "fill-amber-500 stroke-background"
-            : "fill-none stroke-destructive"
-        }
+        className={cn(
+          "stroke-background",
+          isovist ? "fill-primary" : "fill-destructive",
+        )}
       />
+      <PersonStanding
+        x={eye.x - 10 / k}
+        y={eye.y - 10 / k}
+        width={20 / k}
+        height={20 / k}
+        className="text-primary-foreground"
+      />
+      <text
+        x={eye.x}
+        y={eye.y + 30 / k}
+        textAnchor="middle"
+        fontSize={14 / k}
+        strokeWidth={4 / k}
+        paintOrder="stroke"
+        className="fill-foreground stroke-background font-medium"
+      >
+        Viewer
+      </text>
     </g>
   );
 }
