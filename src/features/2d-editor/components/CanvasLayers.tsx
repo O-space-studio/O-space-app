@@ -1378,28 +1378,102 @@ export function DividerLine({
   b,
   k,
   ghost = false,
+  active = false,
+  hovered = false,
 }: {
   a: Vec;
   b: Vec;
   k: number;
   ghost?: boolean;
+  /** Picked on the plan. */
+  active?: boolean;
+  /** Under the cursor, so it can be picked. */
+  hovered?: boolean;
 }) {
   return (
     <g pointerEvents="none">
+      {active && (
+        <line
+          x1={a.x}
+          y1={a.y}
+          x2={b.x}
+          y2={b.y}
+          strokeWidth={12 / k}
+          strokeLinecap="round"
+          className="stroke-ring/60"
+        />
+      )}
       <line
         x1={a.x}
         y1={a.y}
         x2={b.x}
         y2={b.y}
-        strokeWidth={2.5 / k}
+        strokeWidth={(hovered || active ? 3.5 : 2.5) / k}
         strokeDasharray={`${8 / k} ${5 / k}`}
         strokeLinecap="round"
         className={ghost ? "stroke-violet-500/60" : "stroke-violet-500"}
       />
-      <circle cx={a.x} cy={a.y} r={3.5 / k} className="fill-violet-500" />
-      {!ghost && (
-        <circle cx={b.x} cy={b.y} r={3.5 / k} className="fill-violet-500" />
-      )}
+      {/* Ends: outlined, so where two boundaries meet reads as one point. */}
+      {(ghost ? [a] : [a, b]).map((p, i) => (
+        <circle
+          key={i}
+          cx={p.x}
+          cy={p.y}
+          r={4.5 / k}
+          strokeWidth={1.5 / k}
+          className="fill-violet-500 stroke-background"
+        />
+      ))}
+    </g>
+  );
+}
+
+/** The ✕ on a picked boundary's middle, which deletes it. */
+export function DividerDelete({
+  a,
+  b,
+  k,
+  onDelete,
+}: {
+  a: Vec;
+  b: Vec;
+  k: number;
+  onDelete: () => void;
+}) {
+  const x = (a.x + b.x) / 2;
+  const y = (a.y + b.y) / 2;
+  const r = 10 / k;
+  const arm = 3.5 / k;
+  return (
+    <g
+      role="button"
+      tabIndex={0}
+      aria-label="Delete boundary"
+      className="group cursor-pointer outline-none"
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        onDelete();
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        e.stopPropagation();
+        onDelete();
+      }}
+    >
+      <circle
+        cx={x}
+        cy={y}
+        r={r}
+        strokeWidth={1.5 / k}
+        className="fill-background stroke-border group-hover:fill-muted group-focus-visible:stroke-ring"
+      />
+      <path
+        d={`M${x - arm} ${y - arm}L${x + arm} ${y + arm}M${x + arm} ${y - arm}L${x - arm} ${y + arm}`}
+        strokeWidth={1.75 / k}
+        strokeLinecap="round"
+        className="stroke-foreground"
+      />
     </g>
   );
 }

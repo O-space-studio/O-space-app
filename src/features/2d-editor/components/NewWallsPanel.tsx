@@ -1,6 +1,5 @@
 "use client";
 
-import { Button } from "@/lib/ui/button";
 import { Progress } from "@/lib/ui/progress";
 import { Separator } from "@/lib/ui/separator";
 import type { GoalId } from "../goalPresets";
@@ -29,9 +28,6 @@ export function NewWallsPanel({
   stale,
   dividers,
   drawing,
-  drawHint,
-  onSplit,
-  onRemoveDivider,
 }: {
   /** How many layout ideas are on the plan right now. */
   ideasShown: number;
@@ -53,50 +49,22 @@ export function NewWallsPanel({
   stale: boolean;
   dividers: number;
   drawing: boolean;
-  /** What to draw, when a fix asked for a boundary. */
-  drawHint: string | null;
-  onSplit: () => void;
-  onRemoveDivider: (index: number) => void;
 }) {
   const running = state.status === "running";
   const result = state.status === "done" && !stale ? state.result : null;
-  const drawingText =
-    drawHint ?? "Click where the room starts, then where it ends. Esc cancels.";
 
   return (
     <div className="flex flex-col gap-4 text-sm">
-      {drawing && (
-        <p className="rounded-md bg-blue-50 px-2.5 py-2 text-blue-950 ring-1 ring-blue-300 dark:bg-blue-950 dark:text-blue-50">
-          {drawingText}
-        </p>
-      )}
-
       <section className="flex flex-col gap-1.5" aria-label="Rooms">
         <h3 className="text-h4">Rooms</h3>
         <p className="text-sm text-muted-foreground">
           Click a room on the plan to name it.
         </p>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            size="sm"
-            variant={drawing ? "secondary" : "outline"}
-            aria-pressed={drawing}
-            onClick={onSplit}
-          >
-            {drawing ? "Cancel" : "+ Draw a room boundary"}
-          </Button>
-          {Array.from({ length: dividers }, (_, i) => (
-            <Button
-              key={i}
-              size="sm"
-              variant="ghost"
-              aria-label={`Remove boundary ${i + 1}`}
-              onClick={() => onRemoveDivider(i)}
-            >
-              Boundary {i + 1} ✕
-            </Button>
-          ))}
-        </div>
+        {dividers > 0 && !drawing && (
+          <p className="text-sm text-muted-foreground">
+            Click a boundary on the plan to delete it.
+          </p>
+        )}
       </section>
 
       <Separator />
