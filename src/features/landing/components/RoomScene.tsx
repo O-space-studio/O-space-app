@@ -1,5 +1,7 @@
 "use client";
 
+// No page renders this scene: it is kept only to re-record the landing clips listed in story.ts.
+
 import {
   ContactShadows,
   Environment,
