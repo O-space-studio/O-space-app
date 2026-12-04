@@ -73,7 +73,7 @@ export function fieldFromAir(a: AirField, key: "speed" | "temp" = "speed") {
   return values ? withRange(a, values) : null;
 }
 
-/** What the Coolness map shows: how warm it feels, or the air's own temperature. */
+/** What the Temperature map shows: how warm it feels, or the air's own temperature. */
 export type CoolMode = "feels" | "air";
 
 /**
@@ -92,6 +92,28 @@ const feelsAt = (a: AirField, k: number) =>
 
 /** Whether there's anything cooling the home: an aircon, or a fan's breeze. */
 export const cooling = (a: AirField | null) => !!a && (!!a.temp || a.fanOn);
+
+/** Air this fast or faster shows red in 3D. */
+const FAST_MS = 1.5;
+
+/** The feels-like scale's cool end: a breeze in an aircon room feels this cool, or near it. */
+export const FEELS_MIN_C = AIRCON_C - 5;
+
+/** What the 3D floor is coloured by. */
+export type Heat = "speed" | "temp" | "feels";
+
+/** Whether there's anything to colour: temperatures need an aircon, feels-like any cooling. */
+export const hasHeat = (a: AirField, heat: Heat) =>
+  heat === "speed" || (heat === "temp" ? !!a.temp : cooling(a));
+
+/** A spot's place on the blue (0) to red (1) scale. */
+export function heatLevel(a: AirField, k: number, heat: Heat) {
+  // Square root, so slow air near the edges still shows some colour.
+  if (heat === "speed") return Math.sqrt(Math.min(1, a.speed[k] / FAST_MS));
+  const min = heat === "feels" ? FEELS_MIN_C : AIRCON_C;
+  const c = heat === "feels" ? feelsAt(a, k) : airAt(a, k);
+  return Math.min(1, Math.max(0, (c - min) / (OUTDOOR_C - min)));
+}
 
 /** Air temperature, or how warm it feels with the breeze. */
 export function fieldFromComfort(a: AirField, mode: CoolMode) {

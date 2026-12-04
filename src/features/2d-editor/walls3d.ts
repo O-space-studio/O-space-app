@@ -27,6 +27,8 @@ import type { Doc, Origin } from "./types";
 
 /** Bare walls, when the plan doesn't pick a paint. */
 export const WHITE_PAINT = "#f3f1ec";
+/** The top of an O.space wall in 3D, and its swatch in the 3D legend. */
+export const OWALL_TOP_COLOR = "#717850";
 /** Used when the plan doesn't pick a floor. */
 export const DEFAULT_FLOOR: Floor = { color: "#d9d2c6", pattern: "plain" };
 

@@ -12,8 +12,18 @@ import { Switch } from "@/lib/ui/switch";
 const CHIP =
   "inline-flex h-9 shrink-0 items-center gap-2 rounded-full border bg-card px-3.5 text-xs whitespace-nowrap shadow-xs transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4";
 
+/** The legend card's look, shared with the 3D view's. */
+export const LEGEND =
+  "data-open:w-64 [&_h2]:font-sans [&_h2]:text-xs [&_h2]:font-normal";
+
 /** One line of the key: a small drawing of the thing, then what it is. */
-function KeyRow({ swatch, children }: { swatch: ReactNode; children: string }) {
+export function KeyRow({
+  swatch,
+  children,
+}: {
+  swatch: ReactNode;
+  children: string;
+}) {
   return (
     <li className="flex items-center gap-3">
       <svg
@@ -148,10 +158,7 @@ function KeyLegend() {
 export function Legend() {
   // The title is styled like the "Floor plan image" switch above it.
   return (
-    <CollapsibleLegend
-      title="Legend"
-      className="data-open:w-64 [&_h2]:font-sans [&_h2]:text-xs [&_h2]:font-normal"
-    >
+    <CollapsibleLegend title="Legend" className={LEGEND}>
       <KeyLegend />
     </CollapsibleLegend>
   );

@@ -8,7 +8,7 @@ import { COMFORT } from "../../comfort";
 import { Details } from "./Details";
 
 /**
- * A room's numbers on the Coolness lens, under its label on the plan: how
+ * A room's numbers on the Temperature lens, under its label on the plan: how
  * warm it feels, and the air's actual temperature, said plainly so the two
  * aren't mixed up.
  */
