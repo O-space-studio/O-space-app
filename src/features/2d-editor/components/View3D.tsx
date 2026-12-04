@@ -116,6 +116,9 @@ const CEILING = new THREE.MeshStandardMaterial({
 const EYE_M = 1.6;
 /** A wider view when walking, as the eye sees indoors, degrees. */
 const WALK_FOV = 70;
+/** How much of the sky photo's light and the fill light reach indoors while walking. */
+const WALK_SKY_LIGHT = 0.12;
+const WALK_FILL = 0.35;
 /** Walking and running pace, m/s. */
 const WALK_MS = 1.4;
 const RUN_MS = 2.5;
@@ -964,9 +967,9 @@ export default function View3D({
     const { clientWidth: width, clientHeight: height } = canvas;
     const post = new EffectComposer(w.renderer);
     const ao = new N8AOPass(w.scene, camera, width, height);
-    ao.configuration.aoRadius = 0.6;
-    ao.configuration.distanceFalloff = 0.3;
-    ao.configuration.intensity = 2;
+    ao.configuration.aoRadius = 1;
+    ao.configuration.distanceFalloff = 0.5;
+    ao.configuration.intensity = 4;
     ao.configuration.gammaCorrection = false; // the output pass does it
     post.addPass(ao);
     post.addPass(new OutputPass());
@@ -1064,11 +1067,20 @@ export default function View3D({
   useEffect(() => {
     const w = world.current;
     if (!walking || !w) return;
-    const { scene, renderer, ground } = w;
+    const { scene, renderer, ground, lights } = w;
     const before = {
       background: scene.background,
       environment: scene.environment,
+      reflections: scene.environmentIntensity,
     };
+    // Indoors most light comes in through the windows. The sky photo's light
+    // and the fill light reach every surface (walls and ceilings don't shade
+    // them), so they're kept low; the shaded sun and window light do the rest.
+    const fills = lights.children.filter(
+      (l): l is THREE.HemisphereLight => l instanceof THREE.HemisphereLight,
+    );
+    const fill = fills.map((l) => l.intensity);
+    for (const l of fills) l.intensity *= WALK_FILL;
     let gone = false;
     let lit: THREE.Texture | null = null;
     const hdri = LIGHTINGS[lighting].hdri;
@@ -1080,6 +1092,7 @@ export default function View3D({
         pmrem.dispose();
         scene.background = photo;
         scene.environment = lit;
+        scene.environmentIntensity = WALK_SKY_LIGHT;
         ground.visible = false;
         dirty.current = true;
       },
@@ -1089,6 +1102,8 @@ export default function View3D({
       lit?.dispose();
       scene.background = before.background;
       scene.environment = before.environment;
+      scene.environmentIntensity = before.reflections;
+      fills.forEach((l, i) => (l.intensity = fill[i]));
       ground.visible = true;
       dirty.current = true;
     };
@@ -1181,7 +1196,7 @@ export default function View3D({
         ref={host}
         className={`absolute inset-0 ${placing || placingSocket ? "cursor-crosshair" : ""}`}
       />
-      <WallLegend />
+      {!walking && <WallLegend />}
     </>
   );
 }
