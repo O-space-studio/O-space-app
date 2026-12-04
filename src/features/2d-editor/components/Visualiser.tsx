@@ -1,6 +1,6 @@
 "use client";
 
-import { Maximize, Minus, Plus } from "lucide-react";
+import { Footprints, Maximize, Minus, Plus } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
   useEffect,
@@ -90,6 +90,8 @@ export function Visualiser({
   const [tab, setTab] = useState<Tab>("Walls");
   const [picked, setPicked] = useState<Picked>(null);
   const [lowPlan, setLowPlan] = useState(false);
+  /** Walking through the home at eye height. */
+  const [walking, setWalking] = useState(false);
   const [lighting, setLighting] = useState<Lighting>("day");
   // Which of Airflow and Temperature is on, if either, and Temperature's reading.
   const [lens, setLens] = useState<"speed" | "temp" | null>(
@@ -377,7 +379,18 @@ export function Visualiser({
               lighting={lighting}
               airflow={blank ? null : (airflow?.current ?? null)}
               heat={heat ?? "speed"}
+              walking={walking}
+              onStopWalking={() => setWalking(false)}
             />
+            {walking && (
+              <p
+                role="status"
+                className="pointer-events-none absolute inset-x-3 top-3 z-10 mx-auto w-fit max-w-full rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs"
+              >
+                Click to look around · WASD or arrows to walk · Shift to run ·
+                Esc to stop
+              </p>
+            )}
             {/* Down the right: the view's buttons, then the legend, with any
                 pop-up dropping over it. Clear of the zoom buttons. */}
             <div className="pointer-events-none absolute top-3 right-3 bottom-16 left-3 z-10 flex flex-col items-end gap-2">
@@ -424,6 +437,25 @@ export function Visualiser({
                       {label}
                     </Toggle>
                   ))}
+                  <Toggle
+                    size="sm"
+                    pressed={walking}
+                    onPressedChange={(on) => {
+                      setWalking(on);
+                      setPicked(null);
+                      setPlacing(null);
+                      setPlacingSocket(null);
+                    }}
+                    disabled={!doc.scale}
+                    title={
+                      doc.scale
+                        ? "See the home as if you're standing in it"
+                        : "Set the plan's scale first"
+                    }
+                  >
+                    <Footprints />
+                    Walk through
+                  </Toggle>
                 </div>
               </div>
               <div className="relative min-h-0 w-72 max-w-full flex-1">
@@ -496,7 +528,7 @@ export function Visualiser({
                 </Button>
               </div>
             </div>
-            {found && found.rooms.length > 1 && (
+            {!walking && found && found.rooms.length > 1 && (
               <RoomMinimap
                 found={found}
                 size={size}
