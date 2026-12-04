@@ -8,6 +8,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js";
 import { N8AOPass } from "n8ao";
+import { onModelLoad } from "../furnitureModels";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { packTracks } from "@/lib/power-track";
@@ -856,6 +857,10 @@ export default function View3D({
     }
   }, [shellDoc, lowPlan, lighting, dividers]);
 
+  // Furniture models load as they're first needed: redraw as each arrives.
+  const [models, setModels] = useState(0);
+  useEffect(() => onModelLoad(() => setModels((n) => n + 1)), []);
+
   useEffect(() => {
     const w = world.current;
     if (!w) return;
@@ -932,7 +937,7 @@ export default function View3D({
       const b = toFloor(doc, d.b);
       if (a && b) w.walls.add(boundaryMesh(a, b));
     }
-  }, [doc, open, picked, lowPlan, socketPads, dividers, moving]);
+  }, [doc, open, picked, lowPlan, socketPads, dividers, moving, models]);
 
   // Walking: the camera at eye height inside the front door, the mouse to
   // look around once the view is clicked, WASD or the arrows to walk.
