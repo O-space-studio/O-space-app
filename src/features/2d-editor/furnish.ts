@@ -181,7 +181,8 @@ function routeEnds(circ: Circulation, space: Uint8Array, own: number) {
 /**
  * Whether people can still walk between all of `ends` across the room, past
  * the cells in `occ`, on floor about 0.7 m wide. Near a route's end (a
- * doorway) and in front of doors (`keep`), any open floor will do.
+ * doorway) and in front of doors (`keep`), any open floor will do. Each of
+ * `fronts` (the floor before a piece) must have a cell within reach of it.
  */
 export function passable(
   g: Grid,
@@ -189,8 +190,9 @@ export function passable(
   occ: Uint8Array,
   ends: readonly number[],
   keep: Uint8Array,
+  fronts: readonly (readonly number[])[] = [],
 ): boolean {
-  if (ends.length < 2) return true;
+  if (!ends.length || (ends.length < 2 && !fronts.length)) return true;
   const open = (k: number) => space[k] === 1 && occ[k] === 0;
   const around = (k: number) => {
     const i = k % g.nx;
@@ -234,8 +236,36 @@ export function passable(
   const walk = (k: number) =>
     open(k) && (wide[k] >= need || keep[k] === 1 || near[k] >= 0);
   const reached = spread([ends[0]], walk);
-  return ends.every((k) => reached[k] >= 0);
+  const used = [...reached.keys()].filter((k) => reached[k] >= 0);
+  const arm = spread(used, open, need);
+  return (
+    ends.every((k) => reached[k] >= 0) &&
+    fronts.every((front) => front.some((k) => arm[k] >= 0))
+  );
 }
+
+/** The floor just before a piece `w` by `d` m at `at`, as cells. */
+function frontOf(
+  g: Grid,
+  at: { x: number; y: number },
+  turnDeg: number,
+  w: number,
+  d: number,
+) {
+  const cells: number[] = [];
+  for (let x = -w / 2 + g.cell / 2; x < w / 2; x += g.cell) {
+    const p = local(at, turnDeg, x, d / 2 + g.cell / 2);
+    const k = g.at(p.x, p.y);
+    if (k >= 0) cells.push(k);
+  }
+  return cells;
+}
+
+/** The middle of a placed box, floor coordinates. */
+const middle = (p: Placed) => ({
+  x: p.corners.reduce((s, c) => s + c.x, 0) / p.corners.length,
+  y: p.corners.reduce((s, c) => s + c.z, 0) / p.corners.length,
+});
 
 /** The cells of a placed box (it lies on cell lines). */
 function boxCells(g: Grid, p: Placed): number[] {
@@ -320,6 +350,7 @@ export function furnish(
   for (const cells of doorApproaches(g, doc).values()) {
     for (const k of cells) if (seeThrough(g, k)) approach[k] = 1;
   }
+  const doorways = [...doorApproaches(g, doc).values()];
   // A door wider than the approach is deep swings out past it.
   const swings = doc.openings
     .filter((o) => o.type === "door")
@@ -393,8 +424,6 @@ export function furnish(
     // already kept by `fit` (pieces stand against walls, fronts clear).
     let blocked = circ ? keepClear(g, circ, info.room) : new Uint8Array(g.n);
     for (let k = 0; k < g.n; k++) blocked[k] |= taken[k] | approach[k];
-    // Where the routes cross the room, once pieces may stand on them.
-    let ends: number[] = [];
     const missed: FurnitureType[] = [];
 
     // A TV goes on the wall facing the sofa, so it waits for the sofa.
@@ -431,11 +460,42 @@ export function furnish(
     const through = circ ? routeEnds(circ, space, info.room) : [];
     const loose = approach.slice();
     for (let k = 0; k < g.n; k++) loose[k] |= taken[k];
-    const leavesWay = (got: Placed[]) => {
+    // Every layout must let people walk between the room's doorways (where
+    // routes cross, in an open room) and up to the front of each new piece.
+    const ends = [...through];
+    for (const cells of doorways) {
+      const open = [...cells].filter((k) => space[k] && !taken[k]);
+      if (open.length) ends.push(open[open.length >> 1]);
+    }
+    // Ways the user's own pieces already cut aren't ours to answer for.
+    const linked = ends.filter((k) =>
+      passable(g, space, taken, [ends[0], k], approach),
+    );
+    const fronts: number[][] = [];
+    const walkable = (cells: number[], more: number[][]) => {
       const occ = taken.slice();
-      for (const p of got) for (const k of boxCells(g, p)) occ[k] = 1;
-      return passable(g, space, occ, through, approach);
+      for (const k of cells) occ[k] = 1;
+      return passable(g, space, occ, linked, approach, [...fronts, ...more]);
     };
+    const frontsOf = (got: Placed[]) =>
+      got.flatMap((p) =>
+        p.piece.front
+          ? [
+              frontOf(
+                g,
+                middle(p),
+                turnFor(p.facing),
+                p.piece.width,
+                p.piece.depth,
+              ),
+            ]
+          : [],
+      );
+    const leavesWay = (got: Placed[]) =>
+      walkable(
+        got.flatMap((p) => boxCells(g, p)),
+        frontsOf(got),
+      );
 
     // Add one piece at a time, most important first, so one that doesn't
     // fit doesn't cost the room the pieces after it.
@@ -456,7 +516,7 @@ export function furnish(
         for (const isLoose of modes) {
           for (const set of sets) {
             const got = fit(g, space, set, isLoose ? loose : blocked);
-            if (got && (!isLoose || leavesWay(got))) {
+            if (got && leavesWay(got)) {
               return { set, got, isLoose };
             }
           }
@@ -477,19 +537,14 @@ export function furnish(
       placed = next.got;
       onRoutes = next.isLoose;
     }
-    if (onRoutes) {
-      blocked = loose;
-      ends = through;
-    }
+    if (onRoutes) blocked = loose;
+    fronts.push(...frontsOf(placed));
     const colour = new Map(mine.map((w) => [w.type, w.color]));
     const anchors = [...theirs[r]];
     for (const p of placed) {
       const type = TYPE_OF.get(p.piece);
       if (!type) continue;
-      const at = {
-        x: p.corners.reduce((s, c) => s + c.x, 0) / p.corners.length,
-        y: p.corners.reduce((s, c) => s + c.z, 0) / p.corners.length,
-      };
+      const at = middle(p);
       const turnDeg = turnFor(p.facing);
       // A counter placed with room for the stove sits at the other end.
       const spot =
@@ -513,12 +568,8 @@ export function furnish(
       }
       // Doors must open; a rug lies under them.
       if (type !== "rug" && cells.some((k) => approach[k])) return false;
-      // Once pieces stand on a route, each one more must leave a way through
-      // (a rug is flat: people walk on it).
-      if (!ends.length || type === "rug") return true;
-      const occ = taken.slice();
-      for (const k of cells) occ[k] = 1;
-      return passable(g, space, occ, ends, approach);
+      // A rug is flat: people walk on it.
+      return type === "rug" || walkable(cells, []);
     };
     const sofa = anchors.find((a) => a.type === "sofa");
     const bed = anchors.find((a) => isBed(a.type));
@@ -602,23 +653,9 @@ export function furnish(
         const tvBlocked = new Uint8Array(g.n);
         for (let k = 0; k < g.n; k++) tvBlocked[k] = blocked[k] | taken[k];
         const got = fit(g, space, [PIECE_FOR["tv-console"]], tvBlocked);
-        const through = (p: Placed) => {
-          if (!ends.length) return true;
-          const occ = taken.slice();
-          for (const k of boxCells(g, p)) occ[k] = 1;
-          return passable(g, space, occ, ends, approach);
-        };
-        if (got?.[0] && through(got[0])) {
+        if (got?.[0] && leavesWay(got)) {
           const p = got[0];
-          add(
-            "tv-console",
-            {
-              x: p.corners.reduce((s, c) => s + c.x, 0) / p.corners.length,
-              y: p.corners.reduce((s, c) => s + c.z, 0) / p.corners.length,
-            },
-            turnFor(p.facing),
-            tv.color,
-          );
+          add("tv-console", middle(p), turnFor(p.facing), tv.color);
         } else missed.push("tv-console");
       }
     }

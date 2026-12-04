@@ -574,6 +574,11 @@ function passThrough(kw: number, extra: EditorOpening[] = []): Doc {
   assert.ok(!passable(g, space, occ(1200, 1800, 0, 2000), ends, keep));
   // A gap of 0.4 m is too narrow to walk.
   assert.ok(!passable(g, space, occ(1200, 1800, 0, 1550), ends, keep));
+  // A piece's front must be reachable, not sealed off behind another.
+  const wall = occ(1200, 1800, 0, 2000);
+  const near = [ends[0]];
+  assert.ok(passable(g, space, wall, near, keep, [[cell(800, 1000)]]));
+  assert.ok(!passable(g, space, wall, near, keep, [[cell(2400, 1000)]]));
 }
 
 assert.equal(turnFor([0, 1]), 0);
