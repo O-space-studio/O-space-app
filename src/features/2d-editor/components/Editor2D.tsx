@@ -1082,8 +1082,8 @@ export function Editor2D() {
     labels,
     at: partAt,
     // Every part opened before can be gone to again, back or forward, from
-    // the bar or "Return to": what the plan allows, or further if it got
-    // there before going back.
+    // the bar: what the plan allows, or further if it got there before
+    // going back.
     reached: Math.max(reached, journey.editorReached),
     onSelect: (part: number) => {
       if (part === 0) {
