@@ -63,7 +63,7 @@ export function CoolingCard({
           variant="outline"
           size="sm"
         >
-          <ToggleGroupItem value="floor-fan">Floor fan</ToggleGroupItem>
+          <ToggleGroupItem value="floor-fan">Standing fan</ToggleGroupItem>
           <ToggleGroupItem value="ceiling-fan">Ceiling fan</ToggleGroupItem>
         </ToggleGroup>
       )}

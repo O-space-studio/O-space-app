@@ -990,7 +990,7 @@ export function Editor2D() {
               ? airconSurfaces && airconSpot(airDoc, airconSurfaces, grid, at)
               : fanSpot(airDoc, grid, a.type, at);
           },
-          // Only where it is: a floor fan keeps the way it's turned.
+          // Only where it is: a standing fan keeps the way it's turned.
           onMove: (id, spot) =>
             dispatch({
               type: "set-appliance",

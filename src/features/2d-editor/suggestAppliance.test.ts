@@ -88,7 +88,7 @@ assert.deepEqual(
   [],
 );
 
-// With still air everywhere, a floor fan on open floor.
+// With still air everywhere, a standing fan on open floor.
 const still: AirField = {
   nx: grid.nx,
   nz: grid.nz,

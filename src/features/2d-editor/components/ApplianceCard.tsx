@@ -13,10 +13,10 @@ import type { Doc, Picked } from "../types";
 export const APPLIANCE_NAMES = {
   aircon: "Aircon",
   "ceiling-fan": "Ceiling fan",
-  "floor-fan": "Floor fan",
+  "floor-fan": "Standing fan",
 } as const;
 
-/** A floor fan's settings that sliders drag live, before they're kept. */
+/** A standing fan's settings that sliders drag live, before they're kept. */
 export type Tuning = Pick<Appliance, "id" | "turnDeg" | "speed">;
 
 const first = (v: number | readonly number[]) =>
@@ -24,7 +24,7 @@ const first = (v: number | readonly number[]) =>
 
 /**
  * Switch, turn or remove the aircon or fan clicked on the plan or in the 3D
- * view. Dragging a floor fan's sliders reports `onTune` on every step, so the airflow follows,
+ * view. Dragging a standing fan's sliders reports `onTune` on every step, so the airflow follows,
  * and keeps the value (one undo step) on release.
  */
 export function ApplianceCard({

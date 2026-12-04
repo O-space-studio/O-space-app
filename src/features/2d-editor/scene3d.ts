@@ -388,7 +388,7 @@ export function windowMesh(w: Window, open: number, highlight: boolean) {
   return group;
 }
 
-/** An aircon, ceiling fan or floor fan, facing its way. Clickable, with its id. */
+/** An aircon, ceiling fan or standing fan, facing its way. Clickable, with its id. */
 export function applianceMesh(
   a: Appliance,
   at: { x: number; y: number },

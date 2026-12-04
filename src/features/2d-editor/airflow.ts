@@ -265,7 +265,7 @@ export function gridFor(doc: Doc): Grid | null {
   });
 }
 
-/** Which way an appliance blows, as (x, z). A floor fan's `turnDeg` beats its `facing`. */
+/** Which way an appliance blows, as (x, z). A standing fan's `turnDeg` beats its `facing`. */
 export function blowDir(a: Pick<Appliance, "type" | "facing" | "turnDeg">) {
   if (a.type === "floor-fan" && a.turnDeg !== undefined) {
     const t = (a.turnDeg * Math.PI) / 180;
