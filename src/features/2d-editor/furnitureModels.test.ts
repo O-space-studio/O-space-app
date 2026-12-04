@@ -17,7 +17,8 @@ const near = (a: THREE.Vector3, b: THREE.Vector3, what: string) =>
     `${what}: ${a.toArray()} vs ${b.toArray()}`,
   );
 
-// A model off to one side and the wrong size fills the target exactly.
+// A model off to one side and the wrong size covers the target's floor,
+// standing on it, as tall as its footprint's mean stretch makes it.
 {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 4));
   mesh.position.set(5, 3, -2);
@@ -28,7 +29,8 @@ const near = (a: THREE.Vector3, b: THREE.Vector3, what: string) =>
   );
   const got = boxOf(fitModel(model, target));
   near(got.min, target.min, "min");
-  near(got.max, target.max, "max");
+  const tall = 1 * Math.sqrt((2.2 / 2) * (0.9 / 4));
+  near(got.max, new THREE.Vector3(1.1, tall, 0.45), "max");
   // The model itself is left as it was, for the next copy.
   assert.equal(mesh.position.x, 5);
 }

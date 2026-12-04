@@ -47,9 +47,10 @@ export function modelFor(type: FurnitureType): THREE.Object3D | null {
 }
 
 /**
- * A copy of `model` stretched to fill `target` (its box, in the piece's
- * own frame) and standing on its floor. Each side scales on its own, so a
- * resized piece's model resizes the same way.
+ * A copy of `model` stretched to cover `target`'s floor (the piece's box,
+ * in its own frame) and standing on it. Its height scales by the mean of
+ * the two, keeping the model's own proportions: the box's height can
+ * include more (a stove's hood).
  */
 export function fitModel(
   model: THREE.Object3D,
@@ -62,9 +63,15 @@ export function fitModel(
   const own = new THREE.Box3().setFromObject(fitted);
   const ownSize = own.getSize(new THREE.Vector3());
   const size = target.getSize(new THREE.Vector3());
-  fitted.scale.set(size.x / ownSize.x, size.y / ownSize.y, size.z / ownSize.z);
-  // Move its box's centre to the target's.
-  const from = own.getCenter(new THREE.Vector3()).multiply(fitted.scale);
-  fitted.position.copy(target.getCenter(new THREE.Vector3())).sub(from);
+  const sx = size.x / ownSize.x;
+  const sz = size.z / ownSize.z;
+  fitted.scale.set(sx, Math.sqrt(sx * sz), sz);
+  // Its box's middle over the target's, its bottom on the target's floor.
+  const mid = target.getCenter(new THREE.Vector3());
+  const from = own.getCenter(new THREE.Vector3());
+  from.y = own.min.y;
+  fitted.position
+    .set(mid.x, target.min.y, mid.z)
+    .sub(from.multiply(fitted.scale));
   return fitted;
 }
