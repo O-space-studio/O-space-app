@@ -284,9 +284,6 @@ export interface Furnished {
   tight: { room: string; pieces: string[] }[];
 }
 
-/** The longest-first sets to try: drop the least important piece until one fits. */
-const tries = <T>(set: T[]) => set.map((_, n) => set.slice(0, set.length - n));
-
 /**
  * Place the wanted pieces in the 3D view's rooms. `found` and `of` are the
  * view's rooms and what each is for; `analysis` gives the walking routes.
@@ -382,68 +379,77 @@ export function furnish(
     // The pieces that stand on their own, placed together by `fit`.
     const fitted = mine.flatMap((w) =>
       isFitted(w.type) && !(tvFacing && w.type === "tv-console")
-        ? [{ ...w, type: w.type }]
+        ? [w.type]
         : [],
     );
     // With bedside tables or a stove wanted, first try leaving room for
     // them beside the bed or counter.
     const pair = mine.some((w) => w.type === "bedside-table");
     const stove = mine.some((w) => w.type === "stove");
-    let placed: Placed[] = [];
-    let kept = 0;
-    // Which sets to try, in order. A stove matters more than the least
-    // important other piece, so every set keeps the stove's space before
-    // any gives it up; bedside tables give way sooner, set by set.
-    const sets = tries(fitted);
-    const order: (readonly [typeof fitted, boolean])[] = stove
-      ? [
-          ...sets.map((a) => [a, true] as const),
-          ...sets.map((a) => [a, false] as const),
-        ]
-      : sets.flatMap((a) =>
-          pair
-            ? [[a, true] as const, [a, false] as const]
-            : [[a, false] as const],
-        );
-    const pieces = (attempt: typeof fitted, wide: boolean) =>
-      attempt.map((w) =>
-        wide && pair && isBed(w.type)
-          ? WIDE_BED[w.type]
-          : wide && stove && w.type === "kitchen-counter"
-            ? WIDE_COUNTER
-            : PIECE_FOR[w.type],
-      );
-    for (const [attempt, wide] of order) {
-      const got = fit(g, space, pieces(attempt, wide), blocked);
-      if (got) {
-        placed = got;
-        kept = attempt.length;
-        break;
-      }
-    }
+    const roomy = (t: Fitted) =>
+      pair && isBed(t)
+        ? WIDE_BED[t]
+        : stove && t === "kitchen-counter"
+          ? WIDE_COUNTER
+          : PIECE_FOR[t];
+    // A bed gives up its bedside tables' room for a later piece; a counter
+    // that has its stove's room keeps it.
+    const narrowBed = (p: Piece) => {
+      const t = TYPE_OF.get(p);
+      return t && isBed(t) ? PIECE_FOR[t] : p;
+    };
     // Not everything fits off the walking routes. A route is drawn as one
     // 0.9 m line, often cutting across the room (from a kitchen's door to
-    // the yard's, say), so try again with only the doorways kept clear and
-    // take a layout that still leaves a way through.
-    if (kept < fitted.length && circ) {
-      const through = routeEnds(circ, space, info.room);
-      const loose = approach.slice();
-      for (let k = 0; k < g.n; k++) loose[k] |= taken[k];
-      for (const [attempt, wide] of order) {
-        if (attempt.length <= kept) continue;
-        const got = fit(g, space, pieces(attempt, wide), loose);
-        if (!got) continue;
-        const occ = taken.slice();
-        for (const p of got) for (const k of boxCells(g, p)) occ[k] = 1;
-        if (!passable(g, space, occ, through, approach)) continue;
-        placed = got;
-        kept = attempt.length;
-        blocked = loose;
-        ends = through;
-        break;
+    // the yard's, say), so a piece may also go where only the doorways are
+    // kept clear, if the layout still leaves a way through.
+    const through = circ ? routeEnds(circ, space, info.room) : [];
+    const loose = approach.slice();
+    for (let k = 0; k < g.n; k++) loose[k] |= taken[k];
+    const leavesWay = (got: Placed[]) => {
+      const occ = taken.slice();
+      for (const p of got) for (const k of boxCells(g, p)) occ[k] = 1;
+      return passable(g, space, occ, through, approach);
+    };
+
+    // Add one piece at a time, most important first, so one that doesn't
+    // fit doesn't cost the room the pieces after it.
+    // shortcut: an earlier piece is never dropped for later ones; backtrack
+    // if rooms still miss pieces that would fit another way.
+    let chosen: Piece[] = [];
+    let placed: Placed[] = [];
+    let onRoutes = false;
+    for (const type of fitted) {
+      const plain = [...chosen, PIECE_FOR[type]];
+      const sets = [[...chosen, roomy(type)], plain, plain.map(narrowBed)];
+      const modes: boolean[] = onRoutes
+        ? [true]
+        : circ
+          ? [false, true]
+          : [false];
+      const attempt = () => {
+        for (const isLoose of modes) {
+          for (const set of sets) {
+            const got = fit(g, space, set, isLoose ? loose : blocked);
+            if (got && (!isLoose || leavesWay(got))) {
+              return { set, got, isLoose };
+            }
+          }
+        }
+        return null;
+      };
+      const next = attempt();
+      if (!next) {
+        missed.push(type);
+        continue;
       }
+      chosen = next.set;
+      placed = next.got;
+      onRoutes = next.isLoose;
     }
-    missed.push(...fitted.slice(kept).map((w) => w.type));
+    if (onRoutes) {
+      blocked = loose;
+      ends = through;
+    }
     const colour = new Map(mine.map((w) => [w.type, w.color]));
     const anchors = [...theirs[r]];
     for (const p of placed) {

@@ -253,6 +253,23 @@ const overlaps = (doc: Doc, a: Furniture, b: Furniture) => {
   assert.ok(tight[0].pieces.includes("bedside table"));
 }
 
+// A piece that doesn't fit doesn't cost the room the ones after it.
+{
+  const { added, tight } = setUp(
+    flat([], 1000),
+    [
+      { x: 500, y: 2000, type: "bedroom" },
+      { x: 4500, y: 2000, type: "kitchen" },
+    ],
+    [[{ x: 500, y: 2000 }, ["double-bed", "plant"]]],
+  );
+  assert.deepEqual(
+    added.map((f) => f.type),
+    ["plant"],
+  );
+  assert.deepEqual(tight[0].pieces, ["double bed"]);
+}
+
 /** One room of w by h millimetres. */
 function single(w: number, h: number): Doc {
   return {
