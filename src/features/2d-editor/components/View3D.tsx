@@ -4,6 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js";
+import { N8AOPass } from "n8ao";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { packTracks } from "@/lib/power-track";
 import type { Appliance, Furniture, Socket } from "@/lib/schema";
@@ -193,7 +197,10 @@ export default function View3D({
     size: [number, number];
     radius: number;
     rooms: Rooms | null;
+    renderer: THREE.WebGLRenderer;
     canvas: HTMLCanvasElement;
+    /** While walking: draws with soft shadows where surfaces meet. */
+    post: EffectComposer | null;
     /** While walking: moves the walker on by a frame of `dt` seconds. */
     walk: ((dt: number) => void) | null;
   } | null>(null);
@@ -302,7 +309,9 @@ export default function View3D({
       size: [1, 1],
       radius: 5,
       rooms: null,
+      renderer,
       canvas: renderer.domElement,
+      post: null,
       walk: null,
     };
 
@@ -311,6 +320,7 @@ export default function View3D({
       renderer.setSize(w, h);
       camera.aspect = w / Math.max(h, 1);
       camera.updateProjectionMatrix();
+      world.current?.post?.setSize(w, h);
       dirty.current = true;
     };
     const observer = new ResizeObserver(resize);
@@ -333,7 +343,9 @@ export default function View3D({
         return;
       dirty.current = false;
       seenTextures = texturesLoaded;
-      renderer.render(scene, camera);
+      const post = world.current?.post;
+      if (post) post.render();
+      else renderer.render(scene, camera);
     });
 
     let down: { x: number; y: number } | null = null;
@@ -913,6 +925,21 @@ export default function View3D({
       EYE_M,
       start.at.y + start.facing.y,
     );
+    // Soft shadows where walls meet and furniture stands (ambient occlusion),
+    // then the usual tone mapping, then smoothed edges. Only while walking:
+    // it costs a few milliseconds a frame.
+    const { clientWidth: width, clientHeight: height } = canvas;
+    const post = new EffectComposer(w.renderer);
+    const ao = new N8AOPass(w.scene, camera, width, height);
+    ao.configuration.aoRadius = 0.6;
+    ao.configuration.distanceFalloff = 0.3;
+    ao.configuration.intensity = 2;
+    ao.configuration.gammaCorrection = false; // the output pass does it
+    post.addPass(ao);
+    post.addPass(new OutputPass());
+    post.addPass(new SMAAPass());
+    post.setSize(width, height);
+    w.post = post;
     const blockers = walkBlockers(latest.current.doc);
     const look = new PointerLockControls(camera, canvas);
     const held = new Set<string>();
@@ -978,6 +1005,8 @@ export default function View3D({
     dirty.current = true;
     return () => {
       w.walk = null;
+      w.post = null;
+      post.dispose();
       w.ceilings.visible = false;
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
