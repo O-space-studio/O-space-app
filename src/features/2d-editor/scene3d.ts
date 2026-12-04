@@ -943,6 +943,9 @@ export function addLights(
   sun.shadow.mapSize.setScalar(2048);
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.02;
+  // Soft edges, as a real sun's shadow has a few metres from what casts it.
+  sun.shadow.radius = 4;
+  sun.shadow.blurSamples = 16;
   group.add(sun, sun.target);
 
   for (const pane of built.windows) {
