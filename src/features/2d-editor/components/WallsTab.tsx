@@ -179,12 +179,15 @@ function Group({
  */
 export function WallsTab({
   doc,
+  adjusted = [],
   picked,
   onPick,
   dispatch,
   suggest = null,
 }: {
   doc: Doc;
+  /** Ids of finished faces refitted to wall changes. */
+  adjusted?: string[];
   picked: Picked;
   onPick: (picked: Picked) => void;
   dispatch: Dispatch<Action>;
@@ -195,6 +198,7 @@ export function WallsTab({
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const stale = useMemo(() => buildScene(doc)?.stale ?? 0, [doc]);
+  const refitted = doc.surfaces.filter((s) => adjusted.includes(s.id)).length;
   // Every face that can take a finish: walls the user drew, and the plan's
   // own walls on the side facing into the home.
   const grid = useMemo(() => gridFor(doc), [doc]);
@@ -334,6 +338,12 @@ export function WallsTab({
       {blocked && (
         <p className="py-2 text-sm text-muted-foreground">
           That side faces outside, so it can&apos;t take a finish.
+        </p>
+      )}
+      {refitted > 0 && (
+        <p className="mt-2 text-sm text-muted-foreground">
+          {refitted} finished face{refitted > 1 ? "s were" : " was"} adjusted to
+          fit your wall changes.
         </p>
       )}
       {stale > 0 && (
