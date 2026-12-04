@@ -14,8 +14,9 @@ export interface LightingPreset {
   /** Light coming in through each window, both ways. */
   window: { color: string; intensity: number };
   /**
-   * The photographed sky seen and lit by while walking through: `<hdri>.jpg`
-   * to see, `<hdri>.hdr` to light by. The sun above is where the photo's is.
+   * The world outside while walking through: `<hdri>.jpg` to see (an HDB
+   * estate in Singapore), `<hdri>.hdr` to light by. The sun above is where
+   * the light's is.
    */
   hdri: string;
 }
