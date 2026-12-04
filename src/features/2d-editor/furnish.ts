@@ -2,7 +2,7 @@ import type { Furniture, FurnitureType } from "@/lib/schema";
 import type { Grid } from "./airflow";
 import { doorApproaches } from "./analysis";
 import { circulation, keepClear, type Circulation } from "./circulation";
-import { fit, type Piece, type Placed } from "./furniture";
+import { fit, sliver, type Piece, type Placed } from "./furniture";
 import { FURNITURE, footprint, sizeOf } from "./furniture3d";
 import { doorSwing, insideSwing } from "./geometry";
 import { seeThrough } from "./isovist";
@@ -194,6 +194,9 @@ export function local(
   };
 }
 
+/** Floor between two pieces that don't touch, m: enough to walk through. */
+const APART_M = 0.6;
+
 /** Half the width of floor left to walk past furniture, m (about 0.7 m across). */
 const PASS_HALF_M = 0.35;
 
@@ -297,6 +300,29 @@ function frontOf(
     const p = local(at, turnDeg, x, d / 2 + g.cell / 2);
     const k = g.at(p.x, p.y);
     if (k >= 0) cells.push(k);
+  }
+  return cells;
+}
+
+/** The clear floor `fit` kept in front of a placed piece, as cells. */
+function zoneCells(g: Grid, p: Placed): number[] {
+  const xs = p.corners.map((c) => c.x);
+  const zs = p.corners.map((c) => c.z);
+  const i0 = Math.round((Math.min(...xs) - g.minX) / g.cell);
+  const i1 = Math.round((Math.max(...xs) - g.minX) / g.cell);
+  const j0 = Math.round((Math.min(...zs) - g.minZ) / g.cell);
+  const j1 = Math.round((Math.max(...zs) - g.minZ) / g.cell);
+  const ahead = Math.round(p.piece.front / g.cell);
+  const [fi, fj] = p.facing;
+  const [a0, a1, b0, b1] =
+    fi === 0
+      ? [i0, i1, fj > 0 ? j1 : j0 - ahead, fj > 0 ? j1 + ahead : j0]
+      : [fi > 0 ? i1 : i0 - ahead, fi > 0 ? i1 + ahead : i0, j0, j1];
+  const cells: number[] = [];
+  for (let j = Math.max(b0, 0); j < Math.min(b1, g.nz); j++) {
+    for (let i = Math.max(a0, 0); i < Math.min(a1, g.nx); i++) {
+      cells.push(j * g.nx + i);
+    }
   }
   return cells;
 }
@@ -572,7 +598,10 @@ export function furnish(
           ];
           for (const isLoose of modes) {
             for (const set of sets) {
-              const got = fit(g, space, set, isLoose ? loose : blocked);
+              const got = fit(g, space, set, isLoose ? loose : blocked, {
+                m: APART_M,
+                from: taken,
+              });
               if (got && leavesWay(got)) return { set, got, isLoose };
             }
           }
@@ -591,7 +620,11 @@ export function furnish(
     if (onRoutes) blocked = loose;
     fronts.push(...frontsOf(placed));
     const colour = new Map(mine.map((w) => [w.type, w.color]));
-    const anchors = [...theirs[r]];
+    const anchors: ((typeof theirs)[number][number] & { zone?: number[] })[] = [
+      ...theirs[r],
+    ];
+    // The floor in front of each new piece, for companions to keep off.
+    const zoned = new Uint8Array(g.n);
     for (const p of placed) {
       const option = p.piece as Option;
       const type = option.id as Fitted;
@@ -607,7 +640,9 @@ export function furnish(
         size.w,
         size.d,
       ]);
-      anchors.push({ type, at: spot, turnDeg, ...size });
+      const zone = zoneCells(g, p);
+      for (const k of zone) zoned[k] = 1;
+      anchors.push({ type, at: spot, turnDeg, ...size, zone });
     }
 
     // Companions, by the sofa or bed they go with.
@@ -617,10 +652,30 @@ export function furnish(
       at: { x: number; y: number },
       own = false,
       [w, d]: [number, number] = sizes(type)[0],
+      /** The piece it goes with: it may stand close to it and in front. */
+      by?: (typeof anchors)[number],
     ) => {
       const cells = cellsUnder(g, type, turnDeg, at, { w, d });
       if (!cells.every((k) => k >= 0 && space[k] && (own || !taken[k]))) {
         return false;
+      }
+      if (type !== "rug") {
+        const mine = new Set(by?.zone);
+        if (cells.some((k) => zoned[k] && !mine.has(k))) return false;
+        // Touching the others or a walk away, like the pieces `fit` placed.
+        const others = taken.slice();
+        if (by) {
+          for (const k of cellsUnder(g, by.type, by.turnDeg, by.at, by)) {
+            if (k >= 0) others[k] = 0;
+          }
+        }
+        const is = cells.map((k) => k % g.nx);
+        const js = cells.map((k) => Math.floor(k / g.nx));
+        const i0 = Math.min(...is);
+        const j0 = Math.min(...js);
+        const gap = Math.round(APART_M / g.cell);
+        const [bw, bh] = [Math.max(...is) - i0 + 1, Math.max(...js) - j0 + 1];
+        if (sliver(g, space, others, i0, j0, bw, bh, gap)) return false;
       }
       // Doors must open; a rug lies under them.
       if (type !== "rug" && cells.some((k) => approach[k])) return false;
@@ -635,7 +690,7 @@ export function furnish(
       if (w.type === "coffee-table" && sofa) {
         const reach = sofa.d / 2 + 0.4 + FURNITURE["coffee-table"].d / 2;
         const at = local(sofa.at, sofa.turnDeg, 0, reach);
-        if (free("coffee-table", sofa.turnDeg, at)) {
+        if (free("coffee-table", sofa.turnDeg, at, false, undefined, sofa)) {
           add("coffee-table", at, sofa.turnDeg, w.color);
           ok = true;
         }
@@ -663,7 +718,7 @@ export function furnish(
             side * (bed.w / 2 + 0.05 + t.w / 2),
             z,
           );
-          if (free("bedside-table", bed.turnDeg, at)) {
+          if (free("bedside-table", bed.turnDeg, at, false, undefined, bed)) {
             add("bedside-table", at, bed.turnDeg, w.color);
             ok = true;
           }
@@ -681,7 +736,9 @@ export function furnish(
               z,
             ),
           )
-          .find((p) => free("stove", counter.turnDeg, p));
+          .find((p) =>
+            free("stove", counter.turnDeg, p, false, undefined, counter),
+          );
         if (at) {
           add("stove", at, counter.turnDeg, w.color);
           ok = true;
@@ -713,7 +770,10 @@ export function furnish(
       };
       const anyWall = () => {
         for (const option of options("tv-console")) {
-          const got = fit(g, space, [option], tvBlocked);
+          const got = fit(g, space, [option], tvBlocked, {
+            m: APART_M,
+            from: taken,
+          });
           if (got?.[0] && leavesWay(got)) {
             const size: [number, number] = [option.w, option.depth];
             return { at: middle(got[0]), turn: turnFor(got[0].facing), size };

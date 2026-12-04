@@ -556,6 +556,35 @@ function passThrough(kw: number, extra: EditorOpening[] = []): Doc {
   assert.ok(fridge.y > 1000, "the fridge isn't under the north window");
 }
 
+// Pieces touch, as a kitchen run does, or leave a walk between them: never
+// a strip too narrow to walk through.
+for (const w of [2000, 2200, 2600, 3000, 3600]) {
+  const doc = passThrough(w);
+  const mid = { x: 4000 + w / 2, y: 2000 };
+  const { added } = setUp(
+    doc,
+    [{ ...mid, type: "kitchen" }],
+    [[mid, ["kitchen-counter", "stove", "fridge", "dining-table"]]],
+  );
+  for (const a of added) {
+    for (const b of added) {
+      if (a === b) continue;
+      const [p, q] = [box(doc, a), box(doc, b)];
+      const gx = Math.max(p.minX - q.maxX, q.minX - p.maxX);
+      const gy = Math.max(p.minY - q.maxY, q.minY - p.maxY);
+      const along =
+        gx > gy
+          ? Math.min(p.maxY, q.maxY) - Math.max(p.minY, q.minY)
+          : Math.min(p.maxX, q.maxX) - Math.max(p.minX, q.minX);
+      const gap = Math.max(gx, gy);
+      assert.ok(
+        along <= 0.01 || gap <= 0.06 || gap >= 0.59,
+        `${a.type} and ${b.type} are ${gap.toFixed(2)} m apart (${w} wide)`,
+      );
+    }
+  }
+}
+
 // The way-through check: a strip along one wall leaves a way; a piece
 // across the whole room doesn't.
 {
