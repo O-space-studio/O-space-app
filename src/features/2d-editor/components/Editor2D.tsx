@@ -48,7 +48,7 @@ import { OWALL_THICKNESS_MM } from "../panels";
 import { type GoalId } from "../goalPresets";
 import { type Space } from "../spaces";
 import type { Idea, Style, Variant } from "../suggest";
-import { airconRooms, suggestAppliances, type Want } from "../suggestAppliance";
+import { airconRooms, suggestAppliances, wantsFor } from "../suggestAppliance";
 import type { Fix, FixAction } from "../fixes";
 import { keepClear } from "../circulation";
 
@@ -463,9 +463,10 @@ export function Editor2D() {
     () => (inAnalyse ? computeSurfaces(airDoc, computeFaces(airDoc)) : null),
     [inAnalyse, airDoc],
   );
-  // Suggested aircons and fans: where the list says a room needs one, and
-  // for every living room and bedroom while an aircon is being added.
+  // Suggested aircons and fans, only when asked: fans for the room whose
+  // to-fix button was clicked, aircons while one is being added.
   const [ignored, setIgnored] = useState<string[]>([]);
+  const [fanRoom, setFanRoom] = useState<number | null>(null);
   // Fans need a settled airflow, so they don't jump about while it moves.
   const settledAir = airflow && !airflow.settling ? airflow.current : null;
   // "Too warm" with no aircon there: those items offer one.
@@ -483,27 +484,12 @@ export function Editor2D() {
   }, [grid, roomMap, airDoc, fixes]);
   const suggested = useMemo(() => {
     if (!inAnalyse || !grid || !roomMap || !airconSurfaces) return [];
-    const wants: Want[] =
-      placing === "aircon"
-        ? infos
-            .filter((i) => i.type === "living" || i.type === "bedroom")
-            .map((i) => ({ room: i.room, name: i.name, need: "aircon" }))
-        : infos.flatMap((i): Want[] => {
-            const mine = fixes.filter(
-              (f) => f.action?.kind === "fan" && f.id.endsWith(`-${i.room}`),
-            );
-            if (!mine.length) return [];
-            const warm = mine.some((f) => f.id.startsWith("cool-"));
-            return [
-              { room: i.room, name: i.name, need: warm ? "warm" : "stuffy" },
-            ];
-          });
     return suggestAppliances(
       airDoc,
       grid,
       airconSurfaces,
       roomMap,
-      wants,
+      wantsFor(infos, placing, fanRoom),
       settledAir,
     );
   }, [
@@ -513,16 +499,20 @@ export function Editor2D() {
     airconSurfaces,
     airDoc,
     infos,
-    fixes,
     placing,
+    fanRoom,
     settledAir,
   ]);
-  // While placing, only the kind being placed.
-  const shownSuggestions = suggested.filter(
-    (s) =>
-      !ignored.includes(s.id) &&
-      (!placing || (s.spot.type === "aircon") === (placing === "aircon")),
-  );
+  const shownSuggestions = suggested.filter((s) => !ignored.includes(s.id));
+  // Said on the map while an asked-for fan has nothing to show.
+  const fanHint =
+    fanRoom === null || placing
+      ? ""
+      : !settledAir
+        ? "Working out the airflow…"
+        : !suggested.length
+          ? "No good spot to suggest there. Add a fan yourself instead."
+          : "Tap a faded fan to add it";
   // Walls moving can renumber the rooms; a stale pick is dropped.
   const selectedRoom =
     pickedRoom !== null && pickedRoom < infos.length ? pickedRoom : null;
@@ -714,6 +704,7 @@ export function Editor2D() {
   const addAppliance = (spot: ApplianceSpot) => {
     dispatch({ type: "place-appliance", appliance: spot });
     setPlacing(null);
+    setFanRoom(null);
     // A fan shows on the Airflow map straight away.
     if (
       spot.type !== "aircon" &&
@@ -742,9 +733,12 @@ export function Editor2D() {
     } else if (action.kind === "open-window") {
       dispatch({ type: "set-opening-open", id: action.openingId, open: 1 });
     } else {
-      // A fan goes on the plan, here in Check & improve.
+      // Show where a fan could go in the item's room (its id ends with it).
       setPickedAppliance(null);
-      setPlacing("floor-fan");
+      setPlacing(null);
+      setIgnored([]);
+      setFanRoom(Number(fix.id.split("-").at(-1)));
+      setOverlay("airflow");
     }
   };
 
@@ -1314,6 +1308,7 @@ export function Editor2D() {
   const startAnalyse = () => {
     switchView("2d");
     setTool("select");
+    setFanRoom(null);
     setAnalysing(true);
   };
 
@@ -1415,6 +1410,7 @@ export function Editor2D() {
         }
         setDrawThen(null);
         setPlacing(null);
+        setFanRoom(null);
         setPickedAppliance(null);
         setPickedRoom(null);
         setGoalPicking(null);
@@ -2011,7 +2007,7 @@ export function Editor2D() {
                         ? "Click the start, then the end (Esc cancels)"
                         : rejected.length
                           ? "Hover a dashed line to see why it won’t work"
-                          : ""
+                          : fanHint
                   }
                 />
                 <ViewSwitcher

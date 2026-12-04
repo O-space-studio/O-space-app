@@ -31,6 +31,26 @@ export interface Want {
   need: "stuffy" | "warm" | "aircon";
 }
 
+/**
+ * What to suggest for, only once the user asks: aircons while one is being
+ * added, else fans for the room whose button was clicked.
+ */
+export function wantsFor(
+  infos: { room: number; name: string; type: string }[],
+  placing: ApplianceSpot["type"] | null,
+  fanRoom: number | null,
+): Want[] {
+  if (placing === "aircon") {
+    return infos
+      .filter((i) => i.type === "living" || i.type === "bedroom")
+      .map(({ room, name }) => ({ room, name, need: "aircon" }));
+  }
+  if (placing) return [];
+  return infos
+    .filter((i) => i.room === fanRoom)
+    .map(({ room, name }) => ({ room, name, need: "stuffy" }));
+}
+
 /** How far apart aircon spots are tried along a wall, in metres. */
 const STEP_M = 0.25;
 /** How far an aircon's air is followed, in metres. */
