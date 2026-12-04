@@ -26,7 +26,8 @@ export type PieceId =
   | "weights-rack";
 
 export interface Piece {
-  id: PieceId;
+  /** A `PieceId` for the planning pieces; other sets (the 3D furniture) use their own. */
+  id: string;
   label: string;
   /** Width along its back (the wall it stands against) and depth out from it, m. */
   width: number;
@@ -35,6 +36,8 @@ export interface Piece {
   front: number;
   /** Must stand against a solid wall (a bed's head), not just the edge of an open space. */
   wall?: boolean;
+  /** Low enough to stand under a window (a counter, a desk): glass behind counts as wall. */
+  low?: boolean;
 }
 
 /** Typical sizes in Singapore homes. */
@@ -151,6 +154,8 @@ export interface Placed {
   piece: Piece;
   /** Box corners, in order around it. */
   corners: { x: number; z: number }[];
+  /** Which way its front faces: the step away from the wall at its back. */
+  facing: readonly [number, number];
 }
 
 /** The four ways a piece can face, as the step away from its back wall. */
@@ -171,7 +176,7 @@ const FACINGS = [
 export function fit(
   g: Grid,
   space: Uint8Array,
-  set: PieceId[],
+  set: readonly (PieceId | Piece)[],
   blocked: Uint8Array | null = null,
 ): Placed[] | null {
   const taken = new Uint8Array(g.n); // boxes
@@ -180,12 +185,10 @@ export function fit(
   const cells = (m: number) => Math.max(1, Math.round(m / g.cell));
   const inside = (i: number, j: number) =>
     i >= 0 && j >= 0 && i < g.nx && j < g.nz;
-  const order = [...set].sort(
-    (a, b) =>
-      PIECES[b].width * PIECES[b].depth - PIECES[a].width * PIECES[a].depth,
-  );
-  for (const id of order) {
-    const piece = PIECES[id];
+  const order = set
+    .map((p) => (typeof p === "string" ? PIECES[p] : p))
+    .sort((a, b) => b.width * b.depth - a.width * a.depth);
+  for (const piece of order) {
     let best: {
       score: number;
       box: number[];
@@ -194,6 +197,7 @@ export function fit(
       j0: number;
       w: number;
       h: number;
+      facing: readonly [number, number];
     } | null = null;
     for (const [fi, fj] of FACINGS) {
       // Box size in cells, as laid on the grid for this facing.
@@ -226,7 +230,7 @@ export function fit(
             const j = fi === 0 ? (fj > 0 ? j0 - 1 : j0 + h) : j0 + s;
             if (!inside(i, j)) continue;
             const k = j * g.nx + i;
-            if (!seeThrough(g, k)) solid++;
+            if (!seeThrough(g, k) || (piece.low && g.gate[k] >= 0)) solid++;
             if (!space[k]) back++;
           }
           const length = fi === 0 ? w : h;
@@ -265,7 +269,7 @@ export function fit(
             }
           }
           if (!best || snug > best.score) {
-            best = { score: snug, box, zone, i0, j0, w, h };
+            best = { score: snug, box, zone, i0, j0, w, h, facing: [fi, fj] };
           }
         }
       }
@@ -279,6 +283,7 @@ export function fit(
     const z1 = z0 + best.h * g.cell;
     placed.push({
       piece,
+      facing: best.facing,
       corners: [
         { x: x0, z: z0 },
         { x: x1, z: z0 },

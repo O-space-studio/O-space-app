@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 import { openness, placed, type Wind } from "../airflow";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { describeFound, detectRooms, nameRooms } from "../rooms";
-import type { RoomDivider, RoomTag } from "../roomTypes";
+import type { RoomDivider, RoomInfo, RoomTag } from "../roomTypes";
 import { type Action } from "../state";
 import type { Doc, Picked } from "../types";
 import { AirflowCard } from "./AirflowCard";
@@ -31,6 +31,7 @@ import { FloorsTab, type FloorRoom } from "./FloorsTab";
 import { FurnitureTab } from "./FurnitureTab";
 import { OpeningCard } from "./OpeningCard";
 import { SidePanel } from "./SidePanel";
+import { StyleCard } from "./StyleCard";
 import { PlugsTab } from "./PlugsTab";
 import { RoomMinimap } from "./RoomMinimap";
 import { useAirflow } from "./useAirflow";
@@ -46,6 +47,9 @@ const View3D = dynamic(() => import("./View3D"), {
     <p className="p-4 text-sm text-muted-foreground">Loading 3D view…</p>
   ),
 });
+
+/** No rooms described yet: a stable empty list for the style card. */
+const NO_ROOM_INFO: readonly (RoomInfo | null)[] = [];
 
 const TABS = ["Walls", "Floors", "Plugs", "Furniture"] as const;
 type Tab = (typeof TABS)[number];
@@ -571,15 +575,24 @@ export function Visualiser({
               />
             )}
             {tab === "Furniture" && (
-              <FurnitureTab
-                doc={doc}
-                found={found}
-                room={room}
-                onRoom={goTo}
-                picked={picked}
-                onPick={setPicked}
-                dispatch={dispatch}
-              />
+              <>
+                <StyleCard
+                  dispatch={dispatch}
+                  doc={doc}
+                  found={found}
+                  of={described?.of ?? NO_ROOM_INFO}
+                  analysis={described?.analysis ?? null}
+                />
+                <FurnitureTab
+                  doc={doc}
+                  found={found}
+                  room={room}
+                  onRoom={goTo}
+                  picked={picked}
+                  onPick={setPicked}
+                  dispatch={dispatch}
+                />
+              </>
             )}
           </div>
           {/* Back and Next step through the tabs, then on to the price. */}
