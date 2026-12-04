@@ -1,0 +1,91 @@
+// Run from the repo root:
+// npm test -- wallDraft
+import assert from "node:assert/strict";
+import type { Face } from "./outline";
+import { boxSide, lineEnd } from "./wallDraft";
+
+const face = (axis: "x" | "y", at: number, from: number, to: number): Face => ({
+  a: axis === "x" ? { x: at, y: from } : { x: from, y: at },
+  b: axis === "x" ? { x: at, y: to } : { x: to, y: at },
+  axis,
+  at,
+  from,
+  to,
+  out: axis === "x" ? { x: -1, y: 0 } : { x: 0, y: -1 },
+});
+
+const from = { x: 0, y: 0 };
+// A wall's face across x = 1000, from y = -500 to 500, with a corner at its top.
+const wallFace = face("x", 1000, -500, 500);
+const base = { corners: [], faces: [wallFace], snapR: 20, step: 10 };
+
+// Along whichever axis the cursor is further; whole steps when nothing is near.
+let line = lineEnd(from, { x: 403, y: 50 }, base);
+assert.equal(line.along, "x");
+assert.equal(line.dir, 1);
+assert.equal(line.length, 400);
+assert.equal(line.snap, "none");
+assert.deepEqual(line.end, { x: 400, y: 0 });
+line = lineEnd(from, { x: 30, y: -604 }, base);
+assert.equal(line.along, "y");
+assert.equal(line.dir, -1);
+assert.equal(line.length, 600);
+assert.deepEqual(line.end, { x: 0, y: -600 });
+
+// Near a face it runs into: to the face, not the step.
+line = lineEnd(from, { x: 987, y: 4 }, base);
+assert.equal(line.snap, "face");
+assert.equal(line.length, 1000);
+// Out of reach: plain rounding.
+assert.equal(lineEnd(from, { x: 975, y: 0 }, base).snap, "none");
+// A face it doesn't run into (the line passes beside it) doesn't pull.
+assert.equal(
+  lineEnd(
+    from,
+    { x: 995, y: 0 },
+    { ...base, faces: [face("x", 1000, 100, 500)] },
+  ).snap,
+  "none",
+);
+
+// A corner beats a face, even when the face is nearer.
+line = lineEnd(
+  from,
+  { x: 1000, y: 0 },
+  { ...base, corners: [{ x: 1012, y: 5 }] },
+);
+assert.equal(line.snap, "corner");
+assert.equal(line.length, 1012);
+// Typed lengths stay exact, toward the cursor.
+line = lineEnd(from, { x: -999, y: 0 }, { ...base, typed: 1234 });
+assert.equal(line.length, 1234);
+assert.equal(line.snap, "none");
+assert.deepEqual(line.end, { x: -1234, y: 0 });
+
+// Thickness: the side the cursor is on, flipping with it.
+const run = { along: "x" as const, dir: 1 as const, length: 2000 };
+const box = { faces: [], snapR: 20, step: 10, min: 50 };
+assert.deepEqual(boxSide(from, run, { x: 500, y: 118 }, box), {
+  axis: "y",
+  sign: 1,
+  thickness: 120,
+});
+assert.equal(boxSide(from, run, { x: 500, y: -118 }, box).sign, -1);
+// Never under the minimum, even on the line.
+assert.equal(boxSide(from, run, { x: 500, y: 0 }, box).thickness, 50);
+// ö.Walls: a set thickness, only the side follows the cursor.
+assert.deepEqual(
+  boxSide(from, run, { x: 500, y: -3 }, { ...box, fixed: 100 }),
+  {
+    axis: "y",
+    sign: -1,
+    thickness: 100,
+  },
+);
+// Lines up with a parallel face beside it, on the cursor's side only.
+const beside = { ...box, faces: [face("y", 230, 1500, 3000)] };
+assert.equal(boxSide(from, run, { x: 0, y: 221 }, beside).thickness, 230);
+assert.equal(boxSide(from, run, { x: 0, y: -221 }, beside).thickness, 220);
+// A face past the line's end doesn't count.
+const past = { ...box, faces: [face("y", 230, 2500, 3000)] };
+assert.equal(boxSide(from, run, { x: 0, y: 221 }, past).thickness, 220);
