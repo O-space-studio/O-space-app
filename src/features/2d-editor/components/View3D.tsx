@@ -71,6 +71,14 @@ const CLICK_PX = 5;
  * picks it; while `placing`, a click on the floor (fans) or a wall (aircon)
  * places one instead.
  */
+/** Matt white ceiling paint, seen from below (the floor's shape faces up). */
+const CEILING = new THREE.MeshStandardMaterial({
+  color: "#f4f2ee",
+  roughness: 0.95,
+  side: THREE.BackSide,
+  shadowSide: THREE.DoubleSide,
+});
+
 /** Eye height when walking through, m. */
 const EYE_M = 1.6;
 /** A wider view when walking, as the eye sees indoors, degrees. */
@@ -175,6 +183,8 @@ export default function View3D({
     lights: THREE.Group;
     air: THREE.Group;
     lens: THREE.Group;
+    /** A ceiling over each room, shown only while walking. */
+    ceilings: THREE.Group;
     /** The airflow on the floor, while shown. */
     flow: ReturnType<typeof addAirflow> | null;
     /** What it was drawn for: grid size and colouring. */
@@ -267,7 +277,9 @@ export default function View3D({
     const lights = new THREE.Group();
     const air = new THREE.Group();
     const lens = new THREE.Group();
-    scene.add(shell, walls, lights, air, lens);
+    const ceilings = new THREE.Group();
+    ceilings.visible = false;
+    scene.add(shell, walls, lights, air, lens, ceilings);
     /** Everything a click can land on. */
     const pickable = () => [...shell.children, ...walls.children];
 
@@ -284,6 +296,7 @@ export default function View3D({
       lights,
       air,
       lens,
+      ceilings,
       flow: null,
       airKey: "",
       framed: false,
@@ -689,6 +702,7 @@ export default function View3D({
       clear(lights);
       clear(air);
       clear(lens);
+      clear(ceilings);
       scene.environment?.dispose();
       floor.geometry.dispose();
       floorMaterial.dispose();
@@ -744,6 +758,7 @@ export default function View3D({
     if (!w) return;
     clear(w.shell);
     clear(w.lights);
+    clear(w.ceilings);
     const built = buildScene(shellDoc, lowPlan);
     if (!built) return;
     const preset = LIGHTINGS[lighting];
@@ -756,9 +771,18 @@ export default function View3D({
     // with no closed rooms yet, the whole plan gets one.
     const found = detectRooms(shellDoc, dividers);
     if (found) {
-      roomFloors(shellDoc, found).forEach((f, i) =>
-        w.shell.add(roomFloorMesh(found, i, built.size, f)),
-      );
+      roomFloors(shellDoc, found).forEach((f, i) => {
+        const mesh = roomFloorMesh(found, i, built.size, f);
+        w.shell.add(mesh);
+        // The same shape overhead: seen from below, and shading the rooms
+        // so the sun comes in through the windows.
+        if (shellDoc.ceilingHeightM === null) return;
+        const ceiling = new THREE.Mesh(mesh.geometry, CEILING);
+        ceiling.position.y = shellDoc.ceilingHeightM;
+        ceiling.castShadow = true;
+        ceiling.receiveShadow = true;
+        w.ceilings.add(ceiling);
+      });
     } else {
       w.shell.add(floorMesh(built.size, base));
     }
@@ -881,6 +905,7 @@ export default function View3D({
       fov: camera.fov,
     };
     controls.enabled = false;
+    w.ceilings.visible = true;
     camera.fov = WALK_FOV;
     camera.updateProjectionMatrix();
     camera.position.set(start.at.x, EYE_M, start.at.y);
@@ -954,6 +979,7 @@ export default function View3D({
     dirty.current = true;
     return () => {
       w.walk = null;
+      w.ceilings.visible = false;
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
