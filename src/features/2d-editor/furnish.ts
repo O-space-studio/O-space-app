@@ -1,8 +1,10 @@
 import type { Furniture, FurnitureType } from "@/lib/schema";
 import type { Grid } from "./airflow";
+import { doorApproaches } from "./analysis";
 import { circulation, keepClear, type Circulation } from "./circulation";
 import { fit, type Piece, type Placed } from "./furniture";
 import { FURNITURE, footprint } from "./furniture3d";
+import { doorSwing, insideSwing } from "./geometry";
 import { seeThrough } from "./isovist";
 import type { Rooms } from "./rooms";
 import type { RoomInfo } from "./roomTypes";
@@ -315,8 +317,22 @@ export function furnish(
   const circ = analysis ? circulation(g, doc, analysis) : null;
   // The floor in front of every door, kept clear however tight the room.
   const approach = new Uint8Array(g.n);
-  for (const cells of circ?.approaches.values() ?? []) {
+  for (const cells of doorApproaches(g, doc).values()) {
     for (const k of cells) if (seeThrough(g, k)) approach[k] = 1;
+  }
+  // A door wider than the approach is deep swings out past it.
+  const swings = doc.openings
+    .filter((o) => o.type === "door")
+    .map((o) => doorSwing(doc, o));
+  for (let k = 0; k < g.n; k++) {
+    const i = k % g.nx;
+    const p = fromFloor(doc, {
+      x: g.minX + (i + 0.5) * g.cell,
+      y: g.minZ + ((k - i) / g.nx + 0.5) * g.cell,
+    });
+    if (p && seeThrough(g, k) && swings.some((s) => insideSwing(s, p))) {
+      approach[k] = 1;
+    }
   }
   const taken = new Uint8Array(g.n);
   const mark = (
@@ -376,7 +392,7 @@ export function furnish(
     // Routes through this room to others stay clear; its own way in is
     // already kept by `fit` (pieces stand against walls, fronts clear).
     let blocked = circ ? keepClear(g, circ, info.room) : new Uint8Array(g.n);
-    for (let k = 0; k < g.n; k++) blocked[k] |= taken[k];
+    for (let k = 0; k < g.n; k++) blocked[k] |= taken[k] | approach[k];
     // Where the routes cross the room, once pieces may stand on them.
     let ends: number[] = [];
     const missed: FurnitureType[] = [];
@@ -495,6 +511,8 @@ export function furnish(
       if (!cells.every((k) => k >= 0 && space[k] && (own || !taken[k]))) {
         return false;
       }
+      // Doors must open; a rug lies under them.
+      if (type !== "rug" && cells.some((k) => approach[k])) return false;
       // Once pieces stand on a route, each one more must leave a way through
       // (a rug is flat: people walk on it).
       if (!ends.length || type === "rug") return true;

@@ -285,6 +285,27 @@ const overlaps = (doc: Doc, a: Furniture, b: Furniture) => {
   assert.deepEqual(tight, []);
 }
 
+// Nothing but a rug stands where a door opens, companions included.
+{
+  const doc = passThrough(2400);
+  const mid = { x: 2000, y: 2000 };
+  const { added } = setUp(
+    doc,
+    [{ ...mid, type: "living" }],
+    [[mid, ["sofa", "coffee-table", "tv-console", "armchair", "plant"]]],
+  );
+  // The front door: 0.3 to 1.2 m along the north wall, 0.9 m deep.
+  for (const f of added) {
+    const b = box(doc, f);
+    const origin = toFloor(doc, { x: 0, y: 0 })!;
+    const clear =
+      b.minX - origin.x >= 1.15 ||
+      b.maxX - origin.x <= 0.35 ||
+      b.minY - origin.y >= 0.9;
+    assert.ok(clear, `${f.type} is in the front door's swing`);
+  }
+}
+
 /** One room of w by h millimetres. */
 function single(w: number, h: number): Doc {
   return {
