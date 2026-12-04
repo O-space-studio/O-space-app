@@ -635,6 +635,9 @@ export function JointPlus({ at, k }: { at: Vec[]; k: number }) {
  * thinner. A triangle (`move`), pointing out from the face, moves the wall
  * itself, as an ö.Wall run slides across with its joints.
  */
+/** How close, in screen pixels, a press or hover must be to take a face handle. */
+export const HANDLE_PX = 14;
+
 export function FaceHandles({
   handles,
   active,
@@ -645,12 +648,22 @@ export function FaceHandles({
   active?: number;
   k: number;
 }) {
-  const size = 9 / k;
+  const size = 12 / k;
   return (
     <>
       {handles.map((h, i) => {
+        const cursor = h.out.x !== 0 ? "cursor-ew-resize" : "cursor-ns-resize";
+        // The whole area a press takes, so the resize cursor shows across it.
+        const hit = (
+          <circle
+            cx={h.at.x}
+            cy={h.at.y}
+            r={HANDLE_PX / k}
+            className={cn("fill-transparent", cursor)}
+          />
+        );
         const className = cn(
-          h.out.x !== 0 ? "cursor-ew-resize" : "cursor-ns-resize",
+          cursor,
           i === active
             ? `${ACCENT.fill} stroke-card`
             : "fill-card stroke-primary",
@@ -663,28 +676,32 @@ export function FaceHandles({
             y: h.at.y + h.out.y * along * s + across.y * side * s,
           });
           return (
-            <polygon
-              key={i}
-              points={[at(0.65, 0), at(-0.35, 0.55), at(-0.35, -0.55)]
-                .map((p) => `${p.x},${p.y}`)
-                .join(" ")}
-              strokeWidth={1.5 / k}
-              strokeLinejoin="round"
-              className={className}
-            />
+            <g key={i}>
+              {hit}
+              <polygon
+                points={[at(0.65, 0), at(-0.35, 0.55), at(-0.35, -0.55)]
+                  .map((p) => `${p.x},${p.y}`)
+                  .join(" ")}
+                strokeWidth={1.5 / k}
+                strokeLinejoin="round"
+                className={className}
+              />
+            </g>
           );
         }
         return (
-          <rect
-            key={i}
-            x={h.at.x - size / 2}
-            y={h.at.y - size / 2}
-            width={size}
-            height={size}
-            rx={2 / k}
-            strokeWidth={1.5 / k}
-            className={className}
-          />
+          <g key={i}>
+            {hit}
+            <rect
+              x={h.at.x - size / 2}
+              y={h.at.y - size / 2}
+              width={size}
+              height={size}
+              rx={2 / k}
+              strokeWidth={1.5 / k}
+              className={className}
+            />
+          </g>
         );
       })}
     </>

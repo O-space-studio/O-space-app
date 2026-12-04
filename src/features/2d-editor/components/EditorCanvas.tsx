@@ -108,6 +108,7 @@ import {
   FaceDimensions,
   FaceHandles,
   FaceHighlight,
+  HANDLE_PX,
   FieldOverlay,
   FlowArrows,
   FurniturePiece,
@@ -1479,7 +1480,9 @@ export function EditorCanvas({
         }
       }
       // A face handle of the selected wall moves that face.
-      const handle = handles.find((h) => dist(h.at, world) <= 9 / view.k);
+      const handle = handles.find(
+        (h) => dist(h.at, world) <= HANDLE_PX / view.k,
+      );
       // Pressing a wall, door or handle leaves the room card (empty floor is on release).
       if (analysis?.roomCard && (handle || hitTest(doc, world, view.k))) {
         analysis.onRoomClose();
@@ -2239,6 +2242,11 @@ export function EditorCanvas({
           {handles.length > 0 && (
             <FaceHandles
               handles={handles.map((h) => ({ ...h, move: !!h.run }))}
+              active={
+                hover
+                  ? handles.findIndex((h) => dist(h.at, hover) <= HANDLE_PX / k)
+                  : undefined
+              }
               k={k}
             />
           )}
