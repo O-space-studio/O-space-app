@@ -1,16 +1,19 @@
 import { gridFor } from "./airflow";
 import { rooms } from "./analysis";
+import { footprint, overlaps } from "./furniture3d";
 import type { Vec } from "./geometry";
 import { cellCentre, frontDoorCells } from "./roomTypes";
 import type { Doc } from "./types";
+import { buildScene, toFloor } from "./walls3d";
 
 /**
  * Walking through the home in the 3D view, as if there: where the walk
- * starts. All on the 3D floor, in metres.
+ * starts, and each step, kept out of walls and furniture. All on the 3D
+ * floor, in metres.
  */
 
-/** How far in from the front door the walk starts, m: clear of its frame. */
-const IN_FROM_DOOR_M = 0.5;
+/** How far in from the middle of the front doorway the walk starts, m. */
+const IN_FROM_DOOR_M = 0.6;
 
 /**
  * Where a walk starts: just inside the front door, facing into the home
@@ -30,10 +33,17 @@ export function walkStart(doc: Doc): { at: Vec; facing: Vec } | null {
       const b = cellCentre(g, k);
       const len = Math.hypot(b.x - a.x, b.z - a.z);
       const facing = { x: (b.x - a.x) / len, y: (b.z - a.z) / len };
+      // In from the middle of the doorway, not its edge.
+      const gap: { x: number; z: number }[] = [];
+      for (let m = 0; m < g.n; m++) {
+        if (g.gate[m] === g.gate[door]) gap.push(cellCentre(g, m));
+      }
+      const mx = gap.reduce((s, c) => s + c.x, 0) / gap.length;
+      const mz = gap.reduce((s, c) => s + c.z, 0) / gap.length;
       return {
         at: {
-          x: b.x + facing.x * IN_FROM_DOOR_M,
-          y: b.z + facing.y * IN_FROM_DOOR_M,
+          x: mx + facing.x * IN_FROM_DOOR_M,
+          y: mz + facing.y * IN_FROM_DOOR_M,
         },
         facing,
       };
@@ -52,4 +62,46 @@ export function walkStart(doc: Doc): { at: Vec; facing: Vec } | null {
     (c.x - mx) ** 2 + (c.z - mz) ** 2;
   const near = centres.reduce((a, c) => (off(c) < off(a) ? c : a));
   return { at: { x: near.x, y: near.z }, facing: { x: 0, y: 1 } };
+}
+
+/** Half the width of the floor a person takes, m. */
+const BODY_HALF_M = 0.2;
+/** Walls lower than this off the floor are in the way; lintels over doors aren't. */
+const UNDER_M = 0.3;
+
+/** What a walker can't walk into: walls, glass to the floor, and furniture but rugs. */
+export function walkBlockers(doc: Doc): Vec[][] {
+  const walls = (buildScene(doc)?.prisms ?? [])
+    .filter((p) => p.bottom < UNDER_M)
+    .map((p) => p.outline);
+  const pieces = (doc.furniture ?? []).flatMap((f) => {
+    const at = toFloor(doc, f);
+    if (!at || f.type === "rug") return [];
+    return [footprint(f).map((c) => ({ x: at.x + c.x, y: at.y + c.y }))];
+  });
+  return [...walls, ...pieces];
+}
+
+/**
+ * Where a walker at `at` ends up stepping by `move`: all the way, or failing
+ * that only across or only along, so they slide along a wall instead of
+ * sticking to it. A walker already inside something walks freely out.
+ */
+export function walkStep(at: Vec, move: Vec, blockers: readonly Vec[][]): Vec {
+  const hits = (p: Vec) => {
+    const h = BODY_HALF_M;
+    const body = [
+      { x: p.x - h, y: p.y - h },
+      { x: p.x + h, y: p.y - h },
+      { x: p.x + h, y: p.y + h },
+      { x: p.x - h, y: p.y + h },
+    ];
+    return blockers.some((b) => overlaps(body, b));
+  };
+  const tries = [move, { x: move.x, y: 0 }, { x: 0, y: move.y }].map((m) => ({
+    x: at.x + m.x,
+    y: at.y + m.y,
+  }));
+  if (hits(at)) return tries[0];
+  return tries.find((p) => !hits(p)) ?? at;
 }
