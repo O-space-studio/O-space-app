@@ -858,6 +858,12 @@ export default function View3D({
     }
   }, [shellDoc, lowPlan, lighting, dividers]);
 
+  // Walking, the front door stays shut: there's no landing outside to see.
+  const frontDoor = useMemo(
+    () => (walking ? walkStart(doc)?.door : undefined),
+    [walking, doc],
+  );
+
   // Furniture models load as they're first needed: redraw as each arrives.
   const [models, setModels] = useState(0);
   useEffect(() => onModelLoad(() => setModels((n) => n + 1)), []);
@@ -874,7 +880,8 @@ export default function View3D({
       id: string,
     ) => picked?.kind === kind && picked.id === id;
     for (const d of built.doors) {
-      w.walls.add(doorMesh(d, open.get(d.id) ?? 1, isPicked("opening", d.id)));
+      const swung = d.id === frontDoor ? 0 : (open.get(d.id) ?? 1);
+      w.walls.add(doorMesh(d, swung, isPicked("opening", d.id)));
     }
     for (const pane of built.windows) {
       if (!pane.openable) continue;
@@ -938,7 +945,17 @@ export default function View3D({
       const b = toFloor(doc, d.b);
       if (a && b) w.walls.add(boundaryMesh(a, b));
     }
-  }, [doc, open, picked, lowPlan, socketPads, dividers, moving, models]);
+  }, [
+    doc,
+    open,
+    picked,
+    lowPlan,
+    socketPads,
+    dividers,
+    moving,
+    models,
+    frontDoor,
+  ]);
 
   // Walking: the camera at eye height inside the front door, the mouse to
   // look around once the view is clicked, WASD or the arrows to walk.
@@ -981,7 +998,10 @@ export default function View3D({
     post.addPass(new SMAAPass());
     post.setSize(width, height);
     w.post = post;
-    const blockers = walkBlockers(latest.current.doc);
+    const blockers = walkBlockers(
+      latest.current.doc,
+      start.door ? [start.door] : [],
+    );
     const look = new PointerLockControls(camera, canvas);
     const held = new Set<string>();
     const ahead = new THREE.Vector3();

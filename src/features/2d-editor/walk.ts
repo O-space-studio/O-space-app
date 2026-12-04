@@ -16,11 +16,14 @@ import { buildScene, toFloor } from "./walls3d";
 const IN_FROM_DOOR_M = 0.6;
 
 /**
- * Where a walk starts: just inside the front door, facing into the home
- * (`facing` is a unit step on the floor). With no front door, the middle of
- * the largest room, facing +y. Null when the plan has no scale yet.
+ * Where a walk starts: just inside the front door (`door`, its opening id),
+ * facing into the home (`facing` is a unit step on the floor). With no front
+ * door, the middle of the largest room, facing +y. Null when the plan has no
+ * scale yet.
  */
-export function walkStart(doc: Doc): { at: Vec; facing: Vec } | null {
+export function walkStart(
+  doc: Doc,
+): { at: Vec; facing: Vec; door?: string } | null {
   const g = gridFor(doc);
   if (!g) return null;
   const r = rooms(g);
@@ -46,6 +49,7 @@ export function walkStart(doc: Doc): { at: Vec; facing: Vec } | null {
           y: mz + facing.y * IN_FROM_DOOR_M,
         },
         facing,
+        door: g.gates[g.gate[door]],
       };
     }
   }
@@ -69,17 +73,36 @@ const BODY_HALF_M = 0.2;
 /** Walls lower than this off the floor are in the way; lintels over doors aren't. */
 const UNDER_M = 0.3;
 
-/** What a walker can't walk into: walls, glass to the floor, and furniture but rugs. */
-export function walkBlockers(doc: Doc): Vec[][] {
-  const walls = (buildScene(doc)?.prisms ?? [])
+/**
+ * What a walker can't walk into: walls, glass to the floor, furniture but
+ * rugs, and the doorways of the doors `shut`.
+ */
+export function walkBlockers(doc: Doc, shut: readonly string[] = []): Vec[][] {
+  const scene = buildScene(doc);
+  const walls = (scene?.prisms ?? [])
     .filter((p) => p.bottom < UNDER_M)
     .map((p) => p.outline);
+  const doors = (scene?.doors ?? [])
+    .filter((d) => shut.includes(d.id))
+    .map((d) => {
+      // The doorway: its width along the wall, the wall's thickness across.
+      const [x, , z] = d.base;
+      const [ax, , az] = d.along;
+      const w = d.width / 2;
+      const t = d.thickness / 2;
+      return [
+        { x: x - ax * w + az * t, y: z - az * w - ax * t },
+        { x: x + ax * w + az * t, y: z + az * w - ax * t },
+        { x: x + ax * w - az * t, y: z + az * w + ax * t },
+        { x: x - ax * w - az * t, y: z - az * w + ax * t },
+      ];
+    });
   const pieces = (doc.furniture ?? []).flatMap((f) => {
     const at = toFloor(doc, f);
     if (!at || f.type === "rug") return [];
     return [footprint(f).map((c) => ({ x: at.x + c.x, y: at.y + c.y }))];
   });
-  return [...walls, ...pieces];
+  return [...walls, ...doors, ...pieces];
 }
 
 /**

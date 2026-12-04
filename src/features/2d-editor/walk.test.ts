@@ -22,6 +22,7 @@ const flat = reducer(initialState, {
   assert.ok(p.y < 431 && p.y > 380, `inside the front door, at y ${p.y}`);
   assert.ok(p.x > 225 && p.x < 290, `in line with it, at x ${p.x}`);
   assert.ok(start.facing.y < -0.99, "facing in");
+  assert.equal(start.door, "o9", "the front door");
 }
 
 // A room with no door to the outdoors: its middle.
@@ -71,6 +72,11 @@ const flat = reducer(initialState, {
   // Back out of the front door: the doorway is open, so they leave.
   const out = walk(start.at, { x: 0, y: 0.05 }, 40);
   assert.ok(fromFloor(flat, out)!.y > 431, "out through the front door");
+  // Shut, it keeps them in.
+  const shut = walkBlockers(flat, ["o9"]);
+  let kept = start.at;
+  for (let n = 0; n < 40; n++) kept = walkStep(kept, { x: 0, y: 0.05 }, shut);
+  assert.ok(fromFloor(flat, kept)!.y < 431, "the shut front door stops them");
   // West across the open kitchen: its far wall (x = 45) stops them.
   const left = walk(start.at, { x: -0.05, y: 0 }, 200);
   const x = fromFloor(flat, left)!.x;
