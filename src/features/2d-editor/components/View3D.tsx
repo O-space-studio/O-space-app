@@ -120,6 +120,11 @@ const WALK_FOV = 70;
 /** How much of the sky photo's light and the fill light reach indoors while walking. */
 const WALK_SKY_LIGHT = 0.12;
 const WALK_FILL = 0.35;
+/** Takes the walk's view as it is now. */
+export type Snapshot = () => { image: string; width: number; height: number };
+
+/** The widest a snapshot of the walk is sent, px. */
+const SNAPSHOT_PX = 1280;
 /** Walking and running pace, m/s. */
 const WALK_MS = 1.4;
 const RUN_MS = 2.5;
@@ -150,6 +155,7 @@ export default function View3D({
   walking = false,
   onStopWalking,
   onWalkPaused,
+  onSnapshot,
 }: {
   doc: Doc;
   /** The feng shui grid on the floor, when shown. */
@@ -206,6 +212,11 @@ export default function View3D({
   onStopWalking?: () => void;
   /** Walking with the mouse free (true: at the start, and after Esc) or held to look (false). */
   onWalkPaused?: (paused: boolean) => void;
+  /**
+   * While walking, given what takes the view as it is now (a JPEG data URL
+   * and its size); given null when the walk ends.
+   */
+  onSnapshot?: (shoot: Snapshot | null) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   // The piece being dragged, and whether it can be put down where it is.
@@ -260,6 +271,7 @@ export default function View3D({
     onMoveSocket,
     onStopWalking,
     onWalkPaused,
+    onSnapshot,
   });
   useEffect(() => {
     latest.current = {
@@ -276,6 +288,7 @@ export default function View3D({
       onMoveSocket,
       onStopWalking,
       onWalkPaused,
+      onSnapshot,
     };
     // Any render may have changed the scene: draw the next frame.
     dirty.current = true;
@@ -1003,6 +1016,21 @@ export default function View3D({
     post.addPass(new SMAAPass());
     post.setSize(width, height);
     w.post = post;
+    const shoot = () => {
+      post.render();
+      // Small enough to send (the server takes under 1 MB).
+      const scale = Math.min(1, SNAPSHOT_PX / canvas.width);
+      const out = document.createElement("canvas");
+      out.width = Math.round(canvas.width * scale);
+      out.height = Math.round(canvas.height * scale);
+      out.getContext("2d")?.drawImage(canvas, 0, 0, out.width, out.height);
+      return {
+        image: out.toDataURL("image/jpeg", 0.85),
+        width: out.width,
+        height: out.height,
+      };
+    };
+    latest.current.onSnapshot?.(shoot);
     const blockers = walkBlockers(
       latest.current.doc,
       start.door ? [start.door] : [],
@@ -1099,6 +1127,7 @@ export default function View3D({
       controls.target.copy(before.target);
       controls.enabled = true;
       controls.update();
+      latest.current.onSnapshot?.(null);
       dirty.current = true;
     };
   }, [walking]);

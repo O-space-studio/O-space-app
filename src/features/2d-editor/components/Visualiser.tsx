@@ -1,13 +1,17 @@
 "use client";
 
 import {
+  Download,
   Footprints,
+  LoaderCircle,
   Maximize,
   Minus,
   Plus,
+  Sparkles,
   Wind as WindIcon,
 } from "lucide-react";
 import dynamic from "next/dynamic";
+import Image from "next/image";
 import {
   useEffect,
   useLayoutEffect,
@@ -17,7 +21,7 @@ import {
   type Dispatch,
 } from "react";
 import type { Appliance, Socket } from "@/lib/schema";
-import { Button } from "@/lib/ui/button";
+import { Button, buttonVariants } from "@/lib/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
 import { Toggle } from "@/lib/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
@@ -26,6 +30,8 @@ import { STEP_BAR_SPACE, StepNav } from "@/lib/ui/step-nav";
 import { cn } from "@/lib/utils";
 import { openness, placed, type Wind } from "../airflow";
 import { LIGHTINGS, type Lighting } from "../lighting";
+import { nearestAspect } from "../render";
+import { renderRealistic } from "../server/render";
 import { describeFound, detectRooms, nameRooms } from "../rooms";
 import type { RoomDivider, RoomInfo, RoomTag } from "../roomTypes";
 import { type Action } from "../state";
@@ -37,6 +43,8 @@ import { FurnitureTab } from "./FurnitureTab";
 import { OpeningCard } from "./OpeningCard";
 import { SidePanel } from "./SidePanel";
 import { StyleCard } from "./StyleCard";
+// Only the type: the view itself loads lazily, below.
+import type { Snapshot } from "./View3D";
 import { PlugsTab } from "./PlugsTab";
 import { RoomMinimap } from "./RoomMinimap";
 import { useAirflow } from "./useAirflow";
@@ -100,6 +108,38 @@ export function Visualiser({
   /** Walking through the home at eye height. */
   const [walking, setWalking] = useState(false);
   const [walkPaused, setWalkPaused] = useState(true);
+  // A realistic render of the walk's view: {} while it's made, then the
+  // photo or what went wrong; null when not shown.
+  const snapshot = useRef<Snapshot | null>(null);
+  const [render, setRender] = useState<{
+    image?: string;
+    error?: string;
+  } | null>(null);
+  const renderId = useRef(0);
+  const closeRender = () => {
+    renderId.current++; // a render still on its way is dropped
+    setRender(null);
+  };
+  const makeRender = async () => {
+    const shot = snapshot.current?.();
+    if (!shot) return;
+    const id = ++renderId.current;
+    setRender({});
+    const r = await renderRealistic({
+      image: shot.image,
+      aspect: nearestAspect(shot.width, shot.height),
+      lighting,
+    }).catch(() => ({
+      ok: false as const,
+      error: "The realistic render didn't work this time. Try again shortly.",
+    }));
+    if (id !== renderId.current) return;
+    setRender(r.ok ? { image: r.image } : { error: r.error });
+  };
+  const stopWalking = () => {
+    setWalking(false);
+    closeRender();
+  };
   const [lighting, setLighting] = useState<Lighting>("day");
   const [showAir, setShowAir] = useState(startWithAir);
   const [wind, setWind] = useState<Wind>("N");
@@ -386,8 +426,9 @@ export function Visualiser({
               airflow={airflow?.current ?? null}
               heat={shownHeat}
               walking={walking}
-              onStopWalking={() => setWalking(false)}
+              onStopWalking={stopWalking}
               onWalkPaused={setWalkPaused}
+              onSnapshot={(shoot) => (snapshot.current = shoot)}
             />
             {walking && (
               <p
@@ -398,6 +439,58 @@ export function Visualiser({
                   ? "Click the view to walk · Esc to stop"
                   : "Mouse to look around · WASD or arrows to walk · Shift to run · Esc to pause"}
               </p>
+            )}
+            {render && (
+              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-background/95 p-4">
+                {render.image ? (
+                  <>
+                    <div className="relative min-h-0 w-full flex-1">
+                      <Image
+                        src={render.image}
+                        alt="A realistic photo of this view, made by AI"
+                        fill
+                        unoptimized
+                        className="rounded-lg object-contain"
+                      />
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Made by AI from the 3D view: details may differ from the
+                      plan.
+                    </p>
+                  </>
+                ) : render.error ? (
+                  <p role="alert" className="text-sm">
+                    {render.error}
+                  </p>
+                ) : (
+                  <div
+                    role="status"
+                    className="flex flex-col items-center gap-2 text-sm text-muted-foreground"
+                  >
+                    <LoaderCircle className="size-6 animate-spin" />
+                    Making a realistic photo of this view. This takes up to half
+                    a minute.
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={closeRender}>
+                    Back to walking
+                  </Button>
+                  {render.image && (
+                    <a
+                      href={render.image}
+                      download="realistic-render"
+                      className={buttonVariants({
+                        variant: "outline",
+                        size: "sm",
+                      })}
+                    >
+                      <Download />
+                      Download
+                    </a>
+                  )}
+                </div>
+              </div>
             )}
             {/* Same place and look as Check & improve's view switcher. */}
             <div className="absolute right-3 bottom-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center justify-end gap-1.5">
@@ -440,7 +533,8 @@ export function Visualiser({
                   size="sm"
                   pressed={walking}
                   onPressedChange={(on) => {
-                    setWalking(on);
+                    if (on) setWalking(true);
+                    else stopWalking();
                     setPicked(null);
                     setPlacing(null);
                     setPlacingSocket(null);
@@ -455,6 +549,18 @@ export function Visualiser({
                   <Footprints />
                   Walk through
                 </Toggle>
+                {walking && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void makeRender()}
+                    disabled={render !== null}
+                    title="Make a realistic photo of this view with AI"
+                  >
+                    <Sparkles />
+                    Realistic render
+                  </Button>
+                )}
               </div>
               {/* The same controls as the 2D editor's zoom. */}
               <div
