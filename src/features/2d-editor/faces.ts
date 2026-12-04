@@ -507,6 +507,14 @@ export function surfaceNeedsRedo(
 }
 
 /**
+ * The saved surfaces whose finishes are still shown: the only ones to price.
+ */
+export function shownSurfaces(doc: Doc) {
+  const current = computeSurfaces(doc, computeFaces(doc));
+  return doc.surfaces.filter((s) => !surfaceNeedsRedo(doc, s, current));
+}
+
+/**
  * Clear distances across the rooms either side of a wall: from each of its
  * faces to the nearest parallel surface facing it that overlaps the wall.
  * `side` is -1 for the west (or north) side and 1 for the east (or south).
