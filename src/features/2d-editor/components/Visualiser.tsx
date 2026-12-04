@@ -463,7 +463,7 @@ export function Visualiser({
                   inert={covered}
                   className="pointer-events-auto absolute top-0 right-0"
                 >
-                  <WallLegend />
+                  {!walking && <WallLegend />}
                 </div>
                 {covered && (
                   <div className="relative flex max-h-full flex-col gap-2 overflow-y-auto *:pointer-events-auto *:shrink-0">
