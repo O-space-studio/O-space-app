@@ -89,14 +89,16 @@ export function SidePanel({
       >
         <span
           aria-hidden="true"
-          className="my-auto h-12 w-1 rounded-full bg-transparent transition-colors group-hover:bg-primary/40 group-focus-visible:bg-primary/60 group-active:bg-primary/60"
+          className="my-auto h-12 w-1 rounded-full bg-transparent transition-colors group-hover:bg-primary/40 group-focus-visible:w-1.5 group-focus-visible:bg-ring group-active:bg-primary/60"
         />
       </div>
       <aside
         aria-label={label}
         className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card"
       >
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5">
+        {/* Sections keep their full height and the panel scrolls; without
+            `shrink-0` they'd be squashed to fit and their ends cut off. */}
+        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5 *:shrink-0">
           {children}
         </div>
         {footer && <footer className="shrink-0 border-t">{footer}</footer>}

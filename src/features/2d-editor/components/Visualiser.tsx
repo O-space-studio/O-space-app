@@ -1,8 +1,15 @@
 "use client";
 
-import { Compass, Wind as WindIcon } from "lucide-react";
+import { Maximize, Minus, Plus, Wind as WindIcon } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState, type Dispatch } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+} from "react";
 import type { Appliance, Socket } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
@@ -12,7 +19,6 @@ import { JourneyNav } from "@/lib/ui/journey-nav";
 import { STEP_BAR_SPACE, StepNav } from "@/lib/ui/step-nav";
 import { cn } from "@/lib/utils";
 import { openness, placed, type Wind } from "../airflow";
-import { chartFor, fengShuiYear, remedy } from "../fengshui";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { describeFound, detectRooms, nameRooms } from "../rooms";
 import type { RoomDivider, RoomInfo, RoomTag } from "../roomTypes";
@@ -20,16 +26,15 @@ import { type Action } from "../state";
 import type { Doc, Picked } from "../types";
 import { AirflowCard, type RoomTemp } from "./AirflowCard";
 import { ApplianceCard, type Tuning } from "./ApplianceCard";
-import { FengShuiCard, lastFace, sectorOfFace } from "./FengShuiCard";
 import { FloorsTab, type FloorRoom } from "./FloorsTab";
 import { FurnitureTab } from "./FurnitureTab";
 import { OpeningCard } from "./OpeningCard";
 import { SidePanel } from "./SidePanel";
+import { StyleCard } from "./StyleCard";
 import { PlugsTab } from "./PlugsTab";
 import { RoomMinimap } from "./RoomMinimap";
 import { useAirflow } from "./useAirflow";
-import type { FengShuiView, Heat } from "./View3D";
-import { LooksTab } from "./LooksTab";
+import type { Heat } from "../scene3d";
 import { WallsTab } from "./WallsTab";
 
 // three.js only loads once someone opens the 3D view.
@@ -44,10 +49,10 @@ const View3D = dynamic(() => import("./View3D"), {
 const STAGE_BAR =
   "rounded-xl bg-background/95 p-1 shadow-sm ring-1 ring-foreground/10 backdrop-blur";
 
-/** No rooms described yet: a stable empty list, so the style brief isn't rebuilt. */
+/** No rooms described yet: a stable empty list for the style card. */
 const NO_ROOM_INFO: readonly (RoomInfo | null)[] = [];
 
-const TABS = ["Your picks", "Walls", "Floors", "Plugs", "Furniture"] as const;
+const TABS = ["Walls", "Floors", "Plugs", "Furniture"] as const;
 type Tab = (typeof TABS)[number];
 
 /**
@@ -90,11 +95,6 @@ export function Visualiser({
   const [showAir, setShowAir] = useState(startWithAir);
   const [wind, setWind] = useState<Wind>("N");
   const [heat, setHeat] = useState<Heat>("speed");
-  const [showFengShui, setShowFengShui] = useState(false);
-  // Only read in the 3D view, which never renders on the server.
-  const [fsYear, setFsYear] = useState(() => fengShuiYear(new Date()));
-  const [fsSlot, setFsSlot] = useState<number | null>(null);
-  const [changingNorth, setChangingNorth] = useState(false);
   const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
   const [placingSocket, setPlacingSocket] = useState<Socket["type"] | null>(
     null,
@@ -180,38 +180,6 @@ export function Visualiser({
       .filter((_, i) => count[i] > 0)
       .sort((a, b) => Number(b.aircon) - Number(a.aircon));
   }, [airflow, found, geometry]);
-  const { northDeg } = doc;
-  const chart = useMemo(
-    () => (showFengShui ? chartFor(geometry, northDeg ?? 0, fsYear) : null),
-    [showFengShui, geometry, northDeg, fsYear],
-  );
-  const known = northDeg !== undefined;
-  const aimingNorth = showFengShui && (changingNorth || !known);
-  const fengShui = useMemo<FengShuiView | null>(
-    () => chart && { chart, known, selected: known ? fsSlot : null },
-    [chart, known, fsSlot],
-  );
-  const pickedFace = lastFace(picked);
-  // Finishes that suit the part of the grid the clicked wall face is in.
-  const suggest = useMemo(() => {
-    if (!chart || !known || !pickedFace) return null;
-    const sector = sectorOfFace(chart, pickedFace);
-    if (!sector || sector.missing || !sector.roomy) return null;
-    return { palace: sector.palace, ...remedy(sector.star) };
-  }, [chart, known, pickedFace]);
-  /** With the feng shui lens on, a click on the floor picks the part of the grid under it. */
-  const pickZone =
-    chart && known && !aimingNorth
-      ? (at: { x: number; y: number }) => {
-          const zone = chart.sectors.find(
-            ({ rect: r }) =>
-              at.x >= r.x0 && at.x < r.x1 && at.y >= r.z0 && at.y < r.z1,
-          );
-          setFsSlot((slot) =>
-            !zone ? slot : zone.slot === slot ? null : zone.slot,
-          );
-        }
-      : undefined;
   const roomCount = found?.rooms.length ?? 0;
   // Rooms can come and go as walls change, so a stale choice falls back.
   const room = roomAt < roomCount ? roomAt : 0;
@@ -238,6 +206,12 @@ export function Visualiser({
     ];
   }, [found]);
 
+  const [zoom, setZoom] = useState<{ key: number; factor: number } | null>(
+    null,
+  );
+  const zoomBy = (factor: number) =>
+    setZoom((z) => ({ key: (z?.key ?? 0) + 1, factor }));
+
   const goTo = (i: number | null) => {
     if (i !== null) setRoom(i);
     const r = i === null ? null : found?.rooms[i];
@@ -257,6 +231,19 @@ export function Visualiser({
         : null,
     });
   };
+
+  // A newly opened tab starts at its top, just under the tab bar, even when
+  // the panel was scrolled well down the last one.
+  const tabBar = useRef<HTMLDivElement>(null);
+  const tabCard = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bar = tabBar.current;
+    const card = tabCard.current;
+    if (!bar?.parentElement || !card) return;
+    const hidden =
+      card.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+    if (hidden < 0) bar.parentElement.scrollTop += hidden;
+  }, [tab]);
 
   const choose = (next: Tab) => {
     setTab(next);
@@ -299,8 +286,15 @@ export function Visualiser({
   }, [dispatch]);
 
   return (
-    // The foot is kept clear for the Back and Next bar.
-    <div className={cn("flex h-dvh flex-col bg-background", STEP_BAR_SPACE)}>
+    // The foot is kept clear for the Back and Next bar. Stacked on smaller
+    // screens, the page grows with its content so none of it ends up under
+    // that bar.
+    <div
+      className={cn(
+        "flex min-h-dvh flex-col bg-background lg:h-dvh",
+        STEP_BAR_SPACE,
+      )}
+    >
       <JourneyNav
         current="3d"
         actions={{ editor: onBack, analyse: onAnalyse }}
@@ -316,15 +310,22 @@ export function Visualiser({
               open={opened}
               picked={picked}
               onPick={(p) => {
+                // The tab that edits what was clicked: a door or wall face
+                // takes a finish, like furniture and plugs have their own tab.
+                // Switch first: choose() clears the pick.
+                const door =
+                  p?.kind === "opening" &&
+                  doc.openings.some((o) => o.id === p.id && o.type === "door");
+                const target: Tab | null =
+                  p?.kind === "furniture"
+                    ? "Furniture"
+                    : p?.kind === "socket"
+                      ? "Plugs"
+                      : p?.kind === "face" || door
+                        ? "Walls"
+                        : null;
+                if (target && target !== tab) choose(target);
                 setPicked(p);
-                // With the feng shui lens on, a wall face also picks its part of the grid.
-                const face = lastFace(p);
-                if (chart && known && !aimingNorth && face) {
-                  const sector = sectorOfFace(chart, face);
-                  if (sector) setFsSlot(sector.slot);
-                }
-                if (p?.kind === "furniture") choose("Furniture");
-                else if (p?.kind === "socket") choose("Plugs");
               }}
               placing={placing}
               onPlace={(appliance) => {
@@ -337,19 +338,26 @@ export function Visualiser({
                 setPlacingSocket(null);
               }}
               onFloor={(r) => {
-                // With the feng shui lens on, floor clicks pick its areas instead.
-                if (r < 0 || showFengShui) return;
+                if (r < 0) return;
                 setRoom(r);
                 setFloorRoom(r);
                 setTab("Floors");
               }}
-              onMoveFurniture={(id, at, done) => {
+              onMoveFurniture={(id, change, done) => {
                 // One undo step for the whole drag.
                 if (!dragging.current) {
                   dispatch({ type: "checkpoint" });
                   dragging.current = true;
                 }
-                dispatch({ type: "set-furniture", id, change: at, live: true });
+                // It may pass over walls mid-drag; the 3D view puts it
+                // somewhere it fits when it's let go.
+                dispatch({
+                  type: "set-furniture",
+                  id,
+                  change,
+                  live: true,
+                  free: true,
+                });
                 if (done) dragging.current = false;
               }}
               onMoveSocket={(id, to, done) => {
@@ -361,15 +369,13 @@ export function Visualiser({
                 if (done) dragging.current = false;
               }}
               focus={focus}
+              zoom={zoom}
               lowPlan={lowPlan}
               socketPads={tab === "Plugs"}
               dividers={dividers}
               lighting={lighting}
               airflow={airflow?.current ?? null}
               heat={shownHeat}
-              fengShui={fengShui}
-              aim={aimingNorth ? pickedFace : null}
-              onSectionSelect={pickZone}
             />
             {/* Same place and look as Check & improve's view switcher. */}
             <div className="absolute right-3 bottom-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center justify-end gap-1.5">
@@ -408,23 +414,49 @@ export function Visualiser({
                   <WindIcon />
                   Airflow
                 </Toggle>
-                <Toggle
-                  size="sm"
-                  pressed={showFengShui}
-                  onPressedChange={(on) => {
-                    setShowFengShui(on);
-                    setChangingNorth(false);
-                    setPlacing(null);
-                  }}
+              </div>
+              {/* The same controls as the 2D editor's zoom. */}
+              <div
+                role="group"
+                aria-label="Zoom"
+                className={cn("flex items-center gap-0.5", STAGE_BAR)}
+              >
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Zoom out"
+                  title="Zoom out"
+                  onClick={() => zoomBy(1.25)}
                 >
-                  <Compass />
-                  Feng shui
-                </Toggle>
-                <Button variant="ghost" size="sm" onClick={() => goTo(null)}>
-                  All rooms
+                  <Minus />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Zoom in"
+                  title="Zoom in"
+                  onClick={() => zoomBy(0.8)}
+                >
+                  <Plus />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Show the whole home"
+                  title="Show the whole home"
+                  onClick={() => goTo(null)}
+                >
+                  <Maximize />
                 </Button>
               </div>
             </div>
+            <OpeningCard
+              doc={doc}
+              open={opened}
+              picked={picked}
+              dispatch={dispatch}
+              onClose={() => setPicked(null)}
+            />
             {found && found.rooms.length > 1 && (
               <RoomMinimap
                 found={found}
@@ -436,30 +468,32 @@ export function Visualiser({
           </div>
         </section>
 
-        <SidePanel label="Finish your design">
-          <Tabs value={tab} onValueChange={(v) => choose(v as Tab)}>
-            <TabsList aria-label="Customise" className="w-full">
+        {/* Under the 3D view on mid-sized screens, it keeps to part of the
+            height and scrolls, rather than running on down the page. */}
+        <SidePanel
+          label="Finish your design"
+          className="md:max-lg:max-h-[55vh]"
+        >
+          {/* Stays in view while the panel scrolls. The negative margins let
+              its background cover the panel's padding. */}
+          <Tabs
+            ref={tabBar}
+            value={tab}
+            onValueChange={(v) => choose(v as Tab)}
+            className="sticky -top-5 z-10 -my-5 bg-card py-5"
+          >
+            {/* On a narrow panel the tabs wrap onto a second row. */}
+            <TabsList
+              aria-label="Customise"
+              className="w-full flex-wrap group-data-horizontal/tabs:h-auto"
+            >
               {TABS.map((t) => (
-                <TabsTrigger key={t} value={t}>
+                <TabsTrigger key={t} value={t} className="h-7 flex-auto">
                   {t}
                 </TabsTrigger>
               ))}
             </TabsList>
           </Tabs>
-          {showFengShui && (
-            <FengShuiCard
-              doc={doc}
-              picked={picked}
-              chart={chart}
-              aiming={aimingNorth}
-              onAim={setChangingNorth}
-              year={fsYear}
-              onYear={setFsYear}
-              slot={fsSlot}
-              onSlot={setFsSlot}
-              dispatch={dispatch}
-            />
-          )}
           {showAir && (
             <AirflowCard
               airflow={airflow}
@@ -472,12 +506,6 @@ export function Visualiser({
               roomTemps={roomTemps}
             />
           )}
-          <OpeningCard
-            doc={doc}
-            open={opened}
-            picked={picked}
-            dispatch={dispatch}
-          />
           <ApplianceCard
             doc={shown}
             picked={picked}
@@ -485,23 +513,13 @@ export function Visualiser({
             onTune={setTuning}
             onRemoved={() => setPicked(null)}
           />
-          <div className="flex min-h-0 flex-1 flex-col rounded-2xl border bg-card p-4">
-            {tab === "Your picks" && (
-              <LooksTab
-                dispatch={dispatch}
-                doc={doc}
-                found={found}
-                of={described?.of ?? NO_ROOM_INFO}
-                analysis={described?.analysis ?? null}
-              />
-            )}
+          <div ref={tabCard} className="flex grow flex-col">
             {tab === "Walls" && (
               <WallsTab
                 doc={doc}
                 picked={picked}
                 onPick={setPicked}
                 dispatch={dispatch}
-                suggest={suggest}
               />
             )}
             {tab === "Floors" && (
@@ -531,14 +549,24 @@ export function Visualiser({
               />
             )}
             {tab === "Furniture" && (
-              <FurnitureTab
-                doc={doc}
-                found={found}
-                room={room}
-                picked={picked}
-                onPick={setPicked}
-                dispatch={dispatch}
-              />
+              <>
+                <StyleCard
+                  dispatch={dispatch}
+                  doc={doc}
+                  found={found}
+                  of={described?.of ?? NO_ROOM_INFO}
+                  analysis={described?.analysis ?? null}
+                />
+                <FurnitureTab
+                  doc={doc}
+                  found={found}
+                  room={room}
+                  onRoom={goTo}
+                  picked={picked}
+                  onPick={setPicked}
+                  dispatch={dispatch}
+                />
+              </>
             )}
           </div>
           {/* Back and Next step through the tabs, then on to the price. */}

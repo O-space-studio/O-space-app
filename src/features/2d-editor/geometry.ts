@@ -454,7 +454,7 @@ export function wallsOverlap(a1: Vec, a2: Vec, b1: Vec, b2: Vec) {
   return hi - lo > 0.5;
 }
 
-/** Width of one door or glass panel, in mm. Openings on user walls come in whole panels. */
+/** Width of the ö.Wall door module, in mm, and of a new window or glass run. Glass sizes are in `glass.ts`. */
 export const OPENING_PANEL_MM = 900;
 
 /** Walls the user draws are built from panels in steps of this many mm. */
@@ -465,6 +465,12 @@ export const DOOR_RETURN_MM = 150;
 
 /** Height of a door panel. Above it the wall carries on up to the ceiling. */
 export const DOOR_HEIGHT_M = 2.1;
+
+/**
+ * Where a plan window starts above the floor; its head is at door height. The
+ * plan doesn't give either, so these are assumed.
+ */
+export const WINDOW_SILL_M = 0.9;
 
 /** Standard sizes, converted to drawing units when the scale is known. */
 export function defaultOpeningWidth(

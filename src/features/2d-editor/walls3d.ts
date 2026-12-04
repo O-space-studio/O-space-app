@@ -3,11 +3,13 @@ import {
   computeFaces,
   computeSurfaces,
   facingVector,
+  matchSurface,
   surfaceNeedsRedo,
   type SurfaceGeo,
 } from "./faces";
 import {
   DOOR_HEIGHT_M,
+  WINDOW_SILL_M,
   EPS,
   boundingBox,
   dist,
@@ -28,8 +30,6 @@ export const WHITE_PAINT = "#f3f1ec";
 /** Used when the plan doesn't pick a floor. */
 export const DEFAULT_FLOOR: Floor = { color: "#d9d2c6", pattern: "plain" };
 
-/** Plan windows are ordinary windows; the user's glass panels are full height. */
-const WINDOW_SILL_M = 0.9;
 /** Finishes float this far off their face so they don't flicker into it. */
 const FINISH_GAP_M = 0.001;
 
@@ -117,11 +117,35 @@ function clip(poly: Vec[], t: (p: Vec) => number, lo: number, hi: number) {
   return out;
 }
 
+/** Recent scenes, by the plan fields a build reads. Plans are never edited in place, so equal references mean the same scene. */
+const scenes: { key: unknown[]; scene: Scene3D | null }[] = [];
+
 /**
- * `lowPlan` cuts the plan's walls down to half the ceiling height, so the
- * walls being finished are easy to see over them.
+ * The plan in 3D, reused while its walls, openings and finishes stay put;
+ * callers must not change it. `lowPlan` cuts the plan's walls down to half
+ * the ceiling height, so the walls being finished are easy to see over them.
  */
 export function buildScene(doc: Doc, lowPlan = false): Scene3D | null {
+  const key = [
+    doc.nodes,
+    doc.walls,
+    doc.openings,
+    doc.surfaces,
+    doc.scale,
+    doc.ceilingHeightM,
+    doc.underlay,
+    lowPlan,
+  ];
+  const hit = scenes.find((c) => c.key.every((v, i) => v === key[i]));
+  if (hit) return hit.scene;
+  const scene = makeScene(doc, lowPlan);
+  // 4: the 3D view (low plan or not) and the analysis alternate.
+  scenes.unshift({ key, scene });
+  scenes.length = Math.min(scenes.length, 4);
+  return scene;
+}
+
+function makeScene(doc: Doc, lowPlan: boolean): Scene3D | null {
   const { scale, ceilingHeightM: height } = doc;
   const box = boundingBox(doc);
   if (!scale || height === null || !box) return null;
@@ -229,10 +253,19 @@ export function buildScene(doc: Doc, lowPlan = false): Scene3D | null {
       stale++;
       continue;
     }
+    // On the plan's own walls, a finish is cut down with the wall when the
+    // plan's walls are lowered.
+    const onPlan =
+      lowPlan &&
+      !!matchSurface(saved, surfaces)?.parts.some(
+        (p) => p.wall.origin === "imported",
+      );
     for (const f of saved.finishes) {
+      const top = onPlan ? Math.min(f.top, height / 2) : f.top;
+      if (top - f.bottom < 0.001) continue;
       finishes.push({
         material: f.material,
-        ...faceRect(doc, saved, f, FINISH_GAP_M)!,
+        ...faceRect(doc, saved, { ...f, top }, FINISH_GAP_M)!,
       });
     }
   }
@@ -366,7 +399,3 @@ export function surfaceAtHit(
     )[0] ?? null
   );
 }
-
-/** Whether a face can take a finish: every wall in it was drawn by the user. */
-export const canFinish = (surface: SurfaceGeo) =>
-  surface.parts.every((p) => p.wall.origin === "user");

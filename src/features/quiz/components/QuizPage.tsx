@@ -1,16 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { updateJourney, useJourney, type Journey } from "@/lib/journey";
+import { rank } from "@/lib/rank";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import { useStepIssues } from "@/lib/ui/step-nav";
-import { rank } from "../rank";
 import { HomeStep } from "./HomeStep";
 import { LooksStep } from "./LooksStep";
 import { MAX_LIKES, MoodStep } from "./MoodStep";
 
 /** The quiz's screens, shown as the parts of its step in the nav bar. */
-const SCREENS = ["Your home", "Rooms you like", "Starting look"];
+const SCREENS = ["Your home", "Rooms you like", "Starting looks"];
 
 /** Sunlight from the upper right and soft warm edges, as on the landing page. */
 const DAY_LIGHT = [
@@ -37,9 +37,8 @@ export function QuizPage() {
     () => rank({ floor, sofa, liked }),
     [floor, sofa, liked],
   );
-  // The card picked on this visit, or else the look chosen before.
-  const [picked, setPicked] = useState<string | null>(null);
-  const pickIndex = ranked.findIndex((l) => l.id === (picked ?? look));
+  // A look already chosen is kept if it's still suggested, else the best match.
+  const start = ranked.find((l) => l.id === look) ?? ranked[0];
 
   // Each screen's issues show once Next is pressed on it.
   const issues = useStepIssues(screen);
@@ -77,7 +76,7 @@ export function QuizPage() {
         <section
           // Re-keyed on each screen, so its text rises in fresh.
           key={screen}
-          className="rounded-2xl border border-white/80 bg-card/65 p-[clamp(1.25rem,3vw,2.5rem)] shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_32px_64px_-32px_rgba(72,44,37,0.42)] backdrop-blur-[20px] backdrop-saturate-[1.2] dark:border-primary/20 dark:bg-card/55"
+          className="rounded-2xl border border-white/80 bg-card/65 p-[clamp(1.25rem,3vw,2.5rem)] shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_32px_64px_-32px_rgba(72,44,37,0.42)] backdrop-blur-[20px] backdrop-saturate-[1.2] dark:border-primary/20 dark:bg-card/55 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_32px_64px_-32px_rgba(0,0,0,0.6)]"
         >
           {screen === 0 && (
             <HomeStep
@@ -106,9 +105,10 @@ export function QuizPage() {
               sofa={sofa}
               liked={liked}
               ranked={ranked}
-              pick={pickIndex < 0 ? null : pickIndex}
-              onPick={(i) => setPicked(ranked[i].id)}
-              onChoose={(id) => updateJourney((j) => ({ ...j, look: id }))}
+              startId={start.id}
+              onContinue={() =>
+                updateJourney((j) => ({ ...j, look: start.id }))
+              }
               onChangeLikes={() => go(1)}
               onChangeHome={() => go(0)}
               issues={issues}

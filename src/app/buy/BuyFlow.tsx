@@ -1,44 +1,14 @@
 "use client";
 
-/**
- * Connects the 2D editor's saved plan to the buy step. The two features can't
- * import each other, so this is the one place that knows about both.
- */
 import { useLayoutEffect, useState } from "react";
-import { countPanels } from "@/features/2d-editor/panels";
-import { loadPlan } from "@/features/2d-editor/persist";
-import { docFromLayout } from "@/features/2d-editor/state";
 import { BuyPage } from "@/features/buy/components/BuyPage";
-import { finishAreas, type PriceInput } from "@/features/buy/pricing";
-import { packTracks } from "@/lib/power-track";
+import type { PriceInput } from "@/lib/pricing/pricing";
+import { readPriceInput } from "../readPriceInput";
 
 /** What the saved plan needs, or null when there's nothing to price. */
 function readPlan(): PriceInput | null {
-  const layout = loadPlan();
-  if (!layout?.scale || layout.ceilingHeightM === null) return null;
-  const count = countPanels(docFromLayout(layout));
-  if (!count) return null;
-  const finishes = finishAreas(layout.surfaces);
-  const sockets = layout.sockets;
-  const nothing =
-    Object.keys(count.panels).length === 0 &&
-    finishes.length === 0 &&
-    sockets.length === 0;
-  if (nothing) return null;
-  const of = (type: "3-pin" | "usb") =>
-    sockets.filter((s) => s.type === type).length;
-  return {
-    panels: count.panels,
-    heightM: layout.ceilingHeightM,
-    doors: count.doors,
-    glass: count.glass,
-    adaptors: count.adaptors,
-    tJoints: count.tJoints,
-    crosses: count.crosses,
-    finishes,
-    tracks: packTracks(sockets, layout.scale.metresPerUnit).length,
-    outlets: { threePin: of("3-pin"), usb: of("usb") },
-  };
+  const plan = readPriceInput();
+  return plan.status === "ready" ? plan.input : null;
 }
 
 export function BuyFlow() {

@@ -1,11 +1,11 @@
 "use client";
 
-import { ArrowRight, Check } from "lucide-react";
+import { Check } from "lucide-react";
 import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
 import { updateJourney, useJourney, type Journey } from "@/lib/journey";
 import { cn } from "@/lib/utils";
-import { Button } from "./button";
+import { FieldRequirement } from "./field";
 import { Logo } from "./logo";
 
 export type JourneyStep = "editor" | "analyse" | "quiz" | "3d" | "buy";
@@ -23,6 +23,8 @@ const STEPS: {
   id: JourneyStep;
   label: string;
   href?: string;
+  /** Said to be optional beside its name while it's the current step. */
+  optional?: boolean;
   locked: (j: Journey) => string | null;
 }[] = [
   { id: "editor", label: "Editor", href: "/editor", locked: () => null },
@@ -31,6 +33,7 @@ const STEPS: {
     id: "analyse",
     label: "Check & improve",
     href: "/editor?view=analyse",
+    optional: true,
     locked: (j) => (j.planReady ? null : EDITOR_FIRST),
   },
   {
@@ -92,8 +95,8 @@ function OnPill({ children }: { children: ReactNode }) {
 
 /**
  * The current step's bar, split into one thin segment per part, each named
- * underneath: brown once explored, olive for the part open now, pale until
- * reached. Explored parts can be clicked to go there.
+ * underneath: soft brown once explored, olive for the part open now, pale until
+ * reached (its name in the muted text colour). Explored parts can be clicked to go there.
  */
 function Segments({ parts }: { parts: StepParts }) {
   return (
@@ -109,17 +112,23 @@ function Segments({ parts }: { parts: StepParts }) {
                 aria-hidden="true"
                 className={cn(
                   BAR,
-                  now ? "bg-ring" : explored ? "bg-primary" : "bg-border",
+                  now
+                    ? "bg-ring dark:bg-accent-strong"
+                    : explored
+                      ? "bg-primary/70 dark:bg-primary"
+                      : "bg-border dark:bg-foreground/25",
                 )}
               />
               <span
                 className={cn(
                   "mt-2.5 block truncate text-xs",
+                  // Explored parts (which can be clicked) are darker than
+                  // the ones still ahead; both stay readable (WCAG AA).
                   now
                     ? "font-medium text-foreground"
                     : explored
-                      ? "text-muted-foreground"
-                      : "text-muted-foreground/60",
+                      ? "text-foreground"
+                      : "text-muted-foreground",
                 )}
               >
                 {label}
@@ -165,8 +174,6 @@ export function JourneyNav({
   parts,
   actions,
   saved = true,
-  onSave,
-  cantSave,
 }: {
   current: JourneyStep;
   parts?: StepParts;
@@ -190,24 +197,6 @@ export function JourneyNav({
   }, [at]);
   const explored = Math.max(at, journey.stepReached);
 
-  // Behind the furthest point reached, a link straight back to it: a later
-  // step reached before, or else a later part of this one.
-  const furthest = STEPS[journey.stepReached];
-  const backTo: { label: string; go: () => void; href?: string } | null =
-    journey.stepReached > at && furthest && !furthest.locked(journey)
-      ? {
-          label: furthest.label,
-          go: actions?.[furthest.id] ?? (() => {}),
-          href: actions?.[furthest.id] ? undefined : furthest.href,
-        }
-      : parts?.onSelect &&
-          parts.at < parts.reached &&
-          parts.reached < parts.labels.length
-        ? {
-            label: parts.labels[parts.reached],
-            go: () => parts.onSelect?.(parts.reached),
-          }
-        : null;
   return (
     <header className="grid grid-cols-[auto_1fr] items-start gap-x-4 border-b border-border/70 bg-background px-4 pt-3 pb-2.5 sm:grid-cols-[1fr_minmax(0,56rem)_1fr] sm:gap-x-8 sm:px-6">
       <Link
@@ -230,6 +219,12 @@ export function JourneyNav({
                 )}
               >
                 {step.label}
+                {now && step.optional && (
+                  <>
+                    {" "}
+                    <FieldRequirement required={false} />
+                  </>
+                )}
               </span>
             );
             const bar = (
@@ -238,7 +233,11 @@ export function JourneyNav({
                 className={cn(
                   BAR,
                   // Explored steps are brown, the rest stay pale.
-                  now ? "bg-ring" : i <= explored ? "bg-primary" : "bg-border",
+                  now
+                    ? "bg-ring dark:bg-accent-strong"
+                    : i <= explored
+                      ? "bg-primary/70 dark:bg-primary"
+                      : "bg-border dark:bg-foreground/25",
                 )}
               />
             );
@@ -296,7 +295,7 @@ export function JourneyNav({
           })}
         </ol>
       </nav>
-      {/* Whether the work is kept, and the way back to the furthest point. */}
+      {/* Whether the work is kept. */}
       <div className="flex flex-col items-end gap-1 justify-self-end pt-1 text-xs">
         <span className="flex items-center gap-2">
           {saved && (
@@ -319,7 +318,9 @@ export function JourneyNav({
                   : saved}
             </span>
           )}
-          {onSave && (
+          {/* Hidden for now: auto-save keeps the plan on this device after
+              every change, so a Save button isn't needed. */}
+          {/* {onSave && (
             <Button
               variant="outline"
               size="sm"
@@ -329,31 +330,8 @@ export function JourneyNav({
             >
               Save
             </Button>
-          )}
+          )} */}
         </span>
-        {backTo &&
-          (backTo.href ? (
-            <Link
-              href={backTo.href}
-              className={cn(
-                "flex items-center gap-1 rounded-sm font-medium text-foreground underline-offset-4 hover:underline",
-                FOCUS,
-              )}
-            >
-              Return to {backTo.label} <ArrowRight className="size-3.5" />
-            </Link>
-          ) : (
-            <button
-              type="button"
-              onClick={backTo.go}
-              className={cn(
-                "flex items-center gap-1 rounded-sm font-medium text-foreground underline-offset-4 hover:underline",
-                FOCUS,
-              )}
-            >
-              Return to {backTo.label} <ArrowRight className="size-3.5" />
-            </button>
-          ))}
       </div>
     </header>
   );

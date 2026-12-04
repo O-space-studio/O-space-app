@@ -1,4 +1,5 @@
 import { FLOORS, SOFAS, type FloorId, type SofaId } from "@/lib/looks";
+import { FieldRequirement } from "@/lib/ui/field";
 import {
   IssueGroup,
   OptionTile,
@@ -109,7 +110,9 @@ export function HomeStep({
         after="?"
         sub="So every room looks like yours."
       />
-      <h2 className="mt-8 text-h4">Your floor</h2>
+      <h2 className="mt-8 text-h4">
+        Your floor <FieldRequirement required />
+      </h2>
       <IssueGroup
         id="quiz-floor"
         issue={issues.shown ? (issue?.message ?? null) : null}
@@ -127,10 +130,7 @@ export function HomeStep({
         ))}
       </IssueGroup>
       <h2 className="mt-8 text-h4">
-        Your sofa{" "}
-        <span className="text-sm font-normal text-muted-foreground">
-          · optional
-        </span>
+        Your sofa <FieldRequirement required={false} />
       </h2>
       <div className={GRID}>
         {(Object.keys(SOFAS) as SofaId[]).map((id) => (

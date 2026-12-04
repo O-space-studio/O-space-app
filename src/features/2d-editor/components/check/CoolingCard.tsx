@@ -1,44 +1,30 @@
 "use client";
 
 import { AirVent, Fan } from "lucide-react";
-import type { ReactNode } from "react";
 import type { Appliance } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { AIRCON_C, COOL_C, type AirField } from "../../airflow";
-import { APPLIANCE_NAMES } from "../ApplianceCard";
-
-/** An aircon or fan on the plan, and the room it's in. */
-export interface PlacedAppliance {
-  id: string;
-  type: Appliance["type"];
-  on: boolean;
-  room: string | null;
-}
+import { Details } from "./Details";
 
 const pct = (share: number) => `${Math.round(share * 100)} %`;
 
 /**
  * Add an aircon or fan on the plan, at the top of Check & improve. An aircon
- * turns on the Coolness map; fans change the Airflow one. Click one on the
- * plan (or in the list) to switch, turn or remove it, in `selectedCard`.
+ * turns on the Coolness map; fans change the Airflow one. Each one's controls
+ * open from its icon on the plan.
  */
 export function CoolingCard({
   placing,
   onPlacing,
-  appliances,
-  selected,
-  onSelect,
-  selectedCard,
   air,
+  suggested,
 }: {
   placing: Appliance["type"] | null;
   onPlacing: (type: Appliance["type"] | null) => void;
-  appliances: PlacedAppliance[];
-  selected: string | null;
-  onSelect: (id: string) => void;
-  selectedCard: ReactNode;
   air: AirField | null;
+  /** Faded suggestions are on the plan. */
+  suggested: boolean;
 }) {
   const fan = placing === "floor-fan" || placing === "ceiling-fan";
   const temp = air?.meanTempC;
@@ -47,8 +33,7 @@ export function CoolingCard({
     <section className="flex flex-col gap-2" aria-label="Aircon and fans">
       <h3 className="text-h4">Aircon and fans</h3>
       <p className="text-sm text-muted-foreground">
-        Add an aircon or fan to see the Coolness map: how cool each spot feels.
-        Aircons are set to {AIRCON_C} °C.
+        {suggested ? "Tap a faded icon to add it" : "See how cool it feels"}
       </p>
       <div className="flex flex-wrap gap-1.5">
         <Button
@@ -84,60 +69,32 @@ export function CoolingCard({
       )}
       {placing && (
         <p className="text-sm text-muted-foreground">
-          {placing === "aircon"
-            ? "Click near a wall inside your home to hang the aircon on it."
-            : "Click the floor inside your home to put the fan there."}{" "}
-          Esc cancels.
+          {placing === "aircon" ? "Click a wall" : "Click the floor"} (Esc
+          cancels)
         </p>
       )}
-      {appliances.length > 0 && (
-        <ul className="flex flex-col gap-1">
-          {appliances.map((a) => {
-            const Icon = a.type === "aircon" ? AirVent : Fan;
-            return (
-              <li key={a.id}>
-                <Button
-                  size="sm"
-                  variant={selected === a.id ? "secondary" : "ghost"}
-                  aria-pressed={selected === a.id}
-                  className="w-full justify-start"
-                  onClick={() => onSelect(a.id)}
-                >
-                  <Icon data-icon="inline-start" />
-                  {APPLIANCE_NAMES[a.type]}
-                  <span className="truncate font-normal text-muted-foreground">
-                    {[a.room && `in ${a.room}`, !a.on && "off"]
-                      .filter(Boolean)
-                      .join(", ")}
-                  </span>
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {appliances.length > 0 && !placing && (
-        <p className="text-sm text-muted-foreground">
-          Drag one on the plan to move it. An aircon slides along the walls.
+      <Details>
+        <p className="text-muted-foreground">
+          Click one on the plan to switch it off or remove it. Drag it to move
+          it. Aircons are set to {AIRCON_C} °C.
         </p>
-      )}
-      {selectedCard}
-      {temp != null && cool != null && (
-        <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
-          <dt className="text-muted-foreground">
-            {air?.tempSettled ? "Settled after" : "Cooling for"}
-          </dt>
-          <dd className="text-right tabular-nums">
-            {air?.tempSettled ? "~" : ""}
-            {Math.max(1, Math.round(air?.elapsedMin ?? 0))} min
-            {air?.tempSettled ? "" : "…"}
-          </dd>
-          <dt className="text-muted-foreground">Whole-home average</dt>
-          <dd className="text-right tabular-nums">{temp.toFixed(1)} °C</dd>
-          <dt className="text-muted-foreground">At or below {COOL_C} °C</dt>
-          <dd className="text-right tabular-nums">{pct(cool)}</dd>
-        </dl>
-      )}
+        {temp != null && cool != null && (
+          <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
+            <dt className="text-muted-foreground">
+              {air?.tempSettled ? "Settled after" : "Cooling for"}
+            </dt>
+            <dd className="text-right tabular-nums">
+              {air?.tempSettled ? "~" : ""}
+              {Math.max(1, Math.round(air?.elapsedMin ?? 0))} min
+              {air?.tempSettled ? "" : "…"}
+            </dd>
+            <dt className="text-muted-foreground">Whole-home average</dt>
+            <dd className="text-right tabular-nums">{temp.toFixed(1)} °C</dd>
+            <dt className="text-muted-foreground">At or below {COOL_C} °C</dt>
+            <dd className="text-right tabular-nums">{pct(cool)}</dd>
+          </dl>
+        )}
+      </Details>
     </section>
   );
 }

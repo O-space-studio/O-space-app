@@ -2,7 +2,8 @@
 
 import { Check, ChevronDown, Image as ImageIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
+import { CollapsibleLegend } from "@/lib/ui/collapsible-legend";
 import { Popover, PopoverContent, PopoverTrigger } from "@/lib/ui/popover";
 import { Label } from "@/lib/ui/label";
 import { Slider } from "@/lib/ui/slider";
@@ -30,7 +31,7 @@ function KeyRow({ swatch, children }: { swatch: ReactNode; children: string }) {
 /** What the lines on the plan mean. */
 function KeyLegend() {
   return (
-    <ul className="flex flex-col gap-3 text-xs text-muted-foreground">
+    <ul className="flex flex-col gap-2 text-sm text-muted-foreground">
       <KeyRow
         swatch={
           <rect y="4" width="30" height="6" className="fill-foreground" />
@@ -110,6 +111,18 @@ function KeyLegend() {
       </KeyRow>
       <KeyRow
         swatch={
+          <path
+            d="M1 3.5v7M18 3.5v7M29 3.5v7M1 6h28M1 8h28"
+            strokeWidth="1"
+            fill="none"
+            className="stroke-ring"
+          />
+        }
+      >
+        Glass panel (ö.Wall)
+      </KeyRow>
+      <KeyRow
+        swatch={
           <>
             <path d="M2 14V1" strokeWidth="1.5" className="stroke-foreground" />
             <path
@@ -128,16 +141,19 @@ function KeyLegend() {
   );
 }
 
-/** What the lines on the plan mean, always open under the canvas switches. */
+/**
+ * What the lines on the plan mean, under the canvas switches. Open until the
+ * user collapses it to the word "Legend".
+ */
 export function Legend() {
+  // The title is styled like the "Floor plan image" switch above it.
   return (
-    <section
-      aria-label="Legend"
-      className="w-56 rounded-xl border bg-card p-3 shadow-xs"
+    <CollapsibleLegend
+      title="Legend"
+      className="data-open:w-64 [&_h2]:font-sans [&_h2]:text-xs [&_h2]:font-normal"
     >
-      <h2 className="mb-2.5 text-xs font-medium">Legend</h2>
       <KeyLegend />
-    </section>
+    </CollapsibleLegend>
   );
 }
 
@@ -164,7 +180,7 @@ export function CanvasChips({
 }) {
   const lengthsOn = showLengths && canShowLengths;
   return (
-    <div className="flex flex-wrap items-start justify-end gap-2">
+    <div className="pointer-events-none flex flex-wrap items-start justify-end gap-2 *:pointer-events-auto">
       <button
         type="button"
         aria-pressed={lengthsOn}
@@ -187,10 +203,12 @@ export function CanvasChips({
 
       {hasUnderlay && (
         <Popover>
-          <PopoverTrigger className={cn(CHIP, "data-popup-open:bg-muted")}>
+          <PopoverTrigger
+            className={cn(CHIP, "group data-popup-open:bg-muted")}
+          >
             <ImageIcon />
             Floor plan image
-            <ChevronDown />
+            <ChevronDown className="transition-transform group-data-popup-open:rotate-180" />
           </PopoverTrigger>
           <PopoverContent align="end" className="flex w-64 flex-col gap-4">
             <div className="flex items-center justify-between gap-3">

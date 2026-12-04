@@ -301,6 +301,63 @@ export interface SurfaceGeo {
 const SAME_UNITS = 0.01;
 
 /**
+ * A wall face, cut where another wall butts into it without sharing a node
+ * with it: an ö.Wall drawn out from a plan wall's face, a T the plan left
+ * unsplit, or a wall crossing a run right where two of its walls meet. The
+ * face stops either side of it, as it does at a node.
+ */
+function cutAtButts(
+  doc: Doc,
+  nodes: Map<string, Vec>,
+  wall: EditorWall,
+  piece: SurfaceGeo,
+): SurfaceGeo[] {
+  const [along, across] =
+    piece.runs === "east-west" ? (["x", "y"] as const) : (["y", "x"] as const);
+  const out = facingVector(piece.facing)[across];
+  const gaps: [number, number][] = [];
+  for (const s of doc.walls) {
+    if (s === wall) continue;
+    const a = nodes.get(s.from);
+    const b = nodes.get(s.to);
+    if (!a || !b) continue;
+    for (const [id, p, q] of [
+      [s.from, a, b],
+      [s.to, b, a],
+    ] as const) {
+      // A wall sharing a node with this one already ends this face there.
+      if (id === wall.from || id === wall.to) continue;
+      // It runs straight across the face, away from it on the face's side...
+      if (Math.abs(p[along] - q[along]) > AXIS_EPS) continue;
+      if ((q[across] - piece.at) * out <= SAME_UNITS) continue;
+      // ...from an end inside this wall or on its face.
+      const into = (piece.at - p[across]) * out;
+      if (into < -SAME_UNITS || into > wall.thickness + SAME_UNITS) continue;
+      // Anywhere it covers part of the face, even right where two walls of
+      // a straight run meet: their faces would join across it otherwise.
+      const lo = p[along] - s.thickness / 2;
+      const hi = p[along] + s.thickness / 2;
+      if (hi <= piece.from + EPS || lo >= piece.to - EPS) continue;
+      gaps.push([lo, hi]);
+    }
+  }
+  if (gaps.length === 0) return [piece];
+  gaps.sort((g, h) => g[0] - h[0]);
+  const cut: SurfaceGeo[] = [];
+  let from = piece.from;
+  for (const [lo, hi] of gaps) {
+    if (lo - from >= EPS) {
+      cut.push({ ...piece, from, to: lo, parts: [...piece.parts] });
+    }
+    from = Math.max(from, hi);
+  }
+  if (piece.to - from >= EPS) {
+    cut.push({ ...piece, from, parts: [...piece.parts] });
+  }
+  return cut;
+}
+
+/**
  * Every surface in the layout. Two faces join when they lie on the same line,
  * face the same way, and one ends exactly where the next begins. Where another
  * wall attaches on that side, its thickness leaves a gap, so they don't.
@@ -310,6 +367,7 @@ export function computeSurfaces(
   faces: Map<string, WallFaces>,
 ): SurfaceGeo[] {
   const pieces: SurfaceGeo[] = [];
+  const nodes = nodeMap(doc);
   for (const w of doc.walls) {
     const f = faces.get(w.id);
     const geo = wallDirection(doc, w);
@@ -322,14 +380,17 @@ export function computeSurfaces(
       const lo = Math.min(start[along as "x"], end[along as "x"]);
       const hi = Math.max(start[along as "x"], end[along as "x"]);
       if (hi - lo < EPS) continue;
-      pieces.push({
+      const piece: SurfaceGeo = {
         runs,
         at: (start[across as "y"] + end[across as "y"]) / 2,
         from: lo,
         to: hi,
         facing: facingOf(doc, w, side),
         parts: [{ wall: w, side }],
-      });
+      };
+      const straight =
+        Math.abs(geo.a[across as "y"] - geo.b[across as "y"]) <= AXIS_EPS;
+      pieces.push(...(straight ? cutAtButts(doc, nodes, w, piece) : [piece]));
     }
   }
 
@@ -397,10 +458,20 @@ export function surfaceSnapshot(
       };
     });
   });
+  const lengthM = m(surface.to - surface.from);
   return {
-    lengthM: m(surface.to - surface.from),
+    lengthM,
     heightM: doc.ceilingHeightM,
-    openings: openings.sort((p, q) => p.from - q.from),
+    // A face cut where another wall butts into it holds only its own share
+    // of the wall's openings.
+    openings: openings
+      .filter((o) => o.to > 0 && o.from < lengthM)
+      .map((o) => ({
+        ...o,
+        from: Math.max(0, o.from),
+        to: Math.min(lengthM, o.to),
+      }))
+      .sort((p, q) => p.from - q.from),
   };
 }
 

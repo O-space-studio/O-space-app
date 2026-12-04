@@ -4,9 +4,11 @@ import { Maximize, Minus, Plus } from "lucide-react";
 import {
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type Dispatch,
   type ReactNode,
   type Ref,
@@ -32,61 +34,98 @@ import {
   type Vec,
 } from "../geometry";
 import {
-  SIDES,
-  buildingOffset,
-  clearances,
   computeFaces,
   computeSurfaces,
-  direction,
-  faceAt,
   facingVector,
   lineThrough,
 } from "../faces";
+import { addOpening, builtSpan, doorSlots } from "../ops";
 import {
-  addNode,
-  addOpening,
-  addWall,
-  builtSpan,
-  doorSlots,
-  isOpeningLocked,
-  isWallLocked,
-  placeOpening,
-  slideAxis,
-  slideWall,
-} from "../ops";
+  checkPlacement,
+  contact,
+  rectFrom,
+  type Face,
+  type Rect,
+} from "../outline";
+import {
+  docShapes,
+  drawWall,
+  isGroupLocked,
+  moveShapeFace,
+  pieceOfWall,
+  slideBy,
+  slideRun,
+  type DocShape,
+  PARTITIONS,
+  addJointWall,
+  addCap,
+  blocksIn,
+  openSides,
+  freeEnds,
+  legFrom,
+  planJoint,
+  type JointSpot,
+} from "../outlineDoc";
+import {
+  TYPED_REACH_MM,
+  faceAhead,
+  nearMissLabel,
+  nearMissText,
+  resolveEnd,
+  type NearMiss,
+} from "../endStop";
+import { boxSide, lineEnd } from "../wallDraft";
+import { inBuildingWall, planSpan } from "../panels";
 import type { AirField } from "../airflow";
 import type { CellField } from "../analysis";
 import type { Isovist } from "../isovist";
+import { glassToolRefusal, glassToolTakes } from "../glass";
 import { dividerEnd } from "../roomTypes";
 import type { Placement } from "../partition";
 import { labelClearOf } from "../labelLayout";
 import type { ApplianceSpot } from "../placeAppliance";
+import { APPLIANCE_NAMES } from "./ApplianceCard";
+import type { Suggestion } from "../suggestAppliance";
 import type { Action, EditorState } from "../state";
-import type { Anchor, Ruler, Selection, Settings, Tool } from "../types";
+import type {
+  Anchor,
+  Doc,
+  Ruler,
+  Selection,
+  Settings,
+  Tool,
+  WallSide,
+} from "../types";
 import {
   ApplianceMarker,
   applianceBadge,
+  CornerDots,
   roomLabelSize,
   DimensionLine,
+  DividerDelete,
   DividerLine,
   DoorSlots,
-  EndHandles,
   FaceDimensions,
+  FaceHandles,
   FaceHighlight,
+  HANDLE_PX,
   FieldOverlay,
   FlowArrows,
   FurniturePiece,
   IsovistShape,
-  NodeDots,
+  JointPlus,
+  JointSquares,
   OpeningDimensions,
   OpeningShape,
   PartitionGhost,
+  PieceOutline,
+  WallOutlines,
+  RectGhost,
   RejectedLine,
   RoomLabel,
   SnapMarker,
   SuggestionPreview,
   SurfaceDimensions,
-  WallGhost,
   WallShape,
 } from "./CanvasLayers";
 import { fitView, useCanvasView, type View } from "./useCanvasView";
@@ -105,15 +144,86 @@ export interface CanvasHandle {
   zoomIn(): void;
   zoomOut(): void;
   /**
-   * Finish the wall being drawn at a typed length, in metres, measured from
-   * the surface it leaves, in the direction the cursor last pointed. Returns
-   * why it couldn't, or null.
+   * A typed size, in metres, for the step of the wall being drawn: its
+   * thickness while that's being chosen (when it can be), else its length,
+   * the way the cursor last pointed. Returns why it couldn't, or null.
    */
   placeWall(lengthM: number): string | null;
+  /** Take the step in hand where the cursor is, as a click would. */
+  confirmStep(): void;
+}
+
+/** A press or Enter on part of a ghost, without panning the plan under it. */
+function pressable(label: string, run: () => void) {
+  return {
+    role: "button",
+    tabIndex: 0,
+    "aria-label": label,
+    className: "cursor-pointer outline-none focus-visible:stroke-ring",
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      run();
+    },
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === "Enter" || e.key === " ") run();
+    },
+  };
+}
+
+/** A suggested aircon or fan: click it to add it, ✕ to ignore it. */
+function SuggestionGhost({
+  doc,
+  suggestion,
+  k,
+  onAccept,
+  onIgnore,
+}: {
+  doc: Doc;
+  suggestion: Suggestion;
+  k: number;
+  onAccept: () => void;
+  onIgnore: () => void;
+}) {
+  const { spot, room } = suggestion;
+  const name = APPLIANCE_NAMES[spot.type].toLowerCase();
+  const { c, r } = applianceBadge(spot, k);
+  const x = { x: c.x + r + 6 / k, y: c.y - r - 6 / k };
+  const arm = 3 / k;
+  return (
+    <g>
+      <ApplianceMarker doc={doc} appliance={spot} k={k} ghost />
+      <circle
+        cx={c.x}
+        cy={c.y}
+        r={r + 4 / k}
+        strokeWidth={2 / k}
+        fill="transparent"
+        {...pressable(`Add ${name} to ${room}`, onAccept)}
+      >
+        <title>{`Add ${name}`}</title>
+      </circle>
+      <g {...pressable(`Ignore ${name} for ${room}`, onIgnore)}>
+        <title>Ignore</title>
+        <circle cx={x.x} cy={x.y} r={8 / k} className="fill-card" />
+        <path
+          d={`M ${x.x - arm} ${x.y - arm} l ${2 * arm} ${2 * arm} m 0 ${-2 * arm} l ${-2 * arm} ${2 * arm}`}
+          strokeWidth={1.5 / k}
+          className="stroke-foreground"
+        />
+      </g>
+    </g>
+  );
 }
 
 /** The Analyse view's layers: a heatmap, and what can be seen from the eye. */
 export interface AnalysisLayer {
+  /** Suggested aircons and fans, drawn faintly until added or ignored. */
+  suggestions: {
+    list: Suggestion[];
+    onAccept: (suggestion: Suggestion) => void;
+    onIgnore: (id: string) => void;
+  } | null;
   field: CellField | null;
   /** The heatmap's colour range, when not the field's own, and how it's spread. */
   range?: [number, number];
@@ -141,13 +251,29 @@ export interface AnalysisLayer {
     selected: boolean;
   }[];
   onRoom: (index: number) => void;
+  /** Closes the open room card or room numbers. */
+  onRoomClose: () => void;
   /** Shown under the selected room's label: that room's numbers. */
   roomCard: ReactNode | null;
   /** The user's room dividers, in drawing units. */
   dividers: { a: Vec; b: Vec }[];
   /** While drawing a divider: where it starts, once the first click is in. */
   divider: { from: Vec | null } | null;
-  onDividerPoint: (at: Vec) => void;
+  /**
+   * A click while drawing. `across` makes the whole line in one; `join`
+   * moves another boundary's end onto this one's, so the two meet.
+   */
+  /** `closes`: the line ends on a wall or another boundary, so it stops there. */
+  onDividerPoint: (
+    at: Vec,
+    across?: Vec,
+    join?: DividerJoin,
+    closes?: boolean,
+  ) => void;
+  /** The picked boundary, and picking one (absent: they can't be picked). */
+  activeDivider?: number | null;
+  onDividerSelect?: (index: number | null) => void;
+  onDividerDelete?: (index: number) => void;
   /** While picking a room for a suggestion: a click picks, the cursor highlights. */
   pickRoom: ((at: Vec) => void) | null;
   onHover: ((at: Vec) => void) | null;
@@ -163,6 +289,8 @@ export interface AnalysisLayer {
     onSelect: (id: string | null) => void;
     spotFor: (id: string, at: Vec) => ApplianceSpot | null;
     onMove: (id: string, spot: ApplianceSpot) => void;
+    /** The selected one's controls, shown beside its icon. */
+    card: ReactNode | null;
   } | null;
   /**
    * While adding an aircon or fan: where a click would put it (null where it
@@ -181,6 +309,16 @@ export interface AnalysisLayer {
   } | null;
 }
 
+/** Where a click on an ö.Wall starts: a joint, or (`cap`) an end cap. */
+type StartSpot = JointSpot & { cap?: boolean };
+
+/** Move boundary `index`'s end `end` to `to`, where a new one meets it. */
+export interface DividerJoin {
+  index: number;
+  end: "a" | "b";
+  to: Vec;
+}
+
 type Drag =
   | {
       kind: "pan";
@@ -193,21 +331,40 @@ type Drag =
   | { kind: "eye" }
   /** Dragging an aircon or fan; `x`, `y` are where the press began, on screen. */
   | { kind: "appliance"; id: string; started: boolean; x: number; y: number }
-  | { kind: "node"; id: string; started: boolean }
   | { kind: "opening"; id: string; started: boolean }
-  /** Stretching a window by one end; `fixed` is where its other end stays. */
+  /** Stretching an opening by one end; `fixed` is where its other end stays. */
   | { kind: "opening-end"; id: string; fixed: number; started: boolean }
+  /**
+   * Dragging a face handle. Every move is worked out from the document as it
+   * was when the drag began, so the face follows the cursor exactly.
+   */
   | {
-      kind: "wall";
-      id: string;
-      started: boolean;
-      /** Where the drag began, and how far the wall has slid so far. */
+      kind: "face";
+      shapeIndex: number;
+      face: Face;
       origin: Vec;
-      applied: number;
+      startDoc: Doc;
+      /** Where the selected wall was, to select it again after. */
+      selectedAt: Vec | null;
+      /** An ö.Wall's end: the length of its piece, kept to whole panel steps. */
+      pieceLength: number | null;
+      /**
+       * An ö.Wall run's side: the run, which moves across with its joints in
+       * whole panel steps. `selectedAt` then moves with it.
+       */
+      run: Rect | null;
+      /** How far the run has moved so far. */
+      slid?: Vec;
+      /**
+       * An ö.Wall's end: whether its other end, the one that stays, is on a
+       * building wall, so can take a starter.
+       */
+      fixedOnWall: boolean;
+      /** Why an ö.Wall's end won't reach the wall it's close to, as said. */
+      missed?: string | null;
+      started: boolean;
       warned: boolean;
-    }
-  /** Pressing to start a wall: a drag draws one wall, a click starts a chain. */
-  | { kind: "draw"; x: number; y: number; started: boolean };
+    };
 
 interface Props {
   state: EditorState;
@@ -218,24 +375,94 @@ interface Props {
   onSelect: (selection: Selection) => void;
   ruler: Ruler | null;
   onRuler: (ruler: Ruler | null) => void;
+  /** Where the wall being drawn starts. */
   drawFrom: Anchor | null;
   onDrawFrom: (anchor: Anchor | null) => void;
+  /** Its thickness, once chosen: only for the `drawFrom` it was chosen at. */
+  drawSide: { from: Anchor; side: WallSide } | null;
+  /** Its line, once its length is chosen: only for the `drawFrom` it's from. */
+  drawLine: { from: Anchor; end: Vec } | null;
+  onDrawLine: (line: { from: Anchor; end: Vec } | null) => void;
+  /** Or the joint into an ö.Wall it starts from: for the `drawFrom` it's at. */
+  drawJoint: { from: Anchor; spot: JointSpot } | null;
+  onDrawJoint: (joint: { from: Anchor; spot: JointSpot } | null) => void;
   /** Where a new wall would go from the current measurement, if anywhere. */
   partition: Placement | null;
   onNotice: (message: string | null) => void;
   /** A drag on the plan finished: a finished input, worth saving. */
   onDragEnd?: () => void;
+  /** A wall face, door or window is being dragged (true), or let go. */
+  onDragging?: (on: boolean) => void;
   analysis?: AnalysisLayer;
   /** The editing tools, shown centred along the bottom, beside the zoom controls. */
   toolbar?: ReactNode;
+  /**
+   * New walls: the Window tool is the Glass panel tool, for ö.Wall
+   * partitions only. Elsewhere it is for the flat's own walls only.
+   */
+  partitions?: boolean;
   ref?: Ref<CanvasHandle>;
 }
 
-const neg = (v: Vec) => ({ x: -v.x, y: -v.y });
-const along = (p: Vec, d: Vec, t: number) => ({
-  x: p.x + d.x * t,
-  y: p.y + d.y * t,
-});
+/**
+ * A card by a room's label, kept inside the canvas: under the label, above it
+ * when there isn't room below, else as high as fits, scrolling if it must.
+ */
+function CardSpot({
+  x,
+  top,
+  bottom,
+  canvas,
+  onPress,
+  children,
+}: {
+  /** The label's middle, top and bottom, px on the canvas. */
+  x: number;
+  top: number;
+  bottom: number;
+  canvas: { w: number; h: number };
+  /** A press on the card, which lets go of any selected wall or door. */
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () =>
+      setSize({ w: el.offsetWidth, h: el.firstElementChild!.scrollHeight });
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el.firstElementChild!);
+    return () => watch.disconnect();
+  }, []);
+  const gap = 6;
+  const h = Math.min(size.h, canvas.h - 2 * gap);
+  const y =
+    bottom + gap + h <= canvas.h - gap
+      ? bottom + gap
+      : top - gap - h >= gap
+        ? top - gap - h
+        : Math.max(gap, canvas.h - gap - h);
+  const left = Math.max(gap, Math.min(x - size.w / 2, canvas.w - size.w - gap));
+  return (
+    <div
+      ref={ref}
+      onPointerDown={onPress}
+      className="absolute top-(--card-y) left-(--card-x) z-20 max-h-(--card-max) overflow-y-auto rounded-lg"
+      style={
+        {
+          "--card-x": `${left}px`,
+          "--card-y": `${y}px`,
+          "--card-max": `${canvas.h - 2 * gap}px`,
+        } as CSSProperties
+      }
+    >
+      {children}
+    </div>
+  );
+}
 
 /**
  * The drawing surface. Mount it with `key={state.loadId}` so the view re-fits
@@ -252,23 +479,43 @@ export function EditorCanvas({
   onRuler,
   drawFrom,
   onDrawFrom,
+  drawSide,
+  drawLine,
+  onDrawLine,
+  drawJoint,
+  onDrawJoint,
   partition,
   onNotice,
   onDragEnd,
+  onDragging,
   analysis,
   toolbar,
+  partitions = false,
   ref,
 }: Props) {
   const { doc, phase } = state;
   const faces = useMemo(() => computeFaces(doc), [doc]);
   const surfaces = useMemo(() => computeSurfaces(doc, faces), [doc, faces]);
+  // The walls as outlines: corners, faces and the pieces they split into.
+  const shapes = useMemo(() => docShapes(doc), [doc]);
+  // The walls whose bodies their shape's outline draws.
+  const shaped = useMemo(
+    () => new Set(shapes.flatMap((s) => s.wallIds)),
+    [shapes],
+  );
+  // ö.Walls as building blocks: their runs of panels and their joints.
+  const blocks = useMemo(
+    () => shapes.map((s) => (s.group === PARTITIONS ? blocksIn(s) : null)),
+    [shapes],
+  );
+  // Held, Alt swaps a panel for a joint instead of adding one.
+  const [alt, setAlt] = useState(false);
   const svgRef = useRef<SVGSVGElement>(null);
   const [initialBox] = useState(() => boundingBox(doc));
   const nav = useCanvasView(svgRef, initialBox);
   const { view } = nav;
   const [hover, setHover] = useState<Vec | null>(null);
   const [dragKind, setDragKind] = useState<Drag["kind"] | null>(null);
-  const [slidingWall, setSlidingWall] = useState<string | null>(null);
   // An aircon or fan being dragged, shown where it would go; kept on release,
   // so the airflow and rooms aren't worked out again on every move.
   const [movingAppliance, setMovingAppliance] = useState<{
@@ -276,6 +523,9 @@ export function EditorCanvas({
     spot: ApplianceSpot;
   } | null>(null);
   const drag = useRef<Drag | null>(null);
+  // Anything but panning changes the plan as it goes.
+  const editing = dragKind !== null && dragKind !== "pan";
+  useEffect(() => onDragging?.(editing), [editing, onDragging]);
   // Pressed on what's already selected: let go without dragging to deselect.
   const reclick = useRef(false);
   const spaceHeld = useRef(false);
@@ -305,109 +555,765 @@ export function EditorCanvas({
   // zoom, so a click can't land a few millimetres from an existing point.
   const snapRadius = Math.max(SNAP_PX / view.k, minWallLength(doc));
 
+  /** Drawing units for a length in mm, or 0 without a scale. */
+  const unitsOf = (mm: number) =>
+    doc.scale ? fromMetres(doc.scale, mm / 1000) : 0;
+  /** Millimetres for a length in drawing units, or 0 without a scale. */
+  const mmOf = (units: number) =>
+    doc.scale ? toMetres(doc.scale, units) * 1000 : 0;
+  /** A point a few mm along `axis` from `at`, in the middle across. */
+  const probeAt = (axis: "x" | "y", at: number, across: number): Vec =>
+    axis === "x" ? { x: at, y: across } : { x: across, y: at };
   /**
-   * Where a new wall starts: a point, or the surface of an existing wall. A
-   * click anywhere inside a wall picks its nearer surface.
+   * Where an ö.Wall's moving end stops, in drawing units: `length` from the
+   * end that stays, with the building wall `ahead` that far off, if any.
    */
-  const startSnap = (world: Vec): Snap => {
-    const snap = snapPoint(doc, world, snapRadius, {
-      faces,
-      corners: false,
-      centrelines: false,
+  const endStopAt = (
+    ahead: number | null,
+    length: number,
+    fixedOnWall: boolean,
+    typed: boolean,
+  ) => {
+    const stop = resolveEnd({
+      rawMm: mmOf(length),
+      fixedOnWall,
+      target: ahead === null ? null : { mm: mmOf(ahead), takesStarter: true },
+      reachMm: typed ? TYPED_REACH_MM : mmOf(snapRadius),
+      typed,
     });
-    if (snap.kind !== "none") return snap;
-    const hit = hitTest(doc, world, view.k);
-    const f = hit?.kind === "wall" ? faces.get(hit.id) : undefined;
-    if (!hit || !f) return snap;
-    const [best] = SIDES.map((side) => ({
+    return {
+      ...stop,
+      units: stop.reached && ahead !== null ? ahead : unitsOf(stop.mm),
+    };
+  };
+  /**
+   * The flat's own walls, drawn while checking the plan, take any
+   * thickness. ö.Wall partitions are a set thickness.
+   */
+  const freeThickness = phase === "review";
+  // The thickness only counts for the start it was chosen at.
+  const side = drawSide && drawSide.from === drawFrom ? drawSide.side : null;
+  // Likewise the line, once its length is chosen.
+  const line =
+    !side && drawLine && drawLine.from === drawFrom ? drawLine.end : null;
+  const joint =
+    drawJoint && drawJoint.from === drawFrom ? drawJoint.spot : null;
+  /** One 150 mm panel, in drawing units. */
+  const panel = unitsOf(PANEL_STEP_MM);
+  // ö.Walls only join each other through joints, so a new ö.Wall starts
+  // from, and reaches, the flat's own walls; while checking the plan, any.
+  const startShapes = freeThickness
+    ? shapes
+    : shapes.filter((s) => s.group !== PARTITIONS);
+
+  /**
+   * Where a new wall starts: a corner of a wall's outline, a point on one of
+   * its faces (a click inside a wall picks its nearer face), or open floor.
+   */
+  const outlineSnap = (world: Vec): Snap => {
+    // Corners pull from further than faces: they're what walls join at.
+    let corner: Vec | null = null;
+    let cornerD = snapRadius * 1.5;
+    for (const s of startShapes) {
+      for (const c of s.corners) {
+        const d = dist(c.p, world);
+        if (d <= cornerD) {
+          corner = c.p;
+          cornerD = d;
+        }
+      }
+    }
+    if (corner) return { point: corner, kind: "corner" };
+    /** The nearest point on a face of `list`, within `radius`. */
+    const nearestFace = (list: DocShape[], radius: number) => {
+      let point: Vec | null = null;
+      let best = radius;
+      for (const s of list) {
+        for (const f of s.faces) {
+          const proj = projectOnSegment(world, f.a, f.b);
+          if (proj.distance <= best) {
+            point = proj.point;
+            best = proj.distance;
+          }
+        }
+      }
+      return point;
+    };
+    const near = nearestFace(startShapes, snapRadius);
+    if (near) return { point: near, kind: "face" };
+    const within = startShapes.find((s) =>
+      s.pieces.some(
+        (p) =>
+          world.x >= p.x0 &&
+          world.x <= p.x1 &&
+          world.y >= p.y0 &&
+          world.y <= p.y1,
+      ),
+    );
+    const inside = within && nearestFace([within], Infinity);
+    return inside
+      ? { point: inside, kind: "face" }
+      : { point: world, kind: "none" };
+  };
+
+  /**
+   * From a wall's corner, the point straight across on the wall facing it, the
+   * way `toward` leans; null when there's none close enough.
+   */
+  const lineAcross = (corner: Vec, toward: Vec): Vec | null => {
+    // Right on the corner there's no way to tell which way is meant.
+    if (dist(corner, toward) < 4 / view.k) return null;
+    const axis =
+      Math.abs(toward.x - corner.x) >= Math.abs(toward.y - corner.y)
+        ? "x"
+        : "y";
+    const cross = axis === "x" ? "y" : "x";
+    const dir = toward[axis] < corner[axis] ? -1 : 1;
+    const band = minWallLength(doc) / 4;
+    const ahead = faceAhead(
+      shapes,
+      axis,
+      corner[axis],
+      dir,
+      corner[cross] - band,
+      corner[cross] + band,
+    );
+    // Shorter than a narrow doorway is a wall's own thickness or a sliver.
+    const shortest = doc.scale ? unitsOf(500) : minWallLength(doc) * 3;
+    if (ahead === null || ahead < shortest) return null;
+    if (doc.scale && ahead > unitsOf(4000)) return null;
+    const to = corner[axis] + dir * ahead;
+    const lo = Math.min(corner[axis], to);
+    const hi = Math.max(corner[axis], to);
+    // Not a line down the side of a wall: that closes no gap.
+    const alongAWall = shapes.some((s) =>
+      s.faces.some(
+        (f) =>
+          f.axis === cross &&
+          Math.abs(f.at - corner[cross]) <= band &&
+          Math.min(f.to, hi) - Math.max(f.from, lo) > band,
+      ),
+    );
+    // Nor one through a wall itself.
+    const mid = { ...corner, [axis]: (lo + hi) / 2 };
+    const inAWall = shapes.some((s) =>
+      s.pieces.some(
+        (p) => mid.x > p.x0 && mid.x < p.x1 && mid.y > p.y0 && mid.y < p.y1,
+      ),
+    );
+    return alongAWall || inAWall ? null : { ...corner, [axis]: to };
+  };
+
+  /** The boundaries already drawn, and which way each runs. */
+  const others = (analysis?.dividers ?? []).map((d, index) => ({
+    ...d,
+    index,
+    axis: Math.abs(d.a.y - d.b.y) <= EPS ? ("x" as const) : ("y" as const),
+  }));
+
+  /**
+   * How far straight ahead the nearest boundary is, going along `axis` from
+   * `from` the way `dir` points; null when none crosses the way.
+   */
+  const boundaryAhead = (from: Vec, axis: "x" | "y", dir: 1 | -1) => {
+    const cross = axis === "x" ? "y" : "x";
+    let best: number | null = null;
+    for (const d of others) {
+      if (d.axis === axis) continue;
+      const [lo, hi] = [d.a[cross], d.b[cross]].sort((p, q) => p - q);
+      if (from[cross] < lo - EPS || from[cross] > hi + EPS) continue;
+      const ahead = (d.a[axis] - from[axis]) * dir;
+      if (ahead > EPS && (best === null || ahead < best)) best = ahead;
+    }
+    return best;
+  };
+
+  /**
+   * Where a room boundary's point lands. It joins another boundary first (at
+   * its end, then anywhere along it), then a wall's corner or face. An end
+   * stays straight across or down from `from`, and where it reaches another
+   * boundary near that one's end, that end moves to meet it: no stubs.
+   */
+  const dividerSnap = (world: Vec, from: Vec | null) => {
+    const reach = snapRadius * 1.5;
+    if (!from) {
+      let end: Vec | null = null;
+      let best = reach;
+      for (const d of others) {
+        for (const p of [d.a, d.b]) {
+          if (dist(p, world) <= best) {
+            end = p;
+            best = dist(p, world);
+          }
+        }
+      }
+      if (end) return { point: end, kind: "node" as const, across: null };
+      for (const d of others) {
+        const proj = projectOnSegment(world, d.a, d.b);
+        if (proj.distance <= snapRadius) {
+          return { point: proj.point, kind: "face" as const, across: null };
+        }
+      }
+      const { point, kind } = outlineSnap(world);
+      let across = kind === "corner" ? lineAcross(point, world) : null;
+      // A boundary in the way, nearer than the facing wall, is where it stops.
+      if (across) {
+        const axis = across.x !== point.x ? "x" : "y";
+        const dir = across[axis] > point[axis] ? 1 : -1;
+        const near = boundaryAhead(point, axis, dir);
+        if (near !== null && near < Math.abs(across[axis] - point[axis])) {
+          across = { ...point, [axis]: point[axis] + dir * near };
+        }
+      }
+      return { point, kind, across };
+    }
+    const end = dividerEnd(from, world);
+    const axis = end.y === from.y ? "x" : "y";
+    const cross = axis === "x" ? "y" : "x";
+    // Another boundary across the way, near the cursor.
+    let met: { point: Vec; join?: DividerJoin } | null = null;
+    let best = reach;
+    for (const d of others) {
+      if (d.axis === axis) continue;
+      const at = { ...from, [axis]: d.a[axis] } as Vec;
+      const gap = Math.abs(at[axis] - end[axis]);
+      if (gap > best || dist(at, from) <= EPS) continue;
+      const [lo, hi] = [d.a[cross], d.b[cross]].sort((p, q) => p - q);
+      if (from[cross] < lo - snapRadius || from[cross] > hi + snapRadius) {
+        continue;
+      }
+      // Near one of its ends: that end moves onto this line (an L corner).
+      const nearEnd = (["a", "b"] as const).find(
+        (k) => Math.abs(d[k][cross] - from[cross]) <= snapRadius,
+      );
+      best = gap;
+      met = {
+        point: at,
+        join:
+          nearEnd && dist(d[nearEnd], at) > EPS
+            ? { index: d.index, end: nearEnd, to: at }
+            : undefined,
+      };
+    }
+    if (met) {
+      return {
+        point: met.point,
+        kind: "node" as const,
+        across: null,
+        join: met.join,
+      };
+    }
+    const near = outlineSnap(end);
+    const onLine =
+      near.kind !== "none" && Math.abs(near.point[cross] - from[cross]) <= EPS;
+    return {
+      point: onLine ? near.point : end,
+      kind: onLine ? near.kind : ("none" as const),
+      across: null,
+    };
+  };
+
+  /**
+   * The wall the cursor would make from `from` with `s`: its length runs
+   * across its thickness, toward the cursor. It reaches a face it comes
+   * close to; otherwise ö.Walls keep to whole 150 mm panel steps and the
+   * flat's walls to whole centimetres.
+   */
+  const rectAt = (from: Vec, s: WallSide, world: Vec, typed?: number) => {
+    const along = s.axis === "x" ? "y" : "x";
+    const off = world[along] - from[along];
+    const dir = off < 0 ? -1 : 1;
+    let length = typed ?? Math.abs(off);
+    const t0 = from[s.axis];
+    const t1 = t0 + s.sign * s.thickness;
+    const [lo, hi] = t0 < t1 ? [t0, t1] : [t1, t0];
+    let reached = false;
+    let nearMiss: NearMiss | null = null;
+    // An ö.Wall starting on a building wall can take a starter there.
+    const startOnWall =
+      !freeThickness &&
+      !!doc.scale &&
+      inBuildingWall(
+        doc,
+        probeAt(along, from[along] - dir * unitsOf(5), (t0 + t1) / 2),
+      );
+    if (!freeThickness && doc.scale) {
+      // An ö.Wall: the same rules as every other way of setting its length.
+      const stop = endStopAt(
+        faceAhead(startShapes, along, from[along], dir, lo, hi),
+        length,
+        startOnWall,
+        typed !== undefined,
+      );
+      length = stop.units;
+      reached = stop.reached;
+      nearMiss = stop.nearMiss;
+    } else if (typed === undefined) {
+      // The flat's walls, or any before there's a scale: they reach any
+      // face they come close to.
+      let bestD = snapRadius;
+      for (const shape of startShapes) {
+        for (const f of shape.faces) {
+          if (
+            f.axis !== along ||
+            Math.min(f.to, hi) - Math.max(f.from, lo) <= EPS
+          ) {
+            continue;
+          }
+          const reach = (f.at - from[along]) * dir;
+          const d = Math.abs(reach - length);
+          if (reach > EPS && d <= bestD) {
+            length = reach;
+            bestD = d;
+            reached = true;
+          }
+        }
+      }
+      // Otherwise whole centimetres; a typed length stays exact.
+      if (!reached && doc.scale) {
+        const unit = unitsOf(10);
+        length = Math.max(unit, Math.round(length / unit) * unit);
+      }
+    }
+    const end = {
+      [along]: from[along] + dir * length,
+      [s.axis]: t1,
+    } as unknown as Vec;
+    return {
+      rect: rectFrom(from, end),
+      length,
+      along,
+      dir,
+      reached,
+      startOnWall,
+      nearMiss,
+    };
+  };
+
+  /** One step for the flat's walls: whole centimetres, or as drawn without a scale. */
+  const cmStep = doc.scale ? unitsOf(10) : 0;
+  const snapFaces = startShapes.flatMap((s) => s.faces);
+
+  /**
+   * The side already settled for the wall from `from`: set by a measurement,
+   * or for an ö.Wall, whose thickness is set, wherever the cursor is. Such a
+   * wall only needs its length.
+   */
+  const sideFor = (from: Vec, world: Vec): WallSide | null => {
+    if (side || freeThickness) return side;
+    const axis =
+      Math.abs(world.x - from.x) >= Math.abs(world.y - from.y) ? "y" : "x";
+    const sign = world[axis] < from[axis] ? -1 : 1;
+    return { axis, sign, thickness: settings.thickness };
+  };
+
+  /**
+   * The line of a flat's wall being drawn, from `from` toward the cursor: its
+   * length, snapped to a corner, else a face, else whole centimetres.
+   */
+  const lineAt = (from: Vec, world: Vec, typed?: number) => {
+    const l = lineEnd(from, world, {
+      corners: startShapes.flatMap((s) => s.corners.map((c) => c.p)),
+      faces: snapFaces,
+      snapR: snapRadius,
+      step: cmStep,
+      typed,
+    });
+    return {
+      ...l,
+      reached: l.snap !== "none",
+      startOnWall: false,
+      nearMiss: null,
+    };
+  };
+
+  /**
+   * The box a drawn line makes toward the cursor: as thick as the cursor is
+   * far out (lined up with a face beside it, else whole centimetres), or
+   * `thickness` if typed.
+   */
+  const boxAt = (from: Vec, end: Vec, world: Vec, thickness?: number) => {
+    const along =
+      Math.abs(end.x - from.x) >= Math.abs(end.y - from.y) ? "x" : "y";
+    const off = end[along] - from[along];
+    const length = Math.abs(off);
+    const picked = boxSide(
+      from,
+      { along, dir: off < 0 ? -1 : 1, length },
+      world,
+      {
+        faces: snapFaces,
+        snapR: snapRadius,
+        step: cmStep,
+        min: minWallLength(doc),
+      },
+    );
+    const s = thickness === undefined ? picked : { ...picked, thickness };
+    return { side: s, ...rectAt(from, s, end, length) };
+  };
+
+  /** The middle of the square just past a run's end: where its + sits. */
+  const plusAt = (run: Rect, end: "lo" | "hi"): Vec => {
+    const alongX = run.x1 - run.x0 >= run.y1 - run.y0;
+    if (alongX) {
+      const t = run.y1 - run.y0;
+      return {
+        x: end === "hi" ? run.x1 + t / 2 : run.x0 - t / 2,
+        y: (run.y0 + run.y1) / 2,
+      };
+    }
+    const t = run.x1 - run.x0;
+    return {
+      x: (run.x0 + run.x1) / 2,
+      y: end === "hi" ? run.y1 + t / 2 : run.y0 - t / 2,
+    };
+  };
+
+  /**
+   * Every + on the ö.Walls: past each run's free end, for an end cap there;
+   * and on each open side of a joint or cap, for a new wall out of it.
+   */
+  const pluses = useMemo(() => {
+    if (freeThickness) return [];
+    return shapes.flatMap((shape, shapeIndex) => {
+      const b = blocks[shapeIndex];
+      if (!b) return [];
+      const ends = b.runs.flatMap((run) =>
+        freeEnds(shapes, shape, run).map((end) => {
+          const alongX = run.x1 - run.x0 >= run.y1 - run.y0;
+          const at = alongX
+            ? end === "hi"
+              ? run.x1
+              : run.x0
+            : end === "hi"
+              ? run.y1
+              : run.y0;
+          const spot: StartSpot = {
+            shapeIndex,
+            run,
+            at,
+            mode: "insert",
+            cap: true,
+          };
+          return { at: plusAt(run, end), spot };
+        }),
+      );
+      const sides = [...b.joints, ...b.caps].flatMap((joint) =>
+        openSides(shapes, shape, joint).map((out) => {
+          const t = joint.x1 - joint.x0;
+          const mid = {
+            x: (joint.x0 + joint.x1) / 2,
+            y: (joint.y0 + joint.y1) / 2,
+          };
+          const spot: StartSpot = {
+            shapeIndex,
+            run: joint,
+            at: 0,
+            mode: "existing",
+            out,
+          };
+          return {
+            at: { ...mid, [out.axis]: mid[out.axis] + out.side * t } as Vec,
+            spot,
+          };
+        }),
+      );
+      return [...ends, ...sides];
+    });
+  }, [shapes, blocks, freeThickness]);
+
+  /**
+   * Where a joint would go for the cursor: the + past a free end, or the
+   * nearest whole panel along a run, counted from its fixed end.
+   */
+  const jointSpotAt = (world: Vec): StartSpot | null => {
+    if (freeThickness || !doc.scale || panel <= 0) return null;
+    const mode = alt ? "replace" : "insert";
+    let found: StartSpot | null = null;
+    let bestD = snapRadius * 1.5;
+    for (const plus of pluses) {
+      const d = dist(plus.at, world);
+      if (d <= bestD) {
+        // Alt on a run's +: swap its end panel for a joint instead of a cap.
+        found =
+          plus.spot.cap && alt
+            ? { ...plus.spot, mode: "replace", cap: false }
+            : plus.spot;
+        bestD = d;
+      }
+    }
+    if (found) return found;
+    bestD = snapRadius;
+    for (let shapeIndex = 0; shapeIndex < shapes.length; shapeIndex++) {
+      for (const run of blocks[shapeIndex]?.runs ?? []) {
+        const dx = Math.max(run.x0 - world.x, 0, world.x - run.x1);
+        const dy = Math.max(run.y0 - world.y, 0, world.y - run.y1);
+        const d = Math.hypot(dx, dy);
+        if (d > bestD) continue;
+        const axis = run.x1 - run.x0 >= run.y1 - run.y0 ? "x" : "y";
+        const [lo, hi] = axis === "x" ? [run.x0, run.x1] : [run.y0, run.y1];
+        const free = freeEnds(shapes, shapes[shapeIndex], run);
+        // Whole panels from the end that stays put, after any starter there.
+        const fromHi = !free.includes("hi") && free.includes("lo");
+        const base = fromHi ? hi : lo;
+        const cross = axis === "x" ? "y" : "x";
+        const mid =
+          cross === "x" ? (run.x0 + run.x1) / 2 : (run.y0 + run.y1) / 2;
+        const onWall = inBuildingWall(
+          doc,
+          probeAt(axis, base + (fromHi ? 1 : -1) * unitsOf(5), mid),
+        );
+        const starter = onWall
+          ? (planSpan(Math.round(mmOf(hi - lo)), 1).starters[0] ?? 0)
+          : 0;
+        const origin = base + (fromHi ? -1 : 1) * unitsOf(starter);
+        const steps = Math.round((world[axis] - origin) / panel);
+        const at = Math.max(lo, Math.min(hi, origin + steps * panel));
+        found = { shapeIndex, run, at, mode };
+        bestD = d;
+      }
+    }
+    return found;
+  };
+
+  /**
+   * The wall out of a joint toward the cursor: the side of the run it's on,
+   * and its length in whole panels, unless it reaches a face of the flat's.
+   */
+  const legAt = (spot: JointSpot, world: Vec, typed?: number) => {
+    const plan = planJoint(shapes, spot, panel);
+    if (!plan.ok) return null;
+    const cross = plan.axis === "x" ? "y" : "x";
+    // Out of a joint that's already there, the side is the + clicked.
+    const side: 1 | -1 =
+      plan.side ?? (world[cross] < (plan.c0 + plan.c1) / 2 ? -1 : 1);
+    const face = side > 0 ? plan.c1 : plan.c0;
+    const [j0, j1] =
+      plan.axis === "x"
+        ? [plan.joint.x0, plan.joint.x1]
+        : [plan.joint.y0, plan.joint.y1];
+    // A joint takes no starter, so only the far end can have one: on a
+    // building wall it reaches.
+    const stop = endStopAt(
+      faceAhead(startShapes, cross, face, side, j0, j1),
+      typed ?? Math.abs(world[cross] - face),
+      false,
+      typed !== undefined,
+    );
+    const length = stop.units;
+    return {
+      plan,
       side,
-      proj: projectOnSegment(world, f[side].start, f[side].end),
-    })).sort((p, q) => p.proj.distance - q.proj.distance);
-    return {
-      point: best.proj.point,
-      kind: "face",
-      wallId: hit.id,
-      side: best.side,
+      length,
+      reached: stop.reached,
+      nearMiss: stop.nearMiss,
+      along: cross,
+      rect: legFrom(plan, side, length),
     };
   };
 
-  /** Drawn walls are built from 150 mm panel steps, so free ends land on that grid. */
-  const panelGrid = (from: Anchor, toward: Vec) => {
-    if (!doc.scale) return undefined;
-    const dx = toward.x - from.x;
-    const dy = toward.y - from.y;
-    const d =
-      Math.abs(dx) >= Math.abs(dy)
-        ? { x: Math.sign(dx), y: 0 }
-        : { x: 0, y: Math.sign(dy) };
-    return {
-      step: fromMetres(doc.scale, PANEL_STEP_MM / 1000),
-      offset: buildingOffset(doc, from, d),
-    };
+  /** Add a joint and the wall out of it. Returns why it couldn't, or null. */
+  const placeLeg = (spot: JointSpot, side: 1 | -1, length: number) => {
+    const op = addJointWall(doc, spot, side, length, panel);
+    if (!op.ok) return op.error;
+    dispatch({ type: "joint-wall", spot, side, length });
+    onDrawFrom(null);
+    return null;
   };
 
-  const snapAt = (world: Vec, from: Anchor | null = drawFrom): Snap => {
-    if (tool === "wall" && !from) return startSnap(world);
-    return snapPoint(doc, world, snapRadius, {
-      from: tool === "wall" ? from : null,
-      ortho: tool === "wall",
-      grid: tool === "wall" && from ? panelGrid(from, world) : undefined,
+  /** Add a drawn rectangle of wall. Returns why it couldn't, or null. */
+  const placeRect = (rect: Rect) => {
+    const op = drawWall(doc, phase, rect);
+    if (!op.ok) return op.error;
+    dispatch({ type: "draw-wall", rect });
+    onDrawFrom(null);
+    return null;
+  };
+
+  /** Take the next step of drawing a wall at `world`: start, length, thickness. */
+  const drawStep = (world: Vec) => {
+    if (!drawFrom) {
+      // On an ö.Wall: a joint, which the new wall then leaves from.
+      const spot = jointSpotAt(world);
+      if (spot?.cap) {
+        const op = addCap(doc, spot, panel);
+        if (!op.ok) onNotice(op.error);
+        else dispatch({ type: "add-cap", spot });
+        return;
+      }
+      if (spot) {
+        const plan = planJoint(shapes, spot, panel);
+        if (!plan.ok) {
+          onNotice(plan.error);
+          return;
+        }
+        const from = {
+          x: (plan.joint.x0 + plan.joint.x1) / 2,
+          y: (plan.joint.y0 + plan.joint.y1) / 2,
+        };
+        onDrawFrom(from);
+        onDrawJoint({ from, spot });
+        return;
+      }
+      const s = outlineSnap(world);
+      onDrawFrom({ x: s.point.x, y: s.point.y });
+      return;
+    }
+    if (joint) {
+      const leg = legAt(joint, world);
+      const problem = leg
+        ? placeLeg(joint, leg.side, leg.length)
+        : "That wall has changed. Start again.";
+      if (problem) onNotice(problem);
+      return;
+    }
+    const settled = sideFor(drawFrom, world);
+    if (settled) {
+      if (dist(world, drawFrom) < EPS) return;
+      const problem = placeRect(rectAt(drawFrom, settled, world).rect);
+      if (problem) onNotice(problem);
+      return;
+    }
+    if (!line) {
+      if (dist(world, drawFrom) < EPS) return;
+      const l = lineAt(drawFrom, world);
+      if (l.length > EPS) onDrawLine({ from: drawFrom, end: l.end });
+      return;
+    }
+    const problem = placeRect(boxAt(drawFrom, line, world).rect);
+    if (problem) onNotice(problem);
+  };
+
+  const snapAt = (world: Vec): Snap =>
+    snapPoint(doc, world, snapRadius, {
       // Measuring can be taken along either face of a wall.
       faces: tool === "measure" || tool === "calibrate" ? faces : undefined,
     });
-  };
 
-  /** A start snap as data: on a surface, the node goes on the centreline behind it. */
-  const startAnchor = (snap: Snap): Anchor => {
-    const wall = snap.wallId && doc.walls.find((w) => w.id === snap.wallId);
-    const ends = wall && wallEnds(doc, wall);
-    if (snap.kind === "face" && ends) {
-      const p = projectOnSegment(snap.point, ends[0], ends[1]).point;
-      return { x: p.x, y: p.y };
-    }
-    return { x: snap.point.x, y: snap.point.y, nodeId: snap.nodeId };
+  /**
+   * Face handles for a shape: every face of the flat's walls while they can
+   * be changed; only the ends of ö.Walls, whose thickness is set.
+   */
+  const handlesFor = (shape: DocShape) => {
+    if (isGroupLocked(phase, shape.group)) return [];
+    const near = (a: number, b: number) => Math.abs(a - b) <= EPS;
+    const endOf = (f: Face) =>
+      shape.pieces.find((p) => {
+        const w = p.x1 - p.x0;
+        const h = p.y1 - p.y0;
+        return f.axis === "x"
+          ? w > h + EPS &&
+              (near(p.x0, f.at) || near(p.x1, f.at)) &&
+              near(f.from, p.y0) &&
+              near(f.to, p.y1)
+          : h > w + EPS &&
+              (near(p.y0, f.at) || near(p.y1, f.at)) &&
+              near(f.from, p.x0) &&
+              near(f.to, p.x1);
+      });
+    const partition = shape.group.startsWith("user:");
+    const { joints, caps } = blocksIn(shape);
+    /** A piece's panels: its length, less any joint or cap inside it. */
+    const panelsIn = (piece: Rect, axis: "x" | "y") => {
+      const inside = [...joints, ...caps].filter(
+        (j) =>
+          j.x0 >= piece.x0 - EPS &&
+          j.x1 <= piece.x1 + EPS &&
+          j.y0 >= piece.y0 - EPS &&
+          j.y1 <= piece.y1 + EPS,
+      );
+      const length = axis === "x" ? piece.x1 - piece.x0 : piece.y1 - piece.y0;
+      return (
+        length -
+        inside.reduce(
+          (sum, j) => sum + (axis === "x" ? j.x1 - j.x0 : j.y1 - j.y0),
+          0,
+        )
+      );
+    };
+    /** Whether the end of a piece away from `face` is on a building wall. */
+    const otherEndOnWall = (piece: Rect, face: Face) => {
+      const [p0, p1] =
+        face.axis === "x" ? [piece.x0, piece.x1] : [piece.y0, piece.y1];
+      const atLo = Math.abs(face.at - p0) <= EPS;
+      const past = atLo ? p1 + unitsOf(5) : p0 - unitsOf(5);
+      return inBuildingWall(
+        doc,
+        probeAt(face.axis, past, (face.from + face.to) / 2),
+      );
+    };
+    return shape.faces.flatMap((face) => {
+      const piece = endOf(face);
+      if (partition && !piece) return [];
+      return [
+        {
+          face,
+          at: { x: (face.a.x + face.b.x) / 2, y: (face.a.y + face.b.y) / 2 },
+          out: face.out,
+          pieceLength: partition && piece ? panelsIn(piece, face.axis) : null,
+          fixedOnWall: partition && piece ? otherEndOnWall(piece, face) : false,
+          run: null as Rect | null,
+        },
+      ];
+    });
   };
 
   /**
-   * The wall being drawn as the user sees it: from the surface it leaves to
-   * the surface it reaches (or its free end), with that visible length.
+   * Handles on both long sides of an ö.Wall run that's on a joint: dragging
+   * one moves the run and its joints across, so the walls on the other side
+   * of the joints get longer or shorter, like pulling in one side of an L.
+   * A run on no joint has none, as its thickness is set.
    */
-  const wallPreview = (from: Anchor, to: Snap) => {
-    const centre = dist(from, to.point);
-    if (centre < EPS) return null;
-    const d = direction(from, to.point);
-    const startOff = buildingOffset(doc, from, d);
-    const endOff =
-      to.kind === "none" ? 0 : buildingOffset(doc, to.point, neg(d));
-    return {
-      start: along(from, d, startOff),
-      end: along(to.point, d, -endOff),
-      visible: centre - startOff - endOff,
-      fromSurface: startOff > 0,
-      toSurface: endOff > 0,
-    };
+  const sideHandles = (shape: DocShape, run: Rect) => {
+    if (shape.group !== PARTITIONS || isGroupLocked(phase, shape.group)) {
+      return [];
+    }
+    if (!blocksIn(shape).joints.some((j) => contact(j, run) === "edge")) {
+      return [];
+    }
+    const along = run.x1 - run.x0 >= run.y1 - run.y0 ? "x" : "y";
+    return ([-1, 1] as const).map((side) => {
+      const face: Face =
+        along === "x"
+          ? {
+              a: { x: run.x0, y: side < 0 ? run.y0 : run.y1 },
+              b: { x: run.x1, y: side < 0 ? run.y0 : run.y1 },
+              axis: "y",
+              at: side < 0 ? run.y0 : run.y1,
+              from: run.x0,
+              to: run.x1,
+              out: { x: 0, y: side },
+            }
+          : {
+              a: { x: side < 0 ? run.x0 : run.x1, y: run.y0 },
+              b: { x: side < 0 ? run.x0 : run.x1, y: run.y1 },
+              axis: "x",
+              at: side < 0 ? run.x0 : run.x1,
+              from: run.y0,
+              to: run.y1,
+              out: { x: side, y: 0 },
+            };
+      return {
+        face,
+        at: { x: (face.a.x + face.b.x) / 2, y: (face.a.y + face.b.y) / 2 },
+        out: face.out,
+        pieceLength: null,
+        fixedOnWall: false,
+        run,
+      };
+    });
   };
 
-  /**
-   * End the wall being drawn at `world`. In a chain, ending in open space
-   * carries on from there; a single dragged wall always stops.
-   */
-  const finishWall = (world: Vec, from: Anchor, chain: boolean) => {
-    const snap = snapAt(world, from);
-    const to: Anchor = {
-      x: snap.point.x,
-      y: snap.point.y,
-      nodeId: snap.nodeId,
-    };
-    const input = { from, to, thickness: settings.thickness };
-    const op = addWall(doc, phase, input);
-    if (!op.ok) {
-      onNotice(op.error);
-      return;
-    }
-    dispatch({ type: "add-wall", ...input });
-    onDrawFrom(chain && snap.kind === "none" ? to : null);
-  };
+  // The selected wall's piece and shape, and the handles on its faces.
+  const selected =
+    selection?.kind === "wall" ? pieceOfWall(doc, shapes, selection.id) : null;
+  const handles =
+    tool === "select" && selected
+      ? [
+          ...handlesFor(selected.shape),
+          ...sideHandles(selected.shape, selected.piece),
+        ]
+      : [];
 
   /** Where a door panel fits on the partitions, while placing doors. */
   const slots = useMemo(() => {
@@ -439,23 +1345,36 @@ export function EditorCanvas({
     zoomOut: () => nav.zoomBy(0.8),
     placeWall: (lengthM) => {
       if (!drawFrom) return "Start the wall first.";
-      if (!doc.scale) return "Set the scale to type lengths.";
-      const aim = hover && snapAt(hover);
-      if (!aim || dist(drawFrom, aim.point) < EPS) {
+      if (!doc.scale) return "Set the scale to type sizes.";
+      if (!hover || (!line && dist(drawFrom, hover) < EPS)) {
         return "Point the cursor the way the wall should go.";
       }
-      const d = direction(drawFrom, aim.point);
-      const step = PANEL_STEP_MM / 1000;
-      const panels = Math.max(1, Math.round(lengthM / step)) * step;
-      const centre =
-        fromMetres(doc.scale, panels) + buildingOffset(doc, drawFrom, d);
-      const end = along(drawFrom, d, centre);
-      const input = { from: drawFrom, to: end, thickness: settings.thickness };
-      const op = addWall(doc, phase, input);
-      if (!op.ok) return op.error;
-      dispatch({ type: "add-wall", ...input });
-      onDrawFrom(end);
-      return null;
+      const units = fromMetres(doc.scale, lengthM);
+      if (joint) {
+        // Snaps in legAt, like a wall drawn from anywhere else.
+        const leg = legAt(joint, hover, units);
+        return leg
+          ? placeLeg(joint, leg.side, leg.length)
+          : "That wall has changed. Start again.";
+      }
+      // Only the length is needed: the number places the wall.
+      // An ö.Wall's typed length snaps in rectAt: whole panels, and a
+      // starter where it starts on a building wall.
+      const settled = sideFor(drawFrom, hover);
+      if (settled) {
+        return placeRect(rectAt(drawFrom, settled, hover, units).rect);
+      }
+      // First the length: the line toward the cursor.
+      if (!line) {
+        onDrawLine({ from: drawFrom, end: lineAt(drawFrom, hover, units).end });
+        return null;
+      }
+      // Then the thickness.
+      if (units < minWallLength(doc)) return "That's too thin for a wall.";
+      return placeRect(boxAt(drawFrom, line, hover, units).rect);
+    },
+    confirmStep: () => {
+      if (tool === "wall" && hover) drawStep(hover);
     },
   }));
 
@@ -467,16 +1386,20 @@ export function EditorCanvas({
     setDragKind("pan");
   };
 
-  /** The ends of the selected window, when it can be resized. */
+  /**
+   * The ends of the selected opening, when it can be resized: doors and
+   * windows from the floor plan, and ö.Wall glass, which snaps to the glass
+   * panel widths. An ö.Wall door is one fixed 900 mm module.
+   */
   const windowEnds = () => {
     const o =
       selection?.kind === "opening"
         ? doc.openings.find((x) => x.id === selection.id)
         : undefined;
-    if (!o || o.type !== "window" || isOpeningLocked(doc, phase, o)) {
+    const wall = o && doc.walls.find((w) => w.id === o.wallId);
+    if (!o || !wall || (wall.origin === "user" && o.type === "door")) {
       return null;
     }
-    const wall = doc.walls.find((w) => w.id === o.wallId);
     const a = wall && pointOnWall(doc, wall, o.offset);
     const b = wall && pointOnWall(doc, wall, o.offset + o.width);
     if (!a || !b) return null;
@@ -495,6 +1418,12 @@ export function EditorCanvas({
     return hit ? { id: w.id, fixed: hit.fixed } : null;
   };
 
+  /** The boundary within a few pixels of `world`, or -1. */
+  const dividerAt = (world: Vec) =>
+    (analysis?.dividers ?? []).findIndex(
+      (d) => projectOnSegment(world, d.a, d.b).distance <= 6 / view.k,
+    );
+
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button === 1 || e.button === 2 || spaceHeld.current) {
       startPan(e);
@@ -509,7 +1438,15 @@ export function EditorCanvas({
       return;
     }
     if (analysis?.divider) {
-      analysis.onDividerPoint(world);
+      const { from } = analysis.divider;
+      const s = dividerSnap(world, from);
+      analysis.onDividerPoint(
+        s.point,
+        s.across ?? undefined,
+        "join" in s ? s.join : undefined,
+        // An end on a wall or another boundary closes the room.
+        !!from && s.kind !== "none",
+      );
       return;
     }
     if (analysis?.placing) {
@@ -521,13 +1458,52 @@ export function EditorCanvas({
     // Clicking anywhere else lets go of the aircon or fan.
     if (analysis?.appliances?.selected) analysis.appliances.onSelect(null);
 
-    if (tool === "move") {
-      startPan(e);
-      return;
-    }
-
     if (tool === "select") {
-      // The ends of a selected window can be dragged to change its width.
+      // A press on a room boundary picks it, to delete it.
+      if (analysis?.onDividerSelect) {
+        const i = dividerAt(world);
+        analysis.onDividerSelect(i < 0 ? null : i);
+        if (i >= 0) {
+          analysis.onRoomClose();
+          onSelect(null);
+          return;
+        }
+      }
+      // A face handle of the selected wall moves that face.
+      const handle = handles.find(
+        (h) => dist(h.at, world) <= HANDLE_PX / view.k,
+      );
+      // Pressing a wall, door or handle leaves the room card (empty floor is on release).
+      if (analysis?.roomCard && (handle || hitTest(doc, world, view.k))) {
+        analysis.onRoomClose();
+      }
+      if (handle && selected) {
+        reclick.current = false;
+        const wall = doc.walls.find((w) => w.id === selection?.id);
+        const ends = wall && wallEnds(doc, wall);
+        drag.current = {
+          kind: "face",
+          shapeIndex: selected.index,
+          face: handle.face,
+          origin: world,
+          startDoc: doc,
+          selectedAt: ends
+            ? {
+                x: (ends[0].x + ends[1].x) / 2,
+                y: (ends[0].y + ends[1].y) / 2,
+              }
+            : null,
+          pieceLength: handle.pieceLength,
+          fixedOnWall: handle.fixedOnWall,
+          run: handle.run,
+          started: false,
+          warned: false,
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDragKind("face");
+        return;
+      }
+      // The ends of a selected opening can be dragged to change its width.
       const end = windowEndAt(world);
       if (end) {
         reclick.current = false;
@@ -536,11 +1512,14 @@ export function EditorCanvas({
         setDragKind("opening");
         return;
       }
-      const hit = hitTest(doc, world, view.k, { nodes: true });
+      // Corners aren't dragged: walls change by their face handles.
+      const hit = hitTest(doc, world, view.k);
       reclick.current =
         !!hit && hit.kind === selection?.kind && hit.id === selection.id;
       onSelect(hit);
-      if (!hit && analysis?.onEye) {
+      // With a card open, a floor click only closes it.
+      const cardOpen = analysis?.roomCard || analysis?.appliances?.card;
+      if (!hit && analysis?.onEye && !cardOpen) {
         analysis.onEye(world);
         drag.current = { kind: "eye" };
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -548,31 +1527,9 @@ export function EditorCanvas({
       } else if (!hit) {
         startPan(e);
         if (drag.current?.kind === "pan") drag.current.floor = true;
-      } else if (hit.kind === "node") {
-        const locked = doc.walls.some(
-          (w) =>
-            (w.from === hit.id || w.to === hit.id) && isWallLocked(phase, w),
-        );
-        if (!locked) {
-          drag.current = { kind: "node", id: hit.id, started: false };
-          e.currentTarget.setPointerCapture(e.pointerId);
-          setDragKind("node");
-        }
-      } else if (hit.kind === "wall") {
-        // Dragging a wall slides it sideways; slideWall says if it can't.
-        drag.current = {
-          kind: "wall",
-          id: hit.id,
-          started: false,
-          origin: world,
-          applied: 0,
-          warned: false,
-        };
-        e.currentTarget.setPointerCapture(e.pointerId);
-        setDragKind("wall");
       } else if (hit.kind === "opening") {
         const opening = doc.openings.find((o) => o.id === hit.id);
-        if (opening && !isOpeningLocked(doc, phase, opening)) {
+        if (opening) {
           drag.current = { kind: "opening", id: hit.id, started: false };
           e.currentTarget.setPointerCapture(e.pointerId);
           setDragKind("opening");
@@ -582,41 +1539,7 @@ export function EditorCanvas({
     }
 
     if (tool === "wall") {
-      if (drawFrom) {
-        finishWall(world, drawFrom, true);
-        return;
-      }
-      // Start here; whether it's a drag or a click is known once it moves.
-      onDrawFrom(startAnchor(snapAt(world, null)));
-      drag.current = {
-        kind: "draw",
-        x: e.clientX,
-        y: e.clientY,
-        started: false,
-      };
-      e.currentTarget.setPointerCapture(e.pointerId);
-      setDragKind("draw");
-      return;
-    }
-
-    if (tool === "node") {
-      const hit = snapAt(world);
-      if (hit.kind === "node") {
-        onSelect({ kind: "node", id: hit.nodeId! });
-        return;
-      }
-      if (hit.kind !== "wall") {
-        onNotice("Click on a wall to add a point.");
-        return;
-      }
-      const op = addNode(doc, hit.point);
-      if (!op.ok) {
-        onNotice(op.error);
-        return;
-      }
-      dispatch({ type: "add-node", x: hit.point.x, y: hit.point.y });
-      const created = op.doc.nodes.at(-1);
-      if (created) onSelect({ kind: "node", id: created.id });
+      drawStep(world);
       return;
     }
 
@@ -624,6 +1547,10 @@ export function EditorCanvas({
       const slot = tool === "door" ? slotAt(world) : undefined;
       const near = slot ? null : nearestWall(doc, world, 14 / view.k);
       if (!slot && !near) return;
+      if (tool === "window" && near && !glassToolTakes(partitions, near.wall)) {
+        onNotice(glassToolRefusal(partitions));
+        return;
+      }
       const input = {
         wallId: slot ? slot.wallId : near!.wall.id,
         type: tool as "door" | "window",
@@ -659,6 +1586,7 @@ export function EditorCanvas({
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const world = nav.toWorld(e.clientX, e.clientY);
     setHover(world);
+    if (e.altKey !== alt) setAlt(e.altKey);
     analysis?.onHover?.(world);
     const d = drag.current;
     if (!d) return;
@@ -671,6 +1599,8 @@ export function EditorCanvas({
       });
     } else if (d.kind === "eye") {
       analysis?.onEye?.(world);
+    } else if (d.kind === "face") {
+      moveFaceTo(d, world);
     } else if (d.kind === "appliance") {
       if (
         !d.started &&
@@ -682,18 +1612,6 @@ export function EditorCanvas({
       // Where it can't go (an aircon away from any wall), it stays put.
       const spot = analysis?.appliances?.spotFor(d.id, world);
       if (spot) setMovingAppliance({ id: d.id, spot });
-    } else if (d.kind === "draw") {
-      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) >= DRAG_PX) {
-        d.started = true;
-      }
-    } else if (d.kind === "wall") {
-      slide(d, world);
-    } else if (d.kind === "node") {
-      if (!d.started) {
-        dispatch({ type: "checkpoint" });
-        d.started = true;
-      }
-      dispatch({ type: "move-node", id: d.id, x: world.x, y: world.y });
     } else if (d.kind === "opening-end") {
       const opening = doc.openings.find((o) => o.id === d.id);
       const wall = opening && doc.walls.find((w) => w.id === opening.wallId);
@@ -724,6 +1642,15 @@ export function EditorCanvas({
   const endDrag = (e: React.PointerEvent<SVGSVGElement>) => {
     const d = drag.current;
     drag.current = null;
+    // A click (not a pan) on empty floor closes the room card.
+    if (
+      e.type === "pointerup" &&
+      d?.kind === "pan" &&
+      d.floor &&
+      Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4
+    ) {
+      analysis?.onRoomClose();
+    }
     // A second click on the selection, not a drag, lets it go.
     if (reclick.current && e.type === "pointerup") {
       const moved = !!d && "started" in d && d.started;
@@ -731,7 +1658,6 @@ export function EditorCanvas({
     }
     reclick.current = false;
     setDragKind(null);
-    setSlidingWall(null);
     if (d?.kind === "appliance") {
       if (d.started && e.type === "pointerup" && movingAppliance?.id === d.id) {
         analysis?.appliances?.onMove(d.id, movingAppliance.spot);
@@ -748,44 +1674,79 @@ export function EditorCanvas({
     ) {
       analysis?.onFloor?.(nav.toWorld(e.clientX, e.clientY));
     }
-    // A dragged wall is placed where the press ended; a click keeps drawing.
-    if (d?.kind === "draw" && d.started && drawFrom && e.type === "pointerup") {
-      finishWall(nav.toWorld(e.clientX, e.clientY), drawFrom, false);
+    // A moved wall may have new ids: select the piece where it was.
+    if (d?.kind === "face" && d.started && d.selectedAt) {
+      const at = {
+        x: d.selectedAt.x + (d.slid?.x ?? 0),
+        y: d.selectedAt.y + (d.slid?.y ?? 0),
+      };
+      const nodes = new Map(doc.nodes.map((n) => [n.id, n]));
+      const nearest = doc.walls
+        .map((w) => {
+          const a = nodes.get(w.from);
+          const b = nodes.get(w.to);
+          if (!a || !b) return null;
+          return {
+            id: w.id,
+            d: projectOnSegment(at, a, b).distance,
+          };
+        })
+        .filter((w) => !!w)
+        .sort((p, q) => p.d - q.d)[0];
+      if (nearest) onSelect({ kind: "wall", id: nearest.id });
     }
   };
 
   /**
-   * Slide the dragged wall to follow the cursor across itself. With a scale,
-   * the clear distance to the nearest parallel surface snaps to whole
-   * centimetres, so a room can be set to an exact width.
+   * Move the dragged face to follow the cursor, along the way it faces. An
+   * ö.Wall's end keeps its piece to whole 150 mm panel steps; the flat's
+   * walls move in whole centimetres.
    */
-  const slide = (d: Extract<Drag, { kind: "wall" }>, world: Vec) => {
-    const wall = doc.walls.find((w) => w.id === d.id);
-    const axis = wall && slideAxis(doc, wall);
-    if (!wall || !axis) return;
-    const total = world[axis] - d.origin[axis];
-    if (!d.started && Math.abs(total) * view.k < 3) return;
-
-    let shift = total - d.applied;
-    const trial = slideWall(doc, phase, d.id, shift);
-    if (trial.ok && doc.scale) {
-      const moved = trial.doc;
-      const movedWall = moved.walls.find((w) => w.id === d.id)!;
-      const movedFaces = computeFaces(moved);
-      const [gap] = clearances(
-        moved,
-        movedWall,
-        movedFaces,
-        computeSurfaces(moved, movedFaces),
-      );
-      if (gap) {
-        const metres = toMetres(doc.scale, gap.units);
-        const target = fromMetres(doc.scale, Math.round(metres * 100) / 100);
-        // Moving the wall towards +axis widens the gap on its -1 side.
-        shift += (target - gap.units) * -gap.side;
+  const moveFaceTo = (d: Extract<Drag, { kind: "face" }>, world: Vec) => {
+    const raw =
+      (world.x - d.origin.x) * d.face.out.x +
+      (world.y - d.origin.y) * d.face.out.y;
+    if (!d.started && Math.abs(raw) * view.k < 3) return;
+    let by = raw;
+    const sign = d.face.out.x + d.face.out.y;
+    if (d.run) {
+      // An ö.Wall run moving across: the walls it pulls stay buildable.
+      const snapped = slideBy(d.startDoc, d.shapeIndex, d.run, raw * sign);
+      if (snapped === null) {
+        if (!d.warned) onNotice("The walls it pulls can't be built there.");
+        d.warned = true;
+        return;
+      }
+      by = snapped * sign;
+    } else if (doc.scale) {
+      if (d.pieceLength !== null) {
+        // An ö.Wall's end: the same rules as every other way of setting
+        // its length, measured from the end that stays.
+        const fixedAt = d.face.at - sign * d.pieceLength;
+        const stop = endStopAt(
+          faceAhead(
+            startShapes,
+            d.face.axis,
+            fixedAt,
+            sign > 0 ? 1 : -1,
+            d.face.from,
+            d.face.to,
+          ),
+          d.pieceLength + raw,
+          d.fixedOnWall,
+          false,
+        );
+        by = stop.units - d.pieceLength;
+        // Why it won't reach the wall it's close to: said once it's moved.
+        d.missed = stop.nearMiss ? nearMissText(stop.nearMiss) : null;
+      } else {
+        const unit = unitsOf(10);
+        by = Math.round(raw / unit) * unit;
       }
     }
-    const op = slideWall(doc, phase, d.id, shift);
+    const op = d.run
+      ? slideRun(d.startDoc, phase, d.shapeIndex, d.run, by * sign)
+      : moveShapeFace(d.startDoc, phase, d.shapeIndex, d.face, by);
     if (!op.ok) {
       if (!d.warned) onNotice(op.error);
       d.warned = true;
@@ -794,13 +1755,18 @@ export function EditorCanvas({
     if (!d.started) {
       dispatch({ type: "checkpoint" });
       d.started = true;
-      setSlidingWall(d.id);
     }
-    if (Math.abs(shift) < EPS) return;
-    dispatch({ type: "slide-wall", id: d.id, shift });
-    d.applied += shift;
+    dispatch({
+      type: "apply-walls",
+      walls: op.doc.walls,
+      nodes: op.doc.nodes,
+      openings: op.doc.openings,
+      live: true,
+    });
+    if (d.run) d.slid = { x: d.face.out.x * by, y: d.face.out.y * by };
     d.warned = false;
-    onNotice(null);
+    // It moved: any refusal is over, but a near miss still holds.
+    onNotice(d.missed ?? null);
   };
 
   // ---- what to draw on top of the document
@@ -814,15 +1780,15 @@ export function EditorCanvas({
       ? analysis.placing.spotAt(hover)
       : null;
   const snap =
-    hover &&
-    (tool === "wall" ||
-      tool === "node" ||
-      tool === "measure" ||
-      tool === "calibrate")
+    hover && (tool === "measure" || tool === "calibrate")
       ? snapAt(hover)
       : null;
-  // The add-point tool only works on walls, so don't show a marker in open space.
-  const marker = tool === "node" && snap?.kind === "none" ? null : snap;
+  const marker = snap;
+  // The piece of wall under the cursor, outlined before it's clicked.
+  const hoveredPiece =
+    hovered?.kind === "wall" && hovered.id !== selection?.id
+      ? pieceOfWall(doc, shapes, hovered.id)
+      : null;
 
   let openingGhost: {
     opening: {
@@ -839,26 +1805,28 @@ export function EditorCanvas({
     if (near) {
       const type = tool as "door" | "window";
       const width = defaultOpeningWidth(type, doc.scale);
-      const placed = placeOpening(doc, near.wall.id, type, near.along, width);
-      const locked = isWallLocked(phase, near.wall);
+      // Shown where a click would put it, at the width it would get.
+      const op = addOpening(doc, phase, {
+        wallId: near.wall.id,
+        type,
+        centre: near.along,
+        width,
+      });
+      const made = op.ok ? op.doc.openings.at(-1) : undefined;
+      const takes = type === "door" || glassToolTakes(partitions, near.wall);
       openingGhost = {
         opening: {
           wallId: near.wall.id,
           type,
-          offset: placed.ok
-            ? placed.offset
-            : Math.max(0, near.along - width / 2),
-          width,
+          offset: made ? made.offset : Math.max(0, near.along - width / 2),
+          width: made ? made.width : width,
         },
-        valid: placed.ok && !locked,
+        valid: !!made && takes,
       };
     }
   }
 
   const selectedWall = selection?.kind === "wall" ? selection.id : undefined;
-  const selectedWallData = selectedWall
-    ? doc.walls.find((w) => w.id === selectedWall)
-    : undefined;
   const selectedOpening =
     selection?.kind === "opening"
       ? doc.openings.find((o) => o.id === selection.id)
@@ -868,27 +1836,72 @@ export function EditorCanvas({
   const mm = (units: number) =>
     scale ? formatMm(toMetres(scale, units)) : undefined;
 
-  const drawing =
-    tool === "wall" && drawFrom && snap ? wallPreview(drawFrom, snap) : null;
-  const drawingLabel =
-    drawing && drawing.visible > EPS && scale
-      ? `${mm(drawing.visible)}${
-          drawing.fromSurface && drawing.toSurface
-            ? " clear"
-            : drawing.fromSurface
-              ? " from wall surface"
-              : drawing.toSurface
-                ? " to wall surface"
-                : ""
-        }`
-      : undefined;
-  // The surfaces the new wall leaves and reaches, highlighted.
-  const drawingFaces = drawing
-    ? [
-        drawing.fromSurface && faceAt(doc, faces, drawing.start),
-        drawing.toSurface && faceAt(doc, faces, drawing.end),
-      ].filter((f) => !!f)
-    : [];
+  // The wall being drawn, at the step it's at: where it would start, its
+  // line (its length), or the whole rectangle it would make.
+  const startSpot =
+    tool === "wall" && hover && !drawFrom ? jointSpotAt(hover) : null;
+  const startPlan = startSpot && planJoint(shapes, startSpot, panel);
+  const settledSide = drawFrom && hover ? sideFor(drawFrom, hover) : null;
+  const wallDraft =
+    tool !== "wall" || !hover || startSpot
+      ? null
+      : !drawFrom
+        ? { step: "start" as const, snap: outlineSnap(hover) }
+        : joint
+          ? (() => {
+              const leg = legAt(joint, hover);
+              return leg && { step: "leg" as const, ...leg };
+            })()
+          : settledSide
+            ? {
+                step: "length" as const,
+                ...rectAt(drawFrom, settledSide, hover),
+              }
+            : !line
+              ? { step: "line" as const, ...lineAt(drawFrom, hover) }
+              : { step: "thickness" as const, ...boxAt(drawFrom, line, hover) };
+  // The joint the cursor would put in, or the one being drawn from.
+  const draftJoint = startPlan?.ok
+    ? startPlan.joint
+    : wallDraft?.step === "leg"
+      ? wallDraft.plan.joint
+      : null;
+  const draftRect =
+    wallDraft?.step === "length" ||
+    wallDraft?.step === "leg" ||
+    wallDraft?.step === "thickness"
+      ? wallDraft.rect
+      : null;
+  /**
+   * The starters an ö.Wall being drawn would have, for its length label:
+   * one at each end on a building wall that needs one.
+   */
+  const startersLabel = (draft: {
+    length: number;
+    reached: boolean;
+    startOnWall?: boolean;
+  }) => {
+    if (freeThickness || !doc.scale) return "";
+    const ends = Number(!!draft.startOnWall) + Number(draft.reached);
+    const { starters, gapMm } = planSpan(Math.round(mmOf(draft.length)), ends);
+    if (gapMm > 0 || !starters.length) return "";
+    return ` · starter${starters.length > 1 ? "s" : ""} ${starters.join(" + ")} mm`;
+  };
+  /** A drawn wall's live length, with where it ends and any starters. */
+  const lengthLabel = (draft: {
+    length: number;
+    reached: boolean;
+    startOnWall?: boolean;
+    nearMiss: NearMiss | null;
+  }) =>
+    `${mm(draft.length)}${draft.reached ? " to wall" : ""}${startersLabel(draft)}${draft.nearMiss ? ` · ${nearMissLabel(draft.nearMiss)}` : ""}`;
+  const draftValid =
+    (wallDraft?.step === "length" || wallDraft?.step === "thickness") &&
+    draftRect
+      ? !checkPlacement([draftRect], shapes)
+      : wallDraft?.step === "leg" && joint
+        ? addJointWall(doc, joint, wallDraft.side, wallDraft.length, panel).ok
+        : true;
 
   // A measurement along a face is drawn just off it, into the room.
   const rulerEnd = ruler ? (ruler.b ?? snap?.point ?? ruler.a) : null;
@@ -905,20 +1918,20 @@ export function EditorCanvas({
     reference?.along && reference.along !== "centre"
       ? facingVector(reference.along)
       : undefined;
-  // The new wall's dimension runs alongside it, clear of its own thickness.
-  const drawingAway =
-    drawing && dist(drawing.start, drawing.end) > EPS
-      ? (() => {
-          const d = direction(drawing.start, drawing.end);
-          return { x: -d.y, y: d.x };
-        })()
-      : undefined;
-
+  // The boundary under the cursor, to pick it.
+  const overDivider =
+    tool === "select" &&
+    hover &&
+    dragKind === null &&
+    !analysis?.divider &&
+    analysis?.onDividerSelect
+      ? dividerAt(hover)
+      : -1;
   const cursor =
     dragKind === "pan" || dragKind === "appliance"
       ? "cursor-grabbing"
-      : tool === "move"
-        ? "cursor-grab"
+      : overDivider >= 0
+        ? "cursor-pointer"
         : tool === "select" &&
             !analysis?.divider &&
             !analysis?.pickRoom &&
@@ -940,9 +1953,32 @@ export function EditorCanvas({
           : r.at;
         return { ...r, at, h, index };
       });
+  // The toolbar's height, so the card stays above it.
+  const dockRef = useRef<HTMLDivElement>(null);
+  const [dockH, setDockH] = useState(0);
+  useLayoutEffect(() => {
+    const el = dockRef.current;
+    if (!el) return;
+    const measure = () => setDockH(el.offsetHeight + 12);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  const divHover =
+    analysis?.divider && hover
+      ? dividerSnap(hover, analysis.divider.from)
+      : null;
   const cardSpot = analysis?.roomCard
     ? roomSpots.find((r) => r.selected)
     : undefined;
+
+  // Beside the selected aircon or fan, and out of the way while it's dragged.
+  const picked = analysis?.appliances?.card
+    ? doc.appliances?.find((a) => a.id === analysis.appliances?.selected)
+    : undefined;
+  const pickedAt =
+    picked && !movingAppliance ? applianceBadge(picked, k).c : null;
 
   // 100% is the whole plan fitted to the canvas.
   const fitK = fitView(boundingBox(doc), nav.size).k;
@@ -985,6 +2021,7 @@ export function EditorCanvas({
             />
           )}
 
+          <WallOutlines doc={doc} shapes={shapes} k={k} />
           {doc.walls.map((w) => (
             <WallShape
               key={w.id}
@@ -993,15 +2030,21 @@ export function EditorCanvas({
               faces={faces.get(w.id)}
               phase={phase}
               k={k}
-              highlight={
-                w.id === selectedWall
-                  ? "selected"
-                  : hovered?.kind === "wall" && hovered.id === w.id
-                    ? "hover"
-                    : null
-              }
+              highlight={null}
+              inShape={shaped.has(w.id)}
             />
           ))}
+          {/* The whole straight piece of wall, not just one stretch of it. */}
+          {hoveredPiece && (
+            <PieceOutline
+              rect={hoveredPiece.piece}
+              selected={false}
+              k={view.k}
+            />
+          )}
+          {selected && (
+            <PieceOutline rect={selected.piece} selected k={view.k} />
+          )}
           {doc.openings.map((o) => (
             <OpeningShape
               key={o.id}
@@ -1062,15 +2105,48 @@ export function EditorCanvas({
             <DividerLine key={`p${i}`} a={d.a} b={d.b} k={k} ghost />
           ))}
           {analysis?.dividers.map((d, i) => (
-            <DividerLine key={i} a={d.a} b={d.b} k={k} />
-          ))}
-          {analysis?.divider?.from && hover && (
             <DividerLine
-              a={analysis.divider.from}
-              b={dividerEnd(analysis.divider.from, hover)}
+              key={i}
+              a={d.a}
+              b={d.b}
               k={k}
-              ghost
+              active={analysis.activeDivider === i}
+              hovered={overDivider === i}
             />
+          ))}
+          {analysis?.onDividerDelete &&
+            analysis.activeDivider != null &&
+            analysis.dividers[analysis.activeDivider] && (
+              <DividerDelete
+                a={analysis.dividers[analysis.activeDivider].a}
+                b={analysis.dividers[analysis.activeDivider].b}
+                k={k}
+                onDelete={() =>
+                  analysis.onDividerDelete?.(analysis.activeDivider!)
+                }
+              />
+            )}
+          {divHover && analysis?.divider && (
+            <>
+              {analysis.divider.from ? (
+                <DividerLine
+                  a={analysis.divider.from}
+                  b={divHover.point}
+                  k={k}
+                  ghost
+                />
+              ) : (
+                divHover.across && (
+                  <DividerLine
+                    a={divHover.point}
+                    b={divHover.across}
+                    k={k}
+                    ghost
+                  />
+                )
+              )}
+              <SnapMarker at={divHover.point} kind={divHover.kind} k={k} />
+            </>
           )}
           {analysis?.ideaRoom && (
             <RoomLabel
@@ -1079,7 +2155,6 @@ export function EditorCanvas({
               status={null}
               selected
               k={k}
-              onSelect={() => {}}
             />
           )}
           {roomSpots.map(({ index, name, at, status, selected }) => (
@@ -1090,7 +2165,9 @@ export function EditorCanvas({
               status={status}
               selected={selected}
               k={k}
-              onSelect={() => analysis?.onRoom(index)}
+              onSelect={() =>
+                selected ? analysis?.onRoomClose() : analysis?.onRoom(index)
+              }
             />
           ))}
           {analysis?.appliances &&
@@ -1110,6 +2187,7 @@ export function EditorCanvas({
                 }
                 k={k}
                 selected={analysis.appliances?.selected === a.id}
+                onOpen={() => analysis.appliances?.onSelect(a.id)}
                 onPress={(e) => {
                   analysis.appliances?.onSelect(a.id);
                   drag.current = {
@@ -1124,16 +2202,47 @@ export function EditorCanvas({
                 }}
               />
             ))}
+          {analysis?.suggestions?.list.map((s) => (
+            <SuggestionGhost
+              key={s.id}
+              doc={doc}
+              suggestion={s}
+              k={k}
+              onAccept={() => analysis.suggestions?.onAccept(s)}
+              onIgnore={() => analysis.suggestions?.onIgnore(s.id)}
+            />
+          ))}
           {applianceGhost && (
             <ApplianceMarker doc={doc} appliance={applianceGhost} k={k} ghost />
           )}
-          <NodeDots
-            doc={doc}
+          {/* Corners: where new walls start, and the selected wall's shape. */}
+          {tool === "wall" && (
+            <CornerDots corners={startShapes.flatMap((s) => s.corners)} k={k} />
+          )}
+          {/* ö.Wall joints: the 90° adaptors and T joints between runs. */}
+          <JointSquares
+            joints={blocks.flatMap((b) => [
+              ...(b?.joints ?? []),
+              ...(b?.caps ?? []),
+            ])}
             k={k}
-            selectedId={selection?.kind === "node" ? selection.id : undefined}
           />
-          {selectedWallData && !isWallLocked(phase, selectedWallData) && (
-            <EndHandles doc={doc} wall={selectedWallData} k={k} />
+          {tool === "wall" && !drawFrom && (
+            <JointPlus at={pluses.map((p) => p.at)} k={k} />
+          )}
+          {tool === "select" && selected && (
+            <CornerDots corners={selected.shape.corners} k={k} />
+          )}
+          {handles.length > 0 && (
+            <FaceHandles
+              handles={handles.map((h) => ({ ...h, move: !!h.run }))}
+              active={
+                hover
+                  ? handles.findIndex((h) => dist(h.at, hover) <= HANDLE_PX / k)
+                  : undefined
+              }
+              k={k}
+            />
           )}
 
           {slots.length > 0 && <DoorSlots doc={doc} slots={slots} k={k} />}
@@ -1141,21 +2250,7 @@ export function EditorCanvas({
           {settings.showDimensions && (
             <SurfaceDimensions doc={doc} surfaces={surfaces} k={k} />
           )}
-          {slidingWall &&
-            (() => {
-              const wall = doc.walls.find((w) => w.id === slidingWall);
-              if (!wall || !scale) return null;
-              return clearances(doc, wall, faces, surfaces).map((gap) => (
-                <DimensionLine
-                  key={gap.side}
-                  a={gap.from}
-                  b={gap.to}
-                  k={k}
-                  label={`${mm(gap.units)} clear`}
-                />
-              ));
-            })()}
-          {selectedWall && !slidingWall && (
+          {selectedWall && dragKind !== "face" && (
             <FaceDimensions
               doc={doc}
               wallId={selectedWall}
@@ -1208,30 +2303,90 @@ export function EditorCanvas({
               />
             )}
 
-          {drawing && drawing.visible > EPS && (
+          {draftRect && (
             <>
-              {drawingFaces.map((f) => (
-                <FaceHighlight
-                  key={`${f.wall.id}-${f.side}`}
-                  face={f.face}
+              <RectGhost rect={draftRect} valid={draftValid} k={k} />
+              {(wallDraft?.step === "length" || wallDraft?.step === "leg") &&
+                scale && (
+                  <DimensionLine
+                    a={
+                      wallDraft.along === "y"
+                        ? { x: draftRect.x1, y: draftRect.y0 }
+                        : { x: draftRect.x0, y: draftRect.y1 }
+                    }
+                    b={{ x: draftRect.x1, y: draftRect.y1 }}
+                    k={k}
+                    label={lengthLabel(wallDraft)}
+                    away={
+                      wallDraft.along === "y" ? { x: 1, y: 0 } : { x: 0, y: 1 }
+                    }
+                    gap={12 / k}
+                  />
+                )}
+              {wallDraft?.step === "thickness" && scale && (
+                <DimensionLine
+                  a={drawFrom!}
+                  b={{
+                    ...drawFrom!,
+                    [wallDraft.side.axis]:
+                      drawFrom![wallDraft.side.axis] +
+                      wallDraft.side.sign * wallDraft.side.thickness,
+                  }}
                   k={k}
+                  label={`${mm(wallDraft.side.thickness)} thick`}
+                  away={
+                    wallDraft.side.axis === "x"
+                      ? { x: 0, y: -1 }
+                      : { x: -1, y: 0 }
+                  }
+                  gap={12 / k}
                 />
-              ))}
-              <WallGhost
-                a={drawing.start}
-                b={drawing.end}
-                thickness={settings.thickness}
-                k={k}
-              />
-              <DimensionLine
-                a={drawing.start}
-                b={drawing.end}
-                k={k}
-                label={drawingLabel}
-                away={drawingAway}
-                gap={settings.thickness / 2 + 12 / k}
-              />
+              )}
             </>
+          )}
+          {draftJoint && (
+            <RectGhost
+              rect={draftJoint}
+              valid={startPlan ? startPlan.ok : draftValid}
+              k={k}
+            />
+          )}
+          {startPlan && !startPlan.ok && startSpot && (
+            <RectGhost rect={startSpot.run} valid={false} k={k} />
+          )}
+          {wallDraft?.step === "line" && drawFrom && (
+            <>
+              <line
+                x1={drawFrom.x}
+                y1={drawFrom.y}
+                x2={wallDraft.end.x}
+                y2={wallDraft.end.y}
+                strokeWidth={2 / k}
+                strokeLinecap="round"
+                className="stroke-primary"
+                pointerEvents="none"
+              />
+              {scale && (
+                <DimensionLine
+                  a={drawFrom}
+                  b={wallDraft.end}
+                  k={k}
+                  label={lengthLabel(wallDraft)}
+                  gap={12 / k}
+                />
+              )}
+              <SnapMarker at={wallDraft.end} kind={wallDraft.snap} k={k} />
+            </>
+          )}
+          {wallDraft?.step === "start" && (
+            <SnapMarker
+              at={wallDraft.snap.point}
+              kind={wallDraft.snap.kind}
+              k={k}
+            />
+          )}
+          {drawFrom && tool === "wall" && (
+            <SnapMarker at={drawFrom} kind="corner" k={k} />
           )}
 
           {openingGhost && (
@@ -1279,37 +2434,42 @@ export function EditorCanvas({
               k={k}
             />
           )}
-          {marker && !drawing && (
-            <SnapMarker at={marker.point} kind={marker.kind} k={k} />
-          )}
-          {drawing && (
-            <>
-              <SnapMarker at={drawing.start} kind="node" k={k} />
-              <SnapMarker
-                at={drawing.end}
-                kind={snap?.kind === "none" ? "none" : "node"}
-                k={k}
-              />
-            </>
-          )}
+          {marker && <SnapMarker at={marker.point} kind={marker.kind} k={k} />}
         </g>
       </svg>
 
-      {/* The selected room's numbers, just under its label. */}
+      {/* The selected room's card, by its label. */}
       {cardSpot && analysis?.roomCard && (
-        <div
-          className="absolute z-20 -translate-x-1/2"
-          style={{
-            left: cardSpot.at.x * k + view.tx,
-            top: (cardSpot.at.y + cardSpot.h / 2) * k + view.ty + 6,
-          }}
+        <CardSpot
+          x={cardSpot.at.x * k + view.tx}
+          top={(cardSpot.at.y - cardSpot.h / 2) * k + view.ty}
+          bottom={(cardSpot.at.y + cardSpot.h / 2) * k + view.ty}
+          canvas={{ w: nav.size.w, h: nav.size.h - dockH }}
+          onPress={() => onSelect(null)}
         >
           {analysis.roomCard}
-        </div>
+        </CardSpot>
+      )}
+
+      {picked && pickedAt && (
+        <CardSpot
+          key={picked.id}
+          x={pickedAt.x * k + view.tx}
+          // Clear of the badge and its arrow, in screen pixels.
+          top={pickedAt.y * k + view.ty - 28}
+          bottom={pickedAt.y * k + view.ty + 28}
+          canvas={{ w: nav.size.w, h: nav.size.h - dockH }}
+          onPress={() => onSelect(null)}
+        >
+          <div className="w-56">{analysis?.appliances?.card}</div>
+        </CardSpot>
       )}
 
       {/* Tools centred along the bottom, zoom at the right; stacked when narrow. */}
-      <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col items-center gap-2 @3xl:grid @3xl:grid-cols-[1fr_auto_1fr] @3xl:items-end">
+      <div
+        ref={dockRef}
+        className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col items-center gap-2 @3xl:grid @3xl:grid-cols-[1fr_auto_1fr] @3xl:items-end"
+      >
         <div
           role="group"
           aria-label="Zoom"

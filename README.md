@@ -118,7 +118,7 @@ The actual provider call is a `TODO` until we pick a provider, so for now it alw
 - **Adding a component:** run `npx shadcn@latest add <name>` (e.g. `card`, `input`). `components.json` in the root tells the CLI to put it in `src/lib/ui/`. Commit the new file plus any `package.json` / `package-lock.json` changes.
 - **Don't run `npx shadcn@latest init` again.** It was already run once for the repo and its output is committed. Re-running it can overwrite `globals.css` and `components.json`. A fresh clone only needs `npm ci`.
 - **Theme colours and fonts** live as CSS variables in `src/app/globals.css` (`:root` for light, `.dark` for dark). Use Tailwind classes like `bg-background` and `text-muted-foreground` instead of hard-coded colours so both themes work.
-- **Dark mode is class-based.** `ThemeProvider` (`src/lib/ui/theme-provider.tsx`, wrapped around the app in `src/app/layout.tsx`) uses [next-themes](https://github.com/pacocoursey/next-themes) to add `class="dark"` to `<html>`, following the system theme by default. `<html>` has `suppressHydrationWarning` because that class is set in the browser, so it can differ from the server-rendered HTML. Call `useTheme()` from `next-themes` in a client component to read or change the theme.
+- **Dark mode is class-based.** `ThemeProvider` (`src/lib/ui/theme-provider.tsx`, wrapped around the app in `src/app/layout.tsx`) uses [next-themes](https://github.com/pacocoursey/next-themes) to set the theme class on `<html>`. The app is light mode only for now (`forcedTheme="light"`); the comment in `layout.tsx` says how to bring dark mode back. `<html>` has `suppressHydrationWarning` because that class is set in the browser, so it can differ from the server-rendered HTML. Call `useTheme()` from `next-themes` in a client component to read or change the theme.
 
 The Next.js Dev Tools button in the bottom-left corner during `npm run dev` has its own theme setting. It only affects the Dev Tools panel, not the app.
 
@@ -416,7 +416,7 @@ The engine works on the sample plans, but these two choices still need research 
 
 ### Feng shui model
 
-The 3D view's **Feng shui** button lays the year's **annual flying stars** over the plan and suggests finishes for each part of it.
+The model lays the year's **annual flying stars** over the plan and suggests finishes for each part of it. The 3D view no longer has a button for it, so none of this is shown to users at the moment.
 
 **Setting north.** The user clicks any wall face and a blue arrow points out of it. They read the bearing of that arrow off a phone compass. The plan stores the bearing of the top of the drawing as `northDeg` (`Layout` in `src/lib/schema`). The editor itself uses no compass words: wall faces are top, bottom, left and right.
 
@@ -445,9 +445,63 @@ The 3D view's **Feng shui** button lays the year's **annual flying stars** over 
 | ----------------------------- | ------------------------------------------------------------------------------------------- |
 | `fengshui.ts`                 | Li Chun, the annual chart, the grid and its directions, floor checks, and finish elements.  |
 | `stars.json`, `elements.json` | What each star means, and the five elements' producing cycle.                               |
-| `components/FengShuiCard.tsx` | Setting north, the year, the star grid and the advice for each part.                        |
 | `components/View3D.tsx`       | Draws the grid, the North arrow and the arrow out of the wall being read.                   |
 | `fengshui.test.ts`            | Li Chun times, annual charts for 2024–2027, which cell is North, missing corners, elements. |
+
+### Orders and order emails
+
+The app takes no payment. When a buyer clicks **Place order** at checkout, the app emails the order out, and O.space and the buyer agree on the invoice and payment between themselves.
+
+**What happens on Place order** (`placeOrder` in `src/features/buy/server/actions.ts`):
+
+1. The server checks the buyer's details and the design's part counts, then prices the design again from its own price list. It never uses a price sent by the browser.
+2. It makes a reference ID and emails an order summary to O.space (`ORDER_CLIENT_EMAIL`). If that email fails, the order fails and the buyer is asked to try again, because otherwise O.space would never hear about it.
+3. It emails a copy to the buyer. If only this one fails, the order still stands, and the buyer is told to note down their reference.
+
+Replying to O.space's email writes to the buyer, and replying to the buyer's copy writes to O.space.
+
+**The reference ID is random and not stored.**
+
+- It's `OS-` followed by the first 8 characters of a random UUID (`crypto.randomUUID()`), in capitals, like `OS-D752984D`. Those 8 characters are hexadecimal, so there are about 4.3 billion possible references.
+- **Nothing is saved.** There is no orders table and no database lookup. The two emails are the only record of an order.
+- **So two orders can get the same reference.** Nothing checks for this. The chance is small: about 0.01 % across 1,000 orders and about 1 % across 10,000. Each email also carries the buyer's name, contact details and the time the order was placed, so two orders with the same reference can still be told apart.
+- **We accept this on purpose.** Invoices, payment and the money changing hands are O.space's job, not this app's. The app only has to get each order to O.space and the buyer reliably, so we haven't built a database for it.
+- **If O.space takes the project over** and needs unique references or an order history, they can save each order before sending its emails, and reject or regenerate a reference that's already taken. A database (Drizzle and PostgreSQL in `src/lib/db`) or their own order system would do.
+
+**Settings.** Copy them from `.env.example` into `.env.local`, and into the hosting provider's environment settings for a deployment. Without them, every order shows "We couldn't send your order", and the server log names the missing setting.
+
+| Setting                  | What it is                                                                          |
+| ------------------------ | ----------------------------------------------------------------------------------- |
+| `SMTP_USER`              | The Gmail address the emails are sent from.                                         |
+| `SMTP_PASS`              | A Gmail app password for that account (needs 2-Step Verification turned on).        |
+| `ORDER_CLIENT_EMAIL`     | Where new orders go. During testing it's a team member's inbox, not O.space's.      |
+| `SMTP_HOST`, `SMTP_PORT` | Leave blank for Gmail (`smtp.gmail.com`, 465). Set them to use another mail server. |
+
+| File (in `src/features/buy`) | What it does                                                                                |
+| ---------------------------- | ------------------------------------------------------------------------------------------- |
+| `server/actions.ts`          | `placeOrder`: checks the order, prices it again, makes the reference and sends both emails. |
+| `server/email.ts`            | Reads the mail settings and sends an email through SMTP (nodemailer).                       |
+| `email.json`                 | Wording for both emails: sender name, subjects, and the text above and below the table.     |
+| `orderEmail.ts`              | Builds each email's HTML and plain text, including the parts table.                         |
+| `orderEmail.test.ts`         | Placeholders, escaping of what buyers type, the parts table, totals and the order schema.   |
+
+### Running total
+
+A **Price** line sits at the bottom left of the editor, quiz and buy pages, and updates after each save. It shows the same total as the buy page, because both read the plan through `src/app/readPriceInput.ts`; prices come from `src/lib/pricing/`. Items without a price are counted as "not priced" and left out of the total. Opening it lists every room with its amount; pressing a room (or clicking it on the plan) shows its items, one room at a time. A finish or socket belongs to the room it faces, a new wall, door or joint between rooms is split equally and marked "shared", and furniture, appliances and flooring show as "not priced". Room amounts are shares of the whole-home lines (`split.ts`), so with "Others" (anything no room could be found for) they add up to the total. `src/features/2d-editor/roomItems.ts` works out what is in each room. The code is in `src/app/JourneyBill.tsx` and `src/features/running-bill/`.
+
+### Desktop notice on touch devices and small screens
+
+The floor plan editor is built for a computer, so the app nudges phone and tablet users towards one without blocking them.
+
+- **Where:** the landing page's **Start planning your home** button (`src/features/landing/components/StartPlanningLink.tsx`). The landing page itself shows on every device.
+- **The rule: a mouse and a big enough screen.** The button goes straight to `/editor` only when both are true:
+  1. **Mouse or trackpad:** the browser's main pointer is fine, per the CSS media query `(pointer: fine)`. Desktops and laptops pass, touchscreen laptops too. Phones and tablets, iPads included, don't.
+  2. **Screen at least 1024 × 600 CSS pixels** (`MIN_SCREEN`), either way round. This is the whole screen (`window.screen`), not the browser window, so a PC with a narrow window still passes. Typical laptops pass even with display scaling: 1366 × 768 at 125 % is 1093 × 614.
+- Otherwise a popup says the editor is best on a PC or laptop with a mouse (it doesn't mention screen size: almost every computer screen passes, so the size check mostly catches small or very zoomed-in screens), with **Continue anyway** (goes to `/editor`) and **Stay here**.
+- **Why not the window width:** a PC with a narrow browser window would get the warning, and a large tablet held sideways would not.
+- **Browser zoom may count:** some browsers report a smaller screen when the page is zoomed in, so a small laptop zoomed to 150 % or more may get the popup.
+- **Why not the User-Agent:** iPads report themselves as Macs, and the check only needs to happen on a click, in the browser, so the server doesn't need to know the device.
+- This is a nudge, not a lock. Anyone can go on, and the editor's canvas uses pointer events, so it takes one-finger taps and drags. There's no pinch-to-zoom: on a phone, zoom with the + and – buttons.
 
 ## Getting started
 

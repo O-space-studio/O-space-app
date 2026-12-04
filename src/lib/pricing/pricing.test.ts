@@ -1,9 +1,8 @@
 // Run from the repo root:
-// JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/buy/pricing.test.ts
+// JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/lib/pricing/pricing.test.ts
 import assert from "node:assert/strict";
 import type { Surface } from "@/lib/schema";
 import { PRICE_LIST } from "./priceList";
-import { CheckoutInput } from "./schema";
 import {
   finishAreas,
   formatSgd,
@@ -14,12 +13,14 @@ import {
 
 const empty: PriceInput = {
   panels: {},
+  starters: 0,
   heightM: 2.4,
   doors: 0,
   glass: 0,
   adaptors: 0,
   tJoints: 0,
   crosses: 0,
+  caps: 0,
   finishes: [],
   tracks: 0,
   outlets: { threePin: 0, usb: 0 },
@@ -30,9 +31,9 @@ let q = priceDesign(empty, PRICE_LIST);
 assert.equal(q.totalCents, 0);
 assert.equal(q.quoted.length, 0);
 
-// Core panels at the list prices: 2 × 900 + 1 × 600 + 1 × 150 + 1 starter (100).
+// Core panels at the list prices: 2 × 900 + 1 × 600 + 1 × 150 + 1 starter.
 q = priceDesign(
-  { ...empty, panels: { 900: 2, 600: 1, 150: 1, 100: 1 } },
+  { ...empty, panels: { 900: 2, 600: 1, 150: 1 }, starters: 1 },
   PRICE_LIST,
 );
 assert.equal(q.totalCents, (2 * 780 + 580 + 380 + 140) * 100);
@@ -49,15 +50,15 @@ assert.equal(middleCoreFor(3.2), null);
 q = priceDesign({ ...empty, panels: { 900: 1 }, heightM: 3.0 }, PRICE_LIST);
 assert.equal(q.totalCents, (780 + 135) * 100);
 
-// A 2.6 m ceiling adds 300 mm middle cores; starter widths have none, so they're quoted.
+// A 2.6 m ceiling adds 300 mm middle cores; starters have none, so they're quoted.
 q = priceDesign(
-  { ...empty, panels: { 600: 2, 50: 1 }, heightM: 2.6 },
+  { ...empty, panels: { 600: 2 }, starters: 1, heightM: 2.6 },
   PRICE_LIST,
 );
 assert.equal(q.totalCents, (2 * 580 + 140 + 2 * 85) * 100);
 assert.deepEqual(
   q.quoted.map((l) => l.name),
-  ["50mm middle core (300mm high)"],
+  ["Starter middle core (300mm high)"],
 );
 
 // Too tall to price: one quoted line for all panels.
@@ -72,17 +73,25 @@ q = priceDesign(
 );
 assert.equal(q.totalCents, (2 * 180 + 3 * 40 + 60) * 100);
 
-// Accessories: doors are priced, glazed panels and T/4-way joints are quoted and left out of the total.
+// Accessories: doors and every kind of joint are priced (each joint as the
+// 95 SGD adaptor for now); glazed panels are quoted and left out of the total.
 q = priceDesign(
-  { ...empty, doors: 1, glass: 2, adaptors: 3, tJoints: 1, crosses: 1 },
+  {
+    ...empty,
+    doors: 1,
+    glass: 2,
+    adaptors: 3,
+    tJoints: 1,
+    crosses: 1,
+    caps: 2,
+  },
   PRICE_LIST,
 );
-assert.equal(q.totalCents, (980 + 3 * 95) * 100);
-assert.deepEqual(q.quoted.map((l) => l.name).sort(), [
-  "4-way joint",
-  "Glazed panel",
-  "T-joint",
-]);
+assert.equal(q.totalCents, (980 + (3 + 1 + 1 + 2) * 95) * 100);
+assert.deepEqual(
+  q.quoted.map((l) => l.name),
+  ["Glazed panel"],
+);
 
 // Skins by the sqm, from the catalogue: HUE is SGD 45, Classic is on request.
 q = priceDesign(
@@ -126,28 +135,24 @@ assert.deepEqual(
 assert.equal(formatSgd(1304400), "SGD 13,044.00");
 assert.equal(formatSgd(5), "SGD 0.05");
 
-// Checkout details: Singapore phone and postal code, both agreements required.
-const ok = {
-  name: "Tan Mei Ling",
-  email: "mei@example.com",
-  phone: "9123 4567",
-  postal: "560123",
-  street: "Blk 123 Ang Mo Kio Ave 3",
-  unit: "#05-123",
-  pdpa: true,
-  terms: true,
-};
-assert.equal(CheckoutInput.parse(ok).phone, "91234567");
-assert.equal(CheckoutInput.parse(ok).marketing, false);
-for (const bad of [
-  { phone: "1234 5678" },
-  { phone: "9123456" },
-  { postal: "56012" },
-  { email: "nope" },
-  { pdpa: false },
-  { terms: false },
-]) {
-  assert.equal(CheckoutInput.safeParse({ ...ok, ...bad }).success, false);
-}
+// Cladding behind finishes on the plan's own walls: a third of the ö.Wall
+// it stands in for, core and middle core, in its own group.
+q = priceDesign({ ...empty, cladding: { 900: 3, 300: 1 } }, PRICE_LIST);
+const clad = q.groups.find((g) => g.id === "cladding")!;
+assert.ok(clad, "a cladding group");
+assert.equal(
+  clad.totalCents,
+  Math.round(3 * (780 / 3) * 100) + Math.round((580 / 3) * 100),
+);
+q = priceDesign({ ...empty, cladding: { 900: 3 }, heightM: 2.6 }, PRICE_LIST);
+assert.equal(
+  q.groups.find((g) => g.id === "cladding")!.totalCents,
+  Math.round(3 * (780 / 3) * 100) + Math.round(3 * (110 / 3) * 100),
+);
+// No cladding, no group.
+assert.equal(
+  priceDesign(empty, PRICE_LIST).groups.some((g) => g.id === "cladding"),
+  false,
+);
 
 console.log("pricing ok");

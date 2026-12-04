@@ -219,6 +219,8 @@ export const FurnitureType = z.enum([
 /**
  * A piece of furniture, for the 3D view. `x`, `y` is the middle of its
  * footprint in drawing units. `turnDeg` turns it clockwise seen from above.
+ * `w` and `d` resize it (metres across and deep); absent, it's its type's
+ * usual size.
  */
 export const Furniture = z.object({
   id: z.string().min(1),
@@ -227,6 +229,8 @@ export const Furniture = z.object({
   y: z.number(),
   turnDeg: z.number().min(0).lt(360).default(0),
   color: Hex,
+  w: z.number().positive().max(10).optional(),
+  d: z.number().positive().max(10).optional(),
 });
 
 /**

@@ -6,8 +6,8 @@ import { updateJourney, useJourney } from "@/lib/journey";
 import { LOOKS } from "@/lib/looks";
 import { buttonVariants } from "@/lib/ui/button";
 import { JourneyNav } from "@/lib/ui/journey-nav";
-import { PRICE_LIST, materialName } from "../priceList";
-import { priceDesign, type PriceInput } from "../pricing";
+import { PRICE_LIST, materialName } from "@/lib/pricing/priceList";
+import { priceDesign, type PriceInput } from "@/lib/pricing/pricing";
 import { CheckoutForm } from "./CheckoutForm";
 import { ConfirmPrice } from "./ConfirmPrice";
 import { PriceBreakdown } from "./PriceBreakdown";
@@ -48,7 +48,7 @@ export function BuyPage({ input }: { input: PriceInput | null }) {
         }}
       />
       <main className="mx-auto w-full max-w-[1100px] flex-1 px-4 py-8">
-        {!quote ? (
+        {!input || !quote ? (
           <section className="flex flex-col items-start gap-4">
             <h1 className="font-heading text-h1">Nothing to price yet</h1>
             <p className="text-muted-foreground">
@@ -75,6 +75,7 @@ export function BuyPage({ input }: { input: PriceInput | null }) {
           />
         ) : (
           <CheckoutForm
+            input={input}
             quote={quote}
             designName={designName}
             onBack={() => go(1)}

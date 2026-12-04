@@ -49,6 +49,9 @@
           },
           {
             "context": "pr-title"
+          },
+          {
+            "context": "plan-reader"
           }
         ]
       }

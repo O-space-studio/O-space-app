@@ -13,10 +13,16 @@ import {
 } from "@/lib/schema";
 import { LOOKS } from "@/lib/looks";
 import { computeFaces, computeSurfaces, surfaceNeedsRedo } from "./faces";
-import { FURNITURE } from "./furniture3d";
+import { FURNITURE, floorWalls, hitsWall } from "./furniture3d";
 import { detectRooms, roomAtPoint } from "./rooms";
 import type { RoomDivider } from "./roomTypes";
-import { isAxisAligned, nodeMap, type Vec } from "./geometry";
+import {
+  PANEL_STEP_MM,
+  fromMetres,
+  isAxisAligned,
+  nodeMap,
+  type Vec,
+} from "./geometry";
 import {
   addOpening,
   applyLook,
@@ -36,6 +42,16 @@ import {
   setWallLength,
   type Op,
 } from "./ops";
+import type { Rect } from "./outline";
+import {
+  addCap,
+  addJointWall,
+  deletePiece,
+  docShapes,
+  drawWall,
+  setPieceLength,
+  type JointSpot,
+} from "./outlineDoc";
 import {
   emptyDoc,
   type Anchor,
@@ -106,6 +122,7 @@ export type Action =
   /** Unfreeze the flat's own walls of a confirmed plan, to correct them. */
   | { type: "reopen" }
   | { type: "checkpoint" }
+  /** The old way of adding a wall, between two points. Tests still use it. */
   | {
       type: "add-wall";
       from: Anchor;
@@ -113,6 +130,12 @@ export type Action =
       thickness: number;
     }
   | { type: "add-node"; x: number; y: number }
+  /** A rectangle of wall, drawn corner, thickness, length; joins walls it touches. */
+  | { type: "draw-wall"; rect: Rect }
+  /** A joint into an ö.Wall, and a new wall out of it on `side` of the run. */
+  | { type: "joint-wall"; spot: JointSpot; side: 1 | -1; length: number }
+  /** An end cap on an ö.Wall run's free end. */
+  | { type: "add-cap"; spot: JointSpot }
   | {
       type: "add-opening";
       wallId: string;
@@ -141,6 +164,8 @@ export type Action =
       places: Pick<Surface, "runs" | "facing" | "at" | "from" | "to">[];
       material: string | null;
     }
+  /** Take every finish off the walls, out-of-date ones too. Doors keep theirs. */
+  | { type: "clear-finishes" }
   | { type: "apply-look"; lookId: string }
   /**
    * A styled room, as one undo step: the quiz look on the walls, the plan's
@@ -198,13 +223,26 @@ export type Action =
       change: Partial<Pick<Socket, "x" | "y" | "facing" | "heightM">>;
       live?: boolean;
     }
-  | { type: "add-furniture"; id: string; kind: Furniture["type"]; at: Vec }
+  | {
+      type: "add-furniture";
+      id: string;
+      kind: Furniture["type"];
+      at: Vec;
+      turnDeg?: number;
+    }
   | {
       type: "set-furniture";
       id: string;
-      change: Partial<Pick<Furniture, "x" | "y" | "turnDeg" | "color">>;
+      change: Partial<
+        Pick<Furniture, "x" | "y" | "turnDeg" | "color" | "w" | "d">
+      >;
       /** Changes it without an undo step, for drags and sliders; `checkpoint` first. */
       live?: boolean;
+      /**
+       * Mid-drag: it may pass over walls. The 3D view only lets it go where
+       * it fits, and puts it back otherwise.
+       */
+      free?: boolean;
     }
   | { type: "delete-furniture"; id: string }
   | { type: "clear-furniture" }
@@ -217,6 +255,8 @@ export type Action =
       walls: Doc["walls"];
       nodes: Doc["nodes"];
       openings: Doc["openings"];
+      /** Change it without an undo step, for drags; `checkpoint` first. */
+      live?: boolean;
     }
   | { type: "undo" }
   | { type: "redo" }
@@ -334,6 +374,15 @@ export function docToLayout(doc: Doc): Layout {
   });
 }
 
+/**
+ * Delete the straight piece of wall a wall is in. A crooked wall from a
+ * plan reader isn't part of any outline, so it goes on its own.
+ */
+function deleteWallPiece(doc: Doc, phase: Phase, id: string): Op {
+  const inShape = docShapes(doc).some((s) => s.wallIds.includes(id));
+  return inShape ? deletePiece(doc, phase, id) : deleteWall(doc, phase, id);
+}
+
 /** Run an operation and record it in the undo history. */
 function commit(state: EditorState, op: Op): EditorState {
   if (!op.ok) return { ...state, error: op.error };
@@ -351,6 +400,30 @@ function commit(state: EditorState, op: Op): EditorState {
 function replace(state: EditorState, op: Op): EditorState {
   if (!op.ok) return { ...state, error: op.error };
   return { ...state, doc: op.doc, error: null };
+}
+
+/**
+ * Like `replace`, for a door or window being dragged: when it hasn't moved
+ * (an ö.Wall door only moves a whole panel at a time), the state stays the
+ * same object, so nothing that depends on the plan works it out again.
+ */
+function replaceOpenings(state: EditorState, op: Op): EditorState {
+  const before = state.doc.openings;
+  const same =
+    op.ok &&
+    !state.error &&
+    op.doc.walls === state.doc.walls &&
+    op.doc.openings.length === before.length &&
+    op.doc.openings.every((o, i) => {
+      const b = before[i];
+      return (
+        o.id === b.id &&
+        o.wallId === b.wallId &&
+        o.offset === b.offset &&
+        o.width === b.width
+      );
+    });
+  return same ? state : replace(state, op);
 }
 
 function confirm(state: EditorState): EditorState {
@@ -520,9 +593,12 @@ export function reducer(state: EditorState, action: Action): EditorState {
         }),
       );
     case "move-opening":
-      return replace(state, moveOpening(doc, phase, action.id, action.centre));
+      return replaceOpenings(
+        state,
+        moveOpening(doc, phase, action.id, action.centre),
+      );
     case "resize-opening":
-      return replace(
+      return replaceOpenings(
         state,
         resizeOpening(doc, phase, action.id, action.from, action.to),
       );
@@ -539,12 +615,16 @@ export function reducer(state: EditorState, action: Action): EditorState {
     case "slide-wall":
       return replace(state, slideWall(doc, phase, action.id, action.shift));
     case "set-wall-length":
-      return commit(state, setWallLength(doc, phase, action.id, action.length));
+      return commit(
+        state,
+        setPieceLength(doc, phase, action.id, action.length) ??
+          setWallLength(doc, phase, action.id, action.length),
+      );
     case "delete":
       return commit(
         state,
         action.kind === "wall"
-          ? deleteWall(doc, phase, action.id)
+          ? deleteWallPiece(doc, phase, action.id)
           : action.kind === "node"
             ? deleteNode(doc, phase, action.id)
             : deleteOpening(doc, phase, action.id),
@@ -577,6 +657,10 @@ export function reducer(state: EditorState, action: Action): EditorState {
           : { ok: true, doc: next },
       );
     }
+    case "clear-finishes":
+      return doc.surfaces.length
+        ? commit(state, { ok: true, doc: { ...doc, surfaces: [] } })
+        : state;
     case "apply-look": {
       const look = LOOKS.find((l) => l.id === action.lookId);
       if (!look)
@@ -729,7 +813,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
         },
       });
     case "apply-walls":
-      return commit(state, {
+      return (action.live ? replace : commit)(state, {
         ok: true,
         doc: {
           ...doc,
@@ -738,6 +822,30 @@ export function reducer(state: EditorState, action: Action): EditorState {
           openings: action.openings,
         },
       });
+    case "draw-wall":
+      return commit(state, drawWall(doc, phase, action.rect));
+    case "add-cap":
+      if (!doc.scale) {
+        return { ...state, error: "Set the scale before adding joints." };
+      }
+      return commit(
+        state,
+        addCap(doc, action.spot, fromMetres(doc.scale, PANEL_STEP_MM / 1000)),
+      );
+    case "joint-wall":
+      if (!doc.scale) {
+        return { ...state, error: "Set the scale before adding joints." };
+      }
+      return commit(
+        state,
+        addJointWall(
+          doc,
+          action.spot,
+          action.side,
+          action.length,
+          fromMetres(doc.scale, PANEL_STEP_MM / 1000),
+        ),
+      );
     case "place-appliance": {
       const appliances = doc.appliances ?? [];
       const id = nextId(
@@ -795,15 +903,34 @@ export function reducer(state: EditorState, action: Action): EditorState {
         id: action.id,
         type: action.kind,
         ...action.at,
-        turnDeg: 0,
+        turnDeg: action.turnDeg ?? 0,
         color: FURNITURE[action.kind].color,
       };
+      if (hitsWall(doc, piece)) {
+        return { ...state, error: "There's no room for it there." };
+      }
       return commit(state, {
         ok: true,
         doc: { ...doc, furniture: [...furniture, piece] },
       });
     }
-    case "set-furniture":
+    case "set-furniture": {
+      // Furniture can't be moved or turned into a wall. One already in a
+      // wall can still be moved, so it can be taken out of it.
+      const was = doc.furniture?.find((f) => f.id === action.id);
+      const next = was && { ...was, ...action.change };
+      // Built only when checked: a drag sends this on every pointer move.
+      const walls = !action.free && was && next && floorWalls(doc);
+      if (
+        walls &&
+        next &&
+        hitsWall(doc, next, walls) &&
+        !hitsWall(doc, was, walls)
+      ) {
+        return action.live
+          ? state
+          : { ...state, error: "That would put it into a wall." };
+      }
       return (action.live ? replace : commit)(state, {
         ok: true,
         doc: {
@@ -813,6 +940,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
           ),
         },
       });
+    }
     case "set-socket":
       return (action.live ? replace : commit)(state, {
         ok: true,

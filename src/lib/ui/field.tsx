@@ -20,11 +20,46 @@ function FieldSet({ className, ...props }: React.ComponentProps<"fieldset">) {
   );
 }
 
+/**
+ * Goes after a label or section title: a red asterisk when it's needed, or
+ * "(optional)". Pass `inControl` when the control itself has `required`, so
+ * screen readers hear it once.
+ */
+function FieldRequirement({
+  required,
+  inControl = false,
+}: {
+  required: boolean;
+  inControl?: boolean;
+}) {
+  if (!required) {
+    return (
+      <span className="font-sans text-sm font-normal text-muted-foreground">
+        (optional)
+      </span>
+    );
+  }
+  return (
+    <>
+      <span aria-hidden="true" className="text-destructive">
+        *
+      </span>
+      {!inControl && <span className="sr-only">(required)</span>}
+    </>
+  );
+}
+
 function FieldLegend({
   className,
   variant = "legend",
+  required,
+  children,
   ...props
-}: React.ComponentProps<"legend"> & { variant?: "legend" | "label" }) {
+}: React.ComponentProps<"legend"> & {
+  variant?: "legend" | "label";
+  /** Marks the group as required or optional; leave out to mark neither. */
+  required?: boolean;
+}) {
   return (
     <legend
       data-slot="field-legend"
@@ -34,7 +69,15 @@ function FieldLegend({
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+      {required !== undefined && (
+        <>
+          {" "}
+          <FieldRequirement required={required} />
+        </>
+      )}
+    </legend>
   );
 }
 
@@ -100,18 +143,32 @@ function FieldContent({ className, ...props }: React.ComponentProps<"div">) {
 
 function FieldLabel({
   className,
+  required,
+  children,
   ...props
-}: React.ComponentProps<typeof Label>) {
+}: React.ComponentProps<typeof Label> & {
+  /**
+   * Marks the field as required or optional; leave out to mark neither. A
+   * required field's control needs `required` too.
+   */
+  required?: boolean;
+}) {
   return (
     <Label
       data-slot="field-label"
       className={cn(
         "group/field-label peer/field-label flex w-fit gap-2 leading-snug group-data-[disabled=true]/field:opacity-50 has-data-checked:border-primary/30 has-data-checked:bg-primary/5 has-[>[data-slot=field]]:rounded-lg has-[>[data-slot=field]]:border has-[>[data-slot=field]]:not-has-[:disabled,[data-disabled]]:hover:bg-muted/50 has-[>[data-slot=field]]:has-[:focus-visible]:border-ring has-[>[data-slot=field]]:has-[:focus-visible]:ring-3 has-[>[data-slot=field]]:has-[:focus-visible]:ring-ring/50 *:data-[slot=field]:p-2.5 dark:has-data-checked:border-primary/20 dark:has-data-checked:bg-primary/10",
         "has-[>[data-slot=field]]:w-full has-[>[data-slot=field]]:flex-col",
+        required !== undefined && "gap-1",
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+      {required !== undefined && (
+        <FieldRequirement required={required} inControl />
+      )}
+    </Label>
   );
 }
 
@@ -235,4 +292,5 @@ export {
   FieldSet,
   FieldContent,
   FieldTitle,
+  FieldRequirement,
 };

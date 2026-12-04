@@ -1,4 +1,4 @@
-import type { PriceGroup, Quote } from "../pricing";
+import type { PriceGroup, Quote } from "@/lib/pricing/pricing";
 
 const plural = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`;
@@ -11,6 +11,14 @@ export function groupSummary(g: PriceGroup): string {
     case "wallcore": {
       const parts = all.reduce((n, l) => n + l.qty, 0);
       return parts ? `${plural(parts, "part")}${quoted}` : "No new walls";
+    }
+    case "cladding": {
+      const parts = all
+        .filter((l) => !l.name.includes("middle core"))
+        .reduce((n, l) => n + l.qty, 0);
+      return parts
+        ? `${plural(parts, "panel")} behind finishes on existing walls${quoted}`
+        : "None";
     }
     case "skins": {
       const sqm = all.reduce((n, l) => n + l.qty, 0);

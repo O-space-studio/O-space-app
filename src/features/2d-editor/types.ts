@@ -55,18 +55,21 @@ export interface Doc {
 export type Phase = "empty" | "review" | "edit";
 
 export type Tool =
-  | "select"
-  | "move"
-  | "wall"
-  | "node"
-  | "door"
-  | "window"
-  | "measure"
-  | "calibrate";
+  "select" | "wall" | "node" | "door" | "window" | "measure" | "calibrate";
 
 export type OpeningType = Opening["type"];
 export type Origin = Wall["origin"];
 export type Reader = FloorplanDraft["reader"];
+
+/**
+ * How a wall being drawn is thick: along `axis`, to the `sign` side of where
+ * it starts, by `thickness` drawing units. Chosen before its length.
+ */
+export interface WallSide {
+  axis: "x" | "y";
+  sign: 1 | -1;
+  thickness: number;
+}
 
 /** A point to attach a wall to: an existing node, or a free point (maybe on a wall). */
 export interface Anchor {

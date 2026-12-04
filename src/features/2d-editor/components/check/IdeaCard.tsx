@@ -1,10 +1,17 @@
 "use client";
 
-import { Check, ChevronLeft, ChevronRight, X } from "lucide-react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import { Badge } from "@/lib/ui/badge";
 import { Button } from "@/lib/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import type { Idea, Style, Variant } from "../../suggest";
+import { Details } from "./Details";
 
 export const STYLE_LABEL: Record<Style, string> = {
   door: "Wall with a door",
@@ -83,101 +90,14 @@ export function IdeaCard({
         {idea.badge && <Badge className="self-start">{idea.badge}</Badge>}
         <p className="text-base font-medium">{idea.title}</p>
       </div>
-      {(idea.knock || idea.airChange !== undefined) && (
-        <ul className="flex flex-col gap-0.5 text-sm">
-          {idea.knock && (
-            <li className="rounded-md bg-amber-50 px-2 py-1 text-amber-950 ring-1 ring-amber-300 dark:bg-amber-950 dark:text-amber-50">
-              Knocks down the non-structural wall between {idea.knock.joins} and{" "}
-              {idea.knock.keeps} (dashed red): {idea.knock.joins} becomes part
-              of {idea.knock.keeps}, about {idea.knock.gainedM2.toFixed(1)} m²
-              more space to work with.
-            </li>
-          )}
-          {idea.airChange !== undefined && (
-            <li className="text-muted-foreground">
-              Fresh air for the home:{" "}
-              {Math.abs(idea.airChange) < 0.02
-                ? "about the same"
-                : `${idea.airChange > 0 ? "+" : "−"}${Math.round(Math.abs(idea.airChange) * 100)} % (airflow simulation)`}
-            </li>
-          )}
-        </ul>
-      )}
-      {idea.parts?.map((p) => (
-        <section key={p.name} className="flex flex-col gap-1 border-t pt-2">
-          <span className="font-medium">{p.name}</span>
-          {p.facts && (
-            <>
-              <span className="text-sm">
-                {p.facts.areaM2.toFixed(1)} m² · fits {p.facts.fits.join(", ")}
-                {" · "}
-                {p.facts.window ? "window" : "no window"}
-              </span>
-              <span className="text-sm text-muted-foreground">
-                {p.facts.why}
-              </span>
-            </>
-          )}
-        </section>
-      ))}
-      {idea.facts && (
-        <>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
-            <dt className="text-muted-foreground">Size</dt>
-            <dd>{idea.facts.areaM2.toFixed(1)} m²</dd>
-            <dt className="text-muted-foreground">Fits</dt>
-            <dd>{idea.facts.fits.join(", ")} (drawn on the plan)</dd>
-            <dt className="text-muted-foreground">Window</dt>
-            <dd>{idea.facts.window ? "Yes" : "No"}</dd>
-            <dt className="text-muted-foreground">Walking past</dt>
-            <dd>About {idea.facts.passing} trips a day</dd>
-            <dt className="text-muted-foreground">Seen from</dt>
-            <dd>
-              {idea.facts.seenFrom.length
-                ? idea.facts.seenFrom.join(", ")
-                : "Not the sofa, table or kitchen"}
-            </dd>
-            <dt className="text-muted-foreground">Panels</dt>
-            <dd>{panels(variant.panelsDelta)}</dd>
-          </dl>
-          <p className="rounded-md bg-muted px-2 py-1.5 text-sm">
-            <span className="font-medium">Why here: </span>
-            {idea.facts.why}
-          </p>
-        </>
-      )}
-      {idea.room && !idea.facts && (
-        <div className="flex flex-wrap gap-1.5">
-          <Badge variant="secondary">{idea.room.areaM2.toFixed(1)} m²</Badge>
-          <Badge variant="secondary">
-            {idea.room.hasWindow ? "Has a window" : "No window"}
-          </Badge>
-          <Badge variant="secondary">{panels(variant.panelsDelta)}</Badge>
-        </div>
-      )}
-      {(variant.goals.gained.length > 0 || variant.goals.lost.length > 0) && (
-        <ul className="flex flex-wrap gap-1.5" aria-label="Room goals">
-          {variant.goals.gained.map((g) => (
-            <li key={`+${g}`}>
-              <Badge
-                variant="outline"
-                className="border-emerald-600/40 text-emerald-800 dark:text-emerald-300"
-              >
-                <Check /> {g}
-              </Badge>
-            </li>
-          ))}
-          {variant.goals.lost.map((g) => (
-            <li key={`-${g}`}>
-              <Badge
-                variant="outline"
-                className="border-amber-600/40 text-amber-800 dark:text-amber-300"
-              >
-                <X /> No longer: {g.charAt(0).toLowerCase() + g.slice(1)}
-              </Badge>
-            </li>
-          ))}
-        </ul>
+      {idea.knock && (
+        <p className="flex items-center gap-2 rounded-md border bg-muted px-2 py-1">
+          <TriangleAlert
+            aria-hidden="true"
+            className="size-4 shrink-0 text-destructive"
+          />
+          Knocks down a wall (check HDB approval)
+        </p>
       )}
       {roomStyles.length > 1 && (
         <ToggleGroup
@@ -202,7 +122,111 @@ export function IdeaCard({
           ))}
         </ToggleGroup>
       )}
-      <p className="text-muted-foreground">{variant.why}</p>
+      <Details key={index}>
+        {(idea.knock || idea.airChange !== undefined) && (
+          <ul className="flex flex-col gap-0.5 text-sm">
+            {idea.knock && (
+              <li className="text-muted-foreground">
+                Knocks down the non-structural wall between {idea.knock.joins}{" "}
+                and {idea.knock.keeps} (dashed red): {idea.knock.joins} becomes
+                part of {idea.knock.keeps}, about{" "}
+                {idea.knock.gainedM2.toFixed(1)} m² more space to work with.
+              </li>
+            )}
+            {idea.airChange !== undefined && (
+              <li className="text-muted-foreground">
+                Fresh air for the home:{" "}
+                {Math.abs(idea.airChange) < 0.02
+                  ? "about the same"
+                  : `${idea.airChange > 0 ? "+" : "−"}${Math.round(Math.abs(idea.airChange) * 100)} % (airflow simulation)`}
+              </li>
+            )}
+          </ul>
+        )}
+        {idea.parts?.map((p) => (
+          <section key={p.name} className="flex flex-col gap-1 border-t pt-2">
+            <span className="font-medium">{p.name}</span>
+            {p.facts && (
+              <>
+                <span className="text-sm">
+                  {p.facts.areaM2.toFixed(1)} m² · fits{" "}
+                  {p.facts.fits.join(", ")}
+                  {" · "}
+                  {p.facts.window ? "window" : "no window"}
+                </span>
+                <span className="text-sm text-muted-foreground">
+                  {p.facts.why}
+                </span>
+              </>
+            )}
+          </section>
+        ))}
+        {idea.facts && (
+          <>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
+              <dt className="text-muted-foreground">Size</dt>
+              <dd>{idea.facts.areaM2.toFixed(1)} m²</dd>
+              <dt className="text-muted-foreground">Fits</dt>
+              <dd>{idea.facts.fits.join(", ")} (drawn on the plan)</dd>
+              <dt className="text-muted-foreground">Window</dt>
+              <dd>{idea.facts.window ? "Yes" : "No"}</dd>
+              {/* Off while walking routes ignore furniture.
+              <dt className="text-muted-foreground">Walking past</dt>
+              <dd>About {idea.facts.passing} trips a day</dd>
+              */}
+              <dt className="text-muted-foreground">Seen from</dt>
+              <dd>
+                {idea.facts.seenFrom.length
+                  ? idea.facts.seenFrom.join(", ")
+                  : "Not the sofa, table or kitchen"}
+              </dd>
+              <dt className="text-muted-foreground">Panels</dt>
+              <dd>{panels(variant.panelsDelta)}</dd>
+            </dl>
+            <p className="rounded-md bg-muted px-2 py-1.5 text-sm">
+              <span className="font-medium">Why here: </span>
+              {idea.facts.why}
+            </p>
+          </>
+        )}
+        {idea.room && !idea.facts && (
+          <div className="flex flex-wrap gap-1.5">
+            <Badge variant="secondary">{idea.room.areaM2.toFixed(1)} m²</Badge>
+            <Badge variant="secondary">
+              {idea.room.hasWindow ? "Has a window" : "No window"}
+            </Badge>
+            <Badge variant="secondary">{panels(variant.panelsDelta)}</Badge>
+          </div>
+        )}
+        {(variant.goals.gained.length > 0 || variant.goals.lost.length > 0) && (
+          <ul className="flex flex-wrap gap-1.5" aria-label="Room goals">
+            {variant.goals.gained.map((g) => (
+              <li key={`+${g}`}>
+                <Badge
+                  variant="outline"
+                  className="border-primary/40 text-primary"
+                >
+                  <Check /> {g}
+                </Badge>
+              </li>
+            ))}
+            {variant.goals.lost.map((g) => (
+              <li key={`-${g}`}>
+                <Badge
+                  variant="outline"
+                  className="border-destructive/40 text-destructive"
+                >
+                  <X /> No longer: {g.charAt(0).toLowerCase() + g.slice(1)}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-muted-foreground">{variant.why}</p>
+        <p className="text-muted-foreground">
+          Shown on the plan. You can undo after applying.
+        </p>
+      </Details>
       <div className="flex items-center gap-2">
         <Button
           size="sm"
@@ -215,9 +239,6 @@ export function IdeaCard({
           Not now
         </Button>
       </div>
-      <p className="text-sm text-muted-foreground">
-        Shown on the plan. You can undo after applying.
-      </p>
     </div>
   );
 }

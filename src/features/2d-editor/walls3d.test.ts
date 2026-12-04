@@ -6,7 +6,8 @@ import { paintSurface, type Op } from "./ops";
 import { CATALOGUE } from "./schema";
 import { docFromLayout, docToLayout, initialState, reducer } from "./state";
 import { emptyDoc, type Doc, type EditorOpening, type Origin } from "./types";
-import { buildScene, canFinish, surfaceAtHit } from "./walls3d";
+import { canFinish } from "./finishable";
+import { buildScene, surfaceAtHit } from "./walls3d";
 
 /** A doc at 1 unit = 1 mm with a 2.7 m ceiling. Walls are [from, to] or [from, to, origin]. */
 function doc(
@@ -248,9 +249,17 @@ assert.deepEqual(normal(buildScene(west)!.finishes[0].positions), [-1, 0, 0]);
 // Clicking a face finds it: the south face of the 3 m wall is at z = 0.05.
 const hit = surfaceAtHit(withDoor, [-1, 1, 0.05], [0, 0, 1])!;
 assert.equal(hit.facing, "south");
-assert.ok(canFinish(hit));
+assert.ok(canFinish(withDoor, hit));
 assert.equal(surfaceAtHit(withDoor, [-1, 2.7, 0], [0, 1, 0]), null); // the top
 assert.equal(surfaceAtHit(withDoor, [-1, 1, 0.5], [0, 0, 1]), null); // in the air
-assert.ok(!canFinish(surfaceAtHit(plan, [-1, 1, -0.05], [0, 0, -1])!));
+// A lone plan wall with no home around it faces outdoors on both sides.
+assert.ok(!canFinish(plan, surfaceAtHit(plan, [-1, 1, -0.05], [0, 0, -1])!));
+
+// Scenes are reused while the geometry is the same, and rebuilt when it changes.
+const built = buildScene(withDoor);
+assert.equal(buildScene(withDoor), built);
+assert.equal(buildScene({ ...withDoor, furniture: [] }), built);
+assert.notEqual(buildScene({ ...withDoor, walls: [...withDoor.walls] }), built);
+assert.notEqual(buildScene(withDoor, true), built);
 
 console.log("walls3d ok");
