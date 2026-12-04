@@ -306,6 +306,21 @@ const overlaps = (doc: Doc, a: Furniture, b: Furniture) => {
   }
 }
 
+// A room too small for the usual size gets a smaller piece.
+for (const [type, room, w, h] of [
+  ["vanity", "bathroom", 800, 3500],
+  ["dining-table", "living", 1700, 1900],
+] as const) {
+  const mid = { x: w / 2, y: h / 2 };
+  const { added, tight } = setUp(
+    single(w, h),
+    [{ ...mid, type: room }],
+    [[mid, [type]]],
+  );
+  assert.deepEqual(tight, []);
+  assert.ok(added[0].w! < FURNITURE[type].w, `a smaller ${type}`);
+}
+
 /** One room of w by h millimetres. */
 function single(w: number, h: number): Doc {
   return {

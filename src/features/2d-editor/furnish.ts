@@ -3,7 +3,7 @@ import type { Grid } from "./airflow";
 import { doorApproaches } from "./analysis";
 import { circulation, keepClear, type Circulation } from "./circulation";
 import { fit, type Piece, type Placed } from "./furniture";
-import { FURNITURE, footprint } from "./furniture3d";
+import { FURNITURE, footprint, sizeOf } from "./furniture3d";
 import { doorSwing, insideSwing } from "./geometry";
 import { seeThrough } from "./isovist";
 import type { Rooms } from "./rooms";
@@ -47,19 +47,26 @@ const LOW: readonly FurnitureType[] = [
   "kids-bed",
 ];
 
+/** A piece as `fit` sees it, with the width of the furniture itself. */
+interface Option extends Piece {
+  /** Less than `width` when room is left beside it for a companion. */
+  w: number;
+}
+
 /** A 3D piece as `fit` sees it: its footprint and the clear floor in front. */
-const piece = (type: Fitted, front: number, wall: boolean): Piece => ({
+const piece = (type: Fitted, front: number, wall: boolean): Option => ({
   id: type,
   label: FURNITURE[type].name,
   width: FURNITURE[type].w,
   depth: FURNITURE[type].d,
+  w: FURNITURE[type].w,
   front,
   wall,
   low: LOW.includes(type),
 });
 
 /** The sofa keeps room in front for the coffee table, the rug and a way past. */
-const PIECE_FOR: Record<Fitted, Piece> = {
+const PIECE_FOR: Record<Fitted, Option> = {
   sofa: piece("sofa", 1.6, false),
   armchair: piece("armchair", 0.6, false),
   "tv-console": piece("tv-console", 1.2, true),
@@ -92,42 +99,75 @@ const isBed = (t: FurnitureType): t is Bed =>
 /** Room either side of a bed for its bedside tables (they stand 5 cm off it). */
 const TABLE_ROOM = FURNITURE["bedside-table"].w + 0.05;
 
-/** A bed with room for a bedside table each side: same middle, wider. */
-const wide = (t: Bed): Piece => ({
-  ...PIECE_FOR[t],
-  width: PIECE_FOR[t].width + 2 * TABLE_ROOM,
-});
-const WIDE_BED: Record<Bed, Piece> = {
-  "double-bed": wide("double-bed"),
-  "single-bed": wide("single-bed"),
-  "kids-bed": wide("kids-bed"),
+/** A kitchen counter's stove stands at one end (the +x end). */
+const STOVE_W = FURNITURE.stove.w;
+
+/** Smaller sizes (w × d, m) for rooms the usual one doesn't fit, largest first. */
+const SMALLER: Partial<Record<FurnitureType, [number, number][]>> = {
+  sofa: [
+    [1.8, 0.85],
+    [1.4, 0.8],
+  ],
+  "dining-table": [
+    [1.2, 1.5],
+    [0.8, 1.2],
+  ],
+  "double-bed": [
+    [1.5, 1.9],
+    [1.35, 1.9],
+  ],
+  wardrobe: [
+    [1.2, 0.6],
+    [0.9, 0.6],
+  ],
+  vanity: [
+    [0.6, 0.45],
+    [0.45, 0.35],
+  ],
+  "tv-console": [
+    [1.2, 0.4],
+    [0.9, 0.35],
+  ],
+  "kitchen-counter": [
+    [1.4, 0.6],
+    [1.0, 0.6],
+  ],
+  rug: [
+    [2.0, 1.2],
+    [1.4, 0.9],
+  ],
 };
 
-/** A kitchen counter with room for the stove at one end (the +x end). */
-const STOVE_W = FURNITURE.stove.w;
-const WIDE_COUNTER: Piece = {
-  ...PIECE_FOR["kitchen-counter"],
-  width: PIECE_FOR["kitchen-counter"].width + STOVE_W,
-};
+/** The sizes to try for a type, its usual one first. */
+const sizes = (t: FurnitureType): [number, number][] => [
+  [FURNITURE[t].w, FURNITURE[t].d],
+  ...(SMALLER[t] ?? []),
+];
 
 /** Less clear floor in front, only for a piece that fails with the usual. */
-const COMPACT: Partial<Record<Fitted, Piece>> = {
-  sofa: { ...PIECE_FOR.sofa, front: 0.8 },
-  "kitchen-counter": { ...PIECE_FOR["kitchen-counter"], front: 0.8 },
-  fridge: { ...PIECE_FOR.fridge, front: 0.6 },
+const COMPACT_FRONT: Partial<Record<Fitted, number>> = {
+  sofa: 0.8,
+  "kitchen-counter": 0.8,
+  fridge: 0.6,
+  vanity: 0.5,
 };
-const COMPACT_WIDE_COUNTER: Piece = { ...WIDE_COUNTER, front: 0.8 };
 
-/** Which 3D type a placed piece is, by the piece object `fit` was given. */
-const TYPE_OF = new Map<Piece, Fitted>([
-  [WIDE_COUNTER, "kitchen-counter"],
-  [COMPACT_WIDE_COUNTER, "kitchen-counter"],
-  ...(Object.keys(COMPACT) as Fitted[]).map((t) => [COMPACT[t]!, t] as const),
-  ...(Object.keys(PIECE_FOR) as Fitted[]).map(
-    (t) => [PIECE_FOR[t], t] as const,
-  ),
-  ...BEDS.map((t) => [WIDE_BED[t], t] as const),
-]);
+/** A type's choices in order: usual, less floor in front, then smaller. */
+function options(t: Fitted): Option[] {
+  const usual = PIECE_FOR[t];
+  const front = COMPACT_FRONT[t] ?? usual.front;
+  return [
+    usual,
+    ...(front < usual.front ? [{ ...usual, front }] : []),
+    ...(SMALLER[t] ?? []).map(([w, depth]) => ({
+      ...usual,
+      width: w,
+      w,
+      depth,
+      front,
+    })),
+  ];
+}
 
 /** Clockwise turn (seen from above) that points a model's front (+z) along `facing`. */
 export function turnFor([fx, fz]: readonly [number, number]): number {
@@ -291,8 +331,9 @@ function cellsUnder(
   type: FurnitureType,
   turnDeg: number,
   at: { x: number; y: number },
+  size: { w?: number; d?: number } = {},
 ): number[] {
-  const corners = footprint({ type, turnDeg });
+  const corners = footprint({ type, turnDeg, ...size });
   const xs = corners.map((c) => at.x + c.x);
   const zs = corners.map((c) => at.y + c.y);
   const cells: number[] = [];
@@ -370,9 +411,12 @@ export function furnish(
     type: FurnitureType,
     turnDeg: number,
     at: { x: number; y: number },
+    size: { w?: number; d?: number } = {},
   ) => {
     if (type === "rug") return; // flat: other pieces stand on it
-    for (const k of cellsUnder(g, type, turnDeg, at)) if (k >= 0) taken[k] = 1;
+    for (const k of cellsUnder(g, type, turnDeg, at, size)) {
+      if (k >= 0) taken[k] = 1;
+    }
   };
   /** The user's pieces by room: a sofa or bed a companion can go with. */
   const theirs = found.rooms.map(
@@ -381,15 +425,18 @@ export function furnish(
         type: FurnitureType;
         at: { x: number; y: number };
         turnDeg: number;
+        w: number;
+        d: number;
       }[],
   );
   for (const f of doc.furniture ?? []) {
     const at = toFloor(doc, f);
     if (!at) continue;
-    mark(f.type, f.turnDeg, at);
+    mark(f.type, f.turnDeg, at, f);
     const k = g.at(at.x, at.y);
     const room = k >= 0 ? found.label[k] : -1;
-    if (room >= 0) theirs[room].push({ type: f.type, at, turnDeg: f.turnDeg });
+    if (room < 0) continue;
+    theirs[room].push({ type: f.type, at, turnDeg: f.turnDeg, ...sizeOf(f) });
   }
 
   let next = doc;
@@ -398,6 +445,7 @@ export function furnish(
     at: { x: number; y: number },
     turnDeg: number,
     color: string,
+    [w, d]: [number, number] = sizes(type)[0],
   ) => {
     const p = fromFloor(doc, at);
     if (!p) return;
@@ -408,10 +456,13 @@ export function furnish(
       y: p.y,
       turnDeg,
       color,
+      // Only a size that isn't the type's usual one is stored.
+      ...(w !== FURNITURE[type].w && { w }),
+      ...(d !== FURNITURE[type].d && { d }),
     };
     next = { ...next, furniture: [...(next.furniture ?? []), f] };
     result.added.push(f);
-    mark(type, turnDeg, at);
+    mark(type, turnDeg, at, { w, d });
   };
 
   found.rooms.forEach((room, r) => {
@@ -441,18 +492,19 @@ export function furnish(
     // them beside the bed or counter.
     const pair = mine.some((w) => w.type === "bedside-table");
     const stove = mine.some((w) => w.type === "stove");
-    const roomy = (t: Fitted) =>
-      pair && isBed(t)
-        ? WIDE_BED[t]
-        : stove && t === "kitchen-counter"
-          ? WIDE_COUNTER
-          : PIECE_FOR[t];
+    const roomy = (o: Option): Option => {
+      const beside =
+        pair && isBed(o.id as Fitted)
+          ? 2 * TABLE_ROOM
+          : stove && o.id === "kitchen-counter"
+            ? STOVE_W
+            : 0;
+      return { ...o, width: o.w + beside };
+    };
     // A bed gives up its bedside tables' room for a later piece; a counter
     // that has its stove's room keeps it.
-    const narrowBed = (p: Piece) => {
-      const t = TYPE_OF.get(p);
-      return t && isBed(t) ? PIECE_FOR[t] : p;
-    };
+    const narrowBed = (p: Option) =>
+      isBed(p.id as Fitted) ? { ...p, width: p.w } : p;
     // Not everything fits off the walking routes. A route is drawn as one
     // 0.9 m line, often cutting across the room (from a kitchen's door to
     // the yard's, say), so a piece may also go where only the doorways are
@@ -501,34 +553,33 @@ export function furnish(
     // fit doesn't cost the room the pieces after it.
     // shortcut: an earlier piece is never dropped for later ones; backtrack
     // if rooms still miss pieces that would fit another way.
-    let chosen: Piece[] = [];
+    let chosen: Option[] = [];
     let placed: Placed[] = [];
     let onRoutes = false;
     for (const type of fitted) {
-      const plain = [...chosen, PIECE_FOR[type]];
-      const sets = [[...chosen, roomy(type)], plain, plain.map(narrowBed)];
       const modes: boolean[] = onRoutes
         ? [true]
         : circ
           ? [false, true]
           : [false];
-      const attempt = (sets: Piece[][]) => {
-        for (const isLoose of modes) {
-          for (const set of sets) {
-            const got = fit(g, space, set, isLoose ? loose : blocked);
-            if (got && leavesWay(got)) {
-              return { set, got, isLoose };
+      const attempt = () => {
+        for (const option of options(type)) {
+          const plain = [...chosen, option];
+          const sets = [
+            [...chosen, roomy(option)],
+            plain,
+            plain.map(narrowBed),
+          ];
+          for (const isLoose of modes) {
+            for (const set of sets) {
+              const got = fit(g, space, set, isLoose ? loose : blocked);
+              if (got && leavesWay(got)) return { set, got, isLoose };
             }
           }
         }
         return null;
       };
-      const small = COMPACT[type];
-      const tight = small ? [[...chosen, small]] : [];
-      if (stove && type === "kitchen-counter") {
-        tight.unshift([...chosen, COMPACT_WIDE_COUNTER]);
-      }
-      const next = attempt(sets) ?? attempt(tight);
+      const next = attempt();
       if (!next) {
         missed.push(type);
         continue;
@@ -542,17 +593,21 @@ export function furnish(
     const colour = new Map(mine.map((w) => [w.type, w.color]));
     const anchors = [...theirs[r]];
     for (const p of placed) {
-      const type = TYPE_OF.get(p.piece);
-      if (!type) continue;
+      const option = p.piece as Option;
+      const type = option.id as Fitted;
       const at = middle(p);
       const turnDeg = turnFor(p.facing);
       // A counter placed with room for the stove sits at the other end.
       const spot =
-        type === "kitchen-counter" && p.piece.width === WIDE_COUNTER.width
+        type === "kitchen-counter" && option.width > option.w
           ? local(at, turnDeg, -STOVE_W / 2, 0)
           : at;
-      add(type, spot, turnDeg, colour.get(type) ?? FURNITURE[type].color);
-      anchors.push({ type, at: spot, turnDeg });
+      const size = { w: option.w, d: option.depth };
+      add(type, spot, turnDeg, colour.get(type) ?? FURNITURE[type].color, [
+        size.w,
+        size.d,
+      ]);
+      anchors.push({ type, at: spot, turnDeg, ...size });
     }
 
     // Companions, by the sofa or bed they go with.
@@ -561,8 +616,9 @@ export function furnish(
       turnDeg: number,
       at: { x: number; y: number },
       own = false,
+      [w, d]: [number, number] = sizes(type)[0],
     ) => {
-      const cells = cellsUnder(g, type, turnDeg, at);
+      const cells = cellsUnder(g, type, turnDeg, at, { w, d });
       if (!cells.every((k) => k >= 0 && space[k] && (own || !taken[k]))) {
         return false;
       }
@@ -577,8 +633,7 @@ export function furnish(
     for (const w of mine.filter((w) => !isFitted(w.type))) {
       let ok = false;
       if (w.type === "coffee-table" && sofa) {
-        const reach =
-          FURNITURE.sofa.d / 2 + 0.4 + FURNITURE["coffee-table"].d / 2;
+        const reach = sofa.d / 2 + 0.4 + FURNITURE["coffee-table"].d / 2;
         const at = local(sofa.at, sofa.turnDeg, 0, reach);
         if (free("coffee-table", sofa.turnDeg, at)) {
           add("coffee-table", at, sofa.turnDeg, w.color);
@@ -587,25 +642,25 @@ export function furnish(
       } else if (w.type === "rug" && sofa) {
         // In front of the sofa, under the coffee table. It's wider than the
         // sofa, so in a corner it slides sideways until it's clear of walls.
-        const reach =
-          FURNITURE.sofa.d / 2 + 0.4 + FURNITURE["coffee-table"].d / 2;
-        const at = [0, 0.2, -0.2, 0.4, -0.4]
-          .map((s) => local(sofa.at, sofa.turnDeg, s, reach))
-          .find((p) => free("rug", sofa.turnDeg, p, true));
-        if (at) {
-          add("rug", at, sofa.turnDeg, w.color);
+        const reach = sofa.d / 2 + 0.4 + FURNITURE["coffee-table"].d / 2;
+        for (const size of sizes("rug")) {
+          const at = [0, 0.2, -0.2, 0.4, -0.4]
+            .map((s) => local(sofa.at, sofa.turnDeg, s, reach))
+            .find((p) => free("rug", sofa.turnDeg, p, true, size));
+          if (!at) continue;
+          add("rug", at, sofa.turnDeg, w.color, size);
           ok = true;
+          break;
         }
       } else if (w.type === "bedside-table" && bed) {
         // A pair, one each side of the head of the bed.
-        const b = FURNITURE[bed.type];
         const t = FURNITURE["bedside-table"];
-        const z = -b.d / 2 + t.d / 2 + 0.02;
+        const z = -bed.d / 2 + t.d / 2 + 0.02;
         for (const side of [-1, 1]) {
           const at = local(
             bed.at,
             bed.turnDeg,
-            side * (b.w / 2 + 0.05 + t.w / 2),
+            side * (bed.w / 2 + 0.05 + t.w / 2),
             z,
           );
           if (free("bedside-table", bed.turnDeg, at)) {
@@ -615,12 +670,16 @@ export function furnish(
         }
       } else if (w.type === "stove" && counter) {
         // In line at an end of the counter, backs to the same wall.
-        const c = FURNITURE["kitchen-counter"];
         const st = FURNITURE.stove;
-        const z = -c.d / 2 + st.d / 2;
+        const z = -counter.d / 2 + st.d / 2;
         const at = [1, -1]
           .map((side) =>
-            local(counter.at, counter.turnDeg, side * (c.w / 2 + st.w / 2), z),
+            local(
+              counter.at,
+              counter.turnDeg,
+              side * (counter.w / 2 + st.w / 2),
+              z,
+            ),
           )
           .find((p) => free("stove", counter.turnDeg, p));
         if (at) {
@@ -634,30 +693,37 @@ export function furnish(
     // that, against any wall like the rest.
     const tv = mine.find((w) => w.type === "tv-console");
     if (tvFacing && tv) {
-      const d = FURNITURE["tv-console"].d;
       const turn = sofa ? (sofa.turnDeg + 180) % 360 : 0;
-      const across = sofa
-        ? Array.from({ length: 33 }, (_, n) => 1.8 + n * 0.1)
-            .map((reach) => local(sofa.at, sofa.turnDeg, 0, reach))
+      const tvBlocked = new Uint8Array(g.n);
+      for (let k = 0; k < g.n; k++) tvBlocked[k] = blocked[k] | taken[k];
+      const across = () => {
+        for (const size of sofa ? sizes("tv-console") : []) {
+          const at = Array.from({ length: 33 }, (_, n) => 1.8 + n * 0.1)
+            .map((reach) => local(sofa!.at, sofa!.turnDeg, 0, reach))
             .find((at) => {
-              if (!free("tv-console", turn, at)) return false;
+              if (!free("tv-console", turn, at, false, size)) return false;
               // Its back is to a wall: just behind it is out of the room.
-              const back = local(at, turn, 0, -(d / 2 + 0.15));
+              const back = local(at, turn, 0, -(size[1] / 2 + 0.15));
               const k = g.at(back.x, back.y);
               return k < 0 || !space[k];
-            })
-        : undefined;
-      if (across) {
-        add("tv-console", across, turn, tv.color);
-      } else {
-        const tvBlocked = new Uint8Array(g.n);
-        for (let k = 0; k < g.n; k++) tvBlocked[k] = blocked[k] | taken[k];
-        const got = fit(g, space, [PIECE_FOR["tv-console"]], tvBlocked);
-        if (got?.[0] && leavesWay(got)) {
-          const p = got[0];
-          add("tv-console", middle(p), turnFor(p.facing), tv.color);
-        } else missed.push("tv-console");
-      }
+            });
+          if (at) return { at, turn, size };
+        }
+        return null;
+      };
+      const anyWall = () => {
+        for (const option of options("tv-console")) {
+          const got = fit(g, space, [option], tvBlocked);
+          if (got?.[0] && leavesWay(got)) {
+            const size: [number, number] = [option.w, option.depth];
+            return { at: middle(got[0]), turn: turnFor(got[0].facing), size };
+          }
+        }
+        return null;
+      };
+      const spot = across() ?? anyWall();
+      if (spot) add("tv-console", spot.at, spot.turn, tv.color, spot.size);
+      else missed.push("tv-console");
     }
     if (missed.length) {
       result.tight.push({
