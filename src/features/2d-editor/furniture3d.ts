@@ -338,7 +338,10 @@ export function furnitureParts(
       ]);
     }
     case "dining-table": {
-      const top = 0.9;
+      // A small table has a shallower top and one chair a side, to stay
+      // inside its footprint.
+      const top = Math.min(0.9, d - 0.4);
+      const seats = w < 1 ? [0] : [-0.4, 0.4];
       const leg = (x: number, z: number) =>
         b(0.06, 0.72, 0.06, x, 0, z, shade(c, 0.7));
       const chair = (x: number, z: number, back: number) => [
@@ -356,10 +359,8 @@ export function furnitureParts(
         leg(-hw + 0.08, ht - 0.08),
         leg(hw - 0.08, ht - 0.08),
         b(w, 0.04, top, 0, 0.72, 0, c),
-        ...chair(-0.4, -hd + 0.25, -1),
-        ...chair(0.4, -hd + 0.25, -1),
-        ...chair(-0.4, hd - 0.25, 1),
-        ...chair(0.4, hd - 0.25, 1),
+        ...seats.flatMap((x) => chair(x, -hd + 0.25, -1)),
+        ...seats.flatMap((x) => chair(x, hd - 0.25, 1)),
       ]);
     }
     case "bar-stools": {
