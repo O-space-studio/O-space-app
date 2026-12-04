@@ -52,12 +52,6 @@ import { airconRooms, suggestAppliances, type Want } from "../suggestAppliance";
 import type { Fix, FixAction } from "../fixes";
 import { keepClear } from "../circulation";
 
-/** How many of the sit spots see each cell. */
-const seenCount = (seen: Uint8Array) =>
-  Float32Array.from(
-    seen,
-    (bits) => (bits & 1) + ((bits >> 1) & 1) + ((bits >> 2) & 1),
-  );
 import { seeThrough } from "../isovist";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
@@ -422,7 +416,7 @@ export function Editor2D() {
   // dropped when nothing does. New walls shows the rooms. Check & improve's
   // panel checks routes, sightlines, views and fresh air, so those run there,
   // plus the one heat map picked.
-  const dayOn = inAnalyse && (overlay === "footfall" || overlay === "seen");
+  const dayOn = inAnalyse && overlay === "footfall";
   // Only "Line of sight" looks from the eye; the other lenses pan.
   const eyeOn = inAnalyse && overlay === "seen";
   const air = airflow?.current ?? null;
@@ -764,15 +758,13 @@ export function Editor2D() {
       ? null
       : overlay === "footfall"
         ? grid && day && fieldFromSeen(grid, day.footfall)
-        : overlay === "seen"
-          ? grid && day && fieldFromSeen(grid, seenCount(day.seen))
-          : overlay === "airflow"
-            ? air && fieldFromAir(air, "speed")
-            : overlay === "coolness"
-              ? hasCool && air
-                ? fieldFromComfort(air, coolMode)
-                : null
-              : null;
+        : overlay === "airflow"
+          ? air && fieldFromAir(air, "speed")
+          : overlay === "coolness"
+            ? hasCool && air
+              ? fieldFromComfort(air, coolMode)
+              : null
+            : null;
     return {
       field: hoverField ?? field ?? null,
       // Air speed on the same fixed scale as the 3D view, square-rooted so a
