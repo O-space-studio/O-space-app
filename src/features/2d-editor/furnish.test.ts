@@ -4,8 +4,11 @@ import assert from "node:assert/strict";
 import type { Furniture, FurnitureType } from "@/lib/schema";
 import { furnish, local, passable, turnFor, type Wanted } from "./furnish";
 import { FURNITURE, footprint } from "./furniture3d";
+import { Layout } from "@/lib/schema";
 import { describeFound, detectRooms, nameRooms, roomAtPoint } from "./rooms";
-import type { RoomTag } from "./roomTypes";
+import type { RoomDivider, RoomTag } from "./roomTypes";
+import { initialState, reducer } from "./state";
+import twoRoom from "./templates/default-2room.json";
 import { emptyDoc, type Doc, type EditorOpening } from "./types";
 import { toFloor } from "./walls3d";
 
@@ -623,6 +626,59 @@ for (const w of [2000, 2200, 2600, 3000, 3600]) {
   const near = [ends[0]];
   assert.ok(passable(g, space, wall, near, keep, [[cell(800, 1000)]]));
   assert.ok(!passable(g, space, wall, near, keep, [[cell(2400, 1000)]]));
+}
+
+// The HDB 2-room flat, its bedroom and kitchen split off the living room
+// as the user would: the bedroom (2.1 by 2.4 m inside) gets a bed with its
+// foot to the open side, and the kitchen one run along its solid wall.
+{
+  const doc = reducer(initialState, {
+    type: "load-layout",
+    layout: Layout.parse(twoRoom),
+  }).doc;
+  const dividers: RoomDivider[] = [
+    { id: "bed", a: { x: 207, y: 72 }, b: { x: 207, y: 170 } },
+    { id: "kitchen", a: { x: 206, y: 342 }, b: { x: 206, y: 431 } },
+  ];
+  const bedroom = { x: 140, y: 90 };
+  const kitchen = { x: 120, y: 400 };
+  const unnamed = detectRooms(doc, dividers)!;
+  const d = describeFound(
+    doc,
+    unnamed,
+    [
+      { ...bedroom, type: "bedroom" },
+      { ...kitchen, type: "kitchen" },
+      { x: 280, y: 120, type: "living" },
+    ],
+    dividers,
+  );
+  const found = nameRooms(unnamed, d.of);
+  const want = (at: typeof bedroom, types: FurnitureType[]) =>
+    types.map((type) => ({
+      room: roomAtPoint(doc, found, at),
+      type,
+      color: "#123456",
+    }));
+  const { added } = furnish(doc, found, d.of, d.analysis, [
+    ...want(bedroom, ["double-bed", "bedside-table", "wardrobe"]),
+    ...want(kitchen, ["kitchen-counter", "stove", "fridge"]),
+  ]);
+  const of = (t: FurnitureType) => added.find((f) => f.type === t);
+  assert.ok(of("double-bed"), "the bedroom gets its bed");
+  // Fridge, counter and stove stand in a row, backs to one wall, touching.
+  const run = (["fridge", "kitchen-counter", "stove"] as const).map((t) =>
+    of(t)!,
+  );
+  assert.ok(run.every(Boolean), "a whole kitchen run");
+  assert.ok(run.every((f) => f.turnDeg === run[0].turnDeg));
+  const boxes = run.map((f) => box(doc, f)).sort((a, b) => a.minX - b.minX);
+  for (let n = 1; n < boxes.length; n++) {
+    assert.ok(Math.abs(boxes[n].minX - boxes[n - 1].maxX) < 0.06, "touching");
+  }
+  // The fridge is at an end, not between the counter and the stove.
+  const fridge = box(doc, run[0]);
+  assert.ok([boxes[0].minX, boxes[2].minX].includes(fridge.minX), "at an end");
 }
 
 assert.equal(turnFor([0, 1]), 0);

@@ -208,19 +208,23 @@ export function sliver(
  * and clear zone, and none of it on `blocked` floor (walking routes, in
  * front of doors and windows). Null when the set doesn't fit. With `apart`,
  * each piece touches the others (and the cells `from`) or leaves at least
- * `m` metres of floor between.
+ * `m` metres of floor between, and touching another piece counts like
+ * touching a wall (so pieces form runs). A clear zone may reach past the
+ * space onto `spill`: open floor next door, as a bed's foot may.
  */
 export function fit(
   g: Grid,
   space: Uint8Array,
   set: readonly (PieceId | Piece)[],
   blocked: Uint8Array | null = null,
-  apart: { m: number; from?: Uint8Array } | null = null,
+  apart: { m: number; from?: Uint8Array; spill?: Uint8Array } | null = null,
 ): Placed[] | null {
   const taken = new Uint8Array(g.n); // boxes
   // Boxes, with `apart.from`: what a piece keeps clear of, by `gap` cells.
   const near = apart?.from ? apart.from.slice() : new Uint8Array(g.n);
   const gap = apart ? Math.round(apart.m / g.cell) : 0;
+  /** Wall, or with `apart` another piece, beside a box. */
+  const beside = (k: number) => !space[k] || (gap > 0 && near[k] === 1);
   const zones = new Uint8Array(g.n); // clear zones
   const placed: Placed[] = [];
   // Up, so the piece always fits inside its box.
@@ -290,7 +294,8 @@ export function fit(
                 break;
               }
               const k = j * g.nx + i;
-              if (!space[k] || taken[k] || !seeThrough(g, k)) {
+              const floor = space[k] || apart?.spill?.[k];
+              if (!floor || taken[k] || !seeThrough(g, k)) {
                 ok = false;
                 break;
               }
@@ -303,12 +308,12 @@ export function fit(
           let snug = solid;
           for (let j = j0; j < j0 + h; j++) {
             for (const i of [i0 - 1, i0 + w]) {
-              if (inside(i, j) && !space[j * g.nx + i]) snug++;
+              if (inside(i, j) && beside(j * g.nx + i)) snug++;
             }
           }
           for (let i = i0; i < i0 + w; i++) {
             for (const j of [j0 - 1, j0 + h]) {
-              if (inside(i, j) && !space[j * g.nx + i]) snug++;
+              if (inside(i, j) && beside(j * g.nx + i)) snug++;
             }
           }
           if (!best || snug > best.score) {
