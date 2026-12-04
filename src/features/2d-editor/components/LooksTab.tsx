@@ -6,7 +6,11 @@ import { updateJourney, useJourney } from "@/lib/journey";
 import { LOOKS } from "@/lib/looks";
 import { cn } from "@/lib/utils";
 import { materialById } from "../schema";
+import type { describeFound, Rooms } from "../rooms";
+import type { RoomInfo } from "../roomTypes";
 import type { Action } from "../state";
+import type { Doc } from "../types";
+import { StyleCard } from "./StyleCard";
 
 /** A starting look: its three finishes side by side. */
 function Swatches({ ids }: { ids: string[] }) {
@@ -40,10 +44,29 @@ function Swatches({ ids }: { ids: string[] }) {
  * Your picks: the quiz's starting looks, each three real O.space finishes. Picking
  * one puts it on the walls you drew; the Walls tab fine-tunes from there.
  */
-export function LooksTab({ dispatch }: { dispatch: Dispatch<Action> }) {
+export function LooksTab({
+  dispatch,
+  doc,
+  found,
+  of,
+  analysis,
+}: {
+  dispatch: Dispatch<Action>;
+  doc: Doc;
+  found: Rooms | null;
+  of: readonly (RoomInfo | null)[];
+  analysis: ReturnType<typeof describeFound>["analysis"] | null;
+}) {
   const journey = useJourney();
   return (
     <>
+      <StyleCard
+        dispatch={dispatch}
+        doc={doc}
+        found={found}
+        of={of}
+        analysis={analysis}
+      />
       <h3 className="mb-2.5 text-h4">Your picks</h3>
       <p className="mb-3 text-sm text-muted-foreground">
         Each look is three O.space finishes. Pick one to put it on the walls you

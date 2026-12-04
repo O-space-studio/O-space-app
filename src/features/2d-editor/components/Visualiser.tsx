@@ -15,7 +15,7 @@ import { openness, placed, type Wind } from "../airflow";
 import { chartFor, fengShuiYear, remedy } from "../fengshui";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { describeFound, detectRooms, nameRooms } from "../rooms";
-import type { RoomDivider, RoomTag } from "../roomTypes";
+import type { RoomDivider, RoomInfo, RoomTag } from "../roomTypes";
 import { type Action } from "../state";
 import type { Doc, Picked } from "../types";
 import { AirflowCard, type RoomTemp } from "./AirflowCard";
@@ -43,6 +43,9 @@ const View3D = dynamic(() => import("./View3D"), {
 /** The floating bars over the 3D view, styled like Check & improve's. */
 const STAGE_BAR =
   "rounded-xl bg-background/95 p-1 shadow-sm ring-1 ring-foreground/10 backdrop-blur";
+
+/** No rooms described yet: a stable empty list, so the style brief isn't rebuilt. */
+const NO_ROOM_INFO: readonly (RoomInfo | null)[] = [];
 
 const TABS = ["Your picks", "Walls", "Floors", "Plugs", "Furniture"] as const;
 type Tab = (typeof TABS)[number];
@@ -483,7 +486,15 @@ export function Visualiser({
             onRemoved={() => setPicked(null)}
           />
           <div className="flex min-h-0 flex-1 flex-col rounded-2xl border bg-card p-4">
-            {tab === "Your picks" && <LooksTab dispatch={dispatch} />}
+            {tab === "Your picks" && (
+              <LooksTab
+                dispatch={dispatch}
+                doc={doc}
+                found={found}
+                of={described?.of ?? NO_ROOM_INFO}
+                analysis={described?.analysis ?? null}
+              />
+            )}
             {tab === "Walls" && (
               <WallsTab
                 doc={doc}
