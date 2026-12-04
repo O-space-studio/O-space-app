@@ -11,7 +11,14 @@ import type { FurnitureType } from "@/lib/schema";
  */
 export const MODELS: Partial<
   Record<FurnitureType, { url: string; turn?: number }>
-> = {};
+> = {
+  sofa: { url: "/models/sofa_02.glb" },
+  armchair: { url: "/models/modern_arm_chair_01.glb" },
+  "coffee-table": { url: "/models/modern_coffee_table_01.glb" },
+  plant: { url: "/models/potted_plant_01.glb" },
+  "tv-console": { url: "/models/modern_wooden_cabinet.glb" },
+  sideboard: { url: "/models/modern_wooden_cabinet.glb" },
+};
 
 const models = new Map<string, THREE.Object3D | "loading" | "failed">();
 const waiting = new Set<() => void>();
