@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
 import { updateJourney, useJourney, type Journey } from "@/lib/journey";
 import { cn } from "@/lib/utils";
-import { Button } from "./button";
 import { FieldRequirement } from "./field";
 import { Logo } from "./logo";
 
@@ -175,8 +174,6 @@ export function JourneyNav({
   parts,
   actions,
   saved = true,
-  onSave,
-  cantSave,
 }: {
   current: JourneyStep;
   parts?: StepParts;
@@ -339,7 +336,9 @@ export function JourneyNav({
                   : saved}
             </span>
           )}
-          {onSave && (
+          {/* Hidden for now: auto-save keeps the plan on this device after
+              every change, so a Save button isn't needed. */}
+          {/* {onSave && (
             <Button
               variant="outline"
               size="sm"
@@ -349,7 +348,7 @@ export function JourneyNav({
             >
               Save
             </Button>
-          )}
+          )} */}
         </span>
         {backTo &&
           (backTo.href ? (
