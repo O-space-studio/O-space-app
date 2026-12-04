@@ -7,7 +7,7 @@
 import { packTracks } from "@/lib/power-track";
 import type { PriceInput } from "@/lib/pricing/pricing";
 import type { Surface } from "@/lib/schema";
-import { facingVector } from "./faces";
+import { facingVector, shownSurfaces } from "./faces";
 import { fromMetres, wallEnds, type Vec } from "./geometry";
 import { FURNITURE } from "./furniture3d";
 import { isCapWall, nodeRole } from "./ops";
@@ -198,7 +198,7 @@ export function roomItems(
     if (same) same.areaSqm += areaSqm;
     else input.finishes.push({ material, areaSqm });
   };
-  for (const surface of doc.surfaces) {
+  for (const surface of shownSurfaces(doc)) {
     const length = (surface.to - surface.from) * planScale.metresPerUnit;
     for (const f of surface.finishes) {
       const areaSqm = (f.to - f.from) * (f.top - f.bottom);

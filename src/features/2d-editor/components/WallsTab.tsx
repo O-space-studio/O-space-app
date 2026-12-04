@@ -341,7 +341,7 @@ export function WallsTab({
           <TriangleAlert />
           <AlertDescription>
             {stale} finished face{stale > 1 ? "s have" : " has"} changed and{" "}
-            {stale > 1 ? "aren't" : "isn't"} shown. Pick{" "}
+            {stale > 1 ? "aren't" : "isn't"} shown or priced. Pick{" "}
             {stale > 1 ? "them" : "it"} again.
           </AlertDescription>
         </Alert>

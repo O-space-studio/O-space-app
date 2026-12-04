@@ -3,6 +3,7 @@
  * can't import each other, so the buy step and the running total both read the
  * plan here, and always agree. Browser only: the plan is in its storage.
  */
+import { shownSurfaces } from "@/features/2d-editor/faces";
 import { claddingPanels, countPanels } from "@/features/2d-editor/panels";
 import { loadPlan } from "@/features/2d-editor/persist";
 import { docFromLayout } from "@/features/2d-editor/state";
@@ -28,7 +29,7 @@ export function readPriceInput(): PlanPrice {
   const doc = docFromLayout(layout);
   const count = countPanels(doc);
   if (!count) return { status: "unsized" };
-  const finishes = finishAreas(layout.surfaces);
+  const finishes = finishAreas(shownSurfaces(doc));
   const sockets = layout.sockets;
   const nothing =
     Object.keys(count.panels).length === 0 &&

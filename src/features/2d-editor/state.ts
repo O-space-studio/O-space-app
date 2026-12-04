@@ -13,6 +13,7 @@ import {
 } from "@/lib/schema";
 import { LOOKS } from "@/lib/looks";
 import { computeFaces, computeSurfaces, surfaceNeedsRedo } from "./faces";
+import { refitFinishes } from "./refitFinishes";
 import { FURNITURE, floorWalls, hitsWall } from "./furniture3d";
 import { detectRooms, roomAtPoint } from "./rooms";
 import type { RoomDivider } from "./roomTypes";
@@ -67,6 +68,10 @@ export interface EditorState {
   doc: Doc;
   past: Doc[];
   future: Doc[];
+  /** The plan as a drag or slider found it, which its moves refit from. */
+  dragBase?: Doc;
+  /** What the last wall change did to finishes; it's news while `doc` holds. */
+  refit?: { id: number; doc: Doc; adjusted: number; removed: number };
   warnings: string[];
   reader: FloorplanDraft["reader"] | null;
   /** Why the last action was refused, if it was. */
@@ -469,7 +474,59 @@ function confirm(state: EditorState): EditorState {
   }
 }
 
+/** What a wall face's size depends on. */
+const GEOMETRY = [
+  "nodes",
+  "walls",
+  "openings",
+  "ceilingHeightM",
+  "scale",
+] as const;
+
+/**
+ * Apply an action, then refit any finishes to walls it changed, as part of
+ * the same undo step.
+ */
 export function reducer(state: EditorState, action: Action): EditorState {
+  const next = step(state, action);
+  if (action.type === "checkpoint") return { ...next, dragBase: state.doc };
+  if (next === state) return state;
+  const history = next.past !== state.past;
+  const dragBase = history ? undefined : state.dragBase;
+  // These bring back, or load, a plan whose finishes are already as saved.
+  if (
+    action.type === "undo" ||
+    action.type === "redo" ||
+    next.loadId !== state.loadId
+  ) {
+    return { ...next, dragBase, refit: undefined };
+  }
+  if (GEOMETRY.every((key) => next.doc[key] === state.doc[key])) {
+    return { ...next, dragBase };
+  }
+  const before = dragBase ?? state.doc;
+  // Each move of a drag starts again from the finishes the drag found.
+  const from = dragBase
+    ? { ...next.doc, surfaces: dragBase.surfaces }
+    : next.doc;
+  const { doc, adjusted, removed } = refitFinishes(before, from);
+  const changed = adjusted.length + removed > 0;
+  return {
+    ...next,
+    doc,
+    dragBase,
+    refit: changed
+      ? {
+          id: (state.refit?.id ?? 0) + 1,
+          doc,
+          adjusted: adjusted.length,
+          removed,
+        }
+      : undefined,
+  };
+}
+
+function step(state: EditorState, action: Action): EditorState {
   const { doc, phase } = state;
   switch (action.type) {
     case "load-draft": {

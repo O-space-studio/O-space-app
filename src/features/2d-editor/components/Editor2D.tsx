@@ -366,14 +366,34 @@ export function Editor2D() {
   }, []);
   // A refused action says why until it times out or the next one goes through.
   // Memoised, so the toast's timer only restarts for a new message.
-  const shownToast = useMemo<ToastMessage | null>(
-    () => (state.error ? { id: 0, text: state.error } : toast),
-    [state.error, toast],
-  );
+  // News of finishes refitted by the last wall change: it goes with the next
+  // edit, so its undo can only take back that change.
+  const [seenRefit, setSeenRefit] = useState(0);
+  const refit =
+    state.refit?.doc === doc && state.refit.id !== seenRefit
+      ? state.refit
+      : null;
+  const shownToast = useMemo<ToastMessage | null>(() => {
+    if (state.error) return { id: 0, text: state.error };
+    if (!refit) return toast;
+    const what = [
+      refit.adjusted && "Wall finish adjusted to fit.",
+      refit.removed && "Wall finish removed, as its wall face changed.",
+    ].filter(Boolean);
+    return {
+      // Negative, so it never matches a message's id.
+      id: -refit.id,
+      text: `${what.join(" ")} Price updated.`,
+      undo: true,
+      undoLabel: "Undo wall change",
+    };
+  }, [state.error, refit, toast]);
+  const refitId = state.refit?.id ?? 0;
   const dismiss = useCallback(() => {
     setToast(null);
+    setSeenRefit(refitId);
     dispatch({ type: "dismiss-error" });
-  }, []);
+  }, [refitId]);
 
   const no3d =
     phase !== "edit"
