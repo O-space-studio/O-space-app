@@ -167,22 +167,68 @@ const FACINGS = [
 ] as const;
 
 /**
+ * Whether the box of cells `i0`..`i0 + w`, `j0`..`j0 + h` stands just off a
+ * cell of `occ`: 1 to `gap` - 1 cells of floor between them, too narrow to
+ * walk through and too wide to touch. Floor up to a wall doesn't count.
+ */
+export function sliver(
+  g: Grid,
+  space: Uint8Array,
+  occ: Uint8Array,
+  i0: number,
+  j0: number,
+  w: number,
+  h: number,
+  gap: number,
+): boolean {
+  const lane = (i: number, j: number, di: number, dj: number) => {
+    for (let s = 1; s <= gap; s++) {
+      const ii = i + di * s;
+      const jj = j + dj * s;
+      if (ii < 0 || jj < 0 || ii >= g.nx || jj >= g.nz) return false;
+      const k = jj * g.nx + ii;
+      if (!space[k]) return false;
+      if (occ[k]) return s > 1;
+    }
+    return false;
+  };
+  for (let i = i0; i < i0 + w; i++) {
+    if (lane(i, j0, 0, -1) || lane(i, j0 + h - 1, 0, 1)) return true;
+  }
+  for (let j = j0; j < j0 + h; j++) {
+    if (lane(i0, j, -1, 0) || lane(i0 + w - 1, j, 1, 0)) return true;
+  }
+  return false;
+}
+
+/**
  * Place a set of furniture in a space: the biggest pieces first, each
  * where it touches the most wall (snug in a corner), with its box and its
  * clear zone inside the space, its box clear of every other piece's box
  * and clear zone, and none of it on `blocked` floor (walking routes, in
- * front of doors and windows). Null when the set doesn't fit.
+ * front of doors and windows). Null when the set doesn't fit. With `apart`,
+ * each piece touches the others (and the cells `from`) or leaves at least
+ * `m` metres of floor between, and touching another piece counts like
+ * touching a wall (so pieces form runs). A clear zone may reach past the
+ * space onto `spill`: open floor next door, as a bed's foot may.
  */
 export function fit(
   g: Grid,
   space: Uint8Array,
   set: readonly (PieceId | Piece)[],
   blocked: Uint8Array | null = null,
+  apart: { m: number; from?: Uint8Array; spill?: Uint8Array } | null = null,
 ): Placed[] | null {
   const taken = new Uint8Array(g.n); // boxes
+  // Boxes, with `apart.from`: what a piece keeps clear of, by `gap` cells.
+  const near = apart?.from ? apart.from.slice() : new Uint8Array(g.n);
+  const gap = apart ? Math.round(apart.m / g.cell) : 0;
+  /** Wall, or with `apart` another piece, beside a box. */
+  const beside = (k: number) => !space[k] || (gap > 0 && near[k] === 1);
   const zones = new Uint8Array(g.n); // clear zones
   const placed: Placed[] = [];
-  const cells = (m: number) => Math.max(1, Math.round(m / g.cell));
+  // Up, so the piece always fits inside its box.
+  const cells = (m: number) => Math.max(1, Math.ceil(m / g.cell - 1e-6));
   const inside = (i: number, j: number) =>
     i >= 0 && j >= 0 && i < g.nx && j < g.nz;
   const order = set
@@ -248,7 +294,8 @@ export function fit(
                 break;
               }
               const k = j * g.nx + i;
-              if (!space[k] || taken[k] || !seeThrough(g, k)) {
+              const floor = space[k] || apart?.spill?.[k];
+              if (!floor || taken[k] || !seeThrough(g, k)) {
                 ok = false;
                 break;
               }
@@ -256,16 +303,17 @@ export function fit(
             }
           }
           if (!ok) continue;
+          if (gap && sliver(g, space, near, i0, j0, w, h, gap)) continue;
           // Snug: count wall touching its sides too, so corners win.
           let snug = solid;
           for (let j = j0; j < j0 + h; j++) {
             for (const i of [i0 - 1, i0 + w]) {
-              if (inside(i, j) && !space[j * g.nx + i]) snug++;
+              if (inside(i, j) && beside(j * g.nx + i)) snug++;
             }
           }
           for (let i = i0; i < i0 + w; i++) {
             for (const j of [j0 - 1, j0 + h]) {
-              if (inside(i, j) && !space[j * g.nx + i]) snug++;
+              if (inside(i, j) && beside(j * g.nx + i)) snug++;
             }
           }
           if (!best || snug > best.score) {
@@ -275,7 +323,7 @@ export function fit(
       }
     }
     if (!best) return null;
-    for (const k of best.box) taken[k] = 1;
+    for (const k of best.box) taken[k] = near[k] = 1;
     for (const k of best.zone) zones[k] = 1;
     const x0 = g.minX + best.i0 * g.cell;
     const z0 = g.minZ + best.j0 * g.cell;

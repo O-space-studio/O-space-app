@@ -4,8 +4,11 @@ import assert from "node:assert/strict";
 import type { Furniture, FurnitureType } from "@/lib/schema";
 import { furnish, local, passable, turnFor, type Wanted } from "./furnish";
 import { FURNITURE, footprint } from "./furniture3d";
+import { Layout } from "@/lib/schema";
 import { describeFound, detectRooms, nameRooms, roomAtPoint } from "./rooms";
-import type { RoomTag } from "./roomTypes";
+import type { RoomDivider, RoomTag } from "./roomTypes";
+import { initialState, reducer } from "./state";
+import twoRoom from "./templates/default-2room.json";
 import { emptyDoc, type Doc, type EditorOpening } from "./types";
 import { toFloor } from "./walls3d";
 
@@ -253,6 +256,74 @@ const overlaps = (doc: Doc, a: Furniture, b: Furniture) => {
   assert.ok(tight[0].pieces.includes("bedside table"));
 }
 
+// A piece that doesn't fit doesn't cost the room the ones after it.
+{
+  const { added, tight } = setUp(
+    flat([], 1000),
+    [
+      { x: 500, y: 2000, type: "bedroom" },
+      { x: 4500, y: 2000, type: "kitchen" },
+    ],
+    [[{ x: 500, y: 2000 }, ["double-bed", "plant"]]],
+  );
+  assert.deepEqual(
+    added.map((f) => f.type),
+    ["plant"],
+  );
+  assert.deepEqual(tight[0].pieces, ["double bed"]);
+}
+
+// A living room too small for the usual clear floor still gets its sofa.
+{
+  const mid = { x: 1200, y: 1100 };
+  const { added, tight } = setUp(
+    single(2400, 2200),
+    [{ ...mid, type: "living" }],
+    [[mid, ["sofa"]]],
+  );
+  assert.deepEqual(
+    added.map((f) => f.type),
+    ["sofa"],
+  );
+  assert.deepEqual(tight, []);
+}
+
+// Nothing but a rug stands where a door opens, companions included.
+{
+  const doc = passThrough(2400);
+  const mid = { x: 2000, y: 2000 };
+  const { added } = setUp(
+    doc,
+    [{ ...mid, type: "living" }],
+    [[mid, ["sofa", "coffee-table", "tv-console", "armchair", "plant"]]],
+  );
+  // The front door: 0.3 to 1.2 m along the north wall, 0.9 m deep.
+  for (const f of added) {
+    const b = box(doc, f);
+    const origin = toFloor(doc, { x: 0, y: 0 })!;
+    const clear =
+      b.minX - origin.x >= 1.15 ||
+      b.maxX - origin.x <= 0.35 ||
+      b.minY - origin.y >= 0.9;
+    assert.ok(clear, `${f.type} is in the front door's swing`);
+  }
+}
+
+// A room too small for the usual size gets a smaller piece.
+for (const [type, room, w, h] of [
+  ["vanity", "bathroom", 800, 3500],
+  ["dining-table", "living", 1700, 1900],
+] as const) {
+  const mid = { x: w / 2, y: h / 2 };
+  const { added, tight } = setUp(
+    single(w, h),
+    [{ ...mid, type: room }],
+    [[mid, [type]]],
+  );
+  assert.deepEqual(tight, []);
+  assert.ok(added[0].w! < FURNITURE[type].w, `a smaller ${type}`);
+}
+
 /** One room of w by h millimetres. */
 function single(w: number, h: number): Doc {
   return {
@@ -488,6 +559,35 @@ function passThrough(kw: number, extra: EditorOpening[] = []): Doc {
   assert.ok(fridge.y > 1000, "the fridge isn't under the north window");
 }
 
+// Pieces touch, as a kitchen run does, or leave a walk between them: never
+// a strip too narrow to walk through.
+for (const w of [2000, 2200, 2600, 3000, 3600]) {
+  const doc = passThrough(w);
+  const mid = { x: 4000 + w / 2, y: 2000 };
+  const { added } = setUp(
+    doc,
+    [{ ...mid, type: "kitchen" }],
+    [[mid, ["kitchen-counter", "stove", "fridge", "dining-table"]]],
+  );
+  for (const a of added) {
+    for (const b of added) {
+      if (a === b) continue;
+      const [p, q] = [box(doc, a), box(doc, b)];
+      const gx = Math.max(p.minX - q.maxX, q.minX - p.maxX);
+      const gy = Math.max(p.minY - q.maxY, q.minY - p.maxY);
+      const along =
+        gx > gy
+          ? Math.min(p.maxY, q.maxY) - Math.max(p.minY, q.minY)
+          : Math.min(p.maxX, q.maxX) - Math.max(p.minX, q.minX);
+      const gap = Math.max(gx, gy);
+      assert.ok(
+        along <= 0.01 || gap <= 0.06 || gap >= 0.59,
+        `${a.type} and ${b.type} are ${gap.toFixed(2)} m apart (${w} wide)`,
+      );
+    }
+  }
+}
+
 // The way-through check: a strip along one wall leaves a way; a piece
 // across the whole room doesn't.
 {
@@ -521,6 +621,64 @@ function passThrough(kw: number, extra: EditorOpening[] = []): Doc {
   assert.ok(!passable(g, space, occ(1200, 1800, 0, 2000), ends, keep));
   // A gap of 0.4 m is too narrow to walk.
   assert.ok(!passable(g, space, occ(1200, 1800, 0, 1550), ends, keep));
+  // A piece's front must be reachable, not sealed off behind another.
+  const wall = occ(1200, 1800, 0, 2000);
+  const near = [ends[0]];
+  assert.ok(passable(g, space, wall, near, keep, [[cell(800, 1000)]]));
+  assert.ok(!passable(g, space, wall, near, keep, [[cell(2400, 1000)]]));
+}
+
+// The HDB 2-room flat, its bedroom and kitchen split off the living room
+// as the user would: the bedroom (2.1 by 2.4 m inside) gets a bed with its
+// foot to the open side, and the kitchen one run along its solid wall.
+{
+  const doc = reducer(initialState, {
+    type: "load-layout",
+    layout: Layout.parse(twoRoom),
+  }).doc;
+  const dividers: RoomDivider[] = [
+    { id: "bed", a: { x: 207, y: 72 }, b: { x: 207, y: 170 } },
+    { id: "kitchen", a: { x: 206, y: 342 }, b: { x: 206, y: 431 } },
+  ];
+  const bedroom = { x: 140, y: 90 };
+  const kitchen = { x: 120, y: 400 };
+  const unnamed = detectRooms(doc, dividers)!;
+  const d = describeFound(
+    doc,
+    unnamed,
+    [
+      { ...bedroom, type: "bedroom" },
+      { ...kitchen, type: "kitchen" },
+      { x: 280, y: 120, type: "living" },
+    ],
+    dividers,
+  );
+  const found = nameRooms(unnamed, d.of);
+  const want = (at: typeof bedroom, types: FurnitureType[]) =>
+    types.map((type) => ({
+      room: roomAtPoint(doc, found, at),
+      type,
+      color: "#123456",
+    }));
+  const { added } = furnish(doc, found, d.of, d.analysis, [
+    ...want(bedroom, ["double-bed", "bedside-table", "wardrobe"]),
+    ...want(kitchen, ["kitchen-counter", "stove", "fridge"]),
+  ]);
+  const of = (t: FurnitureType) => added.find((f) => f.type === t);
+  assert.ok(of("double-bed"), "the bedroom gets its bed");
+  // Fridge, counter and stove stand in a row, backs to one wall, touching.
+  const run = (["fridge", "kitchen-counter", "stove"] as const).map((t) =>
+    of(t)!,
+  );
+  assert.ok(run.every(Boolean), "a whole kitchen run");
+  assert.ok(run.every((f) => f.turnDeg === run[0].turnDeg));
+  const boxes = run.map((f) => box(doc, f)).sort((a, b) => a.minX - b.minX);
+  for (let n = 1; n < boxes.length; n++) {
+    assert.ok(Math.abs(boxes[n].minX - boxes[n - 1].maxX) < 0.06, "touching");
+  }
+  // The fridge is at an end, not between the counter and the stove.
+  const fridge = box(doc, run[0]);
+  assert.ok([boxes[0].minX, boxes[2].minX].includes(fridge.minX), "at an end");
 }
 
 assert.equal(turnFor([0, 1]), 0);
