@@ -103,7 +103,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/lib/ui/alert-dialog";
-import { ApplianceCard, type Tuning } from "./ApplianceCard";
+import { ApplianceCard } from "./ApplianceCard";
 import { Inspector } from "./Inspector";
 import { LayoutCard } from "./LayoutCard";
 import { NewWallsPanel } from "./NewWallsPanel";
@@ -235,11 +235,9 @@ export function Editor2D() {
   const [analysing, setAnalysing] = useState(false);
   const [eye, setEye] = useState<Vec | null>(null);
   const [overlay, setOverlay] = useState<Overlay>("seen");
-  // Adding an aircon or fan in Check & improve; the one selected, and its
-  // slider being dragged.
+  // Adding an aircon or fan in Check & improve, and the one selected.
   const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
   const [pickedAppliance, setPickedAppliance] = useState<string | null>(null);
-  const [tuning, setTuning] = useState<Tuning | null>(null);
   // The Coolness map: how warm it feels (the default), or the air's own temperature.
   const [coolMode, setCoolMode] = useState<CoolMode>("feels");
   const [arrows, setArrows] = useState(true);
@@ -951,7 +949,6 @@ export function Editor2D() {
           // One card at a time.
           onSelect: (id) => {
             setPickedAppliance(id);
-            setTuning(null);
             if (id) {
               setPlacing(null);
               setPickedRoom(null);
@@ -959,19 +956,9 @@ export function Editor2D() {
           },
           card: appliances?.some((a) => a.id === pickedAppliance) ? (
             <ApplianceCard
-              doc={
-                tuning
-                  ? {
-                      ...doc,
-                      appliances: doc.appliances?.map((a) =>
-                        a.id === tuning.id ? { ...a, ...tuning } : a,
-                      ),
-                    }
-                  : doc
-              }
+              doc={doc}
               picked={{ kind: "appliance", id: pickedAppliance! }}
               dispatch={dispatch}
-              onTune={setTuning}
               onRemoved={() => setPickedAppliance(null)}
             />
           ) : null,

@@ -25,7 +25,7 @@ import type { RoomDivider, RoomTag } from "../roomTypes";
 import { type Action } from "../state";
 import type { Doc, Picked } from "../types";
 import { AirflowCard, type RoomTemp } from "./AirflowCard";
-import { ApplianceCard, type Tuning } from "./ApplianceCard";
+import { ApplianceCard } from "./ApplianceCard";
 import { FloorsTab, type FloorRoom } from "./FloorsTab";
 import { FurnitureTab } from "./FurnitureTab";
 import { OpeningCard } from "./OpeningCard";
@@ -97,7 +97,6 @@ export function Visualiser({
   );
   // A 3D drag in progress, so it makes one undo step.
   const dragging = useRef(false);
-  const [tuning, setTuning] = useState<Tuning | null>(null);
   // The room the Floors tab edits ("all" or one), and the one furniture goes in.
   const [floorAt, setFloorRoom] = useState<FloorRoom>("all");
   const [roomAt, setRoom] = useState(0);
@@ -106,19 +105,7 @@ export function Visualiser({
     room: { centre: { x: number; y: number }; radius: number } | null;
   } | null>(null);
 
-  const shown = useMemo(
-    () =>
-      tuning
-        ? {
-            ...doc,
-            appliances: doc.appliances?.map((a) =>
-              a.id === tuning.id ? { ...a, ...tuning } : a,
-            ),
-          }
-        : doc,
-    [doc, tuning],
-  );
-  const { walls, openings, nodes, scale, ceilingHeightM, appliances } = shown;
+  const { walls, openings, nodes, scale, ceilingHeightM, appliances } = doc;
   // Only the geometry matters, so painting finishes doesn't re-run these.
   const geometry = useMemo(
     () => ({
@@ -302,7 +289,7 @@ export function Visualiser({
           {/* No heading or looks above: the 3D view runs the full height, level with the panel. */}
           <div className="relative min-h-80 flex-1 overflow-hidden rounded-xl border bg-card">
             <View3D
-              doc={shown}
+              doc={doc}
               open={opened}
               picked={picked}
               onPick={(p) => {
@@ -503,10 +490,9 @@ export function Visualiser({
             />
           )}
           <ApplianceCard
-            doc={shown}
+            doc={doc}
             picked={picked}
             dispatch={dispatch}
-            onTune={setTuning}
             onRemoved={() => setPicked(null)}
           />
           <div ref={tabCard} className="flex grow flex-col">
