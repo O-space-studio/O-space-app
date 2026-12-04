@@ -99,6 +99,7 @@ export function Visualiser({
   const [lowPlan, setLowPlan] = useState(false);
   /** Walking through the home at eye height. */
   const [walking, setWalking] = useState(false);
+  const [walkPaused, setWalkPaused] = useState(true);
   const [lighting, setLighting] = useState<Lighting>("day");
   const [showAir, setShowAir] = useState(startWithAir);
   const [wind, setWind] = useState<Wind>("N");
@@ -386,14 +387,16 @@ export function Visualiser({
               heat={shownHeat}
               walking={walking}
               onStopWalking={() => setWalking(false)}
+              onWalkPaused={setWalkPaused}
             />
             {walking && (
               <p
                 role="status"
                 className="pointer-events-none absolute inset-x-3 top-3 z-10 mx-auto w-fit max-w-full rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs"
               >
-                Click to look around · WASD or arrows to walk · Shift to run ·
-                Esc to stop
+                {walkPaused
+                  ? "Click the view to walk · Esc to stop"
+                  : "Mouse to look around · WASD or arrows to walk · Shift to run · Esc to pause"}
               </p>
             )}
             {/* Same place and look as Check & improve's view switcher. */}
