@@ -148,6 +148,7 @@ export default function View3D({
   onSectionSelect,
   walking = false,
   onStopWalking,
+  onWalkPaused,
 }: {
   doc: Doc;
   /** The feng shui grid on the floor, when shown. */
@@ -202,6 +203,8 @@ export default function View3D({
   walking?: boolean;
   /** The walk was ended from inside the view (Esc). */
   onStopWalking?: () => void;
+  /** Walking with the mouse free (true: at the start, and after Esc) or held to look (false). */
+  onWalkPaused?: (paused: boolean) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   // The piece being dragged, and whether it can be put down where it is.
@@ -255,6 +258,7 @@ export default function View3D({
     onMoveFurniture,
     onMoveSocket,
     onStopWalking,
+    onWalkPaused,
   });
   useEffect(() => {
     latest.current = {
@@ -270,6 +274,7 @@ export default function View3D({
       onMoveFurniture,
       onMoveSocket,
       onStopWalking,
+      onWalkPaused,
     };
     // Any render may have changed the scene: draw the next frame.
     dirty.current = true;
@@ -1021,16 +1026,25 @@ export default function View3D({
       (t.tagName === "INPUT" ||
         t.tagName === "TEXTAREA" ||
         t.isContentEditable);
+    // The browser's Esc frees the mouse, pausing the walk to use the page;
+    // Esc again ends it. Some browsers pass the first Esc on too: not that.
+    let freed = 0;
     const onKeyDown = (e: KeyboardEvent) => {
       if (typing(e.target)) return;
-      if (e.code === "Escape") latest.current.onStopWalking?.();
+      if (e.code === "Escape" && !look.isLocked && Date.now() - freed > 300) {
+        latest.current.onStopWalking?.();
+      }
       if (!keys.has(e.code)) return;
       e.preventDefault(); // the arrows would scroll the page
       held.add(e.code);
     };
     const onKeyUp = (e: KeyboardEvent) => held.delete(e.code);
-    // Let go of the mouse (the browser's Esc does it) and the walk ends.
-    const onUnlock = () => latest.current.onStopWalking?.();
+    const onUnlock = () => {
+      freed = Date.now();
+      held.clear();
+      latest.current.onWalkPaused?.(true);
+    };
+    const onLock = () => latest.current.onWalkPaused?.(false);
     const onClick = () => look.lock();
     const onBlur = () => held.clear();
     window.addEventListener("keydown", onKeyDown);
@@ -1038,6 +1052,8 @@ export default function View3D({
     window.addEventListener("blur", onBlur);
     canvas.addEventListener("click", onClick);
     look.addEventListener("unlock", onUnlock);
+    look.addEventListener("lock", onLock);
+    latest.current.onWalkPaused?.(true);
     w.walk = (dt) => {
       const on = (...codes: string[]) => codes.some((k) => held.has(k));
       const forward =
@@ -1073,6 +1089,7 @@ export default function View3D({
       window.removeEventListener("blur", onBlur);
       canvas.removeEventListener("click", onClick);
       look.removeEventListener("unlock", onUnlock);
+      look.removeEventListener("lock", onLock);
       look.unlock();
       look.dispose();
       camera.fov = before.fov;
