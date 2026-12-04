@@ -108,9 +108,19 @@ const WIDE_COUNTER: Piece = {
   width: PIECE_FOR["kitchen-counter"].width + STOVE_W,
 };
 
+/** Less clear floor in front, only for a piece that fails with the usual. */
+const COMPACT: Partial<Record<Fitted, Piece>> = {
+  sofa: { ...PIECE_FOR.sofa, front: 0.8 },
+  "kitchen-counter": { ...PIECE_FOR["kitchen-counter"], front: 0.8 },
+  fridge: { ...PIECE_FOR.fridge, front: 0.6 },
+};
+const COMPACT_WIDE_COUNTER: Piece = { ...WIDE_COUNTER, front: 0.8 };
+
 /** Which 3D type a placed piece is, by the piece object `fit` was given. */
 const TYPE_OF = new Map<Piece, Fitted>([
   [WIDE_COUNTER, "kitchen-counter"],
+  [COMPACT_WIDE_COUNTER, "kitchen-counter"],
+  ...(Object.keys(COMPACT) as Fitted[]).map((t) => [COMPACT[t]!, t] as const),
   ...(Object.keys(PIECE_FOR) as Fitted[]).map(
     (t) => [PIECE_FOR[t], t] as const,
   ),
@@ -426,7 +436,7 @@ export function furnish(
         : circ
           ? [false, true]
           : [false];
-      const attempt = () => {
+      const attempt = (sets: Piece[][]) => {
         for (const isLoose of modes) {
           for (const set of sets) {
             const got = fit(g, space, set, isLoose ? loose : blocked);
@@ -437,7 +447,12 @@ export function furnish(
         }
         return null;
       };
-      const next = attempt();
+      const small = COMPACT[type];
+      const tight = small ? [[...chosen, small]] : [];
+      if (stove && type === "kitchen-counter") {
+        tight.unshift([...chosen, COMPACT_WIDE_COUNTER]);
+      }
+      const next = attempt(sets) ?? attempt(tight);
       if (!next) {
         missed.push(type);
         continue;
@@ -462,7 +477,9 @@ export function furnish(
       const turnDeg = turnFor(p.facing);
       // A counter placed with room for the stove sits at the other end.
       const spot =
-        p.piece === WIDE_COUNTER ? local(at, turnDeg, -STOVE_W / 2, 0) : at;
+        type === "kitchen-counter" && p.piece.width === WIDE_COUNTER.width
+          ? local(at, turnDeg, -STOVE_W / 2, 0)
+          : at;
       add(type, spot, turnDeg, colour.get(type) ?? FURNITURE[type].color);
       anchors.push({ type, at: spot, turnDeg });
     }

@@ -270,6 +270,21 @@ const overlaps = (doc: Doc, a: Furniture, b: Furniture) => {
   assert.deepEqual(tight[0].pieces, ["double bed"]);
 }
 
+// A living room too small for the usual clear floor still gets its sofa.
+{
+  const mid = { x: 1200, y: 1100 };
+  const { added, tight } = setUp(
+    single(2400, 2200),
+    [{ ...mid, type: "living" }],
+    [[mid, ["sofa"]]],
+  );
+  assert.deepEqual(
+    added.map((f) => f.type),
+    ["sofa"],
+  );
+  assert.deepEqual(tight, []);
+}
+
 /** One room of w by h millimetres. */
 function single(w: number, h: number): Doc {
   return {
