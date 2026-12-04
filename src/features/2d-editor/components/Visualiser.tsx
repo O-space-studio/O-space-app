@@ -1,6 +1,12 @@
 "use client";
 
-import { Maximize, Minus, Plus, Wind as WindIcon } from "lucide-react";
+import {
+  Footprints,
+  Maximize,
+  Minus,
+  Plus,
+  Wind as WindIcon,
+} from "lucide-react";
 import dynamic from "next/dynamic";
 import {
   useEffect,
@@ -91,6 +97,8 @@ export function Visualiser({
   const [tab, setTab] = useState<Tab>("Walls");
   const [picked, setPicked] = useState<Picked>(null);
   const [lowPlan, setLowPlan] = useState(false);
+  /** Walking through the home at eye height. */
+  const [walking, setWalking] = useState(false);
   const [lighting, setLighting] = useState<Lighting>("day");
   const [showAir, setShowAir] = useState(startWithAir);
   const [wind, setWind] = useState<Wind>("N");
@@ -376,7 +384,18 @@ export function Visualiser({
               lighting={lighting}
               airflow={airflow?.current ?? null}
               heat={shownHeat}
+              walking={walking}
+              onStopWalking={() => setWalking(false)}
             />
+            {walking && (
+              <p
+                role="status"
+                className="pointer-events-none absolute inset-x-3 top-3 z-10 mx-auto w-fit max-w-full rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs"
+              >
+                Click to look around · WASD or arrows to walk · Shift to run ·
+                Esc to stop
+              </p>
+            )}
             {/* Same place and look as Check & improve's view switcher. */}
             <div className="absolute right-3 bottom-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center justify-end gap-1.5">
               <ToggleGroup
@@ -414,6 +433,25 @@ export function Visualiser({
                   <WindIcon />
                   Airflow
                 </Toggle>
+                <Toggle
+                  size="sm"
+                  pressed={walking}
+                  onPressedChange={(on) => {
+                    setWalking(on);
+                    setPicked(null);
+                    setPlacing(null);
+                    setPlacingSocket(null);
+                  }}
+                  disabled={!doc.scale}
+                  title={
+                    doc.scale
+                      ? "See the home as if you're standing in it"
+                      : "Set the plan's scale first"
+                  }
+                >
+                  <Footprints />
+                  Walk through
+                </Toggle>
               </div>
               {/* The same controls as the 2D editor's zoom. */}
               <div
@@ -450,14 +488,16 @@ export function Visualiser({
                 </Button>
               </div>
             </div>
-            <OpeningCard
-              doc={doc}
-              open={opened}
-              picked={picked}
-              dispatch={dispatch}
-              onClose={() => setPicked(null)}
-            />
-            {found && found.rooms.length > 1 && (
+            {!walking && (
+              <OpeningCard
+                doc={doc}
+                open={opened}
+                picked={picked}
+                dispatch={dispatch}
+                onClose={() => setPicked(null)}
+              />
+            )}
+            {!walking && found && found.rooms.length > 1 && (
               <RoomMinimap
                 found={found}
                 size={size}
