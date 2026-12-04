@@ -22,6 +22,8 @@ export function MapViewCard({
   isovist,
   homeM2,
   hint,
+  doc,
+  dispatch,
   ...options
 }: ComponentProps<typeof ViewOptions> &
   ComponentProps<typeof ColourKey> & {
@@ -30,7 +32,7 @@ export function MapViewCard({
     onCoolMode: (mode: CoolMode) => void;
     airflow: Airflow | null;
     roomTemps: RoomTemp[] | null;
-  }) {
+  } & Pick<ComponentProps<typeof ViewDescription>, "doc" | "dispatch">) {
   const { overlay } = options;
   const view: View =
     overlay === "airflow"
@@ -59,6 +61,8 @@ export function MapViewCard({
             onCoolMode={onCoolMode}
             airflow={airflow}
             roomTemps={roomTemps}
+            doc={doc}
+            dispatch={dispatch}
           >
             <ColourKey isovist={isovist} homeM2={homeM2} hint={hint} />
           </ViewDescription>

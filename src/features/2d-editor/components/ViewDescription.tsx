@@ -1,12 +1,16 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useMemo, type Dispatch, type ReactNode } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { AIRCON_C, OUTDOOR_C, type Airflow } from "../airflow";
 import { FEELS_MIN_C, hasHeat, type CoolMode, type Heat } from "../analysis";
 import { STILL_MS } from "../fluid";
+import { openingsMode, type OpeningsMode } from "../openings";
+import type { Action } from "../state";
+import type { Doc } from "../types";
 import { Details } from "./check/Details";
 import { CoolingReadings } from "./CoolingReadings";
+import { OpeningsSwitch } from "./OpeningsSwitch";
 
 /** One room's mean air temperature, and whether an aircon is in it. */
 export interface RoomTemp {
@@ -54,6 +58,8 @@ export function ViewDescription({
   onCoolMode,
   airflow,
   roomTemps,
+  doc,
+  dispatch,
   children,
 }: {
   view: View;
@@ -61,6 +67,8 @@ export function ViewDescription({
   airflow: Airflow | null;
   /** Per room, aircon rooms first; null without an aircon. */
   roomTemps: RoomTemp[] | null;
+  doc: Doc;
+  dispatch: Dispatch<Action>;
   /** The screen's own lines, above "Details". */
   children?: ReactNode;
 }) {
@@ -73,6 +81,7 @@ export function ViewDescription({
         ? "Add an aircon or fan to see how cool it feels."
         : NO_TEMPS
       : null;
+  const mode = useMemo(() => openingsMode(doc), [doc]);
   return (
     <div className="flex flex-col gap-3">
       {temperature && (
@@ -106,10 +115,15 @@ export function ViewDescription({
           </div>
         )
       )}
+      {(view === "speed" || temperature) && (
+        <OpeningsSwitch mode={mode} dispatch={dispatch} />
+      )}
       {children}
       <Details key={view}>
         {shown?.about && <p className="text-muted-foreground">{shown.about}</p>}
-        {view === "speed" && airflow && <AirReadings airflow={airflow} />}
+        {view === "speed" && airflow && (
+          <AirReadings airflow={airflow} mode={mode} />
+        )}
         {(temperature || view === "none") && air?.temp && (
           <TempReadings airflow={airflow!} roomTemps={roomTemps} />
         )}
@@ -122,10 +136,19 @@ export function ViewDescription({
 }
 
 /** How the walls the user drew change the airflow. */
-function AirReadings({ airflow }: { airflow: Airflow }) {
+function AirReadings({
+  airflow,
+  mode,
+}: {
+  airflow: Airflow;
+  mode: OpeningsMode;
+}) {
   const { ach, breezeMs, stillShare } = airflow.current;
   const { baseAch } = airflow;
-  const change = baseAch ? (ach / baseAch - 1) * 100 : null;
+  // The original plan is worked out with everything open, so closing doors and
+  // windows would look like the walls' doing: no percentage then.
+  const comparable = mode === "auto" || mode === "open";
+  const change = comparable && baseAch ? (ach / baseAch - 1) * 100 : null;
   return (
     <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
       <Row name="Fresh air" value={`${ach.toFixed(0)} changes / h`} />

@@ -7,6 +7,7 @@ import type { Surface } from "@/lib/schema";
 import layout from "@/lib/schema/samples/layout-2room-flexi.json";
 import { Layout } from "@/lib/schema";
 import { doorSwing, hitTest } from "./geometry";
+import { openingsMode } from "./openings";
 import { initialState, reducer, type EditorState } from "./state";
 
 const run = (state: EditorState, ...actions: Parameters<typeof reducer>[1][]) =>
@@ -226,6 +227,31 @@ assert.equal(run(initialState, { type: "reopen" }).phase, "empty");
   assert.deepEqual(cleared.doc.surfaces, []);
   assert.equal(run(cleared, { type: "undo" }).doc.surfaces.length, 2);
   assert.equal(run(cleared, { type: "clear-finishes" }), cleared);
+}
+
+// Doors and windows all at once: one undo step, and Auto clears hand settings.
+{
+  const set = (o: EditorState) => o.doc.openings.map((x) => x.open);
+  const start = run(initialState, {
+    type: "load-layout",
+    layout: Layout.parse({ ...layout, ceilingHeightM: 2.6 }),
+  });
+  const [first] = start.doc.openings;
+  const byHand = run(start, {
+    type: "set-opening-open",
+    id: first.id,
+    open: 0,
+  });
+  assert.equal(openingsMode(start.doc), "auto");
+  assert.equal(openingsMode(byHand.doc), "custom");
+  const shut = run(byHand, { type: "set-all-openings", open: 0 });
+  assert.equal(openingsMode(shut.doc), "closed");
+  assert.deepEqual(set(run(shut, { type: "undo" })), set(byHand));
+  const opened = run(shut, { type: "set-all-openings", open: 1 });
+  assert.equal(openingsMode(opened.doc), "open");
+  const auto = run(opened, { type: "set-all-openings", open: null });
+  assert.equal(openingsMode(auto.doc), "auto");
+  assert.equal(run(auto, { type: "set-all-openings", open: null }), auto);
 }
 
 console.log("state ok");

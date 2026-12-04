@@ -1985,6 +1985,8 @@ export function Editor2D() {
               )}
             {inAnalyse && (
               <MapViewCard
+                doc={doc}
+                dispatch={dispatch}
                 overlay={overlay}
                 onOverlay={setOverlay}
                 coolMode={coolMode}

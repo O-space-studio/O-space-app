@@ -1,10 +1,13 @@
 "use client";
 
+import type { Dispatch } from "react";
 import type { Appliance } from "@/lib/schema";
 import { Card, CardContent } from "@/lib/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { WINDS, type Airflow, type Wind } from "../airflow";
 import type { CoolMode, Heat } from "../analysis";
+import type { Action } from "../state";
+import type { Doc } from "../types";
 import { ApplianceBar, placingHint } from "./ApplianceBar";
 import { ViewDescription, type RoomTemp } from "./ViewDescription";
 
@@ -21,7 +24,11 @@ export function AirflowCard({
   heat,
   onCoolMode,
   roomTemps,
+  doc,
+  dispatch,
 }: {
+  doc: Doc;
+  dispatch: Dispatch<Action>;
   airflow: Airflow | null;
   wind: Wind;
   onWind: (wind: Wind) => void;
@@ -58,6 +65,8 @@ export function AirflowCard({
           onCoolMode={onCoolMode}
           airflow={airflow}
           roomTemps={roomTemps}
+          doc={doc}
+          dispatch={dispatch}
         />
         <ApplianceBar placing={placing} onPlacing={onPlacing} />
         {hint && (

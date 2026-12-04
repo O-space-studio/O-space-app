@@ -448,6 +448,8 @@ export function Visualiser({
                         heat={heat}
                         onCoolMode={setCoolMode}
                         roomTemps={roomTemps}
+                        doc={doc}
+                        dispatch={dispatch}
                       />
                     )}
                   </div>
