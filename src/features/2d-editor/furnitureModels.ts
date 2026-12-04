@@ -18,6 +18,11 @@ export const MODELS: Partial<
   plant: { url: "/models/potted_plant_01.glb" },
   "tv-console": { url: "/models/modern_wooden_cabinet.glb" },
   sideboard: { url: "/models/modern_wooden_cabinet.glb" },
+  "bedside-table": { url: "/models/side_table_01.glb" },
+  desk: { url: "/models/metal_office_desk.glb" },
+  // Its front faces +x.
+  bookshelf: { url: "/models/wooden_display_shelves_01.glb", turn: 3 },
+  stove: { url: "/models/electric_stove.glb" },
 };
 
 const models = new Map<string, THREE.Object3D | "loading" | "failed">();
