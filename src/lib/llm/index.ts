@@ -45,3 +45,43 @@ export async function generateStructured<T extends z.ZodTypeAny>(opts: {
   if (!text) throw new Error("LLM returned no text");
   return opts.schema.parse(JSON.parse(text)); // never return unvalidated model output
 }
+
+/** Gemini's image model by default; set LLM_IMAGE_MODEL to use another. */
+const DEFAULT_IMAGE_MODEL = "gemini-nano-banana-2.1";
+
+/** An image as base64, with its type ("image/jpeg", "image/png"). */
+export interface ImageData {
+  mimeType: string;
+  data: string;
+}
+
+/**
+ * The ONLY way features should make an image with an LLM: a new image from
+ * `prompt`, after `image` when given (to restyle or edit it). Slow: tens of
+ * seconds.
+ */
+export async function generateImage(opts: {
+  prompt: string;
+  image?: ImageData;
+  aspectRatio?: "1:1" | "4:3" | "3:4" | "16:9" | "9:16";
+}): Promise<ImageData> {
+  const response = await getClient().models.generateContent({
+    model: process.env.LLM_IMAGE_MODEL || DEFAULT_IMAGE_MODEL,
+    contents: [
+      { text: opts.prompt },
+      ...(opts.image ? [{ inlineData: opts.image }] : []),
+    ],
+    config: {
+      responseModalities: ["IMAGE"],
+      ...(opts.aspectRatio && {
+        imageConfig: { aspectRatio: opts.aspectRatio },
+      }),
+      httpOptions: { timeout: 90_000 },
+    },
+  });
+
+  const parts = response.candidates?.[0]?.content?.parts ?? [];
+  const image = parts.find((p) => p.inlineData?.data)?.inlineData;
+  if (!image?.data) throw new Error("LLM returned no image");
+  return { mimeType: image.mimeType ?? "image/png", data: image.data };
+}
