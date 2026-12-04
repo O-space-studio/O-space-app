@@ -74,6 +74,7 @@ import {
   resolveEnd,
   type NearMiss,
 } from "../endStop";
+import { boxSide, lineEnd } from "../wallDraft";
 import { inBuildingWall, planSpan } from "../panels";
 import type { AirField } from "../airflow";
 import type { CellField } from "../analysis";
@@ -378,7 +379,9 @@ interface Props {
   onDrawFrom: (anchor: Anchor | null) => void;
   /** Its thickness, once chosen: only for the `drawFrom` it was chosen at. */
   drawSide: { from: Anchor; side: WallSide } | null;
-  onDrawSide: (side: { from: Anchor; side: WallSide } | null) => void;
+  /** Its line, once its length is chosen: only for the `drawFrom` it's from. */
+  drawLine: { from: Anchor; end: Vec } | null;
+  onDrawLine: (line: { from: Anchor; end: Vec } | null) => void;
   /** Or the joint into an ö.Wall it starts from: for the `drawFrom` it's at. */
   drawJoint: { from: Anchor; spot: JointSpot } | null;
   onDrawJoint: (joint: { from: Anchor; spot: JointSpot } | null) => void;
@@ -476,7 +479,8 @@ export function EditorCanvas({
   drawFrom,
   onDrawFrom,
   drawSide,
-  onDrawSide,
+  drawLine,
+  onDrawLine,
   drawJoint,
   onDrawJoint,
   partition,
@@ -588,6 +592,9 @@ export function EditorCanvas({
   const freeThickness = phase === "review";
   // The thickness only counts for the start it was chosen at.
   const side = drawSide && drawSide.from === drawFrom ? drawSide.side : null;
+  // Likewise the line, once its length is chosen.
+  const line =
+    !side && drawLine && drawLine.from === drawFrom ? drawLine.end : null;
   const joint =
     drawJoint && drawJoint.from === drawFrom ? drawJoint.spot : null;
   /** One 150 mm panel, in drawing units. */
@@ -805,44 +812,6 @@ export function EditorCanvas({
     };
   };
 
-  /** The thickness the cursor picks: the side it's on, and how far for free ones. */
-  const sideAt = (from: Vec, world: Vec): WallSide => {
-    // The flat's walls: a corner near the cursor sets the thickness, so the
-    // new wall's far face lines up with it (say, the far side of the wall
-    // it carries on from).
-    let corner: Vec | null = null;
-    if (freeThickness) {
-      let best = snapRadius * 1.5;
-      for (const s of startShapes) {
-        for (const c of s.corners) {
-          const d = dist(c.p, world);
-          const off = Math.max(
-            Math.abs(c.p.x - from.x),
-            Math.abs(c.p.y - from.y),
-          );
-          if (d <= best && off >= minWallLength(doc)) {
-            corner = c.p;
-            best = d;
-          }
-        }
-      }
-    }
-    const target = corner ?? world;
-    const dx = target.x - from.x;
-    const dy = target.y - from.y;
-    const axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
-    const off = axis === "x" ? dx : dy;
-    let thickness = settings.thickness;
-    if (corner) {
-      thickness = Math.abs(off);
-    } else if (freeThickness && doc.scale) {
-      const unit = unitsOf(10);
-      const picked = Math.round(Math.abs(off) / unit) * unit;
-      if (picked >= minWallLength(doc)) thickness = picked;
-    }
-    return { axis, sign: off < 0 ? -1 : 1, thickness };
-  };
-
   /**
    * The wall the cursor would make from `from` with `s`: its length runs
    * across its thickness, toward the cursor. It reaches a face it comes
@@ -918,6 +887,79 @@ export function EditorCanvas({
       startOnWall,
       nearMiss,
     };
+  };
+
+  /** One step for the flat's walls: whole centimetres, or as drawn without a scale. */
+  const cmStep = doc.scale ? unitsOf(10) : 0;
+  const snapFaces = startShapes.flatMap((s) => s.faces);
+
+  /**
+   * The line of the wall being drawn, from `from` toward the cursor: its
+   * length. The flat's walls snap by `lineEnd` (a corner, else a face, else
+   * whole centimetres); ö.Walls keep the panel and starter rules of `rectAt`.
+   */
+  const lineAt = (from: Vec, world: Vec, typed?: number) => {
+    if (!freeThickness && doc.scale) {
+      const along =
+        Math.abs(world.x - from.x) >= Math.abs(world.y - from.y) ? "x" : "y";
+      const axis = along === "x" ? "y" : "x";
+      const sign = world[axis] < from[axis] ? -1 : 1;
+      const r = rectAt(
+        from,
+        { axis, sign, thickness: settings.thickness },
+        world,
+        typed,
+      );
+      const end = {
+        x: from.x,
+        y: from.y,
+        [along]: from[along] + r.dir * r.length,
+      };
+      return {
+        ...r,
+        end,
+        snap: r.reached ? ("face" as const) : ("none" as const),
+      };
+    }
+    const l = lineEnd(from, world, {
+      corners: startShapes.flatMap((s) => s.corners.map((c) => c.p)),
+      faces: snapFaces,
+      snapR: snapRadius,
+      step: cmStep,
+      typed,
+    });
+    return {
+      ...l,
+      reached: l.snap !== "none",
+      startOnWall: false,
+      nearMiss: null,
+    };
+  };
+
+  /**
+   * The box a drawn line makes toward the cursor: an ö.Wall's set
+   * thickness, or for the flat's walls how far out the cursor is (lined up
+   * with a face beside it, else whole centimetres), or `thickness` if typed.
+   */
+  const boxAt = (from: Vec, end: Vec, world: Vec, thickness?: number) => {
+    const along =
+      Math.abs(end.x - from.x) >= Math.abs(end.y - from.y) ? "x" : "y";
+    const off = end[along] - from[along];
+    const length = Math.abs(off);
+    const picked = boxSide(
+      from,
+      { along, dir: off < 0 ? -1 : 1, length },
+      world,
+      {
+        fixed: freeThickness ? undefined : settings.thickness,
+        faces: snapFaces,
+        snapR: snapRadius,
+        step: cmStep,
+        min: minWallLength(doc),
+      },
+    );
+    const s = thickness === undefined ? picked : { ...picked, thickness };
+    return { side: s, ...rectAt(from, s, end, length) };
   };
 
   /** The middle of the square just past a run's end: where its + sits. */
@@ -1098,7 +1140,7 @@ export function EditorCanvas({
     return null;
   };
 
-  /** Take the next step of drawing a wall at `world`: start, thickness, length. */
+  /** Take the next step of drawing a wall at `world`: start, length, thickness. */
   const drawStep = (world: Vec) => {
     if (!drawFrom) {
       // On an ö.Wall: a joint, which the new wall then leaves from.
@@ -1135,12 +1177,19 @@ export function EditorCanvas({
       if (problem) onNotice(problem);
       return;
     }
-    if (!side) {
-      if (dist(world, drawFrom) < EPS) return;
-      onDrawSide({ from: drawFrom, side: sideAt(drawFrom, world) });
+    if (side) {
+      // Its side was set by a measurement: only the length is left.
+      const problem = placeRect(rectAt(drawFrom, side, world).rect);
+      if (problem) onNotice(problem);
       return;
     }
-    const problem = placeRect(rectAt(drawFrom, side, world).rect);
+    if (!line) {
+      if (dist(world, drawFrom) < EPS) return;
+      const l = lineAt(drawFrom, world);
+      if (l.length > EPS) onDrawLine({ from: drawFrom, end: l.end });
+      return;
+    }
+    const problem = placeRect(boxAt(drawFrom, line, world).rect);
     if (problem) onNotice(problem);
   };
 
@@ -1306,7 +1355,7 @@ export function EditorCanvas({
     placeWall: (lengthM) => {
       if (!drawFrom) return "Start the wall first.";
       if (!doc.scale) return "Set the scale to type sizes.";
-      if (!hover || dist(drawFrom, hover) < EPS) {
+      if (!hover || (!line && dist(drawFrom, hover) < EPS)) {
         return "Point the cursor the way the wall should go.";
       }
       const units = fromMetres(doc.scale, lengthM);
@@ -1317,21 +1366,21 @@ export function EditorCanvas({
           ? placeLeg(joint, leg.side, leg.length)
           : "That wall has changed. Start again.";
       }
-      if (!side && freeThickness) {
-        // The flat's walls: the number is the thickness.
-        if (units < minWallLength(doc)) return "That's too thin for a wall.";
-        onDrawSide({
-          from: drawFrom,
-          side: { ...sideAt(drawFrom, hover), thickness: units },
-        });
-        return null;
-      }
-      // An ö.Wall's thickness is set, so a number is always its length:
-      // the side comes from where the cursor is.
+      // Its side was set by a measurement: the number is the length.
       // An ö.Wall's typed length snaps in rectAt: whole panels, and a
       // starter where it starts on a building wall.
-      const s = side ?? sideAt(drawFrom, hover);
-      return placeRect(rectAt(drawFrom, s, hover, units).rect);
+      if (side) return placeRect(rectAt(drawFrom, side, hover, units).rect);
+      // First the length: the line toward the cursor.
+      if (!line) {
+        onDrawLine({ from: drawFrom, end: lineAt(drawFrom, hover, units).end });
+        return null;
+      }
+      // Then, for the flat's walls, the thickness.
+      if (!freeThickness) {
+        return "An ö.Wall's thickness is set. Click the side it goes.";
+      }
+      if (units < minWallLength(doc)) return "That's too thin for a wall.";
+      return placeRect(boxAt(drawFrom, line, hover, units).rect);
     },
     confirmStep: () => {
       if (tool === "wall" && hover) drawStep(hover);
@@ -1795,7 +1844,7 @@ export function EditorCanvas({
     scale ? formatMm(toMetres(scale, units)) : undefined;
 
   // The wall being drawn, at the step it's at: where it would start, its
-  // thickness, or the whole rectangle it would make.
+  // line (its length), or the whole rectangle it would make.
   const startSpot =
     tool === "wall" && hover && !drawFrom ? jointSpotAt(hover) : null;
   const startPlan = startSpot && planJoint(shapes, startSpot, panel);
@@ -1809,9 +1858,11 @@ export function EditorCanvas({
               const leg = legAt(joint, hover);
               return leg && { step: "leg" as const, ...leg };
             })()
-          : !side
-            ? { step: "thickness" as const, side: sideAt(drawFrom, hover) }
-            : { step: "length" as const, ...rectAt(drawFrom, side, hover) };
+          : side
+            ? { step: "length" as const, ...rectAt(drawFrom, side, hover) }
+            : !line
+              ? { step: "line" as const, ...lineAt(drawFrom, hover) }
+              : { step: "thickness" as const, ...boxAt(drawFrom, line, hover) };
   // The joint the cursor would put in, or the one being drawn from.
   const draftJoint = startPlan?.ok
     ? startPlan.joint
@@ -1819,21 +1870,11 @@ export function EditorCanvas({
       ? wallDraft.plan.joint
       : null;
   const draftRect =
-    wallDraft?.step === "length" || wallDraft?.step === "leg"
+    wallDraft?.step === "length" ||
+    wallDraft?.step === "leg" ||
+    wallDraft?.step === "thickness"
       ? wallDraft.rect
-      : wallDraft?.step === "thickness" && drawFrom
-        ? (() => {
-            // A square of the thickness, toward the cursor, to show the side.
-            const s = wallDraft.side;
-            const other = s.axis === "x" ? "y" : "x";
-            const lean = hover![other] < drawFrom[other] ? -1 : 1;
-            const far = {
-              [s.axis]: drawFrom[s.axis] + s.sign * s.thickness,
-              [other]: drawFrom[other] + lean * s.thickness,
-            } as unknown as Vec;
-            return rectFrom(drawFrom, far);
-          })()
-        : null;
+      : null;
   /**
    * The starters an ö.Wall being drawn would have, for its length label:
    * one at each end on a building wall that needs one.
@@ -1849,8 +1890,17 @@ export function EditorCanvas({
     if (gapMm > 0 || !starters.length) return "";
     return ` · starter${starters.length > 1 ? "s" : ""} ${starters.join(" + ")} mm`;
   };
+  /** A drawn wall's live length, with where it ends and any starters. */
+  const lengthLabel = (draft: {
+    length: number;
+    reached: boolean;
+    startOnWall?: boolean;
+    nearMiss: NearMiss | null;
+  }) =>
+    `${mm(draft.length)}${draft.reached ? " to wall" : ""}${startersLabel(draft)}${draft.nearMiss ? ` · ${nearMissLabel(draft.nearMiss)}` : ""}`;
   const draftValid =
-    wallDraft?.step === "length" && draftRect
+    (wallDraft?.step === "length" || wallDraft?.step === "thickness") &&
+    draftRect
       ? !checkPlacement([draftRect], shapes)
       : wallDraft?.step === "leg" && joint
         ? addJointWall(doc, joint, wallDraft.side, wallDraft.length, panel).ok
@@ -2264,7 +2314,7 @@ export function EditorCanvas({
                     }
                     b={{ x: draftRect.x1, y: draftRect.y1 }}
                     k={k}
-                    label={`${mm(wallDraft.length)}${wallDraft.reached ? " to wall" : ""}${startersLabel(wallDraft)}${wallDraft.nearMiss ? ` · ${nearMissLabel(wallDraft.nearMiss)}` : ""}`}
+                    label={lengthLabel(wallDraft)}
                     away={
                       wallDraft.along === "y" ? { x: 1, y: 0 } : { x: 0, y: 1 }
                     }
@@ -2301,6 +2351,30 @@ export function EditorCanvas({
           )}
           {startPlan && !startPlan.ok && startSpot && (
             <RectGhost rect={startSpot.run} valid={false} k={k} />
+          )}
+          {wallDraft?.step === "line" && drawFrom && (
+            <>
+              <line
+                x1={drawFrom.x}
+                y1={drawFrom.y}
+                x2={wallDraft.end.x}
+                y2={wallDraft.end.y}
+                strokeWidth={2 / k}
+                strokeLinecap="round"
+                className="stroke-primary"
+                pointerEvents="none"
+              />
+              {scale && (
+                <DimensionLine
+                  a={drawFrom}
+                  b={wallDraft.end}
+                  k={k}
+                  label={lengthLabel(wallDraft)}
+                  gap={12 / k}
+                />
+              )}
+              <SnapMarker at={wallDraft.end} kind={wallDraft.snap} k={k} />
+            </>
           )}
           {wallDraft?.step === "start" && (
             <SnapMarker
