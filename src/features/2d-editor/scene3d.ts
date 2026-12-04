@@ -6,6 +6,7 @@ import { AIRCON_C, OUTDOOR_C, blowDir, type AirField } from "./airflow";
 import { facingVector, type SurfaceGeo } from "./faces";
 import { starInfo, type Chart } from "./fengshui";
 import { body, furnitureParts, resizable, sizeOf } from "./furniture3d";
+import { fitModel, modelFor } from "./furnitureModels";
 import { pointOnWall } from "./geometry";
 import { LIGHTINGS, type Lighting } from "./lighting";
 import { wallPieces } from "./panels";
@@ -789,6 +790,28 @@ export function furnitureMesh(
       mesh.userData = tag;
       group.add(mesh);
     }
+  }
+  // Its real model, where it has one, in the boxes' place. Boxes while it
+  // loads, and while it's moved (they go see-through).
+  const model = seeThrough ? null : modelFor(f.type);
+  if (model) {
+    const target = new THREE.Box3();
+    for (const part of group.children) {
+      if (!(part instanceof THREE.Mesh)) continue;
+      part.updateMatrix();
+      part.geometry.computeBoundingBox();
+      target.union(
+        part.geometry.boundingBox!.clone().applyMatrix4(part.matrix),
+      );
+      part.geometry.dispose();
+    }
+    group.clear();
+    const fitted = fitModel(model, target);
+    fitted.traverse((o) => {
+      o.userData = tag;
+      o.castShadow = o.receiveShadow = true;
+    });
+    group.add(fitted);
   }
   if (!highlight && !moving) return [group];
   const glow = new THREE.Group();
