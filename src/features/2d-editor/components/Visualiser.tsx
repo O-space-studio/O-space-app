@@ -57,7 +57,6 @@ type Tab = (typeof TABS)[number];
  */
 export function Visualiser({
   doc,
-  adjusted,
   dispatch,
   onBack,
   onAnalyse,
@@ -68,8 +67,6 @@ export function Visualiser({
   dividers,
 }: {
   doc: Doc;
-  /** Ids of finished faces refitted to wall changes. */
-  adjusted?: string[];
   dispatch: Dispatch<Action>;
   /** Back to the 2D editor. */
   onBack: () => void;
@@ -516,7 +513,6 @@ export function Visualiser({
             {tab === "Walls" && (
               <WallsTab
                 doc={doc}
-                adjusted={adjusted}
                 picked={picked}
                 onPick={setPicked}
                 dispatch={dispatch}

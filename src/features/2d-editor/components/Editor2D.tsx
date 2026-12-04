@@ -1488,7 +1488,6 @@ export function Editor2D() {
     return (
       <Visualiser
         doc={doc}
-        adjusted={state.adjusted}
         dispatch={dispatch}
         onBack={() => switchView("2d")}
         onAnalyse={startAnalyse}

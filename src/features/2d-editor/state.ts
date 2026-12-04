@@ -72,8 +72,6 @@ export interface EditorState {
   dragBase?: Doc;
   /** What the last wall change did to finishes; it's news while `doc` holds. */
   refit?: { id: number; doc: Doc; adjusted: number; removed: number };
-  /** Ids of the finished faces refitted so far, until undo or redo. */
-  adjusted?: string[];
   warnings: string[];
   reader: FloorplanDraft["reader"] | null;
   /** Why the last action was refused, if it was. */
@@ -501,7 +499,7 @@ export function reducer(state: EditorState, action: Action): EditorState {
     action.type === "redo" ||
     next.loadId !== state.loadId
   ) {
-    return { ...next, dragBase, refit: undefined, adjusted: undefined };
+    return { ...next, dragBase, refit: undefined };
   }
   if (GEOMETRY.every((key) => next.doc[key] === state.doc[key])) {
     return { ...next, dragBase };
@@ -525,9 +523,6 @@ export function reducer(state: EditorState, action: Action): EditorState {
           removed,
         }
       : undefined,
-    adjusted: changed
-      ? [...new Set([...(state.adjusted ?? []), ...adjusted])]
-      : state.adjusted,
   };
 }
 
