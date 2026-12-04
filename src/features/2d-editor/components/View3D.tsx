@@ -8,6 +8,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js";
 import { N8AOPass } from "n8ao";
+import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { packTracks } from "@/lib/power-track";
 import type { Appliance, Furniture, Socket } from "@/lib/schema";
@@ -74,6 +75,34 @@ const CLICK_PX = 5;
  * picks it; while `placing`, a click on the floor (fans) or a wall (aircon)
  * places one instead.
  */
+/** Each sky photo and light, loaded once and kept for the next walk. */
+const skies = new Map<string, Promise<THREE.Texture>>();
+function skyPhoto(url: string) {
+  if (!skies.has(url)) {
+    skies.set(
+      url,
+      new THREE.TextureLoader().loadAsync(url).then((t) => {
+        t.mapping = THREE.EquirectangularReflectionMapping;
+        t.colorSpace = THREE.SRGBColorSpace;
+        return t;
+      }),
+    );
+  }
+  return skies.get(url)!;
+}
+function skyLight(url: string) {
+  if (!skies.has(url)) {
+    skies.set(
+      url,
+      new HDRLoader().loadAsync(url).then((t) => {
+        t.mapping = THREE.EquirectangularReflectionMapping;
+        return t;
+      }),
+    );
+  }
+  return skies.get(url)!;
+}
+
 /** Matt white ceiling paint, seen from below (the floor's shape faces up). */
 const CEILING = new THREE.MeshStandardMaterial({
   color: "#f4f2ee",
@@ -198,6 +227,8 @@ export default function View3D({
     radius: number;
     rooms: Rooms | null;
     renderer: THREE.WebGLRenderer;
+    /** The grey ground round the home, hidden under a photographed sky. */
+    ground: THREE.Mesh;
     canvas: HTMLCanvasElement;
     /** While walking: draws with soft shadows where surfaces meet. */
     post: EffectComposer | null;
@@ -310,6 +341,7 @@ export default function View3D({
       radius: 5,
       rooms: null,
       renderer,
+      ground: floor,
       canvas: renderer.domElement,
       post: null,
       walk: null,
@@ -1024,6 +1056,43 @@ export default function View3D({
       dirty.current = true;
     };
   }, [walking]);
+
+  // Walking, the world outside is a photograph: seen through the windows,
+  // and lighting the rooms and their reflections. Until it loads, and in
+  // the plan view, the plain sky stays.
+  useEffect(() => {
+    const w = world.current;
+    if (!walking || !w) return;
+    const { scene, renderer, ground } = w;
+    const before = {
+      background: scene.background,
+      environment: scene.environment,
+    };
+    let gone = false;
+    let lit: THREE.Texture | null = null;
+    const hdri = LIGHTINGS[lighting].hdri;
+    void Promise.all([skyPhoto(`${hdri}.jpg`), skyLight(`${hdri}.hdr`)]).then(
+      ([photo, light]) => {
+        if (gone) return;
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        lit = pmrem.fromEquirectangular(light).texture;
+        pmrem.dispose();
+        scene.background = photo;
+        scene.environment = lit;
+        ground.visible = false;
+        dirty.current = true;
+      },
+    );
+    return () => {
+      gone = true;
+      lit?.dispose();
+      scene.background = before.background;
+      scene.environment = before.environment;
+      ground.visible = true;
+      dirty.current = true;
+    };
+    // Again when the shell is rebuilt: it puts the plain sky back.
+  }, [walking, lighting, shellDoc, lowPlan, dividers]);
 
   // Fly the camera to a room, or back out to the whole plan.
   useEffect(() => {
