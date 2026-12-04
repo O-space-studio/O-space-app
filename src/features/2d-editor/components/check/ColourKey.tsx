@@ -36,10 +36,13 @@ export function ColourKey({
 }) {
   const lens = OVERLAYS.find((o) => o.id === overlay)!;
   const cool = overlay === "coolness";
+  // Line of sight has no colour map: only the viewer's outline and its area.
   const shown =
-    cool && coolMode === "air"
-      ? { ...lens, about: AIR_TEMP_ABOUT, ends: AIR_TEMP_ENDS }
-      : lens;
+    overlay === "seen"
+      ? { ...lens, ends: null }
+      : cool && coolMode === "air"
+        ? { ...lens, about: AIR_TEMP_ABOUT, ends: AIR_TEMP_ENDS }
+        : lens;
   if (cool && nothingCooling) {
     return (
       <p className="rounded-xl bg-background/95 px-3 py-2 text-sm shadow-sm backdrop-blur">

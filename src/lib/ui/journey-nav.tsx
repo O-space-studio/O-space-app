@@ -1,11 +1,10 @@
 "use client";
 
-import { ArrowRight, Check } from "lucide-react";
+import { Check } from "lucide-react";
 import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
 import { updateJourney, useJourney, type Journey } from "@/lib/journey";
 import { cn } from "@/lib/utils";
-import { Button } from "./button";
 import { FieldRequirement } from "./field";
 import { Logo } from "./logo";
 
@@ -175,8 +174,6 @@ export function JourneyNav({
   parts,
   actions,
   saved = true,
-  onSave,
-  cantSave,
 }: {
   current: JourneyStep;
   parts?: StepParts;
@@ -200,24 +197,6 @@ export function JourneyNav({
   }, [at]);
   const explored = Math.max(at, journey.stepReached);
 
-  // Behind the furthest point reached, a link straight back to it: a later
-  // step reached before, or else a later part of this one.
-  const furthest = STEPS[journey.stepReached];
-  const backTo: { label: string; go: () => void; href?: string } | null =
-    journey.stepReached > at && furthest && !furthest.locked(journey)
-      ? {
-          label: furthest.label,
-          go: actions?.[furthest.id] ?? (() => {}),
-          href: actions?.[furthest.id] ? undefined : furthest.href,
-        }
-      : parts?.onSelect &&
-          parts.at < parts.reached &&
-          parts.reached < parts.labels.length
-        ? {
-            label: parts.labels[parts.reached],
-            go: () => parts.onSelect?.(parts.reached),
-          }
-        : null;
   return (
     <header className="grid grid-cols-[auto_1fr] items-start gap-x-4 border-b border-border/70 bg-background px-4 pt-3 pb-2.5 sm:grid-cols-[1fr_minmax(0,56rem)_1fr] sm:gap-x-8 sm:px-6">
       <Link
@@ -316,7 +295,7 @@ export function JourneyNav({
           })}
         </ol>
       </nav>
-      {/* Whether the work is kept, and the way back to the furthest point. */}
+      {/* Whether the work is kept. */}
       <div className="flex flex-col items-end gap-1 justify-self-end pt-1 text-xs">
         <span className="flex items-center gap-2">
           {saved && (
@@ -339,7 +318,9 @@ export function JourneyNav({
                   : saved}
             </span>
           )}
-          {onSave && (
+          {/* Hidden for now: auto-save keeps the plan on this device after
+              every change, so a Save button isn't needed. */}
+          {/* {onSave && (
             <Button
               variant="outline"
               size="sm"
@@ -349,31 +330,8 @@ export function JourneyNav({
             >
               Save
             </Button>
-          )}
+          )} */}
         </span>
-        {backTo &&
-          (backTo.href ? (
-            <Link
-              href={backTo.href}
-              className={cn(
-                "flex items-center gap-1 rounded-sm font-medium text-foreground underline-offset-4 hover:underline",
-                FOCUS,
-              )}
-            >
-              Return to {backTo.label} <ArrowRight className="size-3.5" />
-            </Link>
-          ) : (
-            <button
-              type="button"
-              onClick={backTo.go}
-              className={cn(
-                "flex items-center gap-1 rounded-sm font-medium text-foreground underline-offset-4 hover:underline",
-                FOCUS,
-              )}
-            >
-              Return to {backTo.label} <ArrowRight className="size-3.5" />
-            </button>
-          ))}
       </div>
     </header>
   );
