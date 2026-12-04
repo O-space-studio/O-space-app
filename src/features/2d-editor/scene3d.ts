@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
 import { TRACK_M, type Track } from "@/lib/power-track";
 import type { Appliance, Floor, Furniture, Socket } from "@/lib/schema";
-import { AIRCON_C, OUTDOOR_C, blowDir, type AirField } from "./airflow";
+import { blowDir, type AirField } from "./airflow";
+import { heatLevel, type Heat } from "./analysis";
 import { facingVector, type SurfaceGeo } from "./faces";
 import { starInfo, type Chart } from "./fengshui";
 import { body, furnitureParts, resizable, sizeOf } from "./furniture3d";
@@ -20,6 +21,7 @@ import {
   type Quad,
   type Scene3D,
   type Window,
+  OWALL_TOP_COLOR,
 } from "./walls3d";
 
 // Window light is rectangular, which needs these lookup tables loaded once.
@@ -34,7 +36,7 @@ export const WALL = {
   // The top of an O.space wall: the plan editor's partition olive, with a light
   // seam where its panels meet. The legend card uses the same two colours.
   owallTop: new THREE.MeshBasicMaterial({
-    color: "#717850",
+    color: OWALL_TOP_COLOR,
     toneMapped: false,
   }),
   seam: new THREE.MeshBasicMaterial({ color: "#e4e6d6", toneMapped: false }),
@@ -388,7 +390,7 @@ export function windowMesh(w: Window, open: number, highlight: boolean) {
   return group;
 }
 
-/** An aircon, ceiling fan or floor fan, facing its way. Clickable, with its id. */
+/** An aircon, ceiling fan or standing fan, facing its way. Clickable, with its id. */
 export function applianceMesh(
   a: Appliance,
   at: { x: number; y: number },
@@ -979,27 +981,20 @@ export function quadMesh(q: Quad, material: THREE.Material) {
 }
 
 const STREAKS = 1500;
-/** Air this fast or faster shows red. */
-const FAST_MS = 1.5;
 const STREAK_Y = 0.06;
 const REDUCED_MOTION =
   typeof window !== "undefined" &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export type Heat = "speed" | "temp";
-
 /**
- * Speed (blue still, red fast) or temperature (blue at the aircon's set point,
- * red at the outdoor temperature) on the floor, with white streaks drifting
+ * Speed (blue still, red fast), air temperature or how warm it feels (see
+ * `heatLevel`) on the floor, with white streaks drifting
  * along the flow at its real speed. Returns `tick`, which moves the streaks
  * on, and `update`, which takes a new frame of the same grid in place so the
  * streaks carry on rather than starting over.
  */
 export function addAirflow(group: THREE.Group, first: AirField, heat: Heat) {
   let f = first;
-  // Square root, so slow air near the edges still shows some colour.
-  const level = (k: number) => Math.sqrt(Math.min(1, f.speed[k] / FAST_MS));
-
   const pixels = new Uint8Array(f.nx * f.nz * 4);
   const colour = new THREE.Color();
   const map = new THREE.DataTexture(pixels, f.nx, f.nz);
@@ -1010,10 +1005,7 @@ export function addAirflow(group: THREE.Group, first: AirField, heat: Heat) {
       for (let i = 0; i < f.nx; i++) {
         const k = j * f.nx + i;
         if (!f.inside[k]) continue;
-        const warm =
-          heat === "temp" && f.temp
-            ? (f.temp[k] - AIRCON_C) / (OUTDOOR_C - AIRCON_C)
-            : level(k);
+        const warm = heatLevel(f, k, heat);
         colour.setHSL(0.66 * (1 - warm), 0.85, 0.5, THREE.SRGBColorSpace);
         // Texture rows run south to north once the plane is laid flat.
         const px = ((f.nz - 1 - j) * f.nx + i) * 4;
@@ -1097,7 +1089,7 @@ export function addAirflow(group: THREE.Group, first: AirField, heat: Heat) {
     for (let n = 0; n < count; n++) {
       const [x, z] = [at[n * 2], at[n * 2 + 1]];
       const k = cellAt(x, z);
-      const l = k < 0 ? 0 : level(k);
+      const l = k < 0 ? 0 : heatLevel(f, k, "speed");
       const s = (k >= 0 && f.speed[k]) || 1;
       const len = 0.08 + 0.35 * l;
       const tail =

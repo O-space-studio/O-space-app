@@ -28,7 +28,9 @@ import { AIRCON_C, OUTDOOR_C, type Wind } from "../airflow";
 import {
   cooling,
   fieldFromAir,
+  FEELS_MIN_C,
   fieldFromComfort,
+  hasHeat,
   fieldFromSeen,
   roomComfort,
   type CellField,
@@ -48,7 +50,7 @@ import { OWALL_THICKNESS_MM } from "../panels";
 import { type GoalId } from "../goalPresets";
 import { type Space } from "../spaces";
 import type { Idea, Style, Variant } from "../suggest";
-import { airconRooms, suggestAppliances, type Want } from "../suggestAppliance";
+import { airconRooms, suggestAppliances, wantsFor } from "../suggestAppliance";
 import type { Fix, FixAction } from "../fixes";
 import { keepClear } from "../circulation";
 
@@ -86,13 +88,11 @@ import {
   type AnalysisLayer,
   type CanvasHandle,
 } from "./EditorCanvas";
-import { ColourKey } from "./check/ColourKey";
 import { CheckPanel } from "./check/CheckPanel";
-import { CoolingCard } from "./check/CoolingCard";
 import { RoomCoolCard } from "./check/RoomCoolCard";
 import { RoomCard } from "./RoomCard";
 import { IdeaCard } from "./check/IdeaCard";
-import { ViewSwitcher, type Overlay } from "./check/ViewSwitcher";
+import type { Overlay } from "./check/ViewSwitcher";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -103,7 +103,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/lib/ui/alert-dialog";
-import { ApplianceCard, type Tuning } from "./ApplianceCard";
+import { ApplianceCard } from "./ApplianceCard";
+import { ApplianceBar, placingHint } from "./ApplianceBar";
+import { MapViewCard } from "./check/MapViewCard";
 import { Inspector } from "./Inspector";
 import { LayoutCard } from "./LayoutCard";
 import { NewWallsPanel } from "./NewWallsPanel";
@@ -127,9 +129,6 @@ import { useReadPlan } from "./useReadPlan";
 import { useVisibility } from "./useVisibility";
 import { useSuggestions } from "./useSuggestions";
 import { Visualiser } from "./Visualiser";
-
-/** The feels-like scale's cool end: a breeze in an aircon room feels this cool, or near it. */
-const FEELS_MIN_C = AIRCON_C - 5;
 
 /** The next free divider id: d1, d2, … */
 const nextDividerId = (ds: { id: string }[]) =>
@@ -235,12 +234,10 @@ export function Editor2D() {
   const [analysing, setAnalysing] = useState(false);
   const [eye, setEye] = useState<Vec | null>(null);
   const [overlay, setOverlay] = useState<Overlay>("seen");
-  // Adding an aircon or fan in Check & improve; the one selected, and its
-  // slider being dragged.
+  // Adding an aircon or fan in Check & improve, and the one selected.
   const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
   const [pickedAppliance, setPickedAppliance] = useState<string | null>(null);
-  const [tuning, setTuning] = useState<Tuning | null>(null);
-  // The Coolness map: how warm it feels (the default), or the air's own temperature.
+  // The Temperature map: how warm it feels (the default), or the air's own temperature.
   const [coolMode, setCoolMode] = useState<CoolMode>("feels");
   const [arrows, setArrows] = useState(true);
   // The space the user is describing in the Check panel.
@@ -464,7 +461,7 @@ export function Editor2D() {
     day: dayOn,
     walks: inAnalyse,
   });
-  // The Coolness map needs an aircon's temperatures, or a fan's breeze to
+  // The Temperature map needs an aircon's temperatures, or a fan's breeze to
   // feel cooler in.
   const hasCool = cooling(air);
   const coolRange = useMemo(
@@ -472,7 +469,7 @@ export function Editor2D() {
       coolMode === "feels" ? [FEELS_MIN_C, OUTDOOR_C] : [AIRCON_C, OUTDOOR_C],
     [coolMode],
   );
-  // Each room's air, for its card on the Coolness lens.
+  // Each room's air, for its card on the Temperature lens.
   const comfortByRoom = useMemo(
     () =>
       inAnalyse && hasCool && air && roomMap ? roomComfort(air, roomMap) : null,
@@ -483,9 +480,10 @@ export function Editor2D() {
     () => (inAnalyse ? computeSurfaces(airDoc, computeFaces(airDoc)) : null),
     [inAnalyse, airDoc],
   );
-  // Suggested aircons and fans: where the list says a room needs one, and
-  // for every living room and bedroom while an aircon is being added.
+  // Suggested aircons and fans, only when asked: fans for the room whose
+  // to-fix button was clicked, aircons while one is being added.
   const [ignored, setIgnored] = useState<string[]>([]);
+  const [fanRoom, setFanRoom] = useState<number | null>(null);
   // Fans need a settled airflow, so they don't jump about while it moves.
   const settledAir = airflow && !airflow.settling ? airflow.current : null;
   // "Too warm" with no aircon there: those items offer one.
@@ -503,27 +501,12 @@ export function Editor2D() {
   }, [grid, roomMap, airDoc, fixes]);
   const suggested = useMemo(() => {
     if (!inAnalyse || !grid || !roomMap || !airconSurfaces) return [];
-    const wants: Want[] =
-      placing === "aircon"
-        ? infos
-            .filter((i) => i.type === "living" || i.type === "bedroom")
-            .map((i) => ({ room: i.room, name: i.name, need: "aircon" }))
-        : infos.flatMap((i): Want[] => {
-            const mine = fixes.filter(
-              (f) => f.action?.kind === "fan" && f.id.endsWith(`-${i.room}`),
-            );
-            if (!mine.length) return [];
-            const warm = mine.some((f) => f.id.startsWith("cool-"));
-            return [
-              { room: i.room, name: i.name, need: warm ? "warm" : "stuffy" },
-            ];
-          });
     return suggestAppliances(
       airDoc,
       grid,
       airconSurfaces,
       roomMap,
-      wants,
+      wantsFor(infos, placing, fanRoom),
       settledAir,
     );
   }, [
@@ -533,16 +516,20 @@ export function Editor2D() {
     airconSurfaces,
     airDoc,
     infos,
-    fixes,
     placing,
+    fanRoom,
     settledAir,
   ]);
-  // While placing, only the kind being placed.
-  const shownSuggestions = suggested.filter(
-    (s) =>
-      !ignored.includes(s.id) &&
-      (!placing || (s.spot.type === "aircon") === (placing === "aircon")),
-  );
+  const shownSuggestions = suggested.filter((s) => !ignored.includes(s.id));
+  // Said on the map while an asked-for fan has nothing to show.
+  const fanHint =
+    fanRoom === null || placing
+      ? ""
+      : !settledAir
+        ? "Working out the airflow…"
+        : !suggested.length
+          ? "No good spot to suggest there. Add a fan yourself instead."
+          : "Tap a faded fan to add it";
   // Walls moving can renumber the rooms; a stale pick is dropped.
   const selectedRoom =
     pickedRoom !== null && pickedRoom < infos.length ? pickedRoom : null;
@@ -734,6 +721,7 @@ export function Editor2D() {
   const addAppliance = (spot: ApplianceSpot) => {
     dispatch({ type: "place-appliance", appliance: spot });
     setPlacing(null);
+    setFanRoom(null);
     // A fan shows on the Airflow map straight away.
     if (
       spot.type !== "aircon" &&
@@ -762,9 +750,12 @@ export function Editor2D() {
     } else if (action.kind === "open-window") {
       dispatch({ type: "set-opening-open", id: action.openingId, open: 1 });
     } else {
-      // A fan goes on the plan, here in Check & improve.
+      // Show where a fan could go in the item's room (its id ends with it).
       setPickedAppliance(null);
-      setPlacing("floor-fan");
+      setPlacing(null);
+      setIgnored([]);
+      setFanRoom(Number(fix.id.split("-").at(-1)));
+      setOverlay("airflow");
     }
   };
 
@@ -787,7 +778,7 @@ export function Editor2D() {
         : overlay === "airflow"
           ? air && fieldFromAir(air, "speed")
           : overlay === "coolness"
-            ? hasCool && air
+            ? air && hasHeat(air, coolMode === "air" ? "temp" : "feels")
               ? fieldFromComfort(air, coolMode)
               : null
             : null;
@@ -861,7 +852,6 @@ export function Editor2D() {
     roomsOn,
     inAnalyse,
     eyeOn,
-    hasCool,
     coolMode,
     coolRange,
     designing,
@@ -977,7 +967,6 @@ export function Editor2D() {
           // One card at a time.
           onSelect: (id) => {
             setPickedAppliance(id);
-            setTuning(null);
             if (id) {
               setPlacing(null);
               setPickedRoom(null);
@@ -985,19 +974,9 @@ export function Editor2D() {
           },
           card: appliances?.some((a) => a.id === pickedAppliance) ? (
             <ApplianceCard
-              doc={
-                tuning
-                  ? {
-                      ...doc,
-                      appliances: doc.appliances?.map((a) =>
-                        a.id === tuning.id ? { ...a, ...tuning } : a,
-                      ),
-                    }
-                  : doc
-              }
+              doc={doc}
               picked={{ kind: "appliance", id: pickedAppliance! }}
               dispatch={dispatch}
-              onTune={setTuning}
               onRemoved={() => setPickedAppliance(null)}
             />
           ) : null,
@@ -1010,7 +989,7 @@ export function Editor2D() {
               ? airconSurfaces && airconSpot(airDoc, airconSurfaces, grid, at)
               : fanSpot(airDoc, grid, a.type, at);
           },
-          // Only where it is: a floor fan keeps the way it's turned.
+          // Only where it is: a standing fan keeps the way it's turned.
           onMove: (id, spot) =>
             dispatch({
               type: "set-appliance",
@@ -1334,6 +1313,7 @@ export function Editor2D() {
   const startAnalyse = () => {
     switchView("2d");
     setTool("select");
+    setFanRoom(null);
     setAnalysing(true);
   };
 
@@ -1435,6 +1415,7 @@ export function Editor2D() {
         }
         setDrawThen(null);
         setPlacing(null);
+        setFanRoom(null);
         setPickedAppliance(null);
         setPickedRoom(null);
         setGoalPicking(null);
@@ -1868,23 +1849,33 @@ export function Editor2D() {
               onDragging={holdAnalysis}
               analysis={canvasAnalysis}
               toolbar={
-                phase !== "empty" &&
-                !inAnalyse &&
-                // Size & height has no tools: its panel measures a wall.
-                editorParts.at !== 1 && (
-                  <ToolPalette
-                    tool={tool}
-                    scaleKnown={!!doc.scale}
-                    onlyScale={measuring}
-                    partitions={editorParts.at === 3}
-                    onTool={selectTool}
-                    boundary={splitting}
-                    onBoundary={toggleBoundary}
-                    canUndo={state.past.length > 0 || dividerLog.length > 0}
-                    canRedo={state.future.length > 0}
-                    onUndo={undo}
-                    onRedo={() => dispatch({ type: "redo" })}
+                inAnalyse ? (
+                  <ApplianceBar
+                    palette
+                    placing={placing}
+                    onPlacing={(type) => {
+                      setPlacing(type);
+                      if (type) setPickedAppliance(null);
+                    }}
                   />
+                ) : (
+                  phase !== "empty" &&
+                  // Size & height has no tools: its panel measures a wall.
+                  editorParts.at !== 1 && (
+                    <ToolPalette
+                      tool={tool}
+                      scaleKnown={!!doc.scale}
+                      onlyScale={measuring}
+                      partitions={editorParts.at === 3}
+                      onTool={selectTool}
+                      boundary={splitting}
+                      onBoundary={toggleBoundary}
+                      canUndo={state.past.length > 0 || dividerLog.length > 0}
+                      canRedo={state.future.length > 0}
+                      onUndo={undo}
+                      onRedo={() => dispatch({ type: "redo" })}
+                    />
+                  )
                 )
               }
             />
@@ -2012,40 +2003,49 @@ export function Editor2D() {
                   </div>
                 </div>
               )}
-
             {inAnalyse && (
-              // What the colours mean and which to show, in the corner next
-              // to the Check panel, so everything is on one side.
-              <div className="absolute right-3 bottom-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2">
-                <ColourKey
-                  overlay={overlay}
-                  isovist={eyeView}
-                  homeM2={roomMap?.areaM2.reduce((a, b) => a + b, 0) ?? 0}
-                  coolMode={coolMode}
-                  coolRange={coolRange}
-                  nothingCooling={!!air && !hasCool}
-                  hint={
-                    goalPicking
-                      ? "Click where it should go (Esc cancels)"
-                      : splitting
-                        ? "Click the start, then the end (Esc cancels)"
-                        : rejected.length
-                          ? "Hover a dashed line to see why it won’t work"
-                          : ""
-                  }
-                />
-                <ViewSwitcher
-                  overlay={overlay}
-                  onOverlay={setOverlay}
-                  hasCool={hasCool}
-                  coolMode={coolMode}
-                  onCoolMode={setCoolMode}
-                  wind={wind}
-                  onWind={setWind}
-                  arrows={arrows}
-                  onArrows={setArrows}
-                />
-              </div>
+              <MapViewCard
+                doc={doc}
+                dispatch={dispatch}
+                overlay={overlay}
+                onOverlay={setOverlay}
+                coolMode={coolMode}
+                onCoolMode={setCoolMode}
+                wind={wind}
+                onWind={setWind}
+                arrows={arrows}
+                onArrows={setArrows}
+                airflow={airflow}
+                roomTemps={
+                  air?.temp && comfortByRoom
+                    ? infos
+                        .flatMap((info) => {
+                          const c = comfortByRoom[info.room];
+                          return c
+                            ? [
+                                {
+                                  name: info.name,
+                                  tempC: c.airC,
+                                  aircon: c.aircon,
+                                },
+                              ]
+                            : [];
+                        })
+                        .sort((a, b) => Number(b.aircon) - Number(a.aircon))
+                    : null
+                }
+                isovist={eyeView}
+                homeM2={roomMap?.areaM2.reduce((a, b) => a + b, 0) ?? 0}
+                hint={
+                  goalPicking
+                    ? "Click where it should go (Esc cancels)"
+                    : splitting
+                      ? "Click the start, then the end (Esc cancels)"
+                      : rejected.length
+                        ? "Hover a dashed line to see why it won’t work"
+                        : placingHint(placing) || fanHint
+                }
+              />
             )}
           </main>
 
@@ -2061,17 +2061,7 @@ export function Editor2D() {
                 onFix={runFix}
                 goals={goals}
                 busy={ideas.status === "running"}
-              >
-                <CoolingCard
-                  placing={placing}
-                  onPlacing={(type) => {
-                    setPlacing(type);
-                    if (type) setPickedAppliance(null);
-                  }}
-                  air={air}
-                  suggested={shownSuggestions.length > 0}
-                />
-              </CheckPanel>
+              />
             </SidePanel>
           ) : onPlan ? null : (
             <Inspector

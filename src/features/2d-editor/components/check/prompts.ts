@@ -34,7 +34,7 @@ export function shortTitle(fix: Fix) {
 export function shortAction({ action }: Fix) {
   if (!action) return null;
   if (action.kind === "open-window") return "Open window";
-  if (action.kind === "fan") return "Add fan";
+  if (action.kind === "fan") return "Suggest fan";
   if (action.kind === "boundary" && !action.then) return "Mark it";
   return action.kind === "ideas" && action.knockDown ? "Show me" : "Try this";
 }

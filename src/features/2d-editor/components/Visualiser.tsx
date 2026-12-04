@@ -1,6 +1,6 @@
 "use client";
 
-import { Maximize, Minus, Plus, Wind as WindIcon } from "lucide-react";
+import { Maximize, Minus, Plus } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
   useEffect,
@@ -24,8 +24,9 @@ import { describeFound, detectRooms, nameRooms } from "../rooms";
 import type { RoomDivider, RoomTag } from "../roomTypes";
 import { type Action } from "../state";
 import type { Doc, Picked } from "../types";
-import { AirflowCard, type RoomTemp } from "./AirflowCard";
-import { ApplianceCard, type Tuning } from "./ApplianceCard";
+import { AirflowCard } from "./AirflowCard";
+import type { RoomTemp } from "./ViewDescription";
+import { ApplianceCard } from "./ApplianceCard";
 import { FloorsTab, type FloorRoom } from "./FloorsTab";
 import { FurnitureTab } from "./FurnitureTab";
 import { OpeningCard } from "./OpeningCard";
@@ -33,7 +34,9 @@ import { SidePanel } from "./SidePanel";
 import { PlugsTab } from "./PlugsTab";
 import { RoomMinimap } from "./RoomMinimap";
 import { useAirflow } from "./useAirflow";
-import type { Heat } from "../scene3d";
+import { hasHeat, type CoolMode, type Heat } from "../analysis";
+import { WallLegend } from "./WallLegend";
+import { STAGE_BAR } from "./check/ViewSwitcher";
 import { WallsTab } from "./WallsTab";
 
 // three.js only loads once someone opens the 3D view.
@@ -43,10 +46,6 @@ const View3D = dynamic(() => import("./View3D"), {
     <p className="p-4 text-sm text-muted-foreground">Loading 3D view…</p>
   ),
 });
-
-/** The floating bars over the 3D view, styled like Check & improve's. */
-const STAGE_BAR =
-  "rounded-xl bg-background/95 p-1 shadow-sm ring-1 ring-foreground/10 backdrop-blur";
 
 const TABS = ["Walls", "Floors", "Plugs", "Furniture"] as const;
 type Tab = (typeof TABS)[number];
@@ -88,16 +87,20 @@ export function Visualiser({
   const [picked, setPicked] = useState<Picked>(null);
   const [lowPlan, setLowPlan] = useState(false);
   const [lighting, setLighting] = useState<Lighting>("day");
-  const [showAir, setShowAir] = useState(startWithAir);
+  // Which of Airflow and Temperature is on, if either, and Temperature's reading.
+  const [lens, setLens] = useState<"speed" | "temp" | null>(
+    startWithAir ? "speed" : null,
+  );
+  const [coolMode, setCoolMode] = useState<CoolMode>("feels");
+  const heat: Heat | null =
+    lens === "temp" && coolMode === "feels" ? "feels" : lens;
   const [wind, setWind] = useState<Wind>("N");
-  const [heat, setHeat] = useState<Heat>("speed");
   const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
   const [placingSocket, setPlacingSocket] = useState<Socket["type"] | null>(
     null,
   );
   // A 3D drag in progress, so it makes one undo step.
   const dragging = useRef(false);
-  const [tuning, setTuning] = useState<Tuning | null>(null);
   // The room the Floors tab edits ("all" or one), and the one furniture goes in.
   const [floorAt, setFloorRoom] = useState<FloorRoom>("all");
   const [roomAt, setRoom] = useState(0);
@@ -106,19 +109,7 @@ export function Visualiser({
     room: { centre: { x: number; y: number }; radius: number } | null;
   } | null>(null);
 
-  const shown = useMemo(
-    () =>
-      tuning
-        ? {
-            ...doc,
-            appliances: doc.appliances?.map((a) =>
-              a.id === tuning.id ? { ...a, ...tuning } : a,
-            ),
-          }
-        : doc,
-    [doc, tuning],
-  );
-  const { walls, openings, nodes, scale, ceilingHeightM, appliances } = shown;
+  const { walls, openings, nodes, scale, ceilingHeightM, appliances } = doc;
   // Only the geometry matters, so painting finishes doesn't re-run these.
   const geometry = useMemo(
     () => ({
@@ -147,8 +138,10 @@ export function Visualiser({
     [unnamed, described],
   );
   const opened = useMemo(() => openness(geometry), [geometry]);
-  const airflow = useAirflow(geometry, wind, showAir);
-  const shownHeat = airflow?.current.temp ? heat : "speed";
+  const airOn = heat !== null;
+  const airflow = useAirflow(geometry, wind, airOn);
+  // With nothing to colour by, the floor stays plain.
+  const blank = !!airflow && !!heat && !hasHeat(airflow.current, heat);
   // Each room's mean temperature, so an aircon's shut room isn't lost in the
   // whole-home average.
   const roomTemps = useMemo((): RoomTemp[] | null => {
@@ -228,6 +221,12 @@ export function Visualiser({
     });
   };
 
+  // A pop-up over the legend, which then can't be clicked or tabbed to.
+  const covered =
+    airOn ||
+    (picked?.kind === "opening" &&
+      doc.openings.some((o) => o.id === picked.id));
+
   // A newly opened tab starts at its top, just under the tab bar, even when
   // the panel was scrolled well down the last one.
   const tabBar = useRef<HTMLDivElement>(null);
@@ -302,7 +301,7 @@ export function Visualiser({
           {/* No heading or looks above: the 3D view runs the full height, level with the panel. */}
           <div className="relative min-h-80 flex-1 overflow-hidden rounded-xl border bg-card">
             <View3D
-              doc={shown}
+              doc={doc}
               open={opened}
               picked={picked}
               onPick={(p) => {
@@ -312,12 +311,14 @@ export function Visualiser({
                 const door =
                   p?.kind === "opening" &&
                   doc.openings.some((o) => o.id === p.id && o.type === "door");
+                // With the airflow on, a door is opened or shut from its
+                // card, so stay on this tab.
                 const target: Tab | null =
                   p?.kind === "furniture"
                     ? "Furniture"
                     : p?.kind === "socket"
                       ? "Plugs"
-                      : p?.kind === "face" || door
+                      : p?.kind === "face" || (door && !airOn)
                         ? "Walls"
                         : null;
                 if (target && target !== tab) choose(target);
@@ -370,47 +371,92 @@ export function Visualiser({
               socketPads={tab === "Plugs"}
               dividers={dividers}
               lighting={lighting}
-              airflow={airflow?.current ?? null}
-              heat={shownHeat}
+              airflow={blank ? null : (airflow?.current ?? null)}
+              heat={heat ?? "speed"}
             />
-            {/* Same place and look as Check & improve's view switcher. */}
-            <div className="absolute right-3 bottom-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center justify-end gap-1.5">
-              <ToggleGroup
-                value={[lighting]}
-                onValueChange={(v) => v[0] && setLighting(v[0] as Lighting)}
-                aria-label="Time of day"
-                className={STAGE_BAR}
-              >
-                {Object.entries(LIGHTINGS).map(([id, preset]) => (
-                  <ToggleGroupItem key={id} value={id} size="sm">
-                    {preset.label}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-              <div
-                role="group"
-                aria-label="Show in 3D"
-                className={cn("flex items-center gap-0.5", STAGE_BAR)}
-              >
-                <Toggle
-                  size="sm"
-                  pressed={lowPlan}
-                  onPressedChange={setLowPlan}
+            {/* Down the right: the view's buttons, then the legend, with any
+                pop-up dropping over it. Clear of the zoom buttons. */}
+            <div className="pointer-events-none absolute top-3 right-3 bottom-16 left-3 z-10 flex flex-col items-end gap-2">
+              <div className="flex flex-wrap justify-end gap-1.5 *:pointer-events-auto">
+                <ToggleGroup
+                  value={[lighting]}
+                  onValueChange={(v) => v[0] && setLighting(v[0] as Lighting)}
+                  aria-label="Time of day"
+                  className={STAGE_BAR}
                 >
-                  Lower plan walls
-                </Toggle>
-                <Toggle
-                  size="sm"
-                  pressed={showAir}
-                  onPressedChange={(on) => {
-                    setShowAir(on);
-                    setPlacing(null);
-                  }}
+                  {Object.entries(LIGHTINGS).map(([id, preset]) => (
+                    <ToggleGroupItem key={id} value={id} size="sm">
+                      {preset.label}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+                <div
+                  role="group"
+                  aria-label="Show in 3D"
+                  className={cn("flex items-center gap-0.5", STAGE_BAR)}
                 >
-                  <WindIcon />
-                  Airflow
-                </Toggle>
+                  <Toggle
+                    size="sm"
+                    pressed={lowPlan}
+                    onPressedChange={setLowPlan}
+                  >
+                    Lower plan walls
+                  </Toggle>
+                  {(
+                    [
+                      ["speed", "Airflow"],
+                      ["temp", "Temperature"],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <Toggle
+                      key={id}
+                      size="sm"
+                      pressed={lens === id}
+                      onPressedChange={(on) => {
+                        setLens(on ? id : null);
+                        setPlacing(null);
+                      }}
+                    >
+                      {label}
+                    </Toggle>
+                  ))}
+                </div>
               </div>
+              <div className="relative min-h-0 w-72 max-w-full flex-1">
+                <div
+                  inert={covered}
+                  className="pointer-events-auto absolute top-0 right-0"
+                >
+                  <WallLegend />
+                </div>
+                {covered && (
+                  <div className="relative flex max-h-full flex-col gap-2 overflow-y-auto *:pointer-events-auto *:shrink-0">
+                    <OpeningCard
+                      doc={doc}
+                      open={opened}
+                      picked={picked}
+                      dispatch={dispatch}
+                      onClose={() => setPicked(null)}
+                    />
+                    {heat && (
+                      <AirflowCard
+                        airflow={airflow}
+                        wind={wind}
+                        onWind={setWind}
+                        placing={placing}
+                        onPlacing={setPlacing}
+                        heat={heat}
+                        onCoolMode={setCoolMode}
+                        roomTemps={roomTemps}
+                        doc={doc}
+                        dispatch={dispatch}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="absolute right-3 bottom-3 z-10">
               {/* The same controls as the 2D editor's zoom. */}
               <div
                 role="group"
@@ -446,13 +492,6 @@ export function Visualiser({
                 </Button>
               </div>
             </div>
-            <OpeningCard
-              doc={doc}
-              open={opened}
-              picked={picked}
-              dispatch={dispatch}
-              onClose={() => setPicked(null)}
-            />
             {found && found.rooms.length > 1 && (
               <RoomMinimap
                 found={found}
@@ -490,23 +529,10 @@ export function Visualiser({
               ))}
             </TabsList>
           </Tabs>
-          {showAir && (
-            <AirflowCard
-              airflow={airflow}
-              wind={wind}
-              onWind={setWind}
-              placing={placing}
-              onPlacing={setPlacing}
-              heat={shownHeat}
-              onHeat={setHeat}
-              roomTemps={roomTemps}
-            />
-          )}
           <ApplianceCard
-            doc={shown}
+            doc={doc}
             picked={picked}
             dispatch={dispatch}
-            onTune={setTuning}
             onRemoved={() => setPicked(null)}
           />
           <div ref={tabCard} className="flex grow flex-col">

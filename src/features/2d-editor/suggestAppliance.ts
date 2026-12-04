@@ -10,7 +10,7 @@ import { fromFloor } from "./walls3d";
 /**
  * Where an aircon or fan could go in the rooms that need one. These are
  * rules of thumb, not a simulation of every spot: an aircon faces the most
- * open floor, a floor fan goes where it reaches the most still air, and a
+ * open floor, a standing fan goes where it reaches the most still air, and a
  * ceiling fan near the middle of the room.
  */
 
@@ -31,15 +31,35 @@ export interface Want {
   need: "stuffy" | "warm" | "aircon";
 }
 
+/**
+ * What to suggest for, only once the user asks: aircons while one is being
+ * added, else fans for the room whose button was clicked.
+ */
+export function wantsFor(
+  infos: { room: number; name: string; type: string }[],
+  placing: ApplianceSpot["type"] | null,
+  fanRoom: number | null,
+): Want[] {
+  if (placing === "aircon") {
+    return infos
+      .filter((i) => i.type === "living" || i.type === "bedroom")
+      .map(({ room, name }) => ({ room, name, need: "aircon" }));
+  }
+  if (placing) return [];
+  return infos
+    .filter((i) => i.room === fanRoom)
+    .map(({ room, name }) => ({ room, name, need: "stuffy" }));
+}
+
 /** How far apart aircon spots are tried along a wall, in metres. */
 const STEP_M = 0.25;
 /** How far an aircon's air is followed, in metres. */
 const THROW_M = 6;
 /** Fan spots are tried every this many grid cells. */
 const FAN_EVERY = 5;
-/** How far a floor fan is taken to reach, in metres. */
+/** How far a standing fan is taken to reach, in metres. */
 const FAN_REACH_M = 2;
-/** How far a ceiling fan's spot is kept from the floor fan's, in metres. */
+/** How far a ceiling fan's spot is kept from the standing fan's, in metres. */
 const APART_M = 1;
 
 /** Whether an aircon there would hang over a window or door. */

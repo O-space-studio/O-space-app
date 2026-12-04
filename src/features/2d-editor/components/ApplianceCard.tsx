@@ -1,44 +1,47 @@
 "use client";
 
+import { RotateCcw, RotateCw, Trash2 } from "lucide-react";
 import type { Dispatch } from "react";
 import type { Appliance } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/lib/ui/card";
-import { Label } from "@/lib/ui/label";
-import { Slider } from "@/lib/ui/slider";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/lib/ui/card";
 import { Switch } from "@/lib/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
+import {
+  nearestSpeed,
+  pointing,
+  rotate,
+  SPEEDS,
+  turnOf,
+} from "../applianceSettings";
 import type { Action } from "../state";
 import type { Doc, Picked } from "../types";
 
 export const APPLIANCE_NAMES = {
   aircon: "Aircon",
   "ceiling-fan": "Ceiling fan",
-  "floor-fan": "Floor fan",
+  "floor-fan": "Standing fan",
 } as const;
-
-/** A floor fan's settings that sliders drag live, before they're kept. */
-export type Tuning = Pick<Appliance, "id" | "turnDeg" | "speed">;
-
-const first = (v: number | readonly number[]) =>
-  typeof v === "number" ? v : v[0];
 
 /**
  * Switch, turn or remove the aircon or fan clicked on the plan or in the 3D
- * view. Dragging a floor fan's sliders reports `onTune` on every step, so the airflow follows,
- * and keeps the value (one undo step) on release.
+ * view. Each press is one undo step.
  */
 export function ApplianceCard({
   doc,
   picked,
   dispatch,
-  onTune,
   onRemoved,
 }: {
-  /** With any slider being dragged already applied. */
   doc: Doc;
   picked: Picked;
   dispatch: Dispatch<Action>;
-  onTune: (tuning: Tuning | null) => void;
   onRemoved: () => void;
 }) {
   const a =
@@ -46,66 +49,81 @@ export function ApplianceCard({
       ? doc.appliances?.find((x) => x.id === picked.id)
       : undefined;
   if (!a) return null;
+  const name = APPLIANCE_NAMES[a.type];
   const on = a.on !== false;
-  const turnDeg = a.turnDeg ?? 180;
-  const speed = a.speed ?? 1;
-  const keep = (change: Partial<Appliance>) => {
+  const turn = turnOf(a);
+  const keep = (change: Partial<Appliance>) =>
     dispatch({ type: "set-appliance", id: a.id, change });
-    onTune(null);
-  };
 
   return (
     <Card size="sm">
       <CardHeader>
-        <CardTitle>{APPLIANCE_NAMES[a.type]}</CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <Label htmlFor={`on-${a.id}`}>On</Label>
+        <CardTitle>{name}</CardTitle>
+        <CardAction>
           <Switch
-            id={`on-${a.id}`}
+            aria-label={`${name} on`}
             checked={on}
             onCheckedChange={(checked) => keep({ on: checked })}
           />
-        </div>
+        </CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3 text-sm">
         {a.type === "floor-fan" && (
           <>
-            <div className="flex flex-col gap-1.5">
-              <Label>Direction</Label>
-              <Slider
-                aria-label="Fan direction"
-                min={0}
-                max={360}
-                step={5}
-                value={[turnDeg]}
+            <ToggleGroup
+              value={[String(nearestSpeed(a.speed))]}
+              onValueChange={(v) => v[0] && keep({ speed: Number(v[0]) })}
+              aria-label="Fan speed"
+              variant="outline"
+              size="sm"
+              disabled={!on}
+              className="w-full"
+            >
+              {SPEEDS.map((s) => (
+                <ToggleGroupItem
+                  key={s.label}
+                  value={String(s.value)}
+                  className="flex-1"
+                >
+                  {s.label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <div className="flex items-center justify-between gap-2">
+              <Button
+                variant="outline"
+                size="icon-sm"
+                aria-label="Turn fan anticlockwise"
                 disabled={!on}
-                onValueChange={(v) => onTune({ id: a.id, turnDeg: first(v) })}
-                onValueCommitted={(v) => keep({ turnDeg: first(v) })}
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label>Speed</Label>
-              <Slider
-                aria-label="Fan speed"
-                min={0}
-                max={1}
-                step={0.05}
-                value={[speed]}
+                onClick={() => keep({ turnDeg: rotate(turn, -1) })}
+              >
+                <RotateCcw />
+              </Button>
+              <span aria-live="polite">
+                Blows {pointing(turn).toLowerCase()}
+              </span>
+              <Button
+                variant="outline"
+                size="icon-sm"
+                aria-label="Turn fan clockwise"
                 disabled={!on}
-                onValueChange={(v) => onTune({ id: a.id, speed: first(v) })}
-                onValueCommitted={(v) => keep({ speed: first(v) })}
-              />
+                onClick={() => keep({ turnDeg: rotate(turn, 1) })}
+              >
+                <RotateCw />
+              </Button>
             </div>
           </>
         )}
         <Button
-          variant="outline"
+          variant="ghost"
           size="sm"
+          className="self-end text-muted-foreground"
           onClick={() => {
             dispatch({ type: "delete-appliance", id: a.id });
             onRemoved();
           }}
         >
+          <Trash2 data-icon="inline-start" />
           Remove
         </Button>
       </CardContent>

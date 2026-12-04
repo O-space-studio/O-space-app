@@ -1774,11 +1774,12 @@ export function EditorCanvas({
     tool === "select" && hover && dragKind === null && !analysis?.placing
       ? hitTest(doc, hover, view.k, { nodes: false })
       : null;
-  // Where the aircon or fan being added would go.
-  const applianceGhost =
+  // Where the aircon being added would go. Fans never preview on hover.
+  const hoverSpot =
     analysis?.placing && hover && dragKind === null
       ? analysis.placing.spotAt(hover)
       : null;
+  const applianceGhost = hoverSpot?.type === "aircon" ? hoverSpot : null;
   const snap =
     hover && (tool === "measure" || tool === "calibrate")
       ? snapAt(hover)

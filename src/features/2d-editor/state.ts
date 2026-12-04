@@ -187,6 +187,8 @@ export type Action =
   | { type: "set-door-finish"; id: string; material: string | null }
   /** `null` goes back to the default: shut in a room with an aircon, else open. */
   | { type: "set-opening-open"; id: string; open: number | null }
+  /** Every door and window at once, as one undo step; null is the default. */
+  | { type: "set-all-openings"; open: number | null }
   /** Hang a door from its other end, or have it swing into the other side. */
   | { type: "flip-door"; id: string; flip: "hinge" | "swing" }
   /** What one of the flat's walls is built as: whether it can be hacked. While checking the plan only. */
@@ -768,6 +770,14 @@ function step(state: EditorState, action: Action): EditorState {
           ),
         },
       });
+    case "set-all-openings": {
+      const open = action.open ?? undefined;
+      if (doc.openings.every((o) => o.open === open)) return state;
+      return commit(state, {
+        ok: true,
+        doc: { ...doc, openings: doc.openings.map((o) => ({ ...o, open })) },
+      });
+    }
     case "flip-door":
       // Like opening it, this doesn't change the plan, so plan doors flip too.
       return commit(state, {

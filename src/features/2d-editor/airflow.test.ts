@@ -215,7 +215,7 @@ assert.ok(
   `${draughty.meanTempC} vs ${cooled.meanTempC}`,
 );
 // A fan in the aircon's room stirs the cool round it: the room ends up more
-// even, and a floor fan no warmer. (Walls once warmed air moved past them,
+// even, and a standing fan no warmer. (Walls once warmed air moved past them,
 // and a ceiling fan's downdraft stayed at 32 °C, so fans heated the room.)
 const spreadOf = (f: AirField) => {
   let lo = Infinity;
@@ -248,14 +248,14 @@ const ceilingStirred = settle(
 );
 assert.ok(
   floorStirred.meanTempC! <= unstirred.meanTempC! + 0.05,
-  `floor fan: ${floorStirred.meanTempC} vs ${unstirred.meanTempC}`,
+  `standing fan: ${floorStirred.meanTempC} vs ${unstirred.meanTempC}`,
 );
 assert.ok(
   ceilingStirred.meanTempC! < unstirred.meanTempC! + 0.5,
   `ceiling fan: ${ceilingStirred.meanTempC} vs ${unstirred.meanTempC}`,
 );
 for (const [name, f] of [
-  ["floor fan", floorStirred],
+  ["standing fan", floorStirred],
   ["ceiling fan", ceilingStirred],
 ] as const) {
   assert.ok(
@@ -271,7 +271,7 @@ const offAircon = withAppliance(room(true), { ...aircon, on: false });
 assert.equal(settle(offAircon).temp, null);
 assert.deepEqual(Object.fromEntries(openness(offAircon)), { o0: 1, o1: 1 });
 
-// A floor fan blows the way it's turned, as hard as it's set.
+// A standing fan blows the way it's turned, as hard as it's set.
 const fan = (turnDeg: number, speed?: number) =>
   settle(
     withAppliance(room(false), {

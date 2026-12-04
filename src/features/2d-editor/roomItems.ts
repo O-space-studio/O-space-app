@@ -32,7 +32,7 @@ export interface RoomItems {
 const APPLIANCE_NAME = {
   aircon: "Aircon",
   "ceiling-fan": "Ceiling fan",
-  "floor-fan": "Floor fan",
+  "floor-fan": "Standing fan",
 };
 
 type Count =
