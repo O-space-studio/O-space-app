@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { packTracks } from "@/lib/power-track";
 import type { Appliance, Furniture, Socket } from "@/lib/schema";
@@ -21,6 +22,7 @@ import { LIGHTINGS, type Lighting } from "../lighting";
 import { detectRooms, roomAtFloor, roomFloors, type Rooms } from "../rooms";
 import type { RoomDivider } from "../roomTypes";
 import type { Doc, Picked } from "../types";
+import { walkBlockers, walkStart, walkStep } from "../walk";
 import {
   DEFAULT_FLOOR,
   WHITE_PAINT,
@@ -68,6 +70,14 @@ const CLICK_PX = 5;
  * picks it; while `placing`, a click on the floor (fans) or a wall (aircon)
  * places one instead.
  */
+/** Eye height when walking through, m. */
+const EYE_M = 1.6;
+/** A wider view when walking, as the eye sees indoors, degrees. */
+const WALK_FOV = 70;
+/** Walking and running pace, m/s. */
+const WALK_MS = 1.4;
+const RUN_MS = 2.5;
+
 export default function View3D({
   doc,
   open,
@@ -91,6 +101,8 @@ export default function View3D({
   fengShui = null,
   aim = null,
   onSectionSelect,
+  walking = false,
+  onStopWalking,
 }: {
   doc: Doc;
   /** The feng shui grid on the floor, when shown. */
@@ -141,6 +153,10 @@ export default function View3D({
   dividers: readonly RoomDivider[];
   lighting: Lighting;
   onPick: (picked: Picked) => void;
+  /** Walk through the home at eye height, from the front door, with WASD. */
+  walking?: boolean;
+  /** The walk was ended from inside the view (Esc). */
+  onStopWalking?: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   // The piece being dragged, and whether it can be put down where it is.
@@ -167,6 +183,9 @@ export default function View3D({
     size: [number, number];
     radius: number;
     rooms: Rooms | null;
+    canvas: HTMLCanvasElement;
+    /** While walking: moves the walker on by a frame of `dt` seconds. */
+    walk: ((dt: number) => void) | null;
   } | null>(null);
   /** Set when the scene changed, so the render loop draws the next frame. */
   const dirty = useRef(true);
@@ -183,6 +202,7 @@ export default function View3D({
     onSectionSelect,
     onMoveFurniture,
     onMoveSocket,
+    onStopWalking,
   });
   useEffect(() => {
     latest.current = {
@@ -197,6 +217,7 @@ export default function View3D({
       onSectionSelect,
       onMoveFurniture,
       onMoveSocket,
+      onStopWalking,
     };
     // Any render may have changed the scene: draw the next frame.
     dirty.current = true;
@@ -268,6 +289,8 @@ export default function View3D({
       size: [1, 1],
       radius: 5,
       rooms: null,
+      canvas: renderer.domElement,
+      walk: null,
     };
 
     const resize = () => {
@@ -288,8 +311,11 @@ export default function View3D({
       const flow = world.current?.flow;
       // Capped, so a backgrounded tab doesn't fling the streaks on return.
       flow?.tick(Math.min((now - last) / 1000, 0.05));
+      const walk = world.current?.walk;
+      walk?.(Math.min((now - last) / 1000, 0.05));
       last = now;
-      const moved = controls.update();
+      // Walking, the camera is the walker's: orbit controls would turn it back.
+      const moved = walk ? true : controls.update();
       if (!moved && !flow && !dirty.current && seenTextures === texturesLoaded)
         return;
       dirty.current = false;
@@ -404,6 +430,8 @@ export default function View3D({
       walls: Vec[][],
     ) => roomOfPiece(f) >= 0 && !hitsWall(latest.current.doc, f, walls);
     const onDown = (e: PointerEvent) => {
+      // Walking, a click looks around; nothing is picked or dragged.
+      if (world.current?.walk) return;
       down = { x: e.clientX, y: e.clientY };
       if (e.button !== 0) return;
       const { doc, placing, placingSocket } = latest.current;
@@ -834,6 +862,113 @@ export default function View3D({
       if (a && b) w.walls.add(boundaryMesh(a, b));
     }
   }, [doc, open, picked, lowPlan, socketPads, dividers, moving]);
+
+  // Walking: the camera at eye height inside the front door, the mouse to
+  // look around once the view is clicked, WASD or the arrows to walk.
+  useEffect(() => {
+    const w = world.current;
+    if (!walking || !w) return;
+    const { camera, controls, canvas } = w;
+    const start = walkStart(latest.current.doc);
+    if (!start) {
+      latest.current.onStopWalking?.();
+      return;
+    }
+    const before = {
+      position: camera.position.clone(),
+      target: controls.target.clone(),
+      fov: camera.fov,
+    };
+    controls.enabled = false;
+    camera.fov = WALK_FOV;
+    camera.updateProjectionMatrix();
+    camera.position.set(start.at.x, EYE_M, start.at.y);
+    camera.lookAt(
+      start.at.x + start.facing.x,
+      EYE_M,
+      start.at.y + start.facing.y,
+    );
+    const blockers = walkBlockers(latest.current.doc);
+    const look = new PointerLockControls(camera, canvas);
+    const held = new Set<string>();
+    const ahead = new THREE.Vector3();
+    const keys = new Set([
+      "KeyW",
+      "KeyA",
+      "KeyS",
+      "KeyD",
+      "ArrowUp",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowRight",
+      "ShiftLeft",
+      "ShiftRight",
+    ]);
+    const typing = (t: EventTarget | null) =>
+      t instanceof HTMLElement &&
+      (t.tagName === "INPUT" ||
+        t.tagName === "TEXTAREA" ||
+        t.isContentEditable);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (typing(e.target)) return;
+      if (e.code === "Escape") latest.current.onStopWalking?.();
+      if (!keys.has(e.code)) return;
+      e.preventDefault(); // the arrows would scroll the page
+      held.add(e.code);
+    };
+    const onKeyUp = (e: KeyboardEvent) => held.delete(e.code);
+    // Let go of the mouse (the browser's Esc does it) and the walk ends.
+    const onUnlock = () => latest.current.onStopWalking?.();
+    const onClick = () => look.lock();
+    const onBlur = () => held.clear();
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    canvas.addEventListener("click", onClick);
+    look.addEventListener("unlock", onUnlock);
+    w.walk = (dt) => {
+      const on = (...codes: string[]) => codes.some((k) => held.has(k));
+      const forward =
+        Number(on("KeyW", "ArrowUp")) - Number(on("KeyS", "ArrowDown"));
+      const right =
+        Number(on("KeyD", "ArrowRight")) - Number(on("KeyA", "ArrowLeft"));
+      if (!forward && !right) return;
+      camera.getWorldDirection(ahead);
+      const len = Math.hypot(ahead.x, ahead.z) || 1;
+      const fx = ahead.x / len;
+      const fz = ahead.z / len;
+      const speed = on("ShiftLeft", "ShiftRight") ? RUN_MS : WALK_MS;
+      const step = (speed * dt) / Math.hypot(forward, right);
+      const at = walkStep(
+        { x: camera.position.x, y: camera.position.z },
+        {
+          x: (fx * forward - fz * right) * step,
+          y: (fz * forward + fx * right) * step,
+        },
+        blockers,
+      );
+      camera.position.x = at.x;
+      camera.position.z = at.y;
+    };
+    dirty.current = true;
+    return () => {
+      w.walk = null;
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+      canvas.removeEventListener("click", onClick);
+      look.removeEventListener("unlock", onUnlock);
+      look.unlock();
+      look.dispose();
+      camera.fov = before.fov;
+      camera.updateProjectionMatrix();
+      camera.position.copy(before.position);
+      controls.target.copy(before.target);
+      controls.enabled = true;
+      controls.update();
+      dirty.current = true;
+    };
+  }, [walking]);
 
   // Fly the camera to a room, or back out to the whole plan.
   useEffect(() => {
