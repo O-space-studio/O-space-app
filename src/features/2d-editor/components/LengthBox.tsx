@@ -47,20 +47,13 @@ export function LengthBox({
   const description =
     asking === "thickness"
       ? "Move out to the side the wall goes and click, or type its thickness."
-      : step === "thickness"
-        ? "Move to the side the wall goes and click. Esc stops."
-        : "Click where it ends, or type its length. Esc stops.";
+      : "Click where it ends, or type its length. Esc stops.";
   const hint =
     asking === "thickness"
       ? "Out from the line, toward the cursor. Press Enter to place."
       : thicknessSet
-        ? `From the point you started, toward the cursor. Rounds to whole ${PANEL_STEP_MM} mm panels, plus a starter that stretches ${STARTER_MIN_MM}–${STARTER_MAX_MM} mm where it meets a building wall. Press Enter to set it.`
+        ? `From the point you started, toward the cursor. Rounds to whole ${PANEL_STEP_MM} mm panels, plus a starter that stretches ${STARTER_MIN_MM}–${STARTER_MAX_MM} mm where it meets a building wall. Press Enter to place.`
         : "From the point you started, toward the cursor. Press Enter to set it.";
-
-  // An ö.Wall's thickness is set: only its side is left, picked by a click.
-  if (step === "thickness" && thicknessSet) {
-    return <Section title="Drawing a wall" description={description} />;
-  }
 
   return (
     <Section title="Drawing a wall" description={description}>

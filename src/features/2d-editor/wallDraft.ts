@@ -85,9 +85,8 @@ export function lineEnd(
 }
 
 /**
- * The thickness of a drawn line, toward the side the cursor is on: `fixed`
- * where it's set (ö.Walls), else how far the cursor is from the line, to a
- * face alongside within `snapR` (so it lines up with a wall it carries on
+ * The thickness of a drawn line, toward the side the cursor is on: how far
+ * the cursor is from the line, to a face alongside within `snapR` (so it lines up with a wall it carries on
  * from), else whole `step`s, never under `min`.
  */
 export function boxSide(
@@ -95,7 +94,6 @@ export function boxSide(
   line: Pick<Line, "along" | "dir" | "length">,
   cursor: Vec,
   opts: {
-    fixed?: number;
     faces: Face[];
     snapR: number;
     step: number;
@@ -105,7 +103,6 @@ export function boxSide(
   const axis = other(line.along);
   const off = cursor[axis] - from[axis];
   const sign = off < 0 ? -1 : 1;
-  if (opts.fixed !== undefined) return { axis, sign, thickness: opts.fixed };
   const raw = Math.abs(off);
   const a = from[line.along];
   const b = a + line.dir * line.length;

@@ -895,33 +895,23 @@ export function EditorCanvas({
   const snapFaces = startShapes.flatMap((s) => s.faces);
 
   /**
-   * The line of the wall being drawn, from `from` toward the cursor: its
-   * length. The flat's walls snap by `lineEnd` (a corner, else a face, else
-   * whole centimetres); ö.Walls keep the panel and starter rules of `rectAt`.
+   * The side already settled for the wall from `from`: set by a measurement,
+   * or for an ö.Wall, whose thickness is set, wherever the cursor is. Such a
+   * wall only needs its length.
+   */
+  const sideFor = (from: Vec, world: Vec): WallSide | null => {
+    if (side || freeThickness) return side;
+    const axis =
+      Math.abs(world.x - from.x) >= Math.abs(world.y - from.y) ? "y" : "x";
+    const sign = world[axis] < from[axis] ? -1 : 1;
+    return { axis, sign, thickness: settings.thickness };
+  };
+
+  /**
+   * The line of a flat's wall being drawn, from `from` toward the cursor: its
+   * length, snapped to a corner, else a face, else whole centimetres.
    */
   const lineAt = (from: Vec, world: Vec, typed?: number) => {
-    if (!freeThickness && doc.scale) {
-      const along =
-        Math.abs(world.x - from.x) >= Math.abs(world.y - from.y) ? "x" : "y";
-      const axis = along === "x" ? "y" : "x";
-      const sign = world[axis] < from[axis] ? -1 : 1;
-      const r = rectAt(
-        from,
-        { axis, sign, thickness: settings.thickness },
-        world,
-        typed,
-      );
-      const end = {
-        x: from.x,
-        y: from.y,
-        [along]: from[along] + r.dir * r.length,
-      };
-      return {
-        ...r,
-        end,
-        snap: r.reached ? ("face" as const) : ("none" as const),
-      };
-    }
     const l = lineEnd(from, world, {
       corners: startShapes.flatMap((s) => s.corners.map((c) => c.p)),
       faces: snapFaces,
@@ -938,9 +928,9 @@ export function EditorCanvas({
   };
 
   /**
-   * The box a drawn line makes toward the cursor: an ö.Wall's set
-   * thickness, or for the flat's walls how far out the cursor is (lined up
-   * with a face beside it, else whole centimetres), or `thickness` if typed.
+   * The box a drawn line makes toward the cursor: as thick as the cursor is
+   * far out (lined up with a face beside it, else whole centimetres), or
+   * `thickness` if typed.
    */
   const boxAt = (from: Vec, end: Vec, world: Vec, thickness?: number) => {
     const along =
@@ -952,7 +942,6 @@ export function EditorCanvas({
       { along, dir: off < 0 ? -1 : 1, length },
       world,
       {
-        fixed: freeThickness ? undefined : settings.thickness,
         faces: snapFaces,
         snapR: snapRadius,
         step: cmStep,
@@ -1178,9 +1167,10 @@ export function EditorCanvas({
       if (problem) onNotice(problem);
       return;
     }
-    if (side) {
-      // Its side was set by a measurement: only the length is left.
-      const problem = placeRect(rectAt(drawFrom, side, world).rect);
+    const settled = sideFor(drawFrom, world);
+    if (settled) {
+      if (dist(world, drawFrom) < EPS) return;
+      const problem = placeRect(rectAt(drawFrom, settled, world).rect);
       if (problem) onNotice(problem);
       return;
     }
@@ -1367,19 +1357,19 @@ export function EditorCanvas({
           ? placeLeg(joint, leg.side, leg.length)
           : "That wall has changed. Start again.";
       }
-      // Its side was set by a measurement: the number is the length.
+      // Only the length is needed: the number places the wall.
       // An ö.Wall's typed length snaps in rectAt: whole panels, and a
       // starter where it starts on a building wall.
-      if (side) return placeRect(rectAt(drawFrom, side, hover, units).rect);
+      const settled = sideFor(drawFrom, hover);
+      if (settled) {
+        return placeRect(rectAt(drawFrom, settled, hover, units).rect);
+      }
       // First the length: the line toward the cursor.
       if (!line) {
         onDrawLine({ from: drawFrom, end: lineAt(drawFrom, hover, units).end });
         return null;
       }
-      // Then, for the flat's walls, the thickness.
-      if (!freeThickness) {
-        return "An ö.Wall's thickness is set. Click the side it goes.";
-      }
+      // Then the thickness.
       if (units < minWallLength(doc)) return "That's too thin for a wall.";
       return placeRect(boxAt(drawFrom, line, hover, units).rect);
     },
@@ -1851,6 +1841,7 @@ export function EditorCanvas({
   const startSpot =
     tool === "wall" && hover && !drawFrom ? jointSpotAt(hover) : null;
   const startPlan = startSpot && planJoint(shapes, startSpot, panel);
+  const settledSide = drawFrom && hover ? sideFor(drawFrom, hover) : null;
   const wallDraft =
     tool !== "wall" || !hover || startSpot
       ? null
@@ -1861,8 +1852,11 @@ export function EditorCanvas({
               const leg = legAt(joint, hover);
               return leg && { step: "leg" as const, ...leg };
             })()
-          : side
-            ? { step: "length" as const, ...rectAt(drawFrom, side, hover) }
+          : settledSide
+            ? {
+                step: "length" as const,
+                ...rectAt(drawFrom, settledSide, hover),
+              }
             : !line
               ? { step: "line" as const, ...lineAt(drawFrom, hover) }
               : { step: "thickness" as const, ...boxAt(drawFrom, line, hover) };

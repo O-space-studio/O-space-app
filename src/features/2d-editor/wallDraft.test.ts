@@ -73,15 +73,6 @@ assert.deepEqual(boxSide(from, run, { x: 500, y: 118 }, box), {
 assert.equal(boxSide(from, run, { x: 500, y: -118 }, box).sign, -1);
 // Never under the minimum, even on the line.
 assert.equal(boxSide(from, run, { x: 500, y: 0 }, box).thickness, 50);
-// ö.Walls: a set thickness, only the side follows the cursor.
-assert.deepEqual(
-  boxSide(from, run, { x: 500, y: -3 }, { ...box, fixed: 100 }),
-  {
-    axis: "y",
-    sign: -1,
-    thickness: 100,
-  },
-);
 // Lines up with a parallel face beside it, on the cursor's side only.
 const beside = { ...box, faces: [face("y", 230, 1500, 3000)] };
 assert.equal(boxSide(from, run, { x: 0, y: 221 }, beside).thickness, 230);
