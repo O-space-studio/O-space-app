@@ -170,7 +170,7 @@ function toolHint(
   switch (tool) {
     case "wall":
       return step === "thickness"
-        ? "Move to the side the wall's thickness goes, then click. Esc stops."
+        ? "Move to the side the wall goes, out to its thickness, then click. Esc stops."
         : step === "length"
           ? "Click where the wall ends, or type its length. Esc stops."
           : "Click open floor or a wall's face to start a wall. On an ö.Wall, click the + at its end or a spot along it for a joint; hold Alt to swap a panel for it.";
@@ -198,11 +198,15 @@ export function Editor2D() {
   const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS);
   const [ruler, setRuler] = useState<Ruler | null>(null);
   const [drawFrom, setDrawFrom] = useState<Anchor | null>(null);
-  // The thickness picked for the wall being drawn, for the start it was picked at.
+  // The side set for the wall being drawn by a measurement, for its start.
   const [drawSide, setDrawSide] = useState<{
     from: Anchor;
     side: WallSide;
   } | null>(null);
+  // Its line, once its length is chosen, for the start it was drawn from.
+  const [drawLine, setDrawLine] = useState<{ from: Anchor; end: Vec } | null>(
+    null,
+  );
   // Or the joint it starts from, for an ö.Wall joining another.
   const [drawJoint, setDrawJoint] = useState<{
     from: Anchor;
@@ -210,9 +214,11 @@ export function Editor2D() {
   } | null>(null);
   const drawStep: "thickness" | "length" | null = !drawFrom
     ? null
-    : drawSide?.from === drawFrom || drawJoint?.from === drawFrom
-      ? "length"
-      : "thickness";
+    : drawLine?.from === drawFrom &&
+        drawSide?.from !== drawFrom &&
+        drawJoint?.from !== drawFrom
+      ? "thickness"
+      : "length";
   const [toast, setToast] = useState<ToastMessage | null>(null);
   // Which side of a measured mark a new wall goes; reset with each measurement.
   const [flipped, setFlipped] = useState(false);
@@ -1831,7 +1837,8 @@ export function Editor2D() {
               drawFrom={drawFrom}
               onDrawFrom={setDrawFrom}
               drawSide={drawSide}
-              onDrawSide={setDrawSide}
+              drawLine={drawLine}
+              onDrawLine={setDrawLine}
               drawJoint={drawJoint}
               onDrawJoint={setDrawJoint}
               partition={placement}

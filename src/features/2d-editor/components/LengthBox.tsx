@@ -8,8 +8,8 @@ import { STARTER_MAX_MM, STARTER_MIN_MM } from "../runPlan";
 import { Section } from "./Section";
 
 /**
- * Type an exact size for the wall being drawn: its thickness first, where
- * it can be chosen, then its length.
+ * Type an exact size for the wall being drawn: its length first, then its
+ * thickness, where it can be chosen.
  */
 export function LengthBox({
   onPlace,
@@ -21,7 +21,7 @@ export function LengthBox({
   onPlace: (lengthM: number) => string | null;
   inputRef?: Ref<HTMLInputElement>;
   step: "thickness" | "length";
-  /** ö.Walls have a set thickness: a number is always the length. */
+  /** ö.Walls have a set thickness: only their length can be typed. */
   thicknessSet: boolean;
 }) {
   const [text, setText] = useState("");
@@ -46,22 +46,20 @@ export function LengthBox({
 
   const description =
     asking === "thickness"
-      ? "Move to the side the wall goes and click, or type its thickness."
-      : step === "thickness"
-        ? "Move to the side the wall goes and click. Typing a length uses that side."
-        : "Click where it ends, or type its length. Esc stops.";
+      ? "Move out to the side the wall goes and click, or type its thickness."
+      : "Click where it ends, or type its length. Esc stops.";
   const hint =
     asking === "thickness"
-      ? "From the point you started, toward the cursor. Press Enter to set it."
+      ? "Out from the line, toward the cursor. Press Enter to place."
       : thicknessSet
         ? `From the point you started, toward the cursor. Rounds to whole ${PANEL_STEP_MM} mm panels, plus a starter that stretches ${STARTER_MIN_MM}–${STARTER_MAX_MM} mm where it meets a building wall. Press Enter to place.`
-        : "From the point you started, toward the cursor. Press Enter to place.";
+        : "From the point you started, toward the cursor. Press Enter to set it.";
 
   return (
     <Section title="Drawing a wall" description={description}>
       <Field>
         <FieldLabel htmlFor="wall-length" required={false}>
-          Wall length (mm)
+          {asking === "thickness" ? "Wall thickness (mm)" : "Wall length (mm)"}
         </FieldLabel>
         <Input
           ref={inputRef}
