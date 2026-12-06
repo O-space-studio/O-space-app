@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   type Dispatch,
+  type ReactNode,
 } from "react";
 import type { Appliance, Socket } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
@@ -64,6 +65,7 @@ export function Visualiser({
   startWithAir = false,
   tags,
   dividers,
+  extra,
 }: {
   doc: Doc;
   dispatch: Dispatch<Action>;
@@ -80,6 +82,8 @@ export function Visualiser({
   tags: RoomTag[];
   /** Room boundaries from Check & improve, which split rooms here too. */
   dividers: RoomDivider[];
+  /** More buttons for the bar, like Export. */
+  extra?: ReactNode;
 }) {
   // The panel's tab: what's being finished. One step of the journey, not
   // a part of it, so the tabs can be used in any order.
@@ -295,6 +299,7 @@ export function Visualiser({
         actions={{ editor: onBack, analyse: onAnalyse }}
         onSave={onSave}
         saved={saved}
+        extra={extra}
       />
       <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 lg:flex-row">
         <section className="flex min-h-96 min-w-0 flex-1 flex-col">
