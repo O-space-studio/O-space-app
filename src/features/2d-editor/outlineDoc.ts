@@ -176,10 +176,12 @@ export function docShapes(doc: Doc): DocShape[] {
 }
 
 /**
- * Shapes as they stand, for checking where new material may go: blocks of
- * one kind that touch along a face count as one, as they read on the plan.
+ * Shapes as they stand, for checking where new material may go: the flat's
+ * walls that touch along a face count as one, whatever their kinds, as they
+ * stand together. So a new wall meeting one of them along a face may meet
+ * another of them at a lone corner. ö.Walls each stand alone.
  */
-function standing(shapes: Shape[]): Shape[] {
+export function standing(shapes: Shape[]): Shape[] {
   const out: Shape[] = [];
   const merged = new Set<Shape>();
   for (const shape of shapes) {
@@ -191,7 +193,7 @@ function standing(shapes: Shape[]): Shape[] {
         for (const other of shapes) {
           if (
             !merged.has(other) &&
-            other.group === shape.group &&
+            other.group !== PARTITIONS &&
             touches(lump[i].pieces, other.pieces)
           ) {
             merged.add(other);

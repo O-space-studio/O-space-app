@@ -490,6 +490,36 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
     false,
   );
 
+  // Touching walls of different kinds stand together too. A structural
+  // block, with a non-structural wall standing on its right end: a new wall
+  // down that end meets the block along a face, so it may meet the other
+  // wall at their shared corner.
+  const base = draw(
+    blank,
+    { x0: 0, y0: 1000, x1: 1000, y1: 1220 },
+    { x0: 900, y0: 0, x1: 1000, y1: 1000 },
+  );
+  const mixed: Doc = {
+    ...base,
+    walls: base.walls.map((w) => {
+      const n = nodeMap(base);
+      const upright = n.get(w.from)!.x === n.get(w.to)!.x;
+      return upright ? { ...w, kind: "non-structural" as const } : w;
+    }),
+  };
+  const along = drawWall(mixed, "review", {
+    x0: 1000,
+    y0: 1000,
+    x1: 5000,
+    y1: 1220,
+  });
+  assert.ok(along.ok, along.ok ? "" : along.error);
+  // Meeting only the non-structural wall's top corner, it's still refused.
+  assert.equal(
+    drawWall(mixed, "review", { x0: 1000, y0: -500, x1: 1500, y1: 0 }).ok,
+    false,
+  );
+
   // A plan saved before walls were blocks: an L sharing a node becomes two
   // blocks, as it looked, and making it blocks again changes nothing.
   const old: Doc = {

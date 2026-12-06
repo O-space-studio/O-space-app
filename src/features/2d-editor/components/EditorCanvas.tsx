@@ -57,6 +57,7 @@ import {
   pieceOfWall,
   slideBy,
   slideRun,
+  standing,
   type DocShape,
   PARTITIONS,
   addJointWall,
@@ -510,6 +511,9 @@ export function EditorCanvas({
   // The walls as they stand, blocks that touch as one outline: what new
   // walls snap to and run up against.
   const outlines = useMemo(() => docOutlines(doc), [doc]);
+  // The flat's walls that touch as one, whatever their kinds: where a new
+  // wall may go, as drawing it checks.
+  const together = useMemo(() => standing(shapes), [shapes]);
   // The walls whose bodies their shape's outline draws.
   const shaped = useMemo(
     () => new Set(shapes.flatMap((s) => s.wallIds)),
@@ -1925,7 +1929,7 @@ export function EditorCanvas({
   const draftValid =
     (wallDraft?.step === "length" || wallDraft?.step === "thickness") &&
     draftRect
-      ? !checkPlacement([draftRect], outlines)
+      ? !checkPlacement([draftRect], together)
       : wallDraft?.step === "leg" && joint
         ? addJointWall(doc, joint, wallDraft.side, wallDraft.length, panel).ok
         : true;
