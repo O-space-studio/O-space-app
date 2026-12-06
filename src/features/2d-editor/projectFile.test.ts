@@ -37,4 +37,23 @@ assert.throws(
   /can't be opened/,
 );
 
+// The plan image must come with the file (or be one of this site's templates),
+// never be fetched from another site.
+const withImage = (src: string) =>
+  writeProjectFile(
+    { ...layout, underlay: { ...layout.underlay!, src } },
+    rooms,
+    journey,
+  );
+for (const src of [
+  "https://tracker.example/pixel.png",
+  "//tracker.example/pixel.png",
+  "/\\tracker.example/pixel.png",
+  "data:image/svg+xml;base64,AAAA",
+]) {
+  assert.throws(() => parseProjectFile(withImage(src)), /inside the file/, src);
+}
+parseProjectFile(withImage("/_next/static/media/plan.png"));
+parseProjectFile(withImage("data:image/jpeg;base64,AAAA"));
+
 console.log("projectFile: ok");

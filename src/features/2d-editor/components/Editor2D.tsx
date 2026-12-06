@@ -1370,6 +1370,11 @@ export function Editor2D() {
    * anything is replaced, so a bad file loses nothing.
    */
   const readProject = async (file: File) => {
+    // Far bigger than any real project; reading one whole would freeze the tab.
+    if (file.size > 25 * 1024 * 1024) {
+      notify("That file is too big to be a project file.");
+      return;
+    }
     let project: ProjectFile;
     try {
       project = parseProjectFile(await file.text());

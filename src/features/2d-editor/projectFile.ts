@@ -8,10 +8,20 @@ import { SavedRooms } from "./persist";
  * design (finishes, furniture, image), the room tags, and the journey (quiz
  * answers, look, how far each step got).
  */
+/**
+ * A plan image the file carries itself, or one of this site's templates: never
+ * another site's, which opening the file would quietly fetch (and so tell that
+ * site who opened it, and when).
+ */
+const OWN_IMAGE = /^(data:image\/(png|jpeg);base64,|\/(?![/\\]))/;
+
 const ProjectFile = z.object({
   kind: z.literal("ospace-project"),
   version: z.literal(1),
-  plan: Layout,
+  plan: Layout.refine(
+    (plan) => !plan.underlay || OWN_IMAGE.test(plan.underlay.src),
+    { message: "the plan image must be inside the file", path: ["underlay"] },
+  ),
   rooms: SavedRooms,
   // An object, so parseJourney (which defaults each bad field) never throws.
   journey: z.record(z.string(), z.unknown()).transform(parseJourney),
