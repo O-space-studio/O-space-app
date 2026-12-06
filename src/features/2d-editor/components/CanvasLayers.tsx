@@ -766,10 +766,13 @@ export function FaceHandles({
 export function RectGhost({
   rect,
   valid,
+  waiting,
   k,
 }: {
   rect: { x0: number; y0: number; x1: number; y1: number };
   valid: boolean;
+  /** Not allowed as it is, but about to be fixed: yellow, not an error. */
+  waiting?: boolean;
   k: number;
 }) {
   return (
@@ -783,10 +786,52 @@ export function RectGhost({
       className={
         valid
           ? "fill-ring/25 stroke-ring"
-          : "fill-destructive/20 stroke-destructive"
+          : waiting
+            ? "fill-amber-400/25 stroke-amber-500 dark:fill-amber-300/20 dark:stroke-amber-300"
+            : "fill-destructive/20 stroke-destructive"
       }
       pointerEvents="none"
     />
+  );
+}
+
+/**
+ * A ring that fills over `ms`: something happens at `at` if the cursor is
+ * held where it is until it's full.
+ */
+export function HoldRing({ at, ms, k }: { at: Point; ms: number; k: number }) {
+  const r = 9 / k;
+  const round = 2 * Math.PI * r;
+  return (
+    <g pointerEvents="none">
+      <circle
+        cx={at.x}
+        cy={at.y}
+        r={r}
+        fill="none"
+        strokeWidth={3 / k}
+        className="stroke-amber-500/25 dark:stroke-amber-300/25"
+      />
+      <circle
+        cx={at.x}
+        cy={at.y}
+        r={r}
+        fill="none"
+        strokeWidth={3 / k}
+        strokeDasharray={round}
+        strokeDashoffset={round}
+        transform={`rotate(-90 ${at.x} ${at.y})`}
+        className="stroke-amber-500 dark:stroke-amber-300"
+      >
+        <animate
+          attributeName="stroke-dashoffset"
+          from={round}
+          to={0}
+          dur={`${ms}ms`}
+          fill="freeze"
+        />
+      </circle>
+    </g>
   );
 }
 

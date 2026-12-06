@@ -1,5 +1,5 @@
 import { EPS, type Vec } from "./geometry";
-import type { Face } from "./outline";
+import { contact, type Face, type Rect } from "./outline";
 import type { WallSide } from "./types";
 
 /**
@@ -123,4 +123,47 @@ export function boxSide(
   }
   const stepped = opts.step > 0 ? Math.round(raw / opts.step) * opts.step : raw;
   return { axis, sign, thickness: snapped ?? Math.max(opts.min, stepped) };
+}
+
+/** How long the cursor stays pointing the wrong way before the start moves. */
+export const WRONG_WAY_HOLD_MS = 1000;
+
+/**
+ * Where a wall being drawn should start instead, when its box turns back
+ * over a wall it starts on: the line was drawn down that wall's side (from
+ * its corner, say), and the thickness went into it. The start moves along
+ * the line to where that wall ends, so the box starts just past it, making
+ * the L that was most likely meant. Null when that isn't what happened: the
+ * box runs into nothing, or into something away from its start, or nothing
+ * of the line would be left.
+ */
+export function startPastWall(
+  from: Vec,
+  end: Vec,
+  box: Rect,
+  walls: Rect[],
+  min: number,
+): Vec | null {
+  const along: Axis =
+    Math.abs(end.x - from.x) >= Math.abs(end.y - from.y) ? "x" : "y";
+  const dir = end[along] >= from[along] ? 1 : -1;
+  const span = (r: Rect) =>
+    along === "x" ? ([r.x0, r.x1] as const) : ([r.y0, r.y1] as const);
+  const hit = walls.filter((w) => contact(w, box) === "overlap");
+  if (hit.length === 0) return null;
+  let past = from[along];
+  for (const w of hit) {
+    const [lo, hi] = span(w);
+    // Every wall in the way has to be one the line starts on.
+    if (from[along] < lo - EPS || from[along] > hi + EPS) return null;
+    past = dir > 0 ? Math.max(past, hi) : Math.min(past, lo);
+  }
+  if ((end[along] - past) * dir < min - EPS) return null;
+  const [b0, b1] = span(box);
+  const moved: Rect =
+    along === "x"
+      ? { ...box, x0: dir > 0 ? past : b0, x1: dir > 0 ? b1 : past }
+      : { ...box, y0: dir > 0 ? past : b0, y1: dir > 0 ? b1 : past };
+  if (walls.some((w) => contact(w, moved) === "overlap")) return null;
+  return { ...from, [along]: past } as Vec;
 }

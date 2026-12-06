@@ -76,7 +76,12 @@ import {
   resolveEnd,
   type NearMiss,
 } from "../endStop";
-import { boxSide, lineEnd } from "../wallDraft";
+import {
+  WRONG_WAY_HOLD_MS,
+  boxSide,
+  lineEnd,
+  startPastWall,
+} from "../wallDraft";
 import { inBuildingWall, planSpan } from "../panels";
 import type { AirField } from "../airflow";
 import type { CellField } from "../analysis";
@@ -122,6 +127,7 @@ import {
   PartitionGhost,
   PieceOutline,
   WallOutlines,
+  HoldRing,
   RectGhost,
   RejectedLine,
   RoomLabel,
@@ -1923,6 +1929,38 @@ export function EditorCanvas({
       : wallDraft?.step === "leg" && joint
         ? addJointWall(doc, joint, wallDraft.side, wallDraft.length, panel).ok
         : true;
+  // Drawn the wrong way: the box turned back over the wall the line starts
+  // on. Held there a moment, the start moves past that wall.
+  const pastStart =
+    wallDraft?.step === "thickness" && !draftValid && drawFrom && line
+      ? startPastWall(
+          drawFrom,
+          line,
+          wallDraft.rect,
+          outlines.flatMap((s) => s.pieces),
+          minWallLength(doc),
+        )
+      : null;
+  const wrongWayKey =
+    pastStart && drawFrom
+      ? `${drawFrom.x},${drawFrom.y}>${pastStart.x},${pastStart.y}`
+      : null;
+  const moveStart = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    moveStart.current =
+      pastStart && line
+        ? () => {
+            const from = { x: pastStart.x, y: pastStart.y };
+            onDrawFrom(from);
+            onDrawLine({ from, end: line });
+          }
+        : null;
+  });
+  useEffect(() => {
+    if (!wrongWayKey) return;
+    const timer = setTimeout(() => moveStart.current?.(), WRONG_WAY_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [wrongWayKey]);
 
   // A measurement along a face is drawn just off it, into the room.
   const rulerEnd = ruler ? (ruler.b ?? snap?.point ?? ruler.a) : null;
@@ -2326,7 +2364,20 @@ export function EditorCanvas({
 
           {draftRect && (
             <>
-              <RectGhost rect={draftRect} valid={draftValid} k={k} />
+              <RectGhost
+                rect={draftRect}
+                valid={draftValid}
+                waiting={!!wrongWayKey}
+                k={k}
+              />
+              {wrongWayKey && drawFrom && (
+                <HoldRing
+                  key={wrongWayKey}
+                  at={drawFrom}
+                  ms={WRONG_WAY_HOLD_MS}
+                  k={k}
+                />
+              )}
               {(wallDraft?.step === "length" || wallDraft?.step === "leg") &&
                 scale && (
                   <DimensionLine
