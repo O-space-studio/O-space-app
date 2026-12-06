@@ -1,5 +1,5 @@
 import { AirVent, Fan, PersonStanding } from "lucide-react";
-import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useId, useMemo, useState } from "react";
 import { cn } from "cn";
 // Wall, opening, node and dimension layers are memo()ed: panning and hovering
 // re-render the canvas but leave their props unchanged.
@@ -766,13 +766,10 @@ export function FaceHandles({
 export function RectGhost({
   rect,
   valid,
-  waiting,
   k,
 }: {
   rect: { x0: number; y0: number; x1: number; y1: number };
   valid: boolean;
-  /** Not allowed as it is, but about to be fixed: yellow, not an error. */
-  waiting?: boolean;
   k: number;
 }) {
   return (
@@ -786,56 +783,10 @@ export function RectGhost({
       className={
         valid
           ? "fill-ring/25 stroke-ring"
-          : waiting
-            ? "fill-amber-400/25 stroke-amber-500 dark:fill-amber-300/20 dark:stroke-amber-300"
-            : "fill-destructive/20 stroke-destructive"
+          : "fill-destructive/20 stroke-destructive"
       }
       pointerEvents="none"
     />
-  );
-}
-
-/**
- * A ring that fills over `ms`: something happens at `at` if the cursor is
- * held where it is until it's full. It fills from when it appears: an SVG
- * <animate> would count from when the whole drawing first showed, so would
- * already be full.
- */
-export function HoldRing({ at, ms, k }: { at: Point; ms: number; k: number }) {
-  const r = 9 / k;
-  const fill = useRef<SVGCircleElement>(null);
-  useEffect(() => {
-    const run = fill.current?.animate(
-      [{ strokeDashoffset: "1" }, { strokeDashoffset: "0" }],
-      { duration: ms, fill: "forwards", easing: "linear" },
-    );
-    return () => run?.cancel();
-  }, [ms]);
-  return (
-    <g pointerEvents="none">
-      <circle
-        cx={at.x}
-        cy={at.y}
-        r={r}
-        fill="none"
-        strokeWidth={3 / k}
-        className="stroke-amber-500/25 dark:stroke-amber-300/25"
-      />
-      <circle
-        ref={fill}
-        cx={at.x}
-        cy={at.y}
-        r={r}
-        fill="none"
-        strokeWidth={3 / k}
-        // Measured as 1 round, so zooming doesn't change how far it's got.
-        pathLength={1}
-        strokeDasharray={1}
-        strokeDashoffset={1}
-        transform={`rotate(-90 ${at.x} ${at.y})`}
-        className="stroke-amber-500 dark:stroke-amber-300"
-      />
-    </g>
   );
 }
 

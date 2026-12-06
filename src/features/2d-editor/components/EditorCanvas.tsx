@@ -128,7 +128,6 @@ import {
   PartitionGhost,
   PieceOutline,
   WallOutlines,
-  HoldRing,
   RectGhost,
   RejectedLine,
   RoomLabel,
@@ -2393,17 +2392,8 @@ export function EditorCanvas({
               <RectGhost
                 rect={wrongWayKey && wrongWay ? wrongWay.box : draftRect}
                 valid={draftValid}
-                waiting={!!wrongWayKey}
                 k={k}
               />
-              {wrongWayKey && drawFrom && (
-                <HoldRing
-                  key={wrongWayKey}
-                  at={drawFrom}
-                  ms={WRONG_WAY_HOLD_MS}
-                  k={k}
-                />
-              )}
               {(wallDraft?.step === "length" || wallDraft?.step === "leg") &&
                 scale && (
                   <DimensionLine
