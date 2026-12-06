@@ -1,0 +1,40 @@
+// Run from the repo root: npm test -- projectFile
+import assert from "node:assert/strict";
+import { parseJourney } from "@/lib/journey";
+import { Layout } from "@/lib/schema";
+import { parseProjectFile, writeProjectFile } from "./projectFile";
+import plan from "./templates/default-3room.json";
+
+const layout = Layout.parse({
+  ...plan,
+  underlay: { src: "data:image/png;base64,AAAA", width: 10, height: 10 },
+});
+const rooms = {
+  tags: [{ x: 1, y: 2, type: "bedroom" as const, name: "Kid's room" }],
+  dividers: [{ id: "d1", a: { x: 0, y: 0 }, b: { x: 5, y: 0 } }],
+};
+const journey = parseJourney({
+  planReady: true,
+  stepReached: 3,
+  editorReached: 3,
+  quiz: { screen: 2, reached: 2, floor: null, sofa: null, liked: ["a"] },
+});
+
+// What's written reads back the same.
+const back = parseProjectFile(writeProjectFile(layout, rooms, journey));
+assert.deepEqual(back.plan, layout);
+assert.deepEqual(back.rooms, rooms);
+assert.deepEqual(back.journey, journey);
+
+// Anything else is turned away with a readable reason.
+assert.throws(() => parseProjectFile("not json"), /valid JSON/);
+assert.throws(() => parseProjectFile(JSON.stringify(plan)), /O\.space project/);
+assert.throws(
+  () =>
+    parseProjectFile(
+      JSON.stringify({ kind: "ospace-project", version: 1, plan: {} }),
+    ),
+  /can't be opened/,
+);
+
+console.log("projectFile: ok");
