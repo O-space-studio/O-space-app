@@ -1929,14 +1929,36 @@ export function EditorCanvas({
       : wallDraft?.step === "leg" && joint
         ? addJointWall(doc, joint, wallDraft.side, wallDraft.length, panel).ok
         : true;
-  // Drawn the wrong way: the box turned back over the wall the line starts
-  // on. Held there a moment, the start moves past that wall.
+  // Drawn the wrong way. A flat's wall: the box turned back over the wall its
+  // line starts on. An ö.Wall, a set thickness so drawn in one step: it heads
+  // into the building wall it starts on. Its length stops at that wall's far
+  // face, so the box is taken out to the cursor instead. Held there a moment,
+  // the start moves past that wall.
+  const wrongWay: { end: Vec; box: Rect } | null =
+    draftValid || !drawFrom || !wallDraft
+      ? null
+      : wallDraft.step === "thickness" && line
+        ? { end: line, box: wallDraft.rect }
+        : wallDraft.step === "length" && !freeThickness && hover
+          ? (() => {
+              const { rect } = wallDraft;
+              const along = wallDraft.along === "x" ? "x" : "y";
+              const end = { ...drawFrom, [along]: hover[along] } as Vec;
+              const lo = Math.min(drawFrom[along], end[along]);
+              const hi = Math.max(drawFrom[along], end[along]);
+              const box =
+                along === "x"
+                  ? { ...rect, x0: lo, x1: hi }
+                  : { ...rect, y0: lo, y1: hi };
+              return { end, box };
+            })()
+          : null;
   const pastStart =
-    wallDraft?.step === "thickness" && !draftValid && drawFrom && line
+    wrongWay && drawFrom
       ? startPastWall(
           drawFrom,
-          line,
-          wallDraft.rect,
+          wrongWay.end,
+          wrongWay.box,
           outlines.flatMap((s) => s.pieces),
           minWallLength(doc),
         )
@@ -1947,14 +1969,14 @@ export function EditorCanvas({
       : null;
   const moveStart = useRef<(() => void) | null>(null);
   useEffect(() => {
-    moveStart.current =
-      pastStart && line
-        ? () => {
-            const from = { x: pastStart.x, y: pastStart.y };
-            onDrawFrom(from);
-            onDrawLine({ from, end: line });
-          }
-        : null;
+    moveStart.current = pastStart
+      ? () => {
+          const from = { x: pastStart.x, y: pastStart.y };
+          onDrawFrom(from);
+          // A flat's wall keeps its line; an ö.Wall only had its start.
+          if (line) onDrawLine({ from, end: line });
+        }
+      : null;
   });
   useEffect(() => {
     if (!wrongWayKey) return;
@@ -2365,7 +2387,7 @@ export function EditorCanvas({
           {draftRect && (
             <>
               <RectGhost
-                rect={draftRect}
+                rect={wrongWayKey && wrongWay ? wrongWay.box : draftRect}
                 valid={draftValid}
                 waiting={!!wrongWayKey}
                 k={k}

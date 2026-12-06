@@ -131,4 +131,27 @@ assert.equal(boxSide(from, run, { x: 0, y: 221 }, past).thickness, 220);
     ),
     null,
   );
+  // An ö.Wall started on the wall's top face, partway along, heading down
+  // into it: its box out to the cursor. The start goes to the bottom face.
+  assert.deepEqual(
+    startPastWall(
+      { x: 1000, y: 0 },
+      { x: 1000, y: 1500 },
+      { x0: 1000, y0: 0, x1: 1075, y1: 1500 },
+      [wall],
+      50,
+    ),
+    { x: 1000, y: 100 },
+  );
+  // Pointed away from the wall, it's drawn as it is.
+  assert.equal(
+    startPastWall(
+      { x: 1000, y: 0 },
+      { x: 1000, y: -1500 },
+      { x0: 1000, y0: -1500, x1: 1075, y1: 0 },
+      [wall],
+      50,
+    ),
+    null,
+  );
 }
