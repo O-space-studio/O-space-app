@@ -646,6 +646,31 @@ export function touches(a: Rect[], b: Rect[]) {
   return a.some((p) => b.some((q) => contact(p, q) === "edge"));
 }
 
+/**
+ * The parts of a face nothing lies right against, on the side it faces, as
+ * stretches from–to along it: what of a block's face is still out in the
+ * open where it meets other blocks.
+ */
+export function uncovered(face: Face, rects: Rect[]): [number, number][] {
+  const front = face.at + (face.axis === "x" ? face.out.x : face.out.y) * 1e-6;
+  const gaps = rects
+    .flatMap((r): [number, number][] => {
+      const [c0, c1] = face.axis === "x" ? [r.x0, r.x1] : [r.y0, r.y1];
+      if (front <= c0 || front >= c1) return [];
+      const [lo, hi] = face.axis === "x" ? [r.y0, r.y1] : [r.x0, r.x1];
+      return hi > face.from && lo < face.to ? [[lo, hi]] : [];
+    })
+    .sort((g, h) => g[0] - h[0]);
+  const open: [number, number][] = [];
+  let from = face.from;
+  for (const [lo, hi] of gaps) {
+    if (lo - from > AXIS_EPS) open.push([from, lo]);
+    from = Math.max(from, hi);
+  }
+  if (face.to - from > AXIS_EPS) open.push([from, face.to]);
+  return open;
+}
+
 // ------------------------------------------------------------- face moving
 
 /** Remove `cut` from `r`: up to four rectangles. */

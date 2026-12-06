@@ -44,10 +44,12 @@ import {
   checkPlacement,
   contact,
   rectFrom,
+  uncovered,
   type Face,
   type Rect,
 } from "../outline";
 import {
+  docOutlines,
   docShapes,
   drawWall,
   isGroupLocked,
@@ -496,8 +498,12 @@ export function EditorCanvas({
   const { doc, phase } = state;
   const faces = useMemo(() => computeFaces(doc), [doc]);
   const surfaces = useMemo(() => computeSurfaces(doc, faces), [doc, faces]);
-  // The walls as outlines: corners, faces and the pieces they split into.
+  // The walls as they're edited: each of the flat's walls the block it was
+  // drawn as, the ö.Walls joined into outlines.
   const shapes = useMemo(() => docShapes(doc), [doc]);
+  // The walls as they stand, blocks that touch as one outline: what new
+  // walls snap to and run up against.
+  const outlines = useMemo(() => docOutlines(doc), [doc]);
   // The walls whose bodies their shape's outline draws.
   const shaped = useMemo(
     () => new Set(shapes.flatMap((s) => s.wallIds)),
@@ -603,8 +609,8 @@ export function EditorCanvas({
   // ö.Walls only join each other through joints, so a new ö.Wall starts
   // from, and reaches, the flat's own walls; while checking the plan, any.
   const startShapes = freeThickness
-    ? shapes
-    : shapes.filter((s) => s.group !== PARTITIONS);
+    ? outlines
+    : outlines.filter((s) => s.group !== PARTITIONS);
 
   /**
    * Where a new wall starts: a corner of a wall's outline, a point on one of
@@ -671,7 +677,7 @@ export function EditorCanvas({
     const dir = toward[axis] < corner[axis] ? -1 : 1;
     const band = minWallLength(doc) / 4;
     const ahead = faceAhead(
-      shapes,
+      outlines,
       axis,
       corner[axis],
       dir,
@@ -686,7 +692,7 @@ export function EditorCanvas({
     const lo = Math.min(corner[axis], to);
     const hi = Math.max(corner[axis], to);
     // Not a line down the side of a wall: that closes no gap.
-    const alongAWall = shapes.some((s) =>
+    const alongAWall = outlines.some((s) =>
       s.faces.some(
         (f) =>
           f.axis === cross &&
@@ -696,7 +702,7 @@ export function EditorCanvas({
     );
     // Nor one through a wall itself.
     const mid = { ...corner, [axis]: (lo + hi) / 2 };
-    const inAWall = shapes.some((s) =>
+    const inAWall = outlines.some((s) =>
       s.pieces.some(
         (p) => mid.x > p.x0 && mid.x < p.x1 && mid.y > p.y0 && mid.y < p.y1,
       ),
@@ -1242,13 +1248,27 @@ export function EditorCanvas({
         probeAt(face.axis, past, (face.from + face.to) / 2),
       );
     };
+    // A block's face lying against another block has no handle; one partly
+    // against another has its handle on the part still in the open.
+    const around = partition
+      ? []
+      : shapes.filter((s) => s !== shape).flatMap((s) => s.pieces);
     return shape.faces.flatMap((face) => {
       const piece = endOf(face);
       if (partition && !piece) return [];
+      const open = partition
+        ? [[face.from, face.to] as const]
+        : uncovered(face, around);
+      if (open.length === 0) return [];
+      const [lo, hi] = open.reduce((p, q) =>
+        q[1] - q[0] > p[1] - p[0] ? q : p,
+      );
+      const mid = (lo + hi) / 2;
       return [
         {
           face,
-          at: { x: (face.a.x + face.b.x) / 2, y: (face.a.y + face.b.y) / 2 },
+          at:
+            face.axis === "x" ? { x: face.at, y: mid } : { x: mid, y: face.at },
           out: face.out,
           pieceLength: partition && piece ? panelsIn(piece, face.axis) : null,
           fixedOnWall: partition && piece ? otherEndOnWall(piece, face) : false,
@@ -1899,7 +1919,7 @@ export function EditorCanvas({
   const draftValid =
     (wallDraft?.step === "length" || wallDraft?.step === "thickness") &&
     draftRect
-      ? !checkPlacement([draftRect], shapes)
+      ? !checkPlacement([draftRect], outlines)
       : wallDraft?.step === "leg" && joint
         ? addJointWall(doc, joint, wallDraft.side, wallDraft.length, panel).ok
         : true;
