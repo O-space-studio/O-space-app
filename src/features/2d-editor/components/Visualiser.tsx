@@ -387,7 +387,7 @@ export function Visualiser({
             {walking && (
               <p
                 role="status"
-                className="pointer-events-none absolute inset-x-3 top-3 z-10 mx-auto w-fit max-w-full rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs"
+                className="pointer-events-none absolute inset-x-3 bottom-16 z-10 mx-auto w-fit max-w-full rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs"
               >
                 {walkPaused
                   ? "Click the view to walk · Esc to stop"
@@ -397,7 +397,7 @@ export function Visualiser({
             {/* Down the right: the view's buttons, then the legend, with any
                 pop-up dropping over it. Clear of the zoom buttons. */}
             <div className="pointer-events-none absolute top-3 right-3 bottom-16 left-3 z-10 flex flex-col items-end gap-2">
-              <div className="flex flex-wrap justify-end gap-1.5 *:pointer-events-auto">
+              <div className="flex flex-wrap justify-end gap-1.5 *:pointer-events-auto *:shrink-0">
                 <ToggleGroup
                   value={[lighting]}
                   onValueChange={(v) => v[0] && setLighting(v[0] as Lighting)}
@@ -440,6 +440,12 @@ export function Visualiser({
                       {label}
                     </Toggle>
                   ))}
+                </div>
+                <div
+                  role="group"
+                  aria-label="Walk through"
+                  className={cn("flex items-center gap-0.5", STAGE_BAR)}
+                >
                   <Toggle
                     size="sm"
                     pressed={walking}
