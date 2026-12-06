@@ -14,6 +14,7 @@ import {
   checkPlacement,
   contact,
   moveFace,
+  shapeOf,
   shapesOf,
   subtract,
   touches,
@@ -29,10 +30,16 @@ import type { Doc, EditorOpening, EditorWall, Origin, Phase } from "./types";
  * The outline view of a `Doc`, and edits made through it.
  *
  * The document keeps its walls as centrelines between nodes (the saved
- * format doesn't change). Here they become rectangles of material, joined
- * into outlines per kind of wall; an edit changes the material of one shape,
- * and only that shape's walls are rebuilt from its pieces. Walls nobody
- * touched stay exactly as they were.
+ * format doesn't change). Here they become rectangles of material.
+ *
+ * The flat's own walls are blocks: each one is exactly the rectangle that was
+ * drawn, saved as one wall with nodes of its own, and shown, selected, moved
+ * and deleted on its own. Blocks never join or get re-cut; where an L's
+ * corner is, or a T's middle, is up to what was drawn.
+ *
+ * ö.Wall partitions are joined into outlines, and an edit rebuilds one
+ * outline's walls from its pieces. Walls nobody touched stay exactly as they
+ * were.
  */
 
 // ------------------------------------------------------------------ groups
@@ -126,8 +133,12 @@ export interface DocShape extends Shape {
   caps: Rect[];
 }
 
-/** Every shape in the document. Crooked walls belong to none. */
-export function docShapes(doc: Doc): DocShape[] {
+/**
+ * The walls as they stand: every connected lump of one kind of wall as one
+ * outline, whatever blocks it was drawn as. For what's physically there:
+ * snapping, and where a new wall may go. Crooked walls belong to none.
+ */
+export function docOutlines(doc: Doc): DocShape[] {
   const items = doc.walls.flatMap((w) => {
     const rect = wallRect(doc, w);
     return rect
@@ -144,6 +155,52 @@ export function docShapes(doc: Doc): DocShape[] {
     if (index === undefined) continue;
     out[index].wallIds.push(it.id);
     if (it.cap) out[index].caps.push(it.rect);
+  }
+  return out;
+}
+
+/**
+ * The shapes walls are edited by: each of the flat's own walls on its own,
+ * as the block it was drawn as, and the ö.Wall partitions joined into their
+ * outlines. Crooked walls belong to none.
+ */
+export function docShapes(doc: Doc): DocShape[] {
+  const blocks = doc.walls.flatMap((w): DocShape[] => {
+    if (groupOf(w) === PARTITIONS) return [];
+    const rect = wallRect(doc, w);
+    const shape = rect && shapeOf([rect], groupOf(w));
+    return shape ? [{ ...shape, wallIds: [w.id], caps: [] }] : [];
+  });
+  const partitions = docOutlines(doc).filter((s) => s.group === PARTITIONS);
+  return [...blocks, ...partitions];
+}
+
+/**
+ * Shapes as they stand, for checking where new material may go: blocks of
+ * one kind that touch along a face count as one, as they read on the plan.
+ */
+function standing(shapes: Shape[]): Shape[] {
+  const out: Shape[] = [];
+  const merged = new Set<Shape>();
+  for (const shape of shapes) {
+    if (merged.has(shape)) continue;
+    merged.add(shape);
+    const lump = [shape];
+    if (shape.group !== PARTITIONS) {
+      for (let i = 0; i < lump.length; i++) {
+        for (const other of shapes) {
+          if (
+            !merged.has(other) &&
+            other.group === shape.group &&
+            touches(lump[i].pieces, other.pieces)
+          ) {
+            merged.add(other);
+            lump.push(other);
+          }
+        }
+      }
+    }
+    out.push({ ...shape, pieces: lump.flatMap((s) => s.pieces) });
   }
   return out;
 }
@@ -249,12 +306,16 @@ interface Built {
 const pointKey = (x: number, y: number) =>
   `${Math.round(x * 1e6) / 1e6}|${Math.round(y * 1e6) / 1e6}`;
 
-/** Walls and nodes for some shapes, reusing old ids where things didn't move. */
+/**
+ * Walls and nodes for some shapes, reusing old ids where things didn't move.
+ * With `separate`, no two walls share a node: each is a block of its own.
+ */
 function build(
   shapes: Shape[],
   old: { walls: EditorWall[]; nodes: Node[] },
   taken: { walls: string[]; nodes: string[] },
   caps: Rect[] = [],
+  separate = false,
 ): Built {
   const nodes = new Map<string, Node>();
   // New ids steer clear of old ones too, so an old id is only ever reused
@@ -264,8 +325,9 @@ function build(
   const reusedNodes = new Set<string>();
   const oldNode = (x: number, y: number) =>
     old.nodes.find((n) => Math.abs(n.x - x) <= EPS && Math.abs(n.y - y) <= EPS);
+  let owner = "";
   const nodeAt = (x: number, y: number) => {
-    const k = pointKey(x, y);
+    const k = owner + pointKey(x, y);
     let n = nodes.get(k);
     if (!n) {
       const reuse = oldNode(x, y);
@@ -288,9 +350,11 @@ function build(
   const oldNodes = new Map(old.nodes.map((n) => [n.id, n]));
   const usedOld = new Set<string>();
 
+  let count = 0;
   for (const shape of shapes) {
     const meta = splitGroup(shape.group);
     for (const run of runsOf(shape.pieces)) {
+      if (separate) owner = `${count++}#`;
       // An end cap is a wall of its own, so it's still a cap when loaded.
       const cross: Axis = run.axis === "x" ? "y" : "x";
       const [p0, p1] = span(run.piece, run.axis);
@@ -409,6 +473,40 @@ function place(doc: Doc, o: EditorOpening): Placed | null {
     to: Math.max(p[axis], q[axis]),
     hinge: o.hinge === "end" ? q : p,
     swing: back ? { x: -n.x, y: -n.y } : n,
+  };
+}
+
+/**
+ * An opening slid along its line into the wall holding most of it, when it
+ * reaches a little past that wall's end. Null if none can hold all of it.
+ */
+function nudged(
+  placed: Placed,
+  walls: EditorWall[],
+  nodes: Map<string, Node>,
+): Placed | null {
+  let best: { lo: number; hi: number; overlap: number } | null = null;
+  for (const w of walls) {
+    const a = nodes.get(w.from);
+    const b = nodes.get(w.to);
+    if (!a || !b || runOf(a, b) !== placed.axis) continue;
+    const cross: Axis = placed.axis === "x" ? "y" : "x";
+    const c = (a[cross] + b[cross]) / 2;
+    if (Math.abs(c - placed.across) > w.thickness / 2 + EPS) continue;
+    const lo = Math.min(a[placed.axis], b[placed.axis]);
+    const hi = Math.max(a[placed.axis], b[placed.axis]);
+    const overlap = Math.min(placed.to, hi) - Math.max(placed.from, lo);
+    if (overlap <= EPS || placed.to - placed.from > hi - lo + EPS) continue;
+    if (!best || overlap > best.overlap) best = { lo, hi, overlap };
+  }
+  if (!best) return null;
+  const by =
+    placed.from < best.lo ? best.lo - placed.from : best.hi - placed.to;
+  return {
+    ...placed,
+    from: placed.from + by,
+    to: placed.to + by,
+    hinge: { ...placed.hinge, [placed.axis]: placed.hinge[placed.axis] + by },
   };
 }
 
@@ -535,6 +633,8 @@ export function rebuild(
      * removed, moved with any shift they're in.
      */
     caps?: Rect[];
+    /** Slide an opening that now reaches past its wall's end back onto it. */
+    nudge?: boolean;
   } = {},
 ): Op {
   const gone = new Set(remove);
@@ -549,12 +649,16 @@ export function rebuild(
   );
   const keptNodes = doc.nodes.filter((n) => !ownNodeIds.has(n.id));
   const oldNodes = doc.nodes.filter((n) => ownNodeIds.has(n.id));
-  const shapes = rects.length
-    ? shapesOf(
-        rects.map((rect) => ({ rect, group })),
-        [group],
-      )
-    : [];
+  // The flat's own walls: one block, so one wall, per rectangle.
+  const blocks = group !== PARTITIONS;
+  const shapes = blocks
+    ? rects.flatMap((rect) => shapeOf([rect], group) ?? [])
+    : rects.length
+      ? shapesOf(
+          rects.map((rect) => ({ rect, group })),
+          [group],
+        )
+      : [];
   const wanted =
     opts.caps ??
     oldWalls
@@ -574,6 +678,7 @@ export function rebuild(
     { walls: oldWalls, nodes: oldNodes },
     { walls: kept.map((w) => w.id), nodes: keptNodes.map((n) => n.id) },
     caps,
+    blocks,
   );
   const nodes = [...keptNodes, ...built.nodes];
   const nodesById = new Map(nodes.map((n) => [n.id, n]));
@@ -601,11 +706,25 @@ export function rebuild(
         [other]: placed.hinge[other] + side,
       };
     }
-    const moved = placed && replace(placed, built.walls, nodesById);
+    const fits = placed && replace(placed, built.walls, nodesById);
+    const slid =
+      !fits && placed && opts.nudge
+        ? nudged(placed, built.walls, nodesById)
+        : null;
+    const moved = fits || (slid && replace(slid, built.walls, nodesById));
     if (moved) openings.push(moved);
     else if (!opts.dropLost) return fail(ACROSS_JOINT);
   }
-  return ok({ ...doc, nodes, walls: [...kept, ...built.walls], openings });
+  // The new walls go where the first old one was, so the list keeps its order.
+  const at = doc.walls.findIndex((w) => gone.has(w.id));
+  const before =
+    at < 0 ? kept.length : kept.filter((w) => doc.walls.indexOf(w) < at).length;
+  const walls = [
+    ...kept.slice(0, before),
+    ...built.walls,
+    ...kept.slice(before),
+  ];
+  return ok({ ...doc, nodes, walls, openings });
 }
 
 /** Shapes the problem is new in: a problem that was already there doesn't block an edit. */
@@ -614,15 +733,16 @@ function newProblem(
   after: Rect[],
   others: Shape[],
 ): string | null {
-  const now = checkPlacement(after, others);
+  const around = standing(others);
+  const now = checkPlacement(after, around);
   if (!now) return null;
-  return before && checkPlacement(before, others) === now ? null : now;
+  return before && checkPlacement(before, around) === now ? null : now;
 }
 
 /**
  * Add a rectangle of wall. It may touch other walls along a face, never
- * overlap one, never meet one at a lone corner. Touching walls of the same
- * kind join it into one outline.
+ * overlap one, never meet one at a lone corner. A wall of the flat's own is
+ * a block of its own, exactly as drawn. An ö.Wall may not touch another.
  */
 export function drawWall(doc: Doc, phase: Phase, rect: Rect): Op {
   const min = minWallLength(doc);
@@ -631,21 +751,73 @@ export function drawWall(doc: Doc, phase: Phase, rect: Rect): Op {
   }
   const group = groupFor(phase);
   const shapes = docShapes(doc);
-  const problem = checkPlacement([rect], shapes);
+  const problem = checkPlacement([rect], standing(shapes));
   if (problem) return fail(problem);
+  if (group !== PARTITIONS) return rebuild(doc, [], group, [rect]);
   const joining = shapes.filter(
     (s) => s.group === group && touches([rect], s.pieces),
   );
-  if (group === PARTITIONS && joining.length) return fail(JOIN_ONLY);
-  return rebuild(
-    doc,
-    joining.flatMap((s) => s.wallIds),
-    group,
-    [rect, ...joining.flatMap((s) => s.pieces)],
-  );
+  if (joining.length) return fail(JOIN_ONLY);
+  return rebuild(doc, [], group, [rect]);
 }
 
-/** Move one face of a shape, by its index in `docShapes(doc)`. */
+/**
+ * A plan saved before walls were blocks, made blocks. Back then walls that
+ * touched joined into one outline, then were cut into pieces again: an L's
+ * legs and a T's stem met the other wall at a shared node, reaching into it.
+ * Each such outline becomes one block per piece, as it looked; walls that
+ * are blocks already stay as they are. A wall wholly under another kind's,
+ * which showed nowhere, goes.
+ */
+export function separateBlocks(doc: Doc): Doc {
+  const flat = doc.walls.filter(
+    (w) => groupOf(w) !== PARTITIONS && wallRect(doc, w),
+  );
+  const uses = new Map<string, number>();
+  for (const w of flat) {
+    for (const id of [w.from, w.to]) uses.set(id, (uses.get(id) ?? 0) + 1);
+  }
+  const rects = new Map(flat.map((w) => [w.id, wallRect(doc, w)!]));
+  const joined = (w: EditorWall) =>
+    (uses.get(w.from) ?? 0) > 1 ||
+    (uses.get(w.to) ?? 0) > 1 ||
+    flat.some(
+      (o) =>
+        o !== w && contact(rects.get(o.id)!, rects.get(w.id)!) === "overlap",
+    );
+  const old = docOutlines(doc).filter(
+    (s) =>
+      s.group !== PARTITIONS &&
+      s.wallIds.some((id) => {
+        const w = flat.find((f) => f.id === id);
+        return !!w && joined(w);
+      }),
+  );
+  let out = doc;
+  for (const shape of old) {
+    // A door reaching into the wall across, as walls overlapped then,
+    // slides back onto its own.
+    const op = rebuild(out, shape.wallIds, shape.group, shape.pieces, {
+      dropLost: true,
+      nudge: true,
+    });
+    if (op.ok) out = op.doc;
+  }
+  // A wall lying wholly inside another kind's was never seen: it goes.
+  const shown = new Set(docOutlines(doc).flatMap((s) => s.wallIds));
+  const hidden = flat.filter((w) => !shown.has(w.id) && joined(w));
+  for (const w of hidden) {
+    const op = rebuild(out, [w.id], groupOf(w), [], { dropLost: true });
+    if (op.ok) out = op.doc;
+  }
+  return out;
+}
+
+/**
+ * Move one face of a shape, by its index in `docShapes(doc)`. A block of the
+ * flat's own walls stays a rectangle, and only it changes: blocks it touches
+ * neither follow nor join it.
+ */
 export function moveShapeFace(
   doc: Doc,
   phase: Phase,
@@ -665,7 +837,10 @@ export function moveShapeFace(
     moved.rects.map((rect) => ({ rect, group: shape.group })),
     [shape.group],
   );
-  if (after.length !== 1) return fail("That would split the wall in two.");
+  const block = shape.group !== PARTITIONS;
+  if (after.length !== 1 || (block && after[0].pieces.length !== 1)) {
+    return fail("That would split the wall in two.");
+  }
   const min = minWallLength(doc);
   if (after[0].pieces.some((p) => p.x1 - p.x0 < min || p.y1 - p.y0 < min)) {
     return fail("That would make a wall too thin or too short.");
@@ -673,10 +848,14 @@ export function moveShapeFace(
   const others = shapes.filter((s) => s !== shape);
   const problem = newProblem(shape.pieces, after[0].pieces, others);
   if (problem) return fail(problem);
-  const joining = others.filter(
-    (s) => s.group === shape.group && touches(after[0].pieces, s.pieces),
-  );
-  if (shape.group === PARTITIONS && joining.length) return fail(JOIN_ONLY);
+  if (block) return rebuild(doc, shape.wallIds, shape.group, after[0].pieces);
+  if (
+    others.some(
+      (s) => s.group === PARTITIONS && touches(after[0].pieces, s.pieces),
+    )
+  ) {
+    return fail(JOIN_ONLY);
+  }
   // An end cap on the face moves out (or in) with it.
   const caps = shape.caps.map((c) => {
     const [c0, c1] = span(c, face.axis);
@@ -690,13 +869,7 @@ export function moveShapeFace(
     const dy = face.out.y * by;
     return { x0: c.x0 + dx, x1: c.x1 + dx, y0: c.y0 + dy, y1: c.y1 + dy };
   });
-  return rebuild(
-    doc,
-    [...shape.wallIds, ...joining.flatMap((s) => s.wallIds)],
-    shape.group,
-    [...after[0].pieces, ...joining.flatMap((s) => s.pieces)],
-    { caps },
-  );
+  return rebuild(doc, shape.wallIds, shape.group, after[0].pieces, { caps });
 }
 
 /**
@@ -722,8 +895,9 @@ export function pieceOfWall(doc: Doc, shapes: DocShape[], wallId: string) {
 }
 
 /**
- * Delete the piece of wall a wall is in: just that straight run, not the
- * whole shape. Its doors and windows go with it; what's left re-joins.
+ * Delete the piece of wall a wall is in: a block of the flat's own walls, or
+ * one straight run of an ö.Wall. Its doors and windows go with it. Every
+ * other block stays exactly as drawn, even where that leaves a gap.
  */
 export function deletePiece(doc: Doc, phase: Phase, wallId: string): Op {
   const shapes = docShapes(doc);
@@ -750,15 +924,9 @@ export function deletePiece(doc: Doc, phase: Phase, wallId: string): Op {
   if (found.shape.group === PARTITIONS) {
     return deleteRun(doc, shapes, found.shape, found.piece);
   }
-  const gone = found.piece;
-  const rest = found.shape.pieces.filter((p) => p !== gone);
-  return rebuild(
-    doc,
-    found.shape.wallIds,
-    found.shape.group,
-    [...rest, ...cornersKept(gone, rest)],
-    { dropLost: true },
-  );
+  return rebuild(doc, found.shape.wallIds, found.shape.group, [], {
+    dropLost: true,
+  });
 }
 
 /**
@@ -819,45 +987,6 @@ export function setPieceLength(
   if (!face) return fail("That wall's end has changed. Select it again.");
   const now = Math.hypot(b.x - a.x, b.y - a.y);
   return moveShapeFace(doc, phase, index, face, length - now);
-}
-
-/**
- * The corner squares of a deleted piece that the walls running into them
- * keep. In an L, whichever leg is longer holds the corner square; deleting
- * it shouldn't shorten the other leg, so that leg gets the square back. A
- * wall meeting the deleted one partway along (a T) just ends at its face.
- */
-function cornersKept(gone: Rect, rest: Rect[]): Rect[] {
-  const near = (a: number, b: number) => Math.abs(a - b) <= AXIS_EPS;
-  const kept: Rect[] = [];
-  for (const q of rest) {
-    const across = q.x1 - q.x0 >= q.y1 - q.y0 ? "x" : "y";
-    if (across === "x") {
-      // q runs east–west and stops at the deleted piece's west or east side.
-      const touches = near(q.x1, gone.x0) || near(q.x0, gone.x1);
-      const atEnd = near(q.y0, gone.y0) || near(q.y1, gone.y1);
-      if (
-        touches &&
-        atEnd &&
-        q.y0 >= gone.y0 - AXIS_EPS &&
-        q.y1 <= gone.y1 + AXIS_EPS
-      ) {
-        kept.push({ x0: gone.x0, x1: gone.x1, y0: q.y0, y1: q.y1 });
-      }
-    } else {
-      const touches = near(q.y1, gone.y0) || near(q.y0, gone.y1);
-      const atEnd = near(q.x0, gone.x0) || near(q.x1, gone.x1);
-      if (
-        touches &&
-        atEnd &&
-        q.x0 >= gone.x0 - AXIS_EPS &&
-        q.x1 <= gone.x1 + AXIS_EPS
-      ) {
-        kept.push({ x0: q.x0, x1: q.x1, y0: gone.y0, y1: gone.y1 });
-      }
-    }
-  }
-  return kept;
 }
 
 // ---------------------------------------------------------- ö.Wall blocks
