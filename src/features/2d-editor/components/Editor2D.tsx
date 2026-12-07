@@ -1,6 +1,6 @@
 "use client";
 
-import { LoaderCircle } from "lucide-react";
+import { Download, LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   useCallback,
@@ -66,7 +66,12 @@ import {
   takeArrival,
 } from "../persist";
 import type { EditorFile } from "../schema";
-import { initialState, planIssues, reducer } from "../state";
+import { docToLayout, initialState, planIssues, reducer } from "../state";
+import {
+  parseProjectFile,
+  writeProjectFile,
+  type ProjectFile,
+} from "../projectFile";
 import { lengthProblem, measureScale } from "../scale";
 import { loadTemplate, type Template } from "../templates";
 import {
@@ -302,6 +307,7 @@ export function Editor2D() {
   const canvas = useRef<CanvasHandle>(null);
   const lengthInput = useRef<HTMLInputElement>(null);
   const planInput = useRef<HTMLInputElement>(null);
+  const projectInput = useRef<HTMLInputElement>(null);
   const undoKeys = useUndoKeys();
 
   const { doc, phase } = state;
@@ -1336,6 +1342,55 @@ export function Editor2D() {
     replacePlan(() => open(loadTemplate(template), true));
   const uploadPlan = () => replacePlan(() => planInput.current?.click());
 
+  /** Download the whole project, for someone else to open. */
+  const exportProject = () => {
+    const text = writeProjectFile(
+      docToLayout(doc),
+      { tags, dividers },
+      journey,
+    );
+    const url = URL.createObjectURL(
+      new Blob([text], { type: "application/json" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "ospace-project.json";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+  const exportButton = saving && (
+    <Button variant="outline" size="sm" onClick={exportProject}>
+      <Download aria-hidden="true" />
+      Export
+    </Button>
+  );
+
+  /**
+   * Open a project file someone exported, just as they had it. Read before
+   * anything is replaced, so a bad file loses nothing.
+   */
+  const readProject = async (file: File) => {
+    // Far bigger than any real project; reading one whole would freeze the tab.
+    if (file.size > 25 * 1024 * 1024) {
+      notify("That file is too big to be a project file.");
+      return;
+    }
+    let project: ProjectFile;
+    try {
+      project = parseProjectFile(await file.text());
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "That file can't be opened.");
+      return;
+    }
+    replacePlan(() => {
+      open({ kind: "layout", layout: project.plan });
+      setTags(project.rooms.tags);
+      setDividers(project.rooms.dividers);
+      // Last, as opening a plan starts the journey over.
+      updateJourney(() => project.journey);
+    });
+  };
+
   const newBlank = () => {
     startOver();
     setChoosing(false);
@@ -1482,6 +1537,7 @@ export function Editor2D() {
         }
         tags={tags}
         dividers={dividers}
+        extra={exportButton}
       />
     );
   }
@@ -1765,6 +1821,7 @@ export function Editor2D() {
           <JourneyNav
             current="analyse"
             onSave={saveNow}
+            extra={exportButton}
             saved={
               saveFailed
                 ? {
@@ -1782,6 +1839,7 @@ export function Editor2D() {
           <JourneyNav
             current="editor"
             parts={editorParts}
+            extra={exportButton}
             onSave={phase === "empty" ? undefined : saveNow}
             cantSave={
               saving
@@ -1919,6 +1977,7 @@ export function Editor2D() {
                   onFile={(file) => replacePlan(() => void readPlan(file))}
                   onPick={pickTemplate}
                   onBlank={() => replacePlan(newBlank)}
+                  onOpenProject={() => projectInput.current?.click()}
                   onNotice={notify}
                   issue={issueFor("start-options")}
                 />
@@ -2081,6 +2140,17 @@ export function Editor2D() {
           onChange={(e) => {
             const file = e.target.files?.[0];
             if (file) void readPlan(file);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={projectInput}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void readProject(file);
             e.target.value = "";
           }}
         />
