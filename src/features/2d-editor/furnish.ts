@@ -156,6 +156,9 @@ const COMPACT_FRONT: Partial<Record<Fitted, number>> = {
   vanity: 0.5,
 };
 
+/** How many sizes down earlier pieces may go to make room for a later one. */
+const MAX_SHRINK = 3;
+
 /** A type's choices in order: usual, less floor in front, then smaller. */
 function options(t: Fitted): Option[] {
   const usual = PIECE_FOR[t];
@@ -589,9 +592,8 @@ export function furnish(
       );
 
     // Add one piece at a time, most important first, so one that doesn't
-    // fit doesn't cost the room the pieces after it.
-    // shortcut: an earlier piece is never dropped for later ones; backtrack
-    // if rooms still miss pieces that would fit another way.
+    // fit doesn't cost the room the pieces after it. `fit` moves the earlier
+    // ones to make room for it, but never drops one.
     // A kitchen is one run along a wall: fridge, counter, then the stove
     // (NKBA, Neufert): no fridge stranded across the room.
     const run = fitted.includes("kitchen-counter") && fitted.includes("fridge");
@@ -618,21 +620,45 @@ export function furnish(
         : circ
           ? [false, true]
           : [false];
+      // The pieces already in, each `k` sizes down its choices (no smaller
+      // than its smallest), so a later piece can take the room they give up.
+      const shrunk = (k: number) =>
+        chosen.map((o) => {
+          if (!k || o.fridge) return o;
+          const list = options(o.id as Fitted);
+          const i = list.findIndex(
+            (p) =>
+              p.width === o.width && p.depth === o.depth && p.front === o.front,
+          );
+          return i < 0 ? o : list[Math.min(i + k, list.length - 1)];
+        });
       const attempt = () => {
+        for (let k = 0; k <= MAX_SHRINK; k++) {
+          const before = shrunk(k);
+          if (k && before.every((o, i) => o === chosen[i])) break;
+          const found = tryWith(before);
+          if (found) return found;
+        }
+        return null;
+      };
+      const tryWith = (before: Option[]) => {
         for (const option of choices(type)) {
-          const plain = [...chosen, option];
+          const plain = [...before, option];
           const sets = [
-            [...chosen, roomy(option)],
+            [...before, roomy(option)],
             plain,
             plain.map(narrowBed),
           ];
           for (const isLoose of modes) {
             for (const set of sets) {
-              const got = fit(g, space, set, isLoose ? loose : blocked, {
-                m: APART_M,
-                from: taken,
-                spill,
-              });
+              const got = fit(
+                g,
+                space,
+                set,
+                isLoose ? loose : blocked,
+                { m: APART_M, from: taken, spill },
+                leavesWay,
+              );
               if (got && leavesWay(got)) return { set, got, isLoose };
             }
           }

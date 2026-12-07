@@ -387,6 +387,43 @@ function single(w: number, h: number): Doc {
   }
 }
 
+// A 2.2 m by 1.8 m bathroom with its door in a corner: the toilet and
+// basin, put in first, make room for the shower (the basin goes down a
+// size) rather than leave it out.
+{
+  const doc: Doc = {
+    ...single(2200, 1800),
+    openings: [
+      {
+        id: "door",
+        wallId: "w0",
+        type: "door",
+        offset: 100,
+        width: 700,
+        origin: "imported",
+      },
+    ],
+  };
+  const mid = { x: 1100, y: 900 };
+  const { added, tight } = setUp(
+    doc,
+    [{ ...mid, type: "bathroom" }],
+    [[mid, ["toilet", "vanity", "shower"]]],
+  );
+  assert.deepEqual(tight, []);
+  assert.deepEqual(added.map((f) => f.type).sort(), [
+    "shower",
+    "toilet",
+    "vanity",
+  ]);
+  for (const a of added) {
+    for (const b of added) {
+      if (a !== b)
+        assert.ok(!overlaps(doc, a, b), `${a.type} overlaps ${b.type}`);
+    }
+  }
+}
+
 // A kitchen: the stove stands in line at the end of the counter.
 {
   const doc = single(3500, 3000);
