@@ -54,6 +54,7 @@ import {
   floorMesh,
   furnitureMesh,
   northArrow,
+  plasterOn,
   prismMesh,
   quadMesh,
   roomFloorMesh,
@@ -105,12 +106,14 @@ function skyLight(url: string) {
 }
 
 /** Matt white ceiling paint, seen from below (the floor's shape faces up). */
-const CEILING = new THREE.MeshStandardMaterial({
-  color: "#f4f2ee",
-  roughness: 0.95,
-  side: THREE.BackSide,
-  shadowSide: THREE.DoubleSide,
-});
+const CEILING = plasterOn(
+  new THREE.MeshStandardMaterial({
+    color: "#f4f2ee",
+    roughness: 0.95,
+    side: THREE.BackSide,
+    shadowSide: THREE.DoubleSide,
+  }),
+);
 
 /** Eye height when walking through, m. */
 const EYE_M = 1.6;

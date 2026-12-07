@@ -83,11 +83,81 @@ export const WALL = {
   }),
 };
 
+/** Metres one plaster texture spans before it repeats. */
+const PLASTER_M = 2;
+
+/**
+ * The faint unevenness of rolled paint on plaster, as heights 0.8 to 1, the
+ * same on all four edges so it tiles without a seam. Made once. As a bump map
+ * it catches light raking along a wall; as a roughness map it breaks up the
+ * sheen. Fixed, not random, so walls look the same every time.
+ */
+let plaster: THREE.DataTexture | null = null;
+export function plasterTexture() {
+  if (plaster) return plaster;
+  const n = 512;
+  const height = new Float32Array(n * n);
+  let seed = 7;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const ease = (t: number) => t * t * (3 - 2 * t);
+  // Layers of smoothed random grids, finer ones fainter: value noise.
+  let amp = 1;
+  for (const cells of [8, 16, 32, 64, 128]) {
+    const grid = Float32Array.from({ length: cells * cells }, rand);
+    const at = (x: number, y: number) =>
+      grid[(y % cells) * cells + (x % cells)];
+    for (let y = 0; y < n; y++) {
+      const gy = (y * cells) / n;
+      const y0 = Math.floor(gy);
+      const ty = ease(gy - y0);
+      for (let x = 0; x < n; x++) {
+        const gx = (x * cells) / n;
+        const x0 = Math.floor(gx);
+        const tx = ease(gx - x0);
+        const top = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * tx;
+        const low = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * tx;
+        height[y * n + x] += amp * (top + (low - top) * ty);
+      }
+    }
+    amp *= 0.55;
+  }
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const h of height) [lo, hi] = [Math.min(lo, h), Math.max(hi, h)];
+  const data = new Uint8Array(n * n * 4);
+  height.forEach((h, i) => {
+    const v = Math.round(204 + (51 * (h - lo)) / (hi - lo));
+    data.set([v, v, v, 255], i * 4);
+  });
+  plaster = new THREE.DataTexture(data, n, n);
+  plaster.wrapS = plaster.wrapT = THREE.RepeatWrapping;
+  plaster.repeat.setScalar(1 / PLASTER_M);
+  plaster.magFilter = THREE.LinearFilter;
+  plaster.minFilter = THREE.LinearMipmapLinearFilter;
+  plaster.generateMipmaps = true;
+  plaster.needsUpdate = true;
+  return plaster;
+}
+
+/** Paint over plaster, for walls and ceilings: uneven, with an uneven sheen. */
+export function plasterOn(material: THREE.MeshStandardMaterial) {
+  const surface = plasterTexture();
+  material.bumpMap = surface;
+  material.bumpScale = PLASTER_BUMP;
+  material.roughnessMap = surface;
+  return material;
+}
+/** How deep the plaster's unevenness looks. */
+const PLASTER_BUMP = 1;
+plasterOn(WALL.paint);
+
 const textures = new THREE.TextureLoader();
 /** Sharpest texture filtering the GPU offers; set once the renderer exists. */
 let anisotropy = 1;
 export const setAnisotropy = (max: number) => {
   anisotropy = max;
+  // Walls are mostly seen at a slant: without this their plaster smears.
+  plasterTexture().anisotropy = max;
 };
 /** Bumped when a texture arrives, so an idle view redraws to show it. */
 export let texturesLoaded = 0;
