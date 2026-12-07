@@ -214,6 +214,9 @@ export function diningSeats({ w, d }: { w: number; d: number }): Seat[] {
   ];
 }
 
+/** The dining table's top, deep (z): shallower on a small table, to leave room for its chairs. */
+export const diningTop = (d: number) => Math.min(0.9, d - 0.4);
+
 /** What a piece is built from, in the colour and size it was given. */
 export function furnitureParts(
   type: FurnitureType,
@@ -364,7 +367,7 @@ export function furnitureParts(
     case "dining-table": {
       // A small table has a shallower top and one chair a side, to stay
       // inside its footprint.
-      const top = Math.min(0.9, d - 0.4);
+      const top = diningTop(d);
       const leg = (x: number, z: number) =>
         b(0.06, 0.72, 0.06, x, 0, z, shade(c, 0.7));
       const chair = (x: number, z: number, back: number) => [
