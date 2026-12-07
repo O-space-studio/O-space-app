@@ -614,11 +614,12 @@ const APPROACH_SIDE_M = 0.15;
 
 /**
  * The floor each door needs kept clear to walk up to it and through: 1 m
- * out on both sides, and a little wider than the door. Per door id, as
- * cells. No new wall may stand in it, and no new room may take it in.
+ * (or `depth`) out on both sides, and a little wider than the door. Per
+ * door id, as cells. No new wall may stand in it, and no new room may take
+ * it in.
  */
-export function doorApproaches(g: Grid, doc: Doc) {
-  return doorBoxes(g, doc, APPROACH_M, APPROACH_SIDE_M);
+export function doorApproaches(g: Grid, doc: Doc, depth = APPROACH_M) {
+  return doorBoxes(g, doc, depth, APPROACH_SIDE_M);
 }
 
 /** Floor kept clear in front of a window, each side: no new wall stands right against the glass, m. */

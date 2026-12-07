@@ -158,6 +158,9 @@ const COMPACT_FRONT: Partial<Record<Fitted, number>> = {
   vanity: 0.5,
 };
 
+/** Clear floor in front of a bathroom's door, m: enough to step in. */
+const BATH_APPROACH_M = 0.6;
+
 /** How many sizes down earlier pieces may go to make room for a later one. */
 const MAX_SHRINK = 3;
 
@@ -421,26 +424,34 @@ export function furnish(
   // The user's pieces stay clear, and so (per room, below) do the walking
   // routes and door approaches.
   const circ = analysis ? circulation(g, doc, analysis) : null;
-  // The floor in front of every door, kept clear however tight the room.
-  const approach = new Uint8Array(g.n);
-  for (const cells of doorApproaches(g, doc).values()) {
-    for (const k of cells) if (seeThrough(g, k)) approach[k] = 1;
-  }
-  const doorways = [...doorApproaches(g, doc).values()];
-  // A door wider than the approach is deep swings out past it.
+  // The floor in front of every door, kept clear however tight the room:
+  // `depth` out, and wherever the door swings.
   const swings = doc.openings
     .filter((o) => o.type === "door")
     .map((o) => doorSwing(doc, o));
-  for (let k = 0; k < g.n; k++) {
-    const i = k % g.nx;
-    const p = fromFloor(doc, {
-      x: g.minX + (i + 0.5) * g.cell,
-      y: g.minZ + ((k - i) / g.nx + 0.5) * g.cell,
-    });
-    if (p && seeThrough(g, k) && swings.some((s) => insideSwing(s, p))) {
-      approach[k] = 1;
+  const doorClear = (depth?: number) => {
+    const clear = new Uint8Array(g.n);
+    for (const cells of doorApproaches(g, doc, depth).values()) {
+      for (const k of cells) if (seeThrough(g, k)) clear[k] = 1;
     }
-  }
+    // A door wider than the approach is deep swings out past it.
+    for (let k = 0; k < g.n; k++) {
+      const i = k % g.nx;
+      const p = fromFloor(doc, {
+        x: g.minX + (i + 0.5) * g.cell,
+        y: g.minZ + ((k - i) / g.nx + 0.5) * g.cell,
+      });
+      if (p && seeThrough(g, k) && swings.some((s) => insideSwing(s, p))) {
+        clear[k] = 1;
+      }
+    }
+    return clear;
+  };
+  const roomyApproach = doorClear();
+  // A bathroom is small and only stepped into, so the full 1 m in front of
+  // its door would leave no wall for the shower.
+  const bathApproach = doorClear(BATH_APPROACH_M);
+  const doorways = [...doorApproaches(g, doc).values()];
   const taken = new Uint8Array(g.n);
   // Clear floor a room's pieces need in the room next door.
   const reserved = new Uint8Array(g.n);
@@ -506,6 +517,7 @@ export function furnish(
     const info = of[r];
     const mine = wanted.filter((w) => w.room === r);
     if (!info || mine.length === 0) return;
+    const approach = info.type === "bathroom" ? bathApproach : roomyApproach;
     const space = new Uint8Array(g.n);
     for (const k of room.cells) space[k] = 1;
     // Routes through this room to others stay clear; its own way in is
