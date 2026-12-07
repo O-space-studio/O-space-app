@@ -297,6 +297,9 @@ export default function View3D({
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
+    // The sun and the scene stay put while the camera orbits or walks: redraw
+    // the shadows only when the scene changes, not every frame.
+    renderer.shadowMap.autoUpdate = false;
     // Reading back every shader's compile log is slow; only worth it in dev.
     renderer.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
     setAnisotropy(renderer.capabilities.getMaxAnisotropy());
@@ -385,6 +388,8 @@ export default function View3D({
       const moved = walk ? true : controls.update();
       if (!moved && !flow && !dirty.current && seenTextures === texturesLoaded)
         return;
+      if (dirty.current || seenTextures !== texturesLoaded)
+        renderer.shadowMap.needsUpdate = true;
       dirty.current = false;
       seenTextures = texturesLoaded;
       const post = world.current?.post;
