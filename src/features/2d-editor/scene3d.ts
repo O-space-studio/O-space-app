@@ -529,46 +529,109 @@ export function applianceMesh(
   return [group];
 }
 
-/** A tiling texture of the floor's joints, and how many metres one tile covers. */
+/** A number from 0 to 1 that only depends on `n`: fixed, so floors look the same every time. */
+const hash = (n: number) => {
+  const s = Math.sin(n * 12.9898) * 43758.5453;
+  return s - Math.floor(s);
+};
+
+/** Roughness as a grey for a roughness map: 0 glossy, 1 matt. */
+const grey = (roughness: number) => {
+  const v = Math.round(roughness * 255);
+  return `rgb(${v},${v},${v})`;
+};
+/** Satin-varnished boards, a little rougher along the grain; glazed tiles; matt joints. */
+const BOARD_ROUGH = 0.5;
+const GRAIN_ROUGH = 0.65;
+const TILE_ROUGH = 0.22;
+
+/**
+ * Tiling textures of the floor (its colour, and how rough it is where) and
+ * how many metres one tile covers.
+ */
 function floorTexture(color: string, pattern: "plank" | "tile") {
   // plank: five 0.18 m boards, 1.2 m long, joints staggered; tile: one 0.6 m tile.
   const [w, h] = pattern === "plank" ? [1.2, 0.9] : [0.6, 0.6];
   const px = 400; // per metre
-  const canvas = document.createElement("canvas");
-  canvas.width = w * px;
-  canvas.height = h * px;
-  const g = canvas.getContext("2d")!;
+  const canvas = () => {
+    const c = document.createElement("canvas");
+    c.width = w * px;
+    c.height = h * px;
+    return [c, c.getContext("2d")!] as const;
+  };
+  const [colours, g] = canvas();
+  const [roughness, r] = canvas();
+  const { width, height } = colours;
   const base = new THREE.Color(color);
   const shade = (k: number) =>
     `#${base.clone().offsetHSL(0, 0, k).getHexString()}`;
+  // The joints: matt everywhere, then the faces drawn over them.
+  r.fillStyle = grey(1);
+  r.fillRect(0, 0, width, height);
   if (pattern === "tile") {
     g.fillStyle = shade(-0.08);
-    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.fillRect(0, 0, width, height);
     g.fillStyle = color;
-    g.fillRect(2, 2, canvas.width - 4, canvas.height - 4);
+    g.fillRect(2, 2, width - 4, height - 4);
+    r.fillStyle = grey(TILE_ROUGH);
+    r.fillRect(2, 2, width - 4, height - 4);
   } else {
-    const row = canvas.height / 5;
-    for (let r = 0; r < 5; r++) {
-      const joint = ((r * 0.4) % 1) * canvas.width;
-      // Two boards per row, each a touch lighter or darker. Fixed, not random,
-      // so the floor looks the same every time it's drawn.
+    const row = height / 5;
+    for (let n = 0; n < 5; n++) {
+      const joint = ((n * 0.4) % 1) * width;
+      const top = n * row;
+      // Two boards per row, each a touch lighter or darker.
       for (const [x0, k] of [
-        [joint - canvas.width, 0],
+        [joint - width, 0],
         [joint, 1],
       ]) {
-        g.fillStyle = shade(Math.sin((r + 1) * (k + 3) * 12.9898) * 0.03);
-        g.fillRect(x0, r * row, canvas.width, row);
+        const board = (n + 1) * (k + 3);
+        g.fillStyle = shade((hash(board) - 0.5) * 0.06);
+        g.fillRect(x0, top, width, row);
+        r.fillStyle = grey(BOARD_ROUGH);
+        r.fillRect(x0, top + 1.5, width, row - 1.5);
+        // Grain: faint, gently wavy lines along the board.
+        for (let line = 0; line < 14; line++) {
+          const seed = board * 31 + line;
+          const y = top + 3 + hash(seed) * (row - 6);
+          const wave = (hash(seed + 0.5) - 0.5) * row * 0.25;
+          g.globalAlpha = 0.06 + hash(seed + 0.25) * 0.1;
+          g.strokeStyle = shade(-0.15 - hash(seed + 0.75) * 0.1);
+          g.lineWidth = 0.6 + hash(seed + 0.6) * 1.6;
+          r.strokeStyle = grey(GRAIN_ROUGH);
+          r.lineWidth = g.lineWidth;
+          for (const c of [g, r]) {
+            c.beginPath();
+            c.moveTo(x0, y);
+            c.bezierCurveTo(
+              x0 + width / 3,
+              y + wave,
+              x0 + (2 * width) / 3,
+              y - wave,
+              x0 + width,
+              y,
+            );
+            c.stroke();
+          }
+          g.globalAlpha = 1;
+        }
       }
       g.fillStyle = shade(-0.12);
-      g.fillRect(0, r * row, canvas.width, 1.5);
-      g.fillRect(joint - 1, r * row, 2, row);
+      g.fillRect(0, top, width, 1.5);
+      g.fillRect(joint - 1, top, 2, row);
+      r.fillStyle = grey(1);
+      r.fillRect(joint - 1, top, 2, row);
     }
   }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = anisotropy;
-  return { texture, w, h };
+  const texture = (c: HTMLCanvasElement) => {
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = anisotropy;
+    return t;
+  };
+  const map = texture(colours);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return { map, roughnessMap: texture(roughness), w, h };
 }
 
 /**
@@ -588,16 +651,26 @@ function floorMaterial(
   if (floorCache.size >= 12) {
     const [oldKey, old] = floorCache.entries().next().value!;
     old.map?.dispose();
+    old.roughnessMap?.dispose();
     old.dispose();
     floorCache.delete(oldKey);
   }
   const material = new THREE.MeshStandardMaterial({ roughness: 0.75 });
   if (floor.pattern === "plain") {
     material.color.set(floor.color);
+    // Faintly mottled, as a screed or vinyl floor is: the plaster's unevenness.
+    material.roughnessMap = plasterTexture().clone();
+    material.roughnessMap.repeat.set(size[0] / PLASTER_M, size[1] / PLASTER_M);
   } else {
-    const { texture, w, h } = floorTexture(floor.color, floor.pattern);
-    texture.repeat.set(size[0] / w, size[1] / h);
-    material.map = texture;
+    const { map, roughnessMap, w, h } = floorTexture(
+      floor.color,
+      floor.pattern,
+    );
+    map.repeat.set(size[0] / w, size[1] / h);
+    roughnessMap.repeat.copy(map.repeat);
+    material.map = map;
+    material.roughnessMap = roughnessMap;
+    material.roughness = 1; // the map says how rough
   }
   floorCache.set(key, material);
   return material;
