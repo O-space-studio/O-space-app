@@ -124,6 +124,8 @@ const SMALLER: Partial<Record<FurnitureType, [number, number][]>> = {
     [1.2, 0.6],
     [0.9, 0.6],
   ],
+  // 0.8 m square: the smallest usual shower tray.
+  shower: [[0.8, 0.8]],
   vanity: [
     [0.6, 0.45],
     [0.45, 0.35],
