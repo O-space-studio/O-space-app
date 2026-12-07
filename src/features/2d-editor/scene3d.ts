@@ -953,7 +953,8 @@ export function furnitureMesh(
     group.clear();
     const fitted = fitModel(model, target);
     fitted.traverse((o) => {
-      o.userData = tag;
+      // Its geometry is the loaded model's, shared by every copy: `clear` keeps it.
+      o.userData = { ...tag, shared: true };
       o.castShadow = o.receiveShadow = true;
     });
     group.add(fitted);
@@ -1469,7 +1470,10 @@ export function clear(group: THREE.Group) {
   // Doors, windows and appliances are groups, so go all the way down.
   group.traverse((child) => {
     if (child === group) return;
-    if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) {
+    if (
+      (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) &&
+      !child.userData.shared
+    ) {
       child.geometry.dispose();
     }
     if (child.userData.owned) {
