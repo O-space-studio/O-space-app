@@ -197,6 +197,8 @@ export type Action =
       roomPaints: { point: Vec; color: string }[];
       /** New furniture for each room's type, added before the colours go on. */
       add: Furniture[];
+      /** Pieces a style applied before added, taken off so styles swap. */
+      replaces?: string[];
       pieces: { id: string; color: string }[];
     }
   | { type: "set-floor"; floor: Floor }
@@ -774,7 +776,12 @@ function step(state: EditorState, action: Action): EditorState {
             ...point,
             color,
           })),
-          furniture: [...(base.furniture ?? []), ...action.add].map((f) => ({
+          furniture: [
+            ...(base.furniture ?? []).filter(
+              (f) => !action.replaces?.includes(f.id),
+            ),
+            ...action.add,
+          ].map((f) => ({
             ...f,
             color: colour.get(f.id) ?? f.color,
           })),

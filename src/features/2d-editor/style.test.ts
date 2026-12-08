@@ -434,6 +434,30 @@ assert.equal(sideMaterial(bedSide.facing), look.main);
 assert.equal(styled.doc.furniture?.[0].color, "#aabbcc");
 assert.equal(styled.doc.furniture?.length, 4);
 assert.equal(styled.doc.furniture?.[3].color, "#5f7a5a");
+// Another style swaps the first one's pieces for its own, in one step.
+const swapped = reducer(styled, {
+  type: "apply-style",
+  lookId: LOOKS[1].id,
+  wallPaint: "#eeeeee",
+  floor: style.floor,
+  roomFloors: [],
+  faceRoles: [],
+  roomPaints: [],
+  add: [
+    { id: "f9", type: "rug", x: 4500, y: 1500, turnDeg: 0, color: "#000000" },
+  ],
+  pieces: [],
+  replaces: ["f9"],
+});
+assert.deepEqual(
+  swapped.doc.furniture?.map((f) => `${f.id} ${f.type}`),
+  ["f1 double-bed", "f2 desk", "f3 sofa", "f9 rug"],
+);
+assert.deepEqual(swapped.doc.roomPaints, []);
+assert.equal(
+  reducer(swapped, { type: "undo" }).doc.furniture?.[3].type,
+  "plant",
+);
 const undone = reducer(styled, { type: "undo" });
 assert.equal(undone.doc.surfaces.length, 0);
 assert.equal(undone.doc.wallPaint, flat.wallPaint);
