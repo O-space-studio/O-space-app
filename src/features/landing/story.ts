@@ -45,22 +45,32 @@ export const LAYERS: Caption[] = [
 export const FINISH_LAYER = 1;
 /**
  * Catalogue ids (src/lib/materials.json) the opened wall's finish panels step
- * through while their layer is shown: one from each series, in an order that
- * swaps between light and dark, warm and cool.
+ * through while their layer is shown, alternating light and dark: one from
+ * each series but the slats, and a second stone in their place.
  */
 export const FINISH_CYCLE = [
-  "OAK-03", // honey oak
-  "ACOUSTIC-FELT-10", // blue
-  "TOUCH-03", // sand
-  "GLOSSY-06", // oxblood
-  "STONE-VEIL-GREY", // blue-grey stone
-  "HUE-METALIC-1-1", // bronze
-  "ACOUSTIC-FABRIC-01", // teal
-  "HUE-LEATHER-1-1", // taupe
-  "HUE-4-2", // charcoal
+  "OAK-01", // light oak
+  "ACOUSTIC-FELT-11", // navy
+  "TOUCH-01", // warm white
+  "GLOSSY-05", // charcoal
+  "STONE-DANISH-TRAVERTINE", // travertine
+  "HUE-METALIC-1-2", // dark bronze
+  "ACOUSTIC-FABRIC-04", // warm greige
+  "HUE-LEATHER-1-2", // dark taupe
+  "HUE-2-4", // beige
   "REAL-03", // mid-brown timber
-  "SLAT-02", // oak slats
+  "STONE-FANTASY-FOREST", // white granite
 ];
+/**
+ * Finishes in FINISH_CYCLE shown with their catalogue photo: the wood and
+ * stone. The rest show their colour with faint relief.
+ */
+export const FINISH_PHOTOS = new Set([
+  "OAK-01",
+  "STONE-DANISH-TRAVERTINE",
+  "REAL-03",
+  "STONE-FANTASY-FOREST",
+]);
 /** How long each finish in FINISH_CYCLE stays on the wall. */
 export const FINISH_MS = 900;
 /** The opened wall's finish before the cycle starts: the off-white on the flat's other walls. */
@@ -106,7 +116,7 @@ export function layerAt(ms: number) {
  * week (next.config.ts), so re-recorded clips need new names or visitors keep
  * the old ones: bump this and name the new files to match (docs/landing-video.md).
  */
-export const INSIDE_CLIP_VERSION = "v3";
+export const INSIDE_CLIP_VERSION = "v4";
 
 /** Pre-recorded clips of the 3D flat, rendered from RoomScene. */
 export const videoUrl = (

@@ -20,6 +20,8 @@ export interface Look {
   metalness: number;
   /** Surface relief. A layer whose look changes should always give one, so swapping it is cheap. */
   normalMap?: THREE.Texture;
+  /** A photo of the surface, tinted by `color`. Same rule as `normalMap` for a changing look. */
+  map?: THREE.Texture;
   normalScale?: number;
 }
 
@@ -62,42 +64,10 @@ const GLOW = "#d2bca4";
 /** How brightly a layer glows while its caption is shown. */
 const GLOW_STRENGTH = 0.28;
 const NIGHT = new THREE.Color(COLORS.night);
-const target = new THREE.Color();
-
 /**
- * Eases one material toward its colour, faded `dim` of the way into the
- * night, and its glow toward `glow`. Returns whether it still has a way to go.
+ * One part, dimming and glowing with its layer. The dimming and glow ease; a
+ * new look's colour cuts in at once.
  */
-function fade(
-  material: THREE.MeshStandardMaterial | null,
-  day: THREE.Color,
-  dim: number,
-  glow: number,
-  k: number,
-) {
-  if (!material) return false;
-  let moving = false;
-  target.copy(day).lerp(NIGHT, dim);
-  const c = material.color;
-  if (
-    Math.abs(c.r - target.r) +
-      Math.abs(c.g - target.g) +
-      Math.abs(c.b - target.b) >
-    SETTLED * 3
-  ) {
-    c.lerp(target, k);
-    moving = true;
-  }
-  const gap = glow - material.emissiveIntensity;
-  if (Math.abs(gap) <= SETTLED) material.emissiveIntensity = glow;
-  else {
-    material.emissiveIntensity += gap * k;
-    moving = true;
-  }
-  return moving;
-}
-
-/** One part, fading and glowing with its layer. */
 function FadingMesh({
   geometry,
   look,
@@ -118,15 +88,29 @@ function FadingMesh({
     latest.current = { dim, glow, instant };
   });
   useRedrawOnChange();
-  // A new colour eases in from the current one, so a changing look fades.
-  // The material starts in the first colour and only `fade` changes it.
+  // The material starts in the first colour; after that the frame loop sets
+  // it: the look's colour, faded `shownDim` of the way into the night.
   const day = useMemo(() => new THREE.Color(look.color), [look.color]);
   const [startColor] = useState(look.color);
+  /** How far into the night the colour is drawn now, easing toward `dim`. */
+  const shownDim = useRef(0);
 
   useFrame((state, dt) => {
+    const m = material.current;
+    if (!m) return;
     const p = latest.current;
     const k = easeStep(dt, p.instant);
-    if (fade(material.current, day, p.dim, p.glow, k)) state.invalidate();
+    let moving = false;
+    const ease = (current: number, goal: number) => {
+      const gap = goal - current;
+      if (Math.abs(gap) <= SETTLED) return goal;
+      moving = true;
+      return current + gap * k;
+    };
+    shownDim.current = ease(shownDim.current, p.dim);
+    m.color.copy(day).lerp(NIGHT, shownDim.current);
+    m.emissiveIntensity = ease(m.emissiveIntensity, p.glow);
+    if (moving) state.invalidate();
   });
 
   return (
@@ -137,6 +121,7 @@ function FadingMesh({
         roughness={look.roughness}
         metalness={look.metalness}
         normalMap={look.normalMap ?? null}
+        map={look.map ?? null}
         normalScale={[look.normalScale ?? 1, look.normalScale ?? 1]}
         emissive={GLOW}
         emissiveIntensity={0}
@@ -148,7 +133,7 @@ function FadingMesh({
 /**
  * A wall layer drawn as a few merged meshes. Rises, fades and glows like the
  * plain slab layers drawn with Box. `look`, when given, replaces every part's
- * own look, for a layer whose look changes. `glowStrength` softens the glow,
+ * own look, for a layer whose look changes; each change cuts straight in. `glowStrength` softens the glow,
  * for a layer whose own colours should read true while it's shown.
  */
 export function MergedLayer({
