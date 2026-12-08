@@ -20,9 +20,9 @@ size and scaled down in step 2.
 | `inside-wide`         | `/dev/record-landing?clip=inside&theme=dark&w=1920&h=1080`    |
 | `inside-tall`         | `/dev/record-landing?clip=inside&theme=dark&w=1080&h=2160`    |
 
-The inside clip is 27.3 s (819 frames). It flies in under "Brackets" with the
+The inside clip is 20.7 s (621 frames). It flies in under "Brackets" with the
 neutral finish (2.6 s), steps the finish panels through `FINISH_CYCLE`
-(11 × 1.5 s), shows "Connectors" and "Wall Core" (2.6 s each), then holds 3 s
+(11 × 0.9 s), shows "Connectors" and "Wall Core" (2.6 s each), then holds 3 s
 to settle. The timings live in `src/features/landing/story.ts`
 (`LAYER_DURATIONS_MS`, `FINISH_MS`); the recorder and the landing page both
 read them, so change them there and re-record.
@@ -33,8 +33,8 @@ read them, so change them there and re-record.
 a re-recorded clip must get a new filename, or returning visitors keep playing
 the old one (out of step with the captions if the timings changed).
 
-The inside clips carry a version: `inside-wide-v2.mp4`. Bump
-`INSIDE_CLIP_VERSION` in `src/features/landing/story.ts` (`v2` → `v3`), encode
+The inside clips carry a version: `inside-wide-v3.mp4`. Bump
+`INSIDE_CLIP_VERSION` in `src/features/landing/story.ts` (`v3` → `v4`), encode
 to the new names below, and `git rm` the old version's six files. The overview
 clips have no version yet; if you re-record them, give them one the same way.
 
@@ -43,7 +43,7 @@ clips have no version yet; if you re-record them, give them one the same way.
 From the project root, with `NAME` set to the output name above, and `OUT` to
 the published name: the same as `NAME` for overview clips, `$NAME-$V` for
 inside clips, where `V` is `INSIDE_CLIP_VERSION` (for example
-`OUT=inside-wide-v2`):
+`OUT=inside-wide-v3`):
 
 ```sh
 ffmpeg -framerate 30 -i .landing-frames/$NAME/frame_%05d.png \

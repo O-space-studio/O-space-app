@@ -62,7 +62,7 @@ export const FINISH_CYCLE = [
   "SLAT-02", // oak slats
 ];
 /** How long each finish in FINISH_CYCLE stays on the wall. */
-export const FINISH_MS = 1500;
+export const FINISH_MS = 900;
 /** The opened wall's finish before the cycle starts: the off-white on the flat's other walls. */
 export const FINISH_NEUTRAL = "HUE-1-1";
 
@@ -106,7 +106,7 @@ export function layerAt(ms: number) {
  * week (next.config.ts), so re-recorded clips need new names or visitors keep
  * the old ones: bump this and name the new files to match (docs/landing-video.md).
  */
-export const INSIDE_CLIP_VERSION = "v2";
+export const INSIDE_CLIP_VERSION = "v3";
 
 /** Pre-recorded clips of the 3D flat, rendered from RoomScene. */
 export const videoUrl = (
