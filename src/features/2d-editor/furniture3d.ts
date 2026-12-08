@@ -1,5 +1,5 @@
 import type { Furniture, FurnitureType } from "@/lib/schema";
-import { projectOnSegment, type Vec } from "./geometry";
+import type { Vec } from "./geometry";
 import type { Doc } from "./types";
 import { buildScene, fromFloor, toFloor, type Window } from "./walls3d";
 
@@ -685,9 +685,11 @@ export const SNAP_REACH_M = 0.3;
  * Where a piece (drawing units) goes when snapped to the nearest wall face
  * within `reachM` of where its back would be: turned to face away from the
  * wall, slid straight back until its back touches the face, and kept where it
- * was along the wall. Faces it doesn't fit against (an alcove too narrow, a
- * corner) are passed over for the next nearest. Null if none is in reach.
- * Pass `walls` from `floorWalls`, so doorways and glass are never snapped to.
+ * was along the wall. Only a face the piece's middle is in front of counts,
+ * and not a wall's end or a doorway's side (no longer than the thickest
+ * wall). Faces it doesn't fit against (an alcove too narrow, a corner) are
+ * passed over for the next nearest. Null if none is in reach. Pass `walls`
+ * from `floorWalls`, so doorways and glass are never snapped to.
  */
 export function snapToWall(
   doc: Doc,
@@ -696,10 +698,12 @@ export function snapToWall(
   reachM = SNAP_REACH_M,
 ): { x: number; y: number; turnDeg: number } | null {
   const at = toFloor(doc, f);
-  if (!at) return null;
+  const m = doc.scale?.metresPerUnit;
+  if (!at || !m) return null;
+  const endM = Math.max(0, ...doc.walls.map((w) => w.thickness)) * m + 0.01;
   // Middle to back, whichever way it's turned: the back is the model's -z.
   const back = -body(f).z0;
-  const faces: { n: Vec; distance: number; gap: number }[] = [];
+  const faces: { n: Vec; gap: number }[] = [];
   for (const wall of walls) {
     // The ring's winding (signed area) says which side of each edge is outside.
     let area = 0;
@@ -710,15 +714,18 @@ export function snapToWall(
     wall.forEach((p, i) => {
       const q = wall[(i + 1) % wall.length];
       const len = Math.hypot(q.x - p.x, q.y - p.y);
-      if (len < 1e-9) return;
+      if (len <= endM) return;
       const n = { x: (out * (q.y - p.y)) / len, y: (out * (p.x - q.x)) / len };
+      // How far out from the face the middle is, and how far along it.
       const gap = (at.x - p.x) * n.x + (at.y - p.y) * n.y;
-      const { distance } = projectOnSegment(at, p, q);
-      if (gap > 0 && distance <= back + reachM)
-        faces.push({ n, distance, gap });
+      const along =
+        ((at.x - p.x) * (q.x - p.x) + (at.y - p.y) * (q.y - p.y)) / len;
+      if (along >= 0 && along <= len && gap > 0 && gap <= back + reachM) {
+        faces.push({ n, gap });
+      }
     });
   }
-  faces.sort((a, b) => a.distance - b.distance);
+  faces.sort((a, b) => a.gap - b.gap);
   for (const { n, gap } of faces) {
     // Its front (+z) turned t° points along (-sin t, cos t): see `turned`.
     const deg = (Math.atan2(-n.x, n.y) * 180) / Math.PI;

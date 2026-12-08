@@ -306,4 +306,21 @@ const off = (angled.x - angled.y) * diag;
 assert.ok(Math.abs(off - (75 + sofaBack)) < 0.5, `${off}`);
 assert.ok(Math.abs(angled.x + angled.y - 4000) < 1e-6);
 
+// A free-standing wall along y = 0 from x = 0 to 2000, faces at y = ±75.
+const stub: Doc = {
+  ...slant,
+  nodes: [
+    { id: "a", x: 0, y: 0 },
+    { id: "b", x: 2000, y: 0 },
+  ],
+};
+const stubSnap = (x: number, y: number) =>
+  snapToWall(stub, { type: "sofa", turnDeg: 0, x, y });
+// Its end (only as long as the wall is thick, like a door's jamb) isn't snapped to.
+assert.equal(stubSnap(2300, 0), null);
+// Nor is a face's line beyond its end, where there's no wall to stand against.
+assert.equal(stubSnap(2300, 400), null);
+// Over the face, it is.
+assert.equal(stubSnap(1900, 400)?.y, 75 + sofaBack);
+
 console.log("furniture walls and sizes ok");
