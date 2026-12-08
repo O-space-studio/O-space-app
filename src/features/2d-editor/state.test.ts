@@ -1,7 +1,7 @@
 // Run from the repo root (on Windows Git Bash, use $(pwd -W) for $PWD):
 // JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/state.test.ts
 //
-// Step 1b: correcting the flat's own walls after the plan is confirmed.
+// Correcting the flat's own walls after the plan is confirmed.
 import assert from "node:assert/strict";
 import type { Surface } from "@/lib/schema";
 import draft from "@/lib/schema/samples/draft-2room-flexi.json";
@@ -178,7 +178,7 @@ assert.equal(
 }
 
 // A blank plan walks every part: its sizes first, then its own walls drawn
-// on Existing walls, which lock like a read plan's once confirmed.
+// on Walls, which lock like a read plan's once confirmed.
 {
   const blank = run(initialState, { type: "new-blank" });
   assert.equal(blank.phase, "review");

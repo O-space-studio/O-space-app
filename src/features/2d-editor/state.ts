@@ -93,7 +93,7 @@ export interface EditorState {
    * they're filled in, so the user sees the steps and can change the height.
    */
   checkSizes?: boolean;
-  /** A blank plan: the flat's own walls are drawn by hand on Existing walls. */
+  /** A blank plan: the flat's own walls are drawn by hand on Walls. */
   blank?: boolean;
   /** A template's own scale, to go back to after measuring it again. */
   standardScale?: Scale;
@@ -597,7 +597,7 @@ function step(state: EditorState, action: Action): EditorState {
           : loaded;
       return {
         ...initialState,
-        // A template is walked through Size & height and Existing walls,
+        // A template is walked through Size & height and Walls,
         // filled in. Confirming it then only freezes its walls.
         ...(action.template
           ? {
@@ -617,7 +617,7 @@ function step(state: EditorState, action: Action): EditorState {
     case "new-blank":
       // Nothing to measure on a blank plan: it's drawn in real sizes from the
       // start, at a scale where the default wall thickness is 100 mm. It walks
-      // every part, its own walls drawn on Existing walls, so they lock like a
+      // every part, its own walls drawn on Walls, so they lock like a
       // read plan's once confirmed.
       return {
         ...initialState,
@@ -833,7 +833,7 @@ function step(state: EditorState, action: Action): EditorState {
         return {
           ...state,
           error:
-            "Go back to Existing walls to change the thickness of the flat’s walls.",
+            "Go back to Walls to change the thickness of the flat’s walls.",
         };
       }
       if (!(action.thickness > 0)) {

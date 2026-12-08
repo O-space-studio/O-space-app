@@ -36,7 +36,7 @@ const NO_PRIVACY = ["living", "storage", "corridor"];
 
 /**
  * A room's name, what it's for and how private it should be, under its label
- * on the New walls plan.
+ * on the Walls plan.
  */
 export function RoomCard({
   info,
@@ -171,7 +171,7 @@ export function RoomCard({
       )}
       {info.planMerged && info.alsoMarked && (
         <p className="rounded-md bg-amber-50 px-2.5 py-1.5 text-amber-950 ring-1 ring-amber-300 dark:bg-amber-950 dark:text-amber-50">
-          Your plan shows several rooms in this one space. Check Existing walls.
+          Your plan shows several rooms in this one space. Check its walls.
         </p>
       )}
     </div>

@@ -108,7 +108,6 @@ import { ApplianceCard } from "./ApplianceCard";
 import { ApplianceBar, placingHint } from "./ApplianceBar";
 import { MapViewCard } from "./check/MapViewCard";
 import { Inspector } from "./Inspector";
-import { LayoutCard } from "./LayoutCard";
 import { NewWallsPanel } from "./NewWallsPanel";
 import { SidePanel } from "./SidePanel";
 import { ReviewCard } from "./ReviewCard";
@@ -435,7 +434,7 @@ export function Editor2D() {
   // Ideas are for the plan they were worked out on; any wall change retires them.
   const staleIdeas = ideas.status !== "idle" && ideas.req.doc !== airDoc;
   // Lenses: each analysis is worked out only while something shows it, and
-  // dropped when nothing does. New walls shows the rooms. Check & improve's
+  // dropped when nothing does. Walls shows the rooms. Check & improve's
   // panel checks routes, sightlines, views and fresh air, so those run there,
   // plus the one heat map picked.
   const dayOn = inAnalyse && overlay === "footfall";
@@ -735,7 +734,7 @@ export function Editor2D() {
   const runFix = (fix: Fix) => {
     const action = fix.action;
     if (!action) return;
-    // Ideas and room boundaries are worked on in New walls.
+    // Ideas and room boundaries are worked on in Walls.
     if (action.kind === "ideas" || action.kind === "boundary") {
       setAnalysing(false);
     }
@@ -769,7 +768,7 @@ export function Editor2D() {
 
   const analysis = useMemo((): AnalysisLayer | undefined => {
     if (!roomsOn) return undefined;
-    // The lenses and the eye are Check & improve's; New walls has the rooms.
+    // The lenses and the eye are Check & improve's; Walls has the rooms.
     const field = !inAnalyse
       ? null
       : overlay === "footfall"
@@ -798,7 +797,7 @@ export function Editor2D() {
       isovist: eyeOn ? eyeView : null,
       // Without the eye, a press on open floor pans, as with Move.
       onEye: eyeOn ? setEye : undefined,
-      // On New walls, clicking a room's floor opens it to name.
+      // On Walls, clicking a room's floor opens it to name.
       onFloor:
         designing && !goalPicking && !splitting && grid && roomMap
           ? (at: Vec) => {
@@ -936,7 +935,7 @@ export function Editor2D() {
   const canvasAnalysis: AnalysisLayer | undefined = analysis && {
     ...analysis,
     // A room's label opens its numbers on Check & improve, and its name and
-    // type on New walls.
+    // type on Walls.
     roomCard: !pickedInfo ? null : inAnalyse ? (
       <RoomCoolCard
         name={pickedInfo.name}
@@ -1755,7 +1754,6 @@ export function Editor2D() {
         ) : (
           !selection && (
             <>
-              <LayoutCard />
               <NewWallsPanel
                 ideasShown={shownIdeas.length}
                 picking={goalPicking}
