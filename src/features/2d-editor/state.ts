@@ -50,6 +50,7 @@ import {
   deletePiece,
   docShapes,
   drawWall,
+  separateBlocks,
   setPieceLength,
   type JointSpot,
 } from "./outlineDoc";
@@ -548,7 +549,10 @@ function step(state: EditorState, action: Action): EditorState {
   const { doc, phase } = state;
   switch (action.type) {
     case "load-draft": {
-      const loaded = removeStubs(docFromDraft(action.draft)).doc;
+      // Plans saved before walls were blocks are made blocks once, here.
+      const loaded = separateBlocks(
+        removeStubs(docFromDraft(action.draft)).doc,
+      );
       const crooked = crookedWalls(loaded).length;
       return {
         ...initialState,
@@ -565,7 +569,10 @@ function step(state: EditorState, action: Action): EditorState {
       };
     }
     case "load-layout": {
-      const loaded = removeStubs(docFromLayout(action.layout)).doc;
+      // Plans saved before walls were blocks are made blocks once, here.
+      const loaded = separateBlocks(
+        removeStubs(docFromLayout(action.layout)).doc,
+      );
       // A template's size is shown as the length of its longest wall, so
       // the Size & height field has a real wall to show and change.
       const sized =

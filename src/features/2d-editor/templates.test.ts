@@ -6,7 +6,15 @@
 import assert from "node:assert/strict";
 import { Layout } from "@/lib/schema";
 import { isWallLocked } from "./ops";
-import { initialState, planIssues, quizBlocker, reducer } from "./state";
+import { docOutlines } from "./outlineDoc";
+import {
+  docFromLayout,
+  initialState,
+  planIssues,
+  quizBlocker,
+  reducer,
+} from "./state";
+import type { Doc } from "./types";
 import default2 from "./templates/default-2room.json";
 import default3 from "./templates/default-3room.json";
 import default4 from "./templates/default-4room.json";
@@ -15,6 +23,17 @@ import white3 from "./templates/white-3room.json";
 import white4 from "./templates/white-4room.json";
 
 const underlay = { src: "/plan.png", width: 1000, height: 1000, opacity: 0.4 };
+/** The walls' outline corners, per kind, as sorted strings. */
+const outlineOf = (doc: Doc) =>
+  docOutlines(doc)
+    .map(
+      (s) =>
+        `${s.group} ${s.corners
+          .map((c) => `${c.p.x.toFixed(3)},${c.p.y.toFixed(3)}`)
+          .sort()
+          .join(" ")}`,
+    )
+    .sort();
 const layouts = { default2, default3, default4, default5, white3, white4 };
 
 for (const [name, json] of Object.entries(layouts)) {
@@ -25,8 +44,14 @@ for (const [name, json] of Object.entries(layouts)) {
   assert.equal(state.phase, "edit", name);
   assert.ok(state.doc.scale, `${name}: scale`);
   assert.equal(state.doc.ceilingHeightM, 2.6, name);
-  // Nothing is lost tidying the walls on the way in.
-  assert.equal(state.doc.walls.length, layout.walls.length, `${name}: walls`);
+  // Nothing is lost making the walls blocks on the way in: the same outline,
+  // in a wall per block, so never more walls than before.
+  assert.deepEqual(
+    outlineOf(state.doc),
+    outlineOf(docFromLayout(layout)),
+    `${name}: walls`,
+  );
+  assert.ok(state.doc.walls.length <= layout.walls.length, `${name}: blocks`);
   assert.equal(
     state.doc.openings.length,
     layout.openings.length,

@@ -161,6 +161,7 @@ assert.deepEqual(eastWest(tee), [
   ["north", 0, 6000], // the far side is still one face
   ["south", 0, 3000],
   ["south", 3075, 6000],
+  ["south", 3000, 3075], // the ö.Wall's far end, standing in the room
 ]);
 // A plan T the plan left unsplit: the stem ends on the bar's centreline.
 const stem = (d: Doc, from: string): Doc => ({
@@ -179,6 +180,7 @@ assert.deepEqual(eastWest(stem(bar, "c")), [
   ["north", 0, 6000],
   ["south", 0, 2925],
   ["south", 3075, 6000],
+  ["south", 2925, 3075], // the stem's far end
 ]);
 // Split at a node, it comes out the same.
 const split: Doc = {
@@ -199,6 +201,7 @@ assert.deepEqual(eastWest(across), [
   ["north", 0, 6000],
   ["south", 0, 2925],
   ["south", 3075, 6000],
+  ["south", 2925, 3075], // the far end of the wall across
 ]);
 // Each piece holds only its own openings.
 const teeWindow: Doc = {

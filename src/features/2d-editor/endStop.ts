@@ -1,7 +1,7 @@
 import { EPS, PANEL_STEP_MM, fromMetres, toMetres, wallEnds } from "./geometry";
 import { builtSpan } from "./ops";
 import type { Shape } from "./outline";
-import { PARTITIONS, docShapes } from "./outlineDoc";
+import { PARTITIONS, docOutlines } from "./outlineDoc";
 import {
   STARTER_MAX_MM,
   STARTER_MIN_MM,
@@ -184,7 +184,7 @@ export function wallLengthStop(
   const dir = (moving === "to" ? u : -u) as 1 | -1;
   const half = wall.thickness / 2;
   const ahead = faceAhead(
-    docShapes(doc).filter((s) => s.group !== PARTITIONS),
+    docOutlines(doc).filter((s) => s.group !== PARTITIONS),
     along,
     fixedAt,
     dir,
