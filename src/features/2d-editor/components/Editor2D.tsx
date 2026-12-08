@@ -155,6 +155,7 @@ const TOOL_KEYS: Record<string, Tool> = {
   n: "window",
   m: "measure",
   c: "calibrate",
+  o: "wall",
 };
 
 /**
@@ -169,7 +170,7 @@ function toolHint(
   tool: Tool,
   step: "thickness" | "length" | null,
   scaleKnown: boolean,
-  partitions: boolean,
+  owall: boolean,
 ) {
   switch (tool) {
     case "wall":
@@ -177,13 +178,13 @@ function toolHint(
         ? "Move to the side the wall goes, out to its thickness, then click. Esc stops."
         : step === "length"
           ? "Click where the wall ends, or type its length. Esc stops."
-          : "Click open floor or a wall's face to start a wall. On an ö.Wall, click the + at its end or a spot along it for a joint; hold Alt to swap a panel for it.";
+          : owall
+            ? "Click open floor or a wall's face to start an ö.Wall. On an ö.Wall, click the + at its end or a spot along it for a joint; hold Alt to swap a panel for it."
+            : "Click open floor or a wall's face to start one of your flat's walls.";
     case "door":
       return "Click a dashed slot on your walls, or a non-structural wall.";
     case "window":
-      return partitions
-        ? "Click an ö.Wall partition to put in glass panels. Drag the ends to widen it."
-        : "Click one of your flat's walls where it has a window.";
+      return "Click your flat's wall where it has a window, or an ö.Wall to put in glass panels.";
     case "measure":
       return scaleKnown
         ? "Click two points to measure between them."
@@ -198,6 +199,8 @@ export function Editor2D() {
   // How far the project has got, kept for this browser tab.
   const journey = useJourney();
   const [chosenTool, setTool] = useState<Tool>("select");
+  // Which wall the wall tool draws: an ö.Wall, or one of the flat's own.
+  const [owall, setOwall] = useState(false);
   const [selection, setSelection] = useState<Selection>(null);
   const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS);
   const [ruler, setRuler] = useState<Ruler | null>(null);
@@ -1169,22 +1172,21 @@ export function Editor2D() {
     // the mark. An ö.Wall's thickness is set, so it goes past the mark
     // (or before it, flipped) and only its length is left to choose.
     const from = { x: placement.mark.x, y: placement.mark.y };
+    setOwall(true);
     setDrawFrom(from);
-    if (phase === "edit") {
-      const dx = placement.farEdge.x - from.x;
-      const dy = placement.farEdge.y - from.y;
-      const axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
-      const off = axis === "x" ? dx : dy;
-      setDrawSide({
-        from,
-        side: { axis, sign: off < 0 ? -1 : 1, thickness: partitionThickness },
-      });
-    }
+    const dx = placement.farEdge.x - from.x;
+    const dy = placement.farEdge.y - from.y;
+    const axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+    const off = axis === "x" ? dx : dy;
+    setDrawSide({
+      from,
+      side: { axis, sign: off < 0 ? -1 : 1, thickness: partitionThickness },
+    });
     notify(null);
   };
 
   const selectTool = useCallback(
-    (next: Tool) => {
+    (next: Tool, ownWall?: boolean) => {
       // The scale is measured on Size & height.
       if (next === "calibrate") {
         setRevisit({ part: 1, loadId: state.loadId });
@@ -1196,6 +1198,7 @@ export function Editor2D() {
         return;
       }
       setTool(next);
+      if (ownWall !== undefined) setOwall(ownWall);
       setSplitting(false);
       setDividerFrom(null);
       setRuler(null);
@@ -1509,8 +1512,10 @@ export function Editor2D() {
       } else if (key === "b" && editorParts.at === 3 && !inAnalyse) {
         toggleBoundary();
       } else if (TOOL_KEYS[key] && !inAnalyse) {
-        const next = TOOL_KEYS[key];
-        selectTool(next);
+        selectTool(
+          TOOL_KEYS[key],
+          key === "o" ? true : key === "w" ? false : undefined,
+        );
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1549,7 +1554,7 @@ export function Editor2D() {
       <LengthBox
         inputRef={lengthInput}
         step={drawStep ?? "length"}
-        thicknessSet={phase !== "review"}
+        thicknessSet={owall}
         onPlace={(m) => {
           const problem = canvas.current?.placeWall(m) ?? null;
           // Back to the canvas, ready for the next wall in the chain.
@@ -1791,7 +1796,7 @@ export function Editor2D() {
 
   // The line above the toolbar: boundary drawing's, else the tool in hand's.
   const hint = !splitting
-    ? toolHint(tool, drawStep, !!doc.scale, editorParts.at === 3)
+    ? toolHint(tool, drawStep, !!doc.scale, owall)
     : drawThen
       ? `Draw a line between ${drawThen.room} and the living room. Esc stops.`
       : "Click each corner, or just once by a wall end. Esc stops.";
@@ -1901,7 +1906,7 @@ export function Editor2D() {
               drawJoint={drawJoint}
               onDrawJoint={setDrawJoint}
               partition={placement}
-              partitions={editorParts.at === 3}
+              partitions={owall}
               onNotice={notify}
               onDragEnd={saveNow}
               onDragging={holdAnalysis}
@@ -1924,10 +1929,12 @@ export function Editor2D() {
                       tool={tool}
                       scaleKnown={!!doc.scale}
                       onlyScale={measuring}
-                      partitions={editorParts.at === 3}
+                      owall={owall}
                       onTool={selectTool}
                       boundary={splitting}
-                      onBoundary={toggleBoundary}
+                      onBoundary={
+                        editorParts.at === 3 ? toggleBoundary : undefined
+                      }
                       canUndo={state.past.length > 0 || dividerLog.length > 0}
                       canRedo={state.future.length > 0}
                       onUndo={undo}

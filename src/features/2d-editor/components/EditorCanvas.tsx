@@ -87,7 +87,6 @@ import { inBuildingWall, planSpan } from "../panels";
 import type { AirField } from "../airflow";
 import type { CellField } from "../analysis";
 import type { Isovist } from "../isovist";
-import { glassToolRefusal, glassToolTakes } from "../glass";
 import { dividerEnd } from "../roomTypes";
 import type { Placement } from "../partition";
 import { labelClearOf } from "../labelLayout";
@@ -405,8 +404,8 @@ interface Props {
   /** The editing tools, shown centred along the bottom, beside the zoom controls. */
   toolbar?: ReactNode;
   /**
-   * New walls: the Window tool is the Glass panel tool, for ö.Wall
-   * partitions only. Elsewhere it is for the flat's own walls only.
+   * The wall tool draws ö.Wall partitions, a set thickness, joined through
+   * joints. Otherwise it draws the flat's own walls, of any thickness.
    */
   partitions?: boolean;
   ref?: Ref<CanvasHandle>;
@@ -601,11 +600,8 @@ export function EditorCanvas({
       units: stop.reached && ahead !== null ? ahead : unitsOf(stop.mm),
     };
   };
-  /**
-   * The flat's own walls, drawn while checking the plan, take any
-   * thickness. ö.Wall partitions are a set thickness.
-   */
-  const freeThickness = phase === "review";
+  /** The flat's own walls take any thickness. ö.Wall partitions are a set thickness. */
+  const freeThickness = !partitions;
   // The thickness only counts for the start it was chosen at.
   const side = drawSide && drawSide.from === drawFrom ? drawSide.side : null;
   // Likewise the line, once its length is chosen.
@@ -1138,7 +1134,7 @@ export function EditorCanvas({
 
   /** Add a drawn rectangle of wall. Returns why it couldn't, or null. */
   const placeRect = (rect: Rect) => {
-    const origin = phase === "review" ? "imported" : "user";
+    const origin = partitions ? "user" : "imported";
     const op = drawWall(doc, origin, rect);
     if (!op.ok) return op.error;
     dispatch({ type: "draw-wall", rect, origin });
@@ -1577,10 +1573,6 @@ export function EditorCanvas({
       const slot = tool === "door" ? slotAt(world) : undefined;
       const near = slot ? null : nearestWall(doc, world, 14 / view.k);
       if (!slot && !near) return;
-      if (tool === "window" && near && !glassToolTakes(partitions, near.wall)) {
-        onNotice(glassToolRefusal(partitions));
-        return;
-      }
       const input = {
         wallId: slot ? slot.wallId : near!.wall.id,
         type: tool as "door" | "window",
@@ -1844,7 +1836,6 @@ export function EditorCanvas({
         width,
       });
       const made = op.ok ? op.doc.openings.at(-1) : undefined;
-      const takes = type === "door" || glassToolTakes(partitions, near.wall);
       openingGhost = {
         opening: {
           wallId: near.wall.id,
@@ -1852,7 +1843,7 @@ export function EditorCanvas({
           offset: made ? made.offset : Math.max(0, near.along - width / 2),
           width: made ? made.width : width,
         },
-        valid: !!made && takes,
+        valid: !!made,
       };
     }
   }

@@ -2,10 +2,10 @@
 
 import {
   AppWindow,
-  Columns2,
+  BrickWall,
+  Columns3,
   DoorOpen,
   MousePointer2,
-  PenLine,
   Redo2,
   Ruler,
   SquareSplitHorizontal,
@@ -19,31 +19,58 @@ import { GLASS_WIDTHS_MM } from "../glass";
 import type { Tool } from "../types";
 import { useUndoKeys } from "./useIsMac";
 
-const TOOLS: { tool: Tool; label: string; key: string; icon: ReactElement }[] =
-  [
-    { tool: "select", label: "Select", key: "V", icon: <MousePointer2 /> },
-    { tool: "wall", label: "Wall", key: "W", icon: <PenLine /> },
-    { tool: "door", label: "Door", key: "D", icon: <DoorOpen /> },
-    { tool: "window", label: "Window", key: "N", icon: <AppWindow /> },
-    { tool: "measure", label: "Measure", key: "M", icon: <Ruler /> },
-  ];
-
-const DESCRIBE: Partial<Record<Tool, string>> = {
-  wall: "Draw a partition wall",
-};
-
-/**
- * A second line for the tool whose job changes between the two wall steps.
- * Window and Glass panel sit in the same place with the same key: both put
- * glass in a wall, but one records the flat's windows and the other adds
- * ö.Wall glass panels you buy.
- */
-function explain(tool: Tool, partitions: boolean) {
-  if (tool !== "window") return null;
-  return partitions
-    ? `An ö.Wall panel made of glass, for your partitions. Like a window it lets light through, but it runs floor to ceiling, doesn't open, and comes in ${GLASS_WIDTHS_MM.join(", ")} mm widths. The flat's own windows are marked in Existing walls.`
-    : "Glass your flat already has, in its own walls, where light and air come in. In New walls this tool becomes Glass panel, for your ö.Wall partitions.";
-}
+/** The two wall buttons are both the wall tool: `owall` says which kind it draws. */
+const TOOLS: {
+  tool: Tool;
+  owall?: boolean;
+  label: string;
+  key: string;
+  icon: ReactElement;
+  tip: string;
+  more?: string;
+}[] = [
+  {
+    tool: "select",
+    label: "Select",
+    key: "V",
+    icon: <MousePointer2 />,
+    tip: "Select",
+  },
+  {
+    tool: "wall",
+    owall: false,
+    label: "Wall",
+    key: "W",
+    icon: <BrickWall />,
+    tip: "Draw a wall your flat already has",
+    more: "Its outside walls and any you're keeping, at any thickness.",
+  },
+  {
+    tool: "wall",
+    owall: true,
+    label: "ö.Wall",
+    key: "O",
+    icon: <Columns3 />,
+    tip: "Draw an ö.Wall partition",
+    more: "A new wall of ö.Wall panels, the part you buy.",
+  },
+  { tool: "door", label: "Door", key: "D", icon: <DoorOpen />, tip: "Door" },
+  {
+    tool: "window",
+    label: "Window",
+    key: "N",
+    icon: <AppWindow />,
+    tip: "Window",
+    more: `On the flat's own walls, a window it already has. On an ö.Wall, glass panels: floor to ceiling, fixed, in ${GLASS_WIDTHS_MM.join(", ")} mm widths.`,
+  },
+  {
+    tool: "measure",
+    label: "Measure",
+    key: "M",
+    icon: <Ruler />,
+    tip: "Measure",
+  },
+];
 
 export const BUTTON =
   "flex h-14 min-w-14 shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-2 whitespace-nowrap text-xs text-foreground transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-muted aria-pressed:font-medium disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-5";
@@ -68,7 +95,7 @@ export function ToolPalette({
   tool,
   scaleKnown,
   onlyScale = false,
-  partitions = false,
+  owall,
   onTool,
   boundary = false,
   onBoundary,
@@ -81,15 +108,12 @@ export function ToolPalette({
   scaleKnown: boolean;
   /** The plan needs its scale before anything else, so every tool waits. */
   onlyScale?: boolean;
-  /**
-   * New walls: the tools for ö.Wall partitions, so the wall tool draws a
-   * partition and the window tool adds glass panels.
-   */
-  partitions?: boolean;
-  onTool: (tool: Tool) => void;
+  /** The wall tool draws ö.Walls, not the flat's own walls. */
+  owall: boolean;
+  onTool: (tool: Tool, owall?: boolean) => void;
   /** Room boundaries are being drawn, so no other tool shows as in hand. */
   boundary?: boolean;
-  /** New walls: start or stop drawing room boundaries. */
+  /** Start or stop drawing room boundaries; no button without it. */
   onBoundary?: () => void;
   canUndo: boolean;
   canRedo: boolean;
@@ -103,24 +127,17 @@ export function ToolPalette({
       aria-label="Editing tools"
       className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border bg-card p-1.5 shadow-md"
     >
-      {TOOLS.map(({ tool: t, label: name, key, icon: plain }) => {
-        const icon = partitions && t === "window" ? <Columns2 /> : plain;
-        const label = !partitions
-          ? name
-          : t === "wall"
-            ? "Partition wall"
-            : t === "window"
-              ? "Glass panel"
-              : name;
+      {TOOLS.map(({ tool: t, owall: kind, label, key, icon, tip, more }) => {
         const needsScale = onlyScale || (t === "measure" && !scaleKnown);
-        const more = explain(t, partitions);
+        const pressed =
+          tool === t && !boundary && (kind === undefined || kind === owall);
         return (
-          <Fragment key={t}>
+          <Fragment key={key}>
             <WithTip
               tip={
                 <span className="flex flex-col gap-1">
                   <span>
-                    {DESCRIBE[t] ?? label} <Kbd>{key}</Kbd>
+                    {tip} <Kbd>{key}</Kbd>
                     {needsScale && <span> · set the scale first</span>}
                   </span>
                   {more && <span className="text-background/70">{more}</span>}
@@ -129,16 +146,16 @@ export function ToolPalette({
             >
               <button
                 type="button"
-                aria-pressed={tool === t && !boundary}
+                aria-pressed={pressed}
                 aria-keyshortcuts={key}
-                onClick={() => onTool(t)}
+                onClick={() => onTool(t, kind)}
                 className={cn(BUTTON, needsScale && "opacity-50")}
               >
                 {icon}
                 {label}
               </button>
             </WithTip>
-            {t === "wall" && partitions && onBoundary && (
+            {kind && onBoundary && (
               <WithTip
                 tip={
                   <span className="flex flex-col gap-1">

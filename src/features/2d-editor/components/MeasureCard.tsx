@@ -63,7 +63,7 @@ export function MeasureCard({
             <div className="flex gap-2">
               <Button size="sm" className="flex-1" onClick={onStartWall}>
                 <PenLine />
-                Start a wall here
+                Start an ö.Wall here
               </Button>
               <Button
                 variant="outline"
