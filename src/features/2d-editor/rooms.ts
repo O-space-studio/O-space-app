@@ -1,5 +1,6 @@
 import { gridFor, type Grid } from "./airflow";
 import { dividerCells, rooms as analysisRooms } from "./analysis";
+import { facingVector, type SurfaceGeo } from "./faces";
 import type { Vec } from "./geometry";
 import {
   describeRooms,
@@ -145,6 +146,29 @@ export function roomAtFloor(found: Rooms, p: Vec): number {
 export function roomAtPoint(doc: Doc, found: Rooms, p: Vec): number {
   const f = toFloor(doc, p);
   return f ? roomAtFloor(found, f) : -1;
+}
+
+/** How far in front of a wall face to look for its room, in metres. */
+const IN_FRONT_M = 0.2;
+
+/**
+ * The room a wall face looks into, or -1. Tried a quarter, half and three
+ * quarters along, so a doorway in front of one point doesn't hide the room.
+ */
+export function roomInFront(doc: Doc, found: Rooms, face: SurfaceGeo): number {
+  if (!doc.scale) return -1;
+  const ahead = IN_FRONT_M / doc.scale.metresPerUnit;
+  const d = facingVector(face.facing);
+  for (const t of [0.5, 0.25, 0.75]) {
+    const along = face.from + (face.to - face.from) * t;
+    const p =
+      face.runs === "east-west"
+        ? { x: along, y: face.at + d.y * ahead }
+        : { x: face.at + d.x * ahead, y: along };
+    const room = roomAtPoint(doc, found, p);
+    if (room >= 0) return room;
+  }
+  return -1;
 }
 
 /**

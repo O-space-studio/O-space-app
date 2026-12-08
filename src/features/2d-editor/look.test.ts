@@ -2,7 +2,9 @@
 // npm test -- look
 import assert from "node:assert/strict";
 import { LOOKS } from "@/lib/looks";
+import { computeFaces, computeSurfaces } from "./faces";
 import { applyLook } from "./ops";
+import { detectRooms, roomInFront } from "./rooms";
 import { initialState, reducer } from "./state";
 import { emptyDoc, type Doc, type Origin } from "./types";
 
@@ -53,13 +55,14 @@ const op = applyLook(drawn, look);
 assert.ok(op.ok, !op.ok ? op.error : "");
 const faces = finishes(op.doc);
 assert.equal(faces.length, 12); // both sides and both ends of every wall
-// The highlight goes on one face of the longest wall, the main finish elsewhere.
-assert.equal(faces.filter((f) => f.endsWith(look.highlight)).length, 1);
+// The highlight goes on both faces of the longest wall, the main finish elsewhere.
+assert.equal(faces.filter((f) => f.endsWith(look.highlight)).length, 2);
 assert.ok(
   faces.some((f) => f.includes(" 4000 ") && f.endsWith(look.highlight)),
 );
-// The accent goes on the shortest face of at least 1 m: the 1.5 m wall, not the stub.
-assert.equal(faces.filter((f) => f.endsWith(look.accent)).length, 1);
+// The accent goes on both faces of the shortest wall of at least 1 m: the
+// 1.5 m wall, not the stub.
+assert.equal(faces.filter((f) => f.endsWith(look.accent)).length, 2);
 assert.ok(faces.some((f) => f.includes(" 1500 ") && f.endsWith(look.accent)));
 assert.ok(
   faces.filter((f) => f.includes(" 600 ")).every((f) => f.endsWith(look.main)),
@@ -79,5 +82,58 @@ const applied = reducer(editing, { type: "apply-look", lookId: look.id });
 assert.equal(applied.doc.surfaces.length, 12);
 assert.equal(reducer(applied, { type: "undo" }).doc.surfaces.length, 0);
 assert.ok(reducer(editing, { type: "apply-look", lookId: "nope" }).error);
+
+// A divider across a 6 x 4 m room of the plan's walls: each side can take its
+// own room's finish; a side nobody chose for takes the other side's.
+const split = doc(
+  {
+    a: [0, 0],
+    m: [3000, 0],
+    b: [6000, 0],
+    c: [6000, 4000],
+    n: [3000, 4000],
+    d: [0, 4000],
+  },
+  [
+    ["a", "m", "imported"],
+    ["m", "b", "imported"],
+    ["b", "c", "imported"],
+    ["c", "n", "imported"],
+    ["n", "d", "imported"],
+    ["d", "a", "imported"],
+    ["m", "n"],
+  ],
+);
+const sides = (d: Doc) =>
+  Object.fromEntries(d.surfaces.map((s) => [s.facing, s.finishes[0].material]));
+const found = detectRooms(split)!;
+const userFaces = computeSurfaces(split, computeFaces(split)).filter((s) =>
+  s.parts.every((p) => p.wall.origin === "user"),
+);
+const west = userFaces.find((s) => s.facing === "west")!;
+const east = userFaces.find((s) => s.facing === "east")!;
+assert.notEqual(roomInFront(split, found, west), -1);
+assert.notEqual(
+  roomInFront(split, found, west),
+  roomInFront(split, found, east),
+);
+const studyRoom = roomInFront(split, found, east);
+const byRoom = applyLook(split, look, (s) =>
+  roomInFront(split, found, s) === studyRoom ? "accent" : "main",
+);
+assert.ok(byRoom.ok);
+assert.deepEqual(sides(byRoom.doc), { east: look.accent, west: look.main });
+const oneKnown = applyLook(split, look, (s) =>
+  s.facing === "east" ? "accent" : undefined,
+);
+assert.ok(oneKnown.ok);
+assert.deepEqual(sides(oneKnown.doc), { east: look.accent, west: look.accent });
+// Nobody chose: both sides of the only wall take the highlight.
+const plain = applyLook(split, look);
+assert.ok(plain.ok);
+assert.deepEqual(sides(plain.doc), {
+  east: look.highlight,
+  west: look.highlight,
+});
 
 console.log("look: all checks passed");
