@@ -4,8 +4,9 @@
 // Step 1b: correcting the flat's own walls after the plan is confirmed.
 import assert from "node:assert/strict";
 import type { Surface } from "@/lib/schema";
+import draft from "@/lib/schema/samples/draft-2room-flexi.json";
 import layout from "@/lib/schema/samples/layout-2room-flexi.json";
-import { Layout } from "@/lib/schema";
+import { FloorplanDraft, Layout } from "@/lib/schema";
 import { doorSwing, hitTest } from "./geometry";
 import { openingsMode } from "./openings";
 import { initialState, reducer, type EditorState } from "./state";
@@ -260,6 +261,51 @@ assert.equal(run(initialState, { type: "reopen" }).phase, "empty");
   const auto = run(opened, { type: "set-all-openings", open: null });
   assert.equal(openingsMode(auto.doc), "auto");
   assert.equal(run(auto, { type: "set-all-openings", open: null }), auto);
+}
+
+// ö.Walls drawn while the flat's walls are checked stay ö.Walls, with their
+// doors, when the plan is first confirmed.
+{
+  const checking = run(
+    initialState,
+    { type: "load-draft", draft: FloorplanDraft.parse(draft) },
+    { type: "set-height", metres: 2.6 },
+    { type: "sizes-checked" },
+    {
+      type: "add-wall",
+      origin: "user",
+      from: { x: 437, y: 600 },
+      to: { x: 590, y: 600 },
+      thickness: 8,
+    },
+  );
+  assert.equal(checking.error, null);
+  assert.equal(checking.phase, "review");
+  const mine = checking.doc.walls.find((w) => w.origin === "user")!;
+  const withDoor = run(checking, {
+    type: "add-opening",
+    wallId: mine.id,
+    openingType: "door",
+    centre: 76,
+    width: 40,
+  });
+  assert.equal(withDoor.error, null);
+  const door = withDoor.doc.openings.find((o) => o.wallId === mine.id)!;
+  assert.equal(door.origin, "user", "a door in an ö.Wall is the ö.Wall's");
+  const confirmed = run(withDoor, { type: "confirm" });
+  assert.equal(confirmed.error, null);
+  assert.equal(confirmed.phase, "edit");
+  const kept = confirmed.doc.walls.find((w) => w.id === mine.id)!;
+  assert.equal(kept.origin, "user", "still an ö.Wall");
+  assert.equal(kept.confidence, undefined);
+  assert.deepEqual(
+    confirmed.doc.openings.find((o) => o.id === door.id),
+    withDoor.doc.openings.find((o) => o.id === door.id),
+  );
+  // The flat's own walls are still the flat's, and lose their confidence.
+  const flat = confirmed.doc.walls.filter((w) => w.origin === "imported");
+  assert.equal(flat.length, checking.doc.walls.length - 1);
+  assert.ok(flat.every((w) => w.confidence === undefined));
 }
 
 console.log("state ok");

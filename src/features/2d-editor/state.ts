@@ -420,6 +420,23 @@ function replaceOpenings(state: EditorState, op: Op): EditorState {
   return same ? state : replace(state, op);
 }
 
+/** Each item that was the user's before confirming, as it was, without its confidence. */
+function keepUserItems<T extends { id: string; origin: Origin }>(
+  confirmed: T[],
+  before: (T & { confidence?: number })[],
+): T[] {
+  const mine = new Map(
+    before.filter((x) => x.origin === "user").map((x) => [x.id, x]),
+  );
+  return confirmed.map((x) => {
+    const was = mine.get(x.id);
+    if (!was) return x;
+    const item = { ...was };
+    delete item.confidence;
+    return item;
+  });
+}
+
 function confirm(state: EditorState): EditorState {
   // Sizes are only right once the scale is known, so it comes first.
   if (!state.doc.scale) {
@@ -461,10 +478,17 @@ function confirm(state: EditorState): EditorState {
       underlay: state.doc.underlay,
       labels: state.doc.labels,
     });
+    const confirmed = docFromLayout(confirmDraft(draft));
     return {
       ...state,
       phase: "edit",
-      doc: docFromLayout(confirmDraft(draft)),
+      // A draft holds only the flat's own walls, so it marks everything
+      // imported: ö.Walls drawn while checking them go back as they were.
+      doc: {
+        ...confirmed,
+        walls: keepUserItems(confirmed.walls, state.doc.walls),
+        openings: keepUserItems(confirmed.openings, state.doc.openings),
+      },
       past: [], // undoing past this point would unfreeze the imported walls
       future: [],
       warnings: [],
