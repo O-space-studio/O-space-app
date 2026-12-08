@@ -6,7 +6,12 @@ import {
   wallEnds,
   wallLength,
 } from "./geometry";
-import { computeFaces, computeSurfaces, matchSurface } from "./faces";
+import {
+  computeFaces,
+  computeSurfaces,
+  matchSurface,
+  shownSurfaces,
+} from "./faces";
 import { splitGlass } from "./glass";
 import { builtSpan, isCapWall, nodeRole } from "./ops";
 import {
@@ -219,7 +224,7 @@ export function claddingPanels(doc: Doc): Record<number, number> {
   const panels: Record<number, number> = {};
   if (!doc.scale) return panels;
   const surfaces = computeSurfaces(doc, computeFaces(doc));
-  for (const saved of doc.surfaces) {
+  for (const saved of shownSurfaces(doc)) {
     const geo = matchSurface(saved, surfaces);
     if (!geo || !geo.parts.some((p) => p.wall.origin === "imported")) continue;
     for (const f of saved.finishes) {

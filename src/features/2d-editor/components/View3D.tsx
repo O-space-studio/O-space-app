@@ -7,7 +7,6 @@ import { PointerLockControls } from "three/examples/jsm/controls/PointerLockCont
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { packTracks } from "@/lib/power-track";
 import type { Appliance, Furniture, Socket } from "@/lib/schema";
-import { Card, CardContent, CardHeader, CardTitle } from "@/lib/ui/card";
 import type { AirField } from "../airflow";
 import { matchSurface, type SurfaceGeo } from "../faces";
 import {
@@ -61,8 +60,8 @@ import {
   trackMesh,
   windowMesh,
   type FengShuiView,
-  type Heat,
 } from "../scene3d";
+import type { Heat } from "../analysis";
 
 /** A pointer that moves less than this between down and up is a click, not a drag. */
 const CLICK_PX = 5;
@@ -1071,38 +1070,6 @@ export default function View3D({
         ref={host}
         className={`absolute inset-0 ${placing || placingSocket ? "cursor-crosshair" : ""}`}
       />
-      <WallLegend />
     </>
-  );
-}
-
-/** What the two kinds of wall look like. Lets clicks through to the view. */
-function WallLegend() {
-  return (
-    <Card size="sm" className="pointer-events-none absolute top-3 right-3 z-10">
-      <CardHeader>
-        <CardTitle>Wall types</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <ul className="flex flex-col gap-1.5">
-          <li className="flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="flex h-3 w-8 justify-center rounded-xs bg-[#717850]"
-            >
-              <span className="w-0.5 bg-[#e4e6d6]" />
-            </span>
-            O-space wall
-          </li>
-          <li className="flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="h-3 w-8 rounded-xs border border-input bg-card"
-            />
-            Plan wall
-          </li>
-        </ul>
-      </CardContent>
-    </Card>
   );
 }

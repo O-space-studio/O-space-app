@@ -38,6 +38,7 @@ export function StartPage({
   onFile,
   onPick,
   onBlank,
+  onOpenProject,
   onNotice,
   issue,
 }: {
@@ -49,6 +50,8 @@ export function StartPage({
   onFile: (file: File) => void;
   onPick: (template: Template) => void;
   onBlank: () => void;
+  /** Open a project file someone exported. */
+  onOpenProject: () => void;
   onNotice: (message: string) => void;
   /** Nothing picked yet, and Next was pressed. */
   issue?: string | null;
@@ -117,6 +120,13 @@ export function StartPage({
             onClick={onBlank}
           >
             Start with a blank plan instead
+          </Button>
+          <Button
+            variant="link"
+            className="-mt-3 self-start px-0 text-muted-foreground"
+            onClick={onOpenProject}
+          >
+            Open a project file someone shared
           </Button>
         </CardContent>
       </Card>

@@ -7,7 +7,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/lib/ui/button";
 import {
   Collapsible,
@@ -98,9 +98,8 @@ function FixRow({
 
 /**
  * Check & improve's panel: only what to fix, each with a way to fix it (a
- * layout idea, a fan…), under adding an aircon or fan. Rooms and new spaces
- * are set up in New walls;
- * the lenses on the plan show why.
+ * layout idea, a fan…). Rooms and new spaces are set up in New walls; the
+ * lenses on the plan show why.
  */
 export function CheckPanel({
   fixes,
@@ -109,7 +108,6 @@ export function CheckPanel({
   onFix,
   goals,
   busy,
-  children,
 }: {
   fixes: Fix[];
   /** Items that offer an aircon: too warm, with none in the room. */
@@ -119,8 +117,6 @@ export function CheckPanel({
   goals: RoomGoal[] | null;
   /** Layout ideas are being worked out, so fixes wait. */
   busy: boolean;
-  /** Shown above what to fix: adding an aircon or fan. */
-  children?: ReactNode;
 }) {
   const toFix = fixes.filter((f) => f.id !== "fine");
   const pending = goals ? goalsMet(goals).pending : 0;
@@ -128,7 +124,6 @@ export function CheckPanel({
   return (
     <div className="flex flex-col gap-6 text-sm">
       <Section title="Check & improve" step required={false} />
-      {children}
       <section className="flex flex-col gap-2" aria-label="To fix">
         <h3 className="flex items-center gap-2 text-h4">
           {goals && !toFix.length && (

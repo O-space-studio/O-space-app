@@ -1,6 +1,8 @@
 // Run from the repo root:
 // npm test -- comfort
 import assert from "node:assert/strict";
+import { AIRCON_C, OUTDOOR_C, type AirField } from "./airflow";
+import { heatLevel } from "./analysis";
 import {
   COMFORT,
   PREVAILING_OUTDOOR_C,
@@ -91,6 +93,21 @@ near(
 assert.equal(adaptiveUpperC(24, 1.5, 20), adaptiveUpperC(24, 0, 20));
 // Singapore: comfortable up to about 29.9 °C in still air.
 near(adaptiveUpperC(32, 0, PREVAILING_OUTDOOR_C), 29.9, 0.05, "Singapore");
+
+// The heatmap scale runs 0 to 1, and a breeze feels cooler than the air is.
+const spot = (tempC: number, speed: number) =>
+  ({
+    temp: new Float32Array([tempC]),
+    speed: new Float32Array([speed]),
+    airconRoom: null,
+  }) as unknown as AirField;
+assert.equal(heatLevel(spot(AIRCON_C, 0), 0, "temp"), 0);
+assert.equal(heatLevel(spot(OUTDOOR_C, 0), 0, "temp"), 1);
+assert.equal(heatLevel(spot(10, 0), 0, "temp"), 0);
+assert.equal(heatLevel(spot(45, 0), 0, "feels"), 1);
+assert.ok(
+  heatLevel(spot(30, 1), 0, "feels") < heatLevel(spot(30, 0), 0, "feels"),
+);
 
 console.log("comfort ok", {
   "32 °C at 0.5 m/s": feelsLike(32, 0.5).toFixed(1),

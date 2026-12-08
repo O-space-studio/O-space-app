@@ -9,6 +9,8 @@ export interface ToastMessage {
   text: string;
   /** Offer to undo what just happened. */
   undo?: boolean;
+  /** What the undo button says, where "Undo" alone could mislead. */
+  undoLabel?: string;
 }
 
 /**
@@ -48,7 +50,7 @@ export function Toast({
                 onClick={onUndo}
                 className="rounded-sm px-1 underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-background/60"
               >
-                Undo
+                {toast.undoLabel ?? "Undo"}
               </button>
               <span className="text-xs text-background/75">{undoKeys}</span>
             </span>

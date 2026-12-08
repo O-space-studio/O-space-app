@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { gridFor, placed, type AirField } from "./airflow";
 import { rooms } from "./analysis";
 import { computeFaces, computeSurfaces } from "./faces";
-import { suggestAppliances, type Want } from "./suggestAppliance";
+import { suggestAppliances, wantsFor, type Want } from "./suggestAppliance";
 import { emptyDoc, type Doc } from "./types";
 
 /** A 4 × 4 m room at 1 unit = 1 mm, with 100 mm walls on the drawn lines. */
@@ -88,7 +88,7 @@ assert.deepEqual(
   [],
 );
 
-// With still air everywhere, a floor fan on open floor.
+// With still air everywhere, a standing fan on open floor.
 const still: AirField = {
   nx: grid.nx,
   nz: grid.nz,
@@ -140,5 +140,19 @@ assert.deepEqual(
 assert.deepEqual(suggest(doc, "stuffy"), []);
 const breezy = { ...still, speed: new Float32Array(grid.n).fill(1) };
 assert.deepEqual(suggest(doc, "stuffy", breezy), []);
+
+// Nothing is suggested until asked; then only what was asked for.
+const infos = [
+  { room: 0, name: "Bedroom", type: "bedroom" },
+  { room: 1, name: "Kitchen", type: "kitchen" },
+];
+assert.deepEqual(wantsFor(infos, null, null), []);
+assert.deepEqual(wantsFor(infos, null, 1), [
+  { room: 1, name: "Kitchen", need: "stuffy" },
+]);
+assert.deepEqual(wantsFor(infos, "floor-fan", 1), []);
+assert.deepEqual(wantsFor(infos, "aircon", null), [
+  { room: 0, name: "Bedroom", need: "aircon" },
+]);
 
 console.log("suggestAppliance: ok");
