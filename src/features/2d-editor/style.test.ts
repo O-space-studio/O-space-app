@@ -396,6 +396,19 @@ assert.deepEqual(
   ],
 );
 
+// Paint stays light where it must: the home's base paint, and small rooms (the
+// 4 m² bathroom); a bigger room may go dark.
+const moody = enforceAnswers(wet, {
+  ...pick,
+  wallPaint: "#2a2826",
+  rooms: [
+    { room: 0, wallFinish: "main", paint: "#353842" },
+    { room: 1, wallFinish: "main", paint: "#423e3b" },
+  ],
+});
+assert.equal(moody.wallPaint, "#ebe4d8"); // the mid tone's soft paint
+assert.deepEqual(moody.roomPaints, [{ room: 0, color: "#353842" }]);
+
 // Fixtures are white whatever the look.
 assert.equal(
   fallbackPick(wet).add.find((p) => p.type === "toilet")?.color,

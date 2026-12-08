@@ -302,6 +302,18 @@ const TONE_FLOOR: Record<Look["tone"], FloorId> = {
 };
 const WET: RoomType[] = ["kitchen", "bathroom"];
 
+/** Under this, a room is small and its paint stays light. */
+const SMALL_M2 = 8;
+
+/**
+ * Light enough for a small room or the home's base paint: rough lightness,
+ * 0 black to 1 white. Moody paint is for bigger rooms.
+ */
+const isLight = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 >= 0.6;
+};
+
 /** Felt, fabric and timber slats: not for steam and splashes. */
 const soaks = (material: string) =>
   materialById.get(material)?.series.startsWith("acoustic") ?? false;
@@ -458,7 +470,9 @@ export function enforceAnswers(req: StyleRequest, pick: StylePick): Style {
     lookId: look.id,
     name: pick.name,
     why: pick.why,
-    wallPaint: pick.wallPaint.toLowerCase(),
+    wallPaint: isLight(pick.wallPaint)
+      ? pick.wallPaint.toLowerCase()
+      : TONE_PAINT[look.tone],
     floor: decided
       ? floorFrom(req.quiz.floor)
       : floorFrom(TONE_FLOOR[look.tone]),
@@ -469,9 +483,11 @@ export function enforceAnswers(req: StyleRequest, pick: StylePick): Style {
       const wet = WET.includes(r.type) && soaks(look[chose]);
       return [{ room, role: wet ? "main" : chose }];
     }),
-    roomPaints: req.rooms.flatMap((_, room) => {
+    // A dark paint in a small room shows the base paint instead.
+    roomPaints: req.rooms.flatMap((r, room) => {
       const paint = pick.rooms.find((w) => w.room === room)?.paint;
-      return paint ? [{ room, color: paint.toLowerCase() }] : [];
+      if (!paint || (r.areaM2 < SMALL_M2 && !isLight(paint))) return [];
+      return [{ room, color: paint.toLowerCase() }];
     }),
     add: keepAdds(req, pick.add).map((p) =>
       p.type === "sofa" && fixedSofa ? { ...p, color: fixedSofa } : p,
