@@ -1,6 +1,5 @@
 "use client";
 
-import { Maximize, Minus, Plus } from "lucide-react";
 import {
   useEffect,
   useImperativeHandle,
@@ -137,6 +136,7 @@ import {
   WallShape,
 } from "./CanvasLayers";
 import { fitView, useCanvasView, type View } from "./useCanvasView";
+import { ZoomControl } from "./ZoomControl";
 
 /** A layout idea's room in blue; the floor kept clear (walking routes, in front of doors) in grey. */
 const IDEA_TINT: [number, number, number, number] = [59, 130, 246, 110];
@@ -2066,7 +2066,7 @@ export function EditorCanvas({
 
   // 100% is the whole plan fitted to the canvas.
   const fitK = fitView(boundingBox(doc), nav.size).k;
-  const zoomPct = Math.round((k / fitK) * 100);
+  const zoomLevel = k / fitK;
 
   return (
     <div className="relative size-full">
@@ -2558,41 +2558,13 @@ export function EditorCanvas({
         ref={dockRef}
         className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col items-center gap-2 @3xl:grid @3xl:grid-cols-[1fr_auto_1fr] @3xl:items-end"
       >
-        <div
-          role="group"
-          aria-label="Zoom"
-          className="pointer-events-auto flex h-9 items-center self-end rounded-full border bg-card shadow-xs @3xl:col-start-3 @3xl:row-start-1 @3xl:justify-self-end"
-        >
-          <button
-            type="button"
-            aria-label="Zoom out"
-            title="Zoom out"
-            onClick={() => nav.zoomBy(0.8)}
-            className="flex size-9 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <Minus className="size-4" />
-          </button>
-          <span className="min-w-11 text-center text-xs tabular-nums">
-            {zoomPct}%
-          </span>
-          <button
-            type="button"
-            aria-label="Zoom in"
-            title="Zoom in"
-            onClick={() => nav.zoomBy(1.25)}
-            className="flex size-9 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <Plus className="size-4" />
-          </button>
-          <button
-            type="button"
-            aria-label="Fit to screen (F)"
-            title="Fit to screen (F)"
-            onClick={() => nav.fit(boundingBox(doc))}
-            className="flex size-9 items-center justify-center rounded-full border-l hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <Maximize className="size-3.5" />
-          </button>
+        <div className="pointer-events-auto self-end @3xl:col-start-3 @3xl:row-start-1 @3xl:justify-self-end">
+          <ZoomControl
+            level={zoomLevel}
+            onLevel={(level) => nav.zoomBy(level / zoomLevel)}
+            onFit={() => nav.fit(boundingBox(doc))}
+            fitLabel="Fit to screen (F)"
+          />
         </div>
         {toolbar && (
           <div className="pointer-events-auto max-w-full @3xl:col-start-2 @3xl:row-start-1">
