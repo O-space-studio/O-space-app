@@ -14,6 +14,7 @@ import {
   sizeOf,
   sizeRange,
   fitSpot,
+  snapToWall,
   turned as turnedBy,
 } from "./furniture3d";
 import { docToLayout, initialState, reducer } from "./state";
@@ -247,5 +248,62 @@ for (const deg of [0, 35, 90, 200]) {
   const front = turnedBy(deg, 0, 1);
   assert.equal(turnToward(o, { x: 1 + front.x, y: 1 + front.y }), deg);
 }
+
+// Snapping to the nearest wall: back flush to its face, front facing away.
+// Inner faces: west x = 75, north y = 75, south y = 3925, divider west face x = 2950.
+const snap = (type: "sofa" | "wardrobe", x: number, y: number, turnDeg = 0) =>
+  snapToWall(doc, { type, turnDeg, x, y });
+const sofaBack = (FURNITURE.sofa.d * 1000) / 2;
+const snapped = (
+  type: "sofa" | "wardrobe",
+  got: ReturnType<typeof snapToWall>,
+  x: number,
+  y: number,
+  turnDeg: number,
+) => {
+  assert.ok(got, `snaps to ${x}, ${y}`);
+  assert.ok(
+    Math.abs(got.x - x) < 1e-6 && Math.abs(got.y - y) < 1e-6,
+    `${got.x}, ${got.y}`,
+  );
+  assert.equal(got.turnDeg, turnDeg);
+  assert.ok(!hitsWall(doc, { type, ...got }));
+};
+// West wall: front points +x, whatever way it was turned.
+snapped("sofa", snap("sofa", 600, 2000, 35), 75 + sofaBack, 2000, 270);
+snapped("sofa", snap("sofa", 1500, 300), 1500, 75 + sofaBack, 0);
+snapped("sofa", snap("sofa", 1500, 3700), 1500, 3925 - sofaBack, 180);
+// The divider, from the left room: front points -x.
+snapped("wardrobe", snap("wardrobe", 2600, 2000), 2950 - 300, 2000, 90);
+// Pushed into the wall, it's pulled back out flush.
+snapped("sofa", snap("sofa", 200, 2000), 75 + sofaBack, 2000, 270);
+// More than 30 cm from where its back would touch: left alone.
+assert.equal(snap("sofa", 75 + sofaBack + 310, 2000), null);
+assert.ok(snap("sofa", 75 + sofaBack + 290, 2000));
+// In a corner, against neither wall does it fit where it is: left alone.
+assert.equal(snap("wardrobe", 200, 600), null);
+
+// A wall at 45°: the piece turns to face square off it.
+const slant: Doc = {
+  ...emptyDoc,
+  scale: { metresPerUnit: 0.001, source: "user" },
+  ceilingHeightM: 2.6,
+  nodes: [
+    { id: "a", x: 0, y: 0 },
+    { id: "b", x: 4000, y: 4000 },
+  ],
+  walls: [{ id: "w", from: "a", to: "b", thickness: 150, origin: "user" }],
+};
+const diag = Math.SQRT1_2;
+const angled = snapToWall(slant, {
+  type: "sofa",
+  turnDeg: 0,
+  x: 2000 + 600 * diag,
+  y: 2000 - 600 * diag,
+})!;
+assert.equal(angled.turnDeg, 225);
+const off = (angled.x - angled.y) * diag;
+assert.ok(Math.abs(off - (75 + sofaBack)) < 0.5, `${off}`);
+assert.ok(Math.abs(angled.x + angled.y - 4000) < 1e-6);
 
 console.log("furniture walls and sizes ok");
