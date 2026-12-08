@@ -20,12 +20,16 @@ size and scaled down in step 2.
 | `inside-wide`         | `/dev/record-landing?clip=inside&theme=dark&w=1920&h=1080`    |
 | `inside-tall`         | `/dev/record-landing?clip=inside&theme=dark&w=1080&h=2160`    |
 
-The inside clip is 20.7 s (621 frames). It flies in under "Brackets" with the
-neutral finish (2.6 s), steps the finish panels through `FINISH_CYCLE`
-(11 × 0.9 s), shows "Connectors" and "Wall Core" (2.6 s each), then holds 3 s
-to settle. The timings live in `src/features/landing/story.ts`
-(`LAYER_DURATIONS_MS`, `FINISH_MS`); the recorder and the landing page both
-read them, so change them there and re-record.
+The inside clip is 35.4 s (1062 frames): two 17.7 s passes through the layers.
+Each pass shows "Brackets" with the neutral finish (2.6 s), steps the finish
+panels through `FINISH_CYCLE` (11 × 0.9 s), then shows "Connectors" and
+"Wall Core" (2.6 s each). In the first pass, "Brackets" is the fly-in; it
+plays once. The second pass starts with the camera inside the wall, and the
+landing page loops it, jumping back to 17.7 s (frame 531,
+`INSIDE_LOOP_START_MS`) when the clip ends. The timings live in
+`src/features/landing/story.ts` (`LAYER_DURATIONS_MS`, `FINISH_MS`); the
+recorder and the landing page both read them, so change them there and
+re-record.
 
 ## 2. Name the new files
 
@@ -33,8 +37,8 @@ read them, so change them there and re-record.
 a re-recorded clip must get a new filename, or returning visitors keep playing
 the old one (out of step with the captions if the timings changed).
 
-The inside clips carry a version: `inside-wide-v4.mp4`. Bump
-`INSIDE_CLIP_VERSION` in `src/features/landing/story.ts` (`v4` → `v5`), encode
+The inside clips carry a version: `inside-wide-v5.mp4`. Bump
+`INSIDE_CLIP_VERSION` in `src/features/landing/story.ts` (`v5` → `v6`), encode
 to the new names below, and `git rm` the old version's six files. The overview
 clips have no version yet; if you re-record them, give them one the same way.
 
@@ -43,12 +47,14 @@ clips have no version yet; if you re-record them, give them one the same way.
 From the project root, with `NAME` set to the output name above, and `OUT` to
 the published name: the same as `NAME` for overview clips, `$NAME-$V` for
 inside clips, where `V` is `INSIDE_CLIP_VERSION` (for example
-`OUT=inside-wide-v4`):
+`OUT=inside-wide-v5`):
 
 ```sh
+# Inside clips only: -force_key_frames puts a keyframe where the loop starts
+# (17.7 s), so jumping back doesn't stall. Leave it out for overview clips.
 ffmpeg -framerate 30 -i .landing-frames/$NAME/frame_%05d.png \
   -vf "scale=iw/2:ih/2:flags=lanczos,format=yuv420p" \
-  -c:v libx264 -preset slow -crf 24 -movflags +faststart -an \
+  -c:v libx264 -preset slow -crf 24 -force_key_frames 17.7 -movflags +faststart -an \
   public/landing/$OUT.mp4
 
 # Poster: FRAME=00177 (5.9 s, "Today" settled) for overview clips, FRAME=00000 for inside.

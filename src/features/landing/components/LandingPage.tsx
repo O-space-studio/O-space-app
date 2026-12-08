@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import {
   CHAPTER_MS,
   CHAPTERS,
+  INSIDE_LOOP_START_MS,
   LAYERS,
   layerAt,
   layerSlice,
@@ -217,6 +218,11 @@ export function LandingPage() {
           onTimeUpdate={(e) =>
             setLayer(layerAt(e.currentTarget.currentTime * 1000))
           }
+          // After the fly-in and a first pass, the layers loop from Brackets.
+          onEnded={(e) => {
+            e.currentTarget.currentTime = INSIDE_LOOP_START_MS / 1000;
+            e.currentTarget.play().catch(() => setPlayChoice(false));
+          }}
           className={cn(
             "absolute inset-0 size-full object-cover transition-opacity duration-[1400ms]",
             inside ? "opacity-100" : "opacity-0",

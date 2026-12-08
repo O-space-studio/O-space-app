@@ -83,30 +83,41 @@ export const LAYER_MS = 2600;
 export const LAYER_DURATIONS_MS = LAYERS.map((_, i) =>
   i === FINISH_LAYER ? FINISH_MS * FINISH_CYCLE.length : LAYER_MS,
 );
-/** Where wall layer `i` starts in the inside clip, and how long it lasts, in ms. */
+/** Where wall layer `i` starts in one pass through the layers, in ms. */
+const layerOffset = (i: number) =>
+  LAYER_DURATIONS_MS.slice(0, i).reduce((sum, ms) => sum + ms, 0);
+/** One pass through every wall layer, in ms. */
+export const INSIDE_PASS_MS = layerOffset(LAYER_DURATIONS_MS.length);
+/**
+ * The inside clip runs through the layers twice. The first pass flies in
+ * under "Brackets" and plays once; the second starts with the camera already
+ * inside, and loops. It begins just as the first pass ends, so the loop
+ * joins without a jump.
+ */
+export const INSIDE_LOOP_START_MS = INSIDE_PASS_MS;
+export const INSIDE_CLIP_MS = 2 * INSIDE_PASS_MS;
+/** Where wall layer `i` starts in the inside clip's looping pass, and how long it lasts, in ms. */
 export const layerSlice = (i: number) => ({
-  start: LAYER_DURATIONS_MS.slice(0, i).reduce((sum, ms) => sum + ms, 0),
+  start: INSIDE_LOOP_START_MS + layerOffset(i),
   ms: LAYER_DURATIONS_MS[i],
 });
 /**
  * The finish on the opened wall `ms` into the inside clip, as an index into
- * FINISH_CYCLE: -1 (the neutral finish) until the finish panels' caption,
- * then each in turn, holding on the last.
+ * FINISH_CYCLE: in each pass, -1 (the neutral finish) until the finish
+ * panels' caption, then each in turn, holding on the last.
  */
 export function finishAt(ms: number) {
-  const { start } = layerSlice(FINISH_LAYER);
-  if (ms < start) return -1;
-  return Math.min(
-    FINISH_CYCLE.length - 1,
-    Math.floor((ms - start) / FINISH_MS),
-  );
+  const t = (ms % INSIDE_PASS_MS) - layerOffset(FINISH_LAYER);
+  if (t < 0) return -1;
+  return Math.min(FINISH_CYCLE.length - 1, Math.floor(t / FINISH_MS));
 }
 /** The wall layer on screen `ms` into the inside clip. */
 export function layerAt(ms: number) {
+  const t = ms % INSIDE_PASS_MS;
   let end = 0;
   for (let i = 0; i < LAYER_DURATIONS_MS.length; i++) {
     end += LAYER_DURATIONS_MS[i];
-    if (ms < end) return i;
+    if (t < end) return i;
   }
   return LAYER_DURATIONS_MS.length - 1;
 }
@@ -116,7 +127,7 @@ export function layerAt(ms: number) {
  * week (next.config.ts), so re-recorded clips need new names or visitors keep
  * the old ones: bump this and name the new files to match (docs/landing-video.md).
  */
-export const INSIDE_CLIP_VERSION = "v4";
+export const INSIDE_CLIP_VERSION = "v5";
 
 /** Pre-recorded clips of the 3D flat, rendered from RoomScene. */
 export const videoUrl = (

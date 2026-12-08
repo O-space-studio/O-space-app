@@ -7,7 +7,7 @@ import { flushSync } from "react-dom";
 import {
   CHAPTER_MS,
   CHAPTERS,
-  LAYER_DURATIONS_MS,
+  INSIDE_CLIP_MS,
   finishAt,
   layerAt,
 } from "../story";
@@ -33,9 +33,6 @@ interface Shot {
   finish: number;
 }
 
-/** How long the inside clip's layers take, in ms. */
-const LAYERS_MS = LAYER_DURATIONS_MS.reduce((sum, ms) => sum + ms, 0);
-
 /** What each clip shows at `t` seconds; `before` is where it warms up and settles. */
 const SCRIPTS: Record<
   Clip,
@@ -57,10 +54,11 @@ const SCRIPTS: Record<
       finish: -1,
     }),
   },
-  // Plays once and holds on the last layer, with time to settle at the end.
+  // Two passes through the layers: the first flies in, the second loops on the
+  // landing page (see INSIDE_LOOP_START_MS in story.ts).
   inside: {
     before: { step: 0, view: "overview", layer: 0, finish: -1 },
-    seconds: (LAYERS_MS + 3000) / 1000,
+    seconds: INSIDE_CLIP_MS / 1000,
     // Rounded to whole ms, so each change lands on its exact frame.
     at: (t) => ({
       step: 0,
