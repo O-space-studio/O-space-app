@@ -9,7 +9,7 @@ import { materialById } from "../schema";
 import type { Action } from "../state";
 
 /** A starting look: its three finishes side by side. */
-function Swatches({ ids }: { ids: string[] }) {
+export function Swatches({ ids }: { ids: string[] }) {
   return (
     <span className="m-1.5 mb-2 flex h-12 overflow-hidden rounded-lg ring-1 ring-foreground/5">
       {ids.map((id) => {
