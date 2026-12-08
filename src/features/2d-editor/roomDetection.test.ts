@@ -43,7 +43,7 @@ const base: Doc = {
 
 /** Draw a 100 mm partition, as on New walls. */
 const add = (doc: Doc, from: [number, number], to: [number, number]) => {
-  const op = addWall(doc, "edit", {
+  const op = addWall(doc, "user", {
     from: { x: from[0], y: from[1] },
     to: { x: to[0], y: to[1] },
     thickness: 100,

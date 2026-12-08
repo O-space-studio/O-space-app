@@ -1138,9 +1138,10 @@ export function EditorCanvas({
 
   /** Add a drawn rectangle of wall. Returns why it couldn't, or null. */
   const placeRect = (rect: Rect) => {
-    const op = drawWall(doc, phase, rect);
+    const origin = phase === "review" ? "imported" : "user";
+    const op = drawWall(doc, origin, rect);
     if (!op.ok) return op.error;
-    dispatch({ type: "draw-wall", rect });
+    dispatch({ type: "draw-wall", rect, origin });
     onDrawFrom(null);
     return null;
   };

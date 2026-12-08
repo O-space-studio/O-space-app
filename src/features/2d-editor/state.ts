@@ -59,6 +59,7 @@ import {
   type Anchor,
   type Doc,
   type OpeningType,
+  type Origin,
   type Phase,
 } from "./types";
 
@@ -131,13 +132,14 @@ export type Action =
   /** The old way of adding a wall, between two points. Tests still use it. */
   | {
       type: "add-wall";
+      origin: Origin;
       from: Anchor;
       to: Anchor;
       thickness: number;
     }
   | { type: "add-node"; x: number; y: number }
   /** A rectangle of wall, drawn corner, thickness, length; joins walls it touches. */
-  | { type: "draw-wall"; rect: Rect }
+  | { type: "draw-wall"; rect: Rect; origin: Origin }
   /** A joint into an ö.Wall, and a new wall out of it on `side` of the run. */
   | { type: "joint-wall"; spot: JointSpot; side: 1 | -1; length: number }
   /** An end cap on an ö.Wall run's free end. */
@@ -624,7 +626,7 @@ function step(state: EditorState, action: Action): EditorState {
     case "add-wall":
       return commit(
         state,
-        addWall(doc, phase, {
+        addWall(doc, action.origin, {
           from: action.from,
           to: action.to,
           thickness: action.thickness,
@@ -854,7 +856,7 @@ function step(state: EditorState, action: Action): EditorState {
         },
       });
     case "draw-wall":
-      return commit(state, drawWall(doc, phase, action.rect));
+      return commit(state, drawWall(doc, action.origin, action.rect));
     case "add-cap":
       if (!doc.scale) {
         return { ...state, error: "Set the scale before adding joints." };

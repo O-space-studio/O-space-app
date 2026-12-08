@@ -149,7 +149,7 @@ const eastWest = (d: Doc) =>
     .filter((s) => s.runs === "east-west")
     .map((s) => [s.facing, s.from, s.to]);
 // An ö.Wall drawn out from the plan wall's face.
-const drawnInto = drawWall(bar, "edit", {
+const drawnInto = drawWall(bar, "user", {
   x0: 3000,
   y0: 75,
   x1: 3075,
@@ -226,7 +226,7 @@ assert.deepEqual(surfaceSnapshot(teeWindow, pieces[1])!.openings, [
 ]);
 // In the flat, painting the plan wall on one side of an ö.Wall leaves the
 // other side bare.
-const room = drawWall(doc, "edit", { x0: 1500, y0: 75, x1: 1575, y1: 2000 });
+const room = drawWall(doc, "user", { x0: 1500, y0: 75, x1: 1575, y1: 2000 });
 assert.ok(room.ok);
 const roomDoc = room.ok ? room.doc : doc;
 const sides = computeSurfaces(roomDoc, computeFaces(roomDoc)).filter(

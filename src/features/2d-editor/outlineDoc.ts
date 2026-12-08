@@ -22,7 +22,7 @@ import {
   type Rect,
   type Shape,
 } from "./outline";
-import { isCapWall, isWallLocked, nextId, originFor, type Op } from "./ops";
+import { isCapWall, isWallLocked, nextId, type Op } from "./ops";
 import { inBuildingWall, isBuildable } from "./runPlan";
 import type { Doc, EditorOpening, EditorWall, Origin, Phase } from "./types";
 
@@ -69,10 +69,10 @@ function splitGroup(group: string): { origin: Origin; kind?: WallKind } {
 }
 
 /** The group a wall drawn now goes in. */
-export function groupFor(phase: Phase) {
-  // A wall of the flat's own, drawn while fixing the plan, is taken as
-  // structural until said otherwise, as `addWall` does.
-  return phase === "review" ? "imported:structural" : `${originFor(phase)}:`;
+export function groupFor(origin: Origin) {
+  // A wall of the flat's own is taken as structural until said otherwise,
+  // as `addWall` does.
+  return origin === "imported" ? "imported:structural" : PARTITIONS;
 }
 
 /** Whether walls of a group can't be changed, by the usual rules. */
@@ -746,12 +746,12 @@ function newProblem(
  * overlap one, never meet one at a lone corner. A wall of the flat's own is
  * a block of its own, exactly as drawn. An ö.Wall may not touch another.
  */
-export function drawWall(doc: Doc, phase: Phase, rect: Rect): Op {
+export function drawWall(doc: Doc, origin: Origin, rect: Rect): Op {
   const min = minWallLength(doc);
   if (rect.x1 - rect.x0 < min || rect.y1 - rect.y0 < min) {
     return fail("That wall is too small.");
   }
-  const group = groupFor(phase);
+  const group = groupFor(origin);
   const shapes = docShapes(doc);
   const problem = checkPlacement([rect], standing(shapes));
   if (problem) return fail(problem);

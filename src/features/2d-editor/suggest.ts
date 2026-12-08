@@ -1079,7 +1079,7 @@ function panelWall(
   door: "p" | "q" | null,
   m: (metres: number) => number,
 ) {
-  const op = addWall(doc, "edit", { from: p, to: q, thickness });
+  const op = addWall(doc, "user", { from: p, to: q, thickness });
   if (!op.ok) return null;
   const wall = wallBetween(op.doc, p, q);
   if (!wall) return null;

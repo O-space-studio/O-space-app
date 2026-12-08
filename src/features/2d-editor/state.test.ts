@@ -22,6 +22,7 @@ assert.equal(s.phase, "edit");
 // A panel wall of the user's own, across the living room.
 s = run(s, {
   type: "add-wall",
+  origin: "user",
   from: { x: 437, y: 600 },
   to: { x: 590, y: 600 },
   thickness: 8,
@@ -53,6 +54,7 @@ assert.equal(s.error, null, "imported wall moves while fixing");
 const before = s.doc.walls.length;
 s = run(s, {
   type: "add-wall",
+  origin: "imported",
   from: { x: 284, y: 560 },
   to: { x: 380, y: 560 },
   thickness: 14,
@@ -186,6 +188,7 @@ assert.equal(
     { type: "sizes-checked" },
     {
       type: "add-wall",
+      origin: "imported",
       from: { x: 0, y: 0 },
       to: { x: 400, y: 0 },
       thickness: 8,
