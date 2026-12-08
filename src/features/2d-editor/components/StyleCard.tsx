@@ -11,7 +11,7 @@ import { roomSeed, type describeFound, type Rooms } from "../rooms";
 import type { RoomInfo } from "../roomTypes";
 import { generateStyle } from "../server/style";
 import type { Action } from "../state";
-import { roomBrief, type StyleRequest } from "../style";
+import { faceRoles, roomBrief, type StyleRequest } from "../style";
 import type { Doc } from "../types";
 
 type AnalysisRooms = ReturnType<typeof describeFound>["analysis"];
@@ -105,10 +105,18 @@ export function StyleCard({
           return i >= 0 ? [{ ...p, room: i }] : [];
         }),
       );
-      const roomFloors = r.style.roomFloors.flatMap(({ room, floor }) => {
+      // A point inside each room, to save its floor and paint against.
+      const seed = (room: number) => {
         const i = rooms[room]?.room ?? -1;
-        const point = found && i >= 0 ? roomSeed(doc, found, i) : null;
+        return found && i >= 0 ? roomSeed(doc, found, i) : null;
+      };
+      const roomFloors = r.style.roomFloors.flatMap(({ room, floor }) => {
+        const point = seed(room);
         return point ? [{ point, floor }] : [];
+      });
+      const roomPaints = r.style.roomPaints.flatMap(({ room, color }) => {
+        const point = seed(room);
+        return point ? [{ point, color }] : [];
       });
       dispatch({
         type: "apply-style",
@@ -116,6 +124,8 @@ export function StyleCard({
         wallPaint: r.style.wallPaint,
         floor: r.style.floor,
         roomFloors,
+        faceRoles: faceRoles(doc, found, rooms, r.style),
+        roomPaints,
         add: added,
         pieces: r.style.pieces,
       });

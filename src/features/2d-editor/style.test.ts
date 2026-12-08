@@ -8,6 +8,7 @@ import { initialState, reducer } from "./state";
 import {
   cleanPick,
   enforceAnswers,
+  faceRoles,
   fallbackPick,
   optionsFor,
   roomBrief,
@@ -134,6 +135,10 @@ assert.ok(
 const pick: StylePick = {
   name: "Calm oak",
   wallPaint: "#F1EDE6",
+  rooms: [
+    { room: bedroomAt, wallFinish: "main", paint: "#D8DDD3" },
+    { room: studyAt, wallFinish: "accent", paint: "#C9D1C4" },
+  ],
   add: [
     { room: bedroomAt, type: "bedside-table", color: "#8a6a4a" },
     { room: bedroomAt, type: "wardrobe", color: "#ece6dc" },
@@ -224,8 +229,44 @@ assert.deepEqual(
   [],
 );
 
+// Room walls: only rooms that were sent, and hex paint.
+assert.deepEqual(
+  cleanPick(decided, {
+    ...pick,
+    rooms: [
+      ...pick.rooms,
+      { room: 9, wallFinish: "main", paint: "#ffffff" },
+      { room: bedroomAt, wallFinish: "main", paint: "beige" },
+    ],
+  }).rooms,
+  pick.rooms,
+);
+assert.deepEqual(fallbackPick(decided).rooms, []);
+
 // The user's answers win: their sofa keeps its colour, their floor stays.
 const style = enforceAnswers(decided, pick);
+// Each room's finish and paint, by its position in the brief.
+assert.deepEqual(
+  style.roomFinishes,
+  [
+    { room: bedroomAt, role: "main" },
+    { room: studyAt, role: "accent" },
+  ].sort((a, b) => a.room - b.room),
+);
+assert.deepEqual(
+  style.roomPaints,
+  [
+    { room: bedroomAt, color: "#d8ddd3" },
+    { room: studyAt, color: "#c9d1c4" },
+  ].sort((a, b) => a.room - b.room),
+);
+// The middle wall's study side takes the accent, its bedroom side the main.
+const roles = faceRoles(flat, found, rooms, style);
+assert.equal(roles.length, 2);
+const studySide = roles.find((f) => f.role === "accent")!;
+const bedSide = roles.find((f) => f.role === "main")!;
+assert.ok(studySide && bedSide && studySide.facing !== bedSide.facing);
+assert.deepEqual(faceRoles(flat, null, rooms, style), []);
 assert.equal(style.lookId, look.id);
 assert.equal(style.wallPaint, "#f1ede6");
 const colour = new Map(style.pieces.map((p) => [p.id, p.color]));
@@ -337,6 +378,24 @@ assert.deepEqual(
     "1 shower",
   ],
 );
+// No felt, fabric or slats in wet rooms: the bathroom's accent becomes main.
+assert.ok(
+  look.accent.startsWith("ACOUSTIC") && look.highlight.startsWith("SLAT"),
+);
+assert.deepEqual(
+  enforceAnswers(wet, {
+    ...pick,
+    rooms: [
+      { room: 0, wallFinish: "highlight", paint: "#eeeeee" },
+      { room: 1, wallFinish: "accent", paint: "#eeeeee" },
+    ],
+  }).roomFinishes,
+  [
+    { room: 0, role: "main" },
+    { room: 1, role: "main" },
+  ],
+);
+
 // Fixtures are white whatever the look.
 assert.equal(
   fallbackPick(wet).add.find((p) => p.type === "toilet")?.color,
@@ -354,6 +413,8 @@ const styled = reducer(editing, {
   wallPaint: style.wallPaint,
   floor: style.floor,
   roomFloors: [{ point: { x: 1500, y: 1500 }, floor: someFloor.floor }],
+  faceRoles: roles,
+  roomPaints: [{ point: { x: 1500, y: 1500 }, color: "#d8ddd3" }],
   add: [
     { id: "f9", type: "plant", x: 5500, y: 2500, turnDeg: 0, color: "#5f7a5a" },
   ],
@@ -364,6 +425,12 @@ assert.ok(styled.doc.surfaces.length > 0); // the middle wall's faces
 assert.equal(styled.doc.wallPaint, "#f1ede6");
 assert.deepEqual(styled.doc.floor, style.floor);
 assert.equal(styled.doc.roomFloors?.length, 1);
+assert.equal(styled.doc.roomPaints?.[0].color, "#d8ddd3");
+// Each side of the middle wall has its room's finish.
+const sideMaterial = (facing: string) =>
+  styled.doc.surfaces.find((s) => s.facing === facing)?.finishes[0].material;
+assert.equal(sideMaterial(studySide.facing), look.accent);
+assert.equal(sideMaterial(bedSide.facing), look.main);
 assert.equal(styled.doc.furniture?.[0].color, "#aabbcc");
 assert.equal(styled.doc.furniture?.length, 4);
 assert.equal(styled.doc.furniture?.[3].color, "#5f7a5a");
@@ -383,6 +450,8 @@ const noWalls = reducer(
     wallPaint: "#eeeeee",
     floor: style.floor,
     roomFloors: [],
+    faceRoles: [],
+    roomPaints: [],
     add: [
       { id: "f9", type: "rug", x: 1500, y: 1500, turnDeg: 0, color: "#000000" },
     ],
