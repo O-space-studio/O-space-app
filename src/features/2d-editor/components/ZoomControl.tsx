@@ -47,7 +47,7 @@ export function ZoomControl({
       >
         <Plus className="size-4" />
       </button>
-      <div className="flex h-24 justify-center py-1" title={pct}>
+      <div className="flex h-32 justify-center py-1.5" title={pct}>
         <Slider
           orientation="vertical"
           aria-label="Zoom level"
@@ -70,12 +70,13 @@ export function ZoomControl({
       >
         <Minus className="size-4" />
       </button>
+      <div aria-hidden className="h-px w-5 bg-border" />
       <button
         type="button"
         aria-label={fitLabel}
         title={fitLabel}
         onClick={onFit}
-        className={`${BUTTON} border-t`}
+        className={BUTTON}
       >
         <Maximize className="size-3.5" />
       </button>
