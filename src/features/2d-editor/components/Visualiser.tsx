@@ -38,14 +38,13 @@ import { useAirflow } from "./useAirflow";
 import { hasHeat, type CoolMode, type Heat } from "../analysis";
 import { WallLegend } from "./WallLegend";
 import { STAGE_BAR } from "./check/ViewSwitcher";
+import { ViewBusy } from "./ViewBusy";
 import { WallsTab } from "./WallsTab";
 
 // three.js only loads once someone opens the 3D view.
 const View3D = dynamic(() => import("./View3D"), {
   ssr: false,
-  loading: () => (
-    <p className="p-4 text-sm text-muted-foreground">Loading 3D view…</p>
-  ),
+  loading: () => <ViewBusy cover label="Building your home in 3D…" />,
 });
 
 const TABS = ["Walls", "Floors", "Plugs", "Furniture"] as const;

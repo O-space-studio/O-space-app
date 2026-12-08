@@ -53,10 +53,12 @@ import {
   setAnisotropy,
   socketMesh,
   texturesLoaded,
+  texturesRequested,
   trackMesh,
   windowMesh,
   type FengShuiView,
 } from "../scene3d";
+import { ViewBusy } from "./ViewBusy";
 import type { Heat } from "../analysis";
 
 /** A pointer that moves less than this between down and up is a click, not a drag. */
@@ -144,6 +146,8 @@ export default function View3D({
 }) {
   const host = useRef<HTMLDivElement>(null);
   // The piece being dragged, and whether it can be put down where it is.
+  // Covered until the first frame is drawn with its textures in.
+  const [ready, setReady] = useState(false);
   const [moving, setMoving] = useState<{ id: string; ok: boolean } | null>(
     null,
   );
@@ -295,6 +299,7 @@ export default function View3D({
       dirty.current = false;
       seenTextures = texturesLoaded;
       renderer.render(scene, camera);
+      if (texturesLoaded >= texturesRequested) setReady(true);
     });
 
     let down: { x: number; y: number } | null = null;
@@ -921,6 +926,7 @@ export default function View3D({
         ref={host}
         className={`absolute inset-0 ${placing || placingSocket ? "cursor-crosshair" : ""}`}
       />
+      {!ready && <ViewBusy cover label="Building your home in 3D…" />}
     </>
   );
 }
