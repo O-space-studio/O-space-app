@@ -8,7 +8,7 @@ import {
   Lightformer,
   PerformanceMonitor,
 } from "@react-three/drei";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Canvas, useFrame, type RootState } from "@react-three/fiber";
 import { EffectComposer, N8AO } from "@react-three/postprocessing";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
@@ -95,12 +95,23 @@ if (process.env.NODE_ENV !== "production") {
   }
 }
 
+/** Runs `run` after `ms`; returns a cancel. The recorder swaps in its own clock. */
+export type Schedule = (run: () => void, ms: number) => () => void;
+const realSchedule: Schedule = (run, ms) => {
+  const timer = setTimeout(run, ms);
+  return () => clearTimeout(timer);
+};
+
 /**
  * The arrangement on screen. When the stage changes, it steps through the
  * moves from `choreograph`, so walls are lifted out of the way instead of
  * passing through furniture. Reduced motion jumps straight to the new stage.
  */
-function useChoreography(step: number, instant: boolean): Stage {
+function useChoreography(
+  step: number,
+  instant: boolean,
+  schedule: Schedule = realSchedule,
+): Stage {
   const [shown, setShown] = useState<Stage>(() => STAGES[step]);
   const current = useRef<Stage>(STAGES[step]);
   useEffect(() => {
@@ -108,14 +119,14 @@ function useChoreography(step: number, instant: boolean): Stage {
     const frames = instant
       ? [{ stage: target, delay: 0 }]
       : choreograph(current.current, target);
-    const timers = frames.map((frame) =>
-      setTimeout(() => {
+    const cancels = frames.map((frame) =>
+      schedule(() => {
         current.current = frame.stage;
         setShown(frame.stage);
       }, frame.delay),
     );
-    return () => timers.forEach(clearTimeout);
-  }, [step, instant]);
+    return () => cancels.forEach((cancel) => cancel());
+  }, [step, instant, schedule]);
   return shown;
 }
 
@@ -417,7 +428,9 @@ export interface RoomSceneProps {
   layer: number;
   /** Snap instead of easing, for reduced motion. */
   instant: boolean;
-  onReady?: () => void;
+  onReady?: (state: RootState) => void;
+  /** Render frame by frame onto an opaque background, for recording the landing video. */
+  capture?: { background: string; schedule: Schedule };
 }
 
 /** Phones, narrow windows and machines with few cores start at the lighter setting. */
@@ -431,9 +444,9 @@ function startingQuality(): Quality {
  * It renders only while something moves, so it costs nothing when still.
  */
 export default function RoomScene(props: RoomSceneProps) {
-  const { view, step, layer, instant, onReady } = props;
+  const { view, step, layer, instant, onReady, capture } = props;
   const inside = view === "inside";
-  const stage = useChoreography(step, instant);
+  const stage = useChoreography(step, instant, capture?.schedule);
   // Start a quarter further out and settle in, unless motion is reduced.
   const [start] = useState(() =>
     cameraGoal(
@@ -444,7 +457,9 @@ export default function RoomScene(props: RoomSceneProps) {
     ).toArray(),
   );
   // Step down if the device can't keep up.
-  const [quality, setQuality] = useState<Quality>(startingQuality);
+  const [quality, setQuality] = useState<Quality>(() =>
+    capture ? "high" : startingQuality(),
+  );
   const shared = useMemo(
     () => ({ instant, dim: inside ? 0.82 : 0 }),
     [instant, inside],
@@ -452,22 +467,27 @@ export default function RoomScene(props: RoomSceneProps) {
 
   return (
     <Canvas
-      frameloop="demand"
+      frameloop={capture ? "never" : "demand"}
       shadows="percentage"
-      dpr={quality === "high" ? [1, 1.5] : 1}
+      dpr={capture ? 2 : quality === "high" ? [1, 1.5] : 1}
       camera={{ fov: 22, near: 0.1, far: 80, position: start }}
       gl={{
         antialias: false,
         alpha: true,
         powerPreference: "high-performance",
+        preserveDrawingBuffer: !!capture,
       }}
       onCreated={(state) => {
         state.gl.toneMapping = THREE.NeutralToneMapping;
         state.gl.toneMappingExposure = 1.02;
-        onReady?.();
+        onReady?.(state);
       }}
     >
-      <PerformanceMonitor onDecline={() => setQuality("low")} />
+      {capture ? (
+        <color attach="background" args={[capture.background]} />
+      ) : (
+        <PerformanceMonitor onDecline={() => setQuality("low")} />
+      )}
       <DimDriver {...shared} />
       <Lights inside={inside} instant={instant} quality={quality} />
       <Environment resolution={128} frames={1} environmentIntensity={0.45}>
