@@ -30,7 +30,6 @@ import {
 import { CATALOGUE, materialById } from "../schema";
 import type { Action } from "../state";
 import type { Doc, Picked } from "../types";
-import { LooksTab } from "./LooksTab";
 import { gridFor } from "../airflow";
 import { canFinish } from "../finishable";
 import { buildScene, WHITE_PAINT } from "../walls3d";
@@ -183,6 +182,7 @@ export function WallsTab({
   onPick,
   dispatch,
   suggest = null,
+  onIdeas,
 }: {
   doc: Doc;
   picked: Picked;
@@ -190,6 +190,8 @@ export function WallsTab({
   dispatch: Dispatch<Action>;
   /** From the feng shui lens: the elements that suit where the picked face is. */
   suggest?: { palace: Palace; elements: Element[]; reason: string } | null;
+  /** Opens the Ideas tab, where the look is chosen. */
+  onIdeas?: () => void;
 }) {
   const journey = useJourney();
   const [query, setQuery] = useState("");
@@ -347,7 +349,23 @@ export function WallsTab({
         </Alert>
       )}
       <div className="mt-5">
-        <LooksTab dispatch={dispatch} />
+        {onIdeas && (
+          <p className="text-sm text-muted-foreground">
+            {look ? (
+              <>
+                Look: <b className="font-medium text-foreground">{look.name}</b>
+                {" · "}
+              </>
+            ) : null}
+            <button
+              type="button"
+              onClick={onIdeas}
+              className="text-primary underline-offset-4 hover:underline"
+            >
+              {look ? "Change in Ideas" : "Pick a look in Ideas"}
+            </button>
+          </p>
+        )}
         {finishable && picks.length > 0 && (
           <div className="mt-5">
             <h4 className="mb-2 font-sans text-base font-medium">

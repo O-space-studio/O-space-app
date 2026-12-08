@@ -583,6 +583,7 @@ export function Visualiser({
                 picked={picked}
                 onPick={setPicked}
                 dispatch={dispatch}
+                onIdeas={() => choose("Ideas")}
               />
             )}
             {tab === "Floors" && (

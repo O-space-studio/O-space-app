@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useState, useTransition, type Dispatch } from "react";
 import { updateJourney, useJourney } from "@/lib/journey";
@@ -11,6 +12,7 @@ import { furnish } from "../furnish";
 import { applyLook } from "../ops";
 import { roomSeed, type describeFound, type Rooms } from "../rooms";
 import type { RoomInfo } from "../roomTypes";
+import { materialById } from "../schema";
 import { generateStyle } from "../server/style";
 import type { Action } from "../state";
 import {
@@ -22,7 +24,6 @@ import {
 } from "../style";
 import type { Doc } from "../types";
 import type { Furniture } from "@/lib/schema";
-import { Swatches } from "./LooksTab";
 
 type AnalysisRooms = ReturnType<typeof describeFound>["analysis"];
 
@@ -48,6 +49,34 @@ interface Outcome {
   /** When there are no O.space walls for the look to go on. */
   walls: string | null;
   fallback: boolean;
+}
+
+/** A starting look: its three finishes side by side. */
+function Swatches({ ids }: { ids: string[] }) {
+  return (
+    <span className="m-1.5 mb-2 flex h-12 overflow-hidden rounded-lg ring-1 ring-foreground/5">
+      {ids.map((id) => {
+        const m = materialById.get(id);
+        return (
+          <span
+            key={id}
+            className="relative flex-1"
+            style={{ backgroundColor: m?.color }}
+          >
+            {m && (
+              <Image
+                src={`/${m.swatch}`}
+                alt=""
+                fill
+                sizes="40px"
+                className="object-cover"
+              />
+            )}
+          </span>
+        );
+      })}
+    </span>
+  );
 }
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
