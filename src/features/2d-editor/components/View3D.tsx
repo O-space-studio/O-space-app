@@ -12,6 +12,7 @@ import type { AirField } from "../airflow";
 import { matchSurface, type SurfaceGeo } from "../faces";
 import {
   floorWalls,
+  furnitureParts,
   hitsWall,
   resizeFrom,
   sizeOf,
@@ -20,6 +21,7 @@ import {
 } from "../furniture3d";
 import type { Vec } from "../geometry";
 import { LIGHTINGS, type Lighting } from "../lighting";
+import { layout, loadModel, modelFor } from "../models3d";
 import { detectRooms, roomAtFloor, roomFloors, type Rooms } from "../rooms";
 import type { RoomDivider } from "../roomTypes";
 import type { Doc, Picked } from "../types";
@@ -164,6 +166,18 @@ export default function View3D({
   const [moving, setMoving] = useState<{ id: string; ok: boolean } | null>(
     null,
   );
+  // Counts models loaded, to redraw the pieces shown as boxes till then.
+  const [modelsLoaded, setModelsLoaded] = useState(0);
+  useEffect(() => {
+    for (const f of doc.furniture ?? []) {
+      const size = sizeOf(f);
+      const parts = furnitureParts(f.type, f.color, size);
+      for (const { id } of layout(f.type, size, parts)?.places ?? []) {
+        if (!modelFor(id))
+          loadModel(id).then(() => setModelsLoaded((n) => n + 1));
+      }
+    }
+  }, [doc.furniture]);
   const world = useRef<{
     camera: THREE.PerspectiveCamera;
     controls: OrbitControls;
@@ -862,7 +876,7 @@ export default function View3D({
       const b = toFloor(doc, d.b);
       if (a && b) w.walls.add(boundaryMesh(a, b));
     }
-  }, [doc, open, picked, lowPlan, socketPads, dividers, moving]);
+  }, [doc, open, picked, lowPlan, socketPads, dividers, moving, modelsLoaded]);
 
   // Walking: the camera at eye height inside the front door, the mouse to
   // look around once the view is clicked, WASD or the arrows to walk.

@@ -124,6 +124,8 @@ const SMALLER: Partial<Record<FurnitureType, [number, number][]>> = {
     [1.2, 0.6],
     [0.9, 0.6],
   ],
+  // 0.8 m square: the smallest usual shower tray.
+  shower: [[0.8, 0.8]],
   vanity: [
     [0.6, 0.45],
     [0.45, 0.35],
@@ -155,6 +157,12 @@ const COMPACT_FRONT: Partial<Record<Fitted, number>> = {
   fridge: 0.6,
   vanity: 0.5,
 };
+
+/** Clear floor in front of a bathroom's door, m: enough to step in. */
+const BATH_APPROACH_M = 0.6;
+
+/** How many sizes down earlier pieces may go to make room for a later one. */
+const MAX_SHRINK = 3;
 
 /** A type's choices in order: usual, less floor in front, then smaller. */
 function options(t: Fitted): Option[] {
@@ -416,26 +424,34 @@ export function furnish(
   // The user's pieces stay clear, and so (per room, below) do the walking
   // routes and door approaches.
   const circ = analysis ? circulation(g, doc, analysis) : null;
-  // The floor in front of every door, kept clear however tight the room.
-  const approach = new Uint8Array(g.n);
-  for (const cells of doorApproaches(g, doc).values()) {
-    for (const k of cells) if (seeThrough(g, k)) approach[k] = 1;
-  }
-  const doorways = [...doorApproaches(g, doc).values()];
-  // A door wider than the approach is deep swings out past it.
+  // The floor in front of every door, kept clear however tight the room:
+  // `depth` out, and wherever the door swings.
   const swings = doc.openings
     .filter((o) => o.type === "door")
     .map((o) => doorSwing(doc, o));
-  for (let k = 0; k < g.n; k++) {
-    const i = k % g.nx;
-    const p = fromFloor(doc, {
-      x: g.minX + (i + 0.5) * g.cell,
-      y: g.minZ + ((k - i) / g.nx + 0.5) * g.cell,
-    });
-    if (p && seeThrough(g, k) && swings.some((s) => insideSwing(s, p))) {
-      approach[k] = 1;
+  const doorClear = (depth?: number) => {
+    const clear = new Uint8Array(g.n);
+    for (const cells of doorApproaches(g, doc, depth).values()) {
+      for (const k of cells) if (seeThrough(g, k)) clear[k] = 1;
     }
-  }
+    // A door wider than the approach is deep swings out past it.
+    for (let k = 0; k < g.n; k++) {
+      const i = k % g.nx;
+      const p = fromFloor(doc, {
+        x: g.minX + (i + 0.5) * g.cell,
+        y: g.minZ + ((k - i) / g.nx + 0.5) * g.cell,
+      });
+      if (p && seeThrough(g, k) && swings.some((s) => insideSwing(s, p))) {
+        clear[k] = 1;
+      }
+    }
+    return clear;
+  };
+  const roomyApproach = doorClear();
+  // A bathroom is small and only stepped into, so the full 1 m in front of
+  // its door would leave no wall for the shower.
+  const bathApproach = doorClear(BATH_APPROACH_M);
+  const doorways = [...doorApproaches(g, doc).values()];
   const taken = new Uint8Array(g.n);
   // Clear floor a room's pieces need in the room next door.
   const reserved = new Uint8Array(g.n);
@@ -501,6 +517,7 @@ export function furnish(
     const info = of[r];
     const mine = wanted.filter((w) => w.room === r);
     if (!info || mine.length === 0) return;
+    const approach = info.type === "bathroom" ? bathApproach : roomyApproach;
     const space = new Uint8Array(g.n);
     for (const k of room.cells) space[k] = 1;
     // Routes through this room to others stay clear; its own way in is
@@ -589,9 +606,8 @@ export function furnish(
       );
 
     // Add one piece at a time, most important first, so one that doesn't
-    // fit doesn't cost the room the pieces after it.
-    // shortcut: an earlier piece is never dropped for later ones; backtrack
-    // if rooms still miss pieces that would fit another way.
+    // fit doesn't cost the room the pieces after it. `fit` moves the earlier
+    // ones to make room for it, but never drops one.
     // A kitchen is one run along a wall: fridge, counter, then the stove
     // (NKBA, Neufert): no fridge stranded across the room.
     const run = fitted.includes("kitchen-counter") && fitted.includes("fridge");
@@ -618,21 +634,45 @@ export function furnish(
         : circ
           ? [false, true]
           : [false];
+      // The pieces already in, each `k` sizes down its choices (no smaller
+      // than its smallest), so a later piece can take the room they give up.
+      const shrunk = (k: number) =>
+        chosen.map((o) => {
+          if (!k || o.fridge) return o;
+          const list = options(o.id as Fitted);
+          const i = list.findIndex(
+            (p) =>
+              p.width === o.width && p.depth === o.depth && p.front === o.front,
+          );
+          return i < 0 ? o : list[Math.min(i + k, list.length - 1)];
+        });
       const attempt = () => {
+        for (let k = 0; k <= MAX_SHRINK; k++) {
+          const before = shrunk(k);
+          if (k && before.every((o, i) => o === chosen[i])) break;
+          const found = tryWith(before);
+          if (found) return found;
+        }
+        return null;
+      };
+      const tryWith = (before: Option[]) => {
         for (const option of choices(type)) {
-          const plain = [...chosen, option];
+          const plain = [...before, option];
           const sets = [
-            [...chosen, roomy(option)],
+            [...before, roomy(option)],
             plain,
             plain.map(narrowBed),
           ];
           for (const isLoose of modes) {
             for (const set of sets) {
-              const got = fit(g, space, set, isLoose ? loose : blocked, {
-                m: APART_M,
-                from: taken,
-                spill,
-              });
+              const got = fit(
+                g,
+                space,
+                set,
+                isLoose ? loose : blocked,
+                { m: APART_M, from: taken, spill },
+                leavesWay,
+              );
               if (got && leavesWay(got)) return { set, got, isLoose };
             }
           }

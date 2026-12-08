@@ -201,6 +201,10 @@ export function sliver(
   return false;
 }
 
+/** Spots `fit` tries for each piece, and how many pieces it may put down in all. */
+const SPOTS = 4;
+const SEARCH_BUDGET = 300;
+
 /**
  * Place a set of furniture in a space: the biggest pieces first, each
  * where it touches the most wall (snug in a corner), with its box and its
@@ -211,6 +215,9 @@ export function sliver(
  * `m` metres of floor between, and touching another piece counts like
  * touching a wall (so pieces form runs). A clear zone may reach past the
  * space onto `spill`: open floor next door, as a bed's foot may.
+ * When the snuggest spots leave no room for a later piece, it tries other
+ * spots for the earlier ones; `accept` can turn down a whole arrangement
+ * (one that blocks the way through, say) to keep it looking.
  */
 export function fit(
   g: Grid,
@@ -218,6 +225,7 @@ export function fit(
   set: readonly (PieceId | Piece)[],
   blocked: Uint8Array | null = null,
   apart: { m: number; from?: Uint8Array; spill?: Uint8Array } | null = null,
+  accept?: (placed: Placed[]) => boolean,
 ): Placed[] | null {
   const taken = new Uint8Array(g.n); // boxes
   // Boxes, with `apart.from`: what a piece keeps clear of, by `gap` cells.
@@ -234,17 +242,19 @@ export function fit(
   const order = set
     .map((p) => (typeof p === "string" ? PIECES[p] : p))
     .sort((a, b) => b.width * b.depth - a.width * a.depth);
-  for (const piece of order) {
-    let best: {
-      score: number;
-      box: number[];
-      zone: number[];
-      i0: number;
-      j0: number;
-      w: number;
-      h: number;
-      facing: readonly [number, number];
-    } | null = null;
+  type Spot = {
+    score: number;
+    box: number[];
+    zone: number[];
+    i0: number;
+    j0: number;
+    w: number;
+    h: number;
+    facing: readonly [number, number];
+  };
+  /** Where a piece can go now, snuggest first: a few that don't overlap. */
+  const spotsFor = (piece: Piece): Spot[] => {
+    const found: Spot[] = [];
     for (const [fi, fj] of FACINGS) {
       // Box size in cells, as laid on the grid for this facing.
       const along = cells(piece.width);
@@ -316,29 +326,64 @@ export function fit(
               if (inside(i, j) && beside(j * g.nx + i)) snug++;
             }
           }
-          if (!best || snug > best.score) {
-            best = { score: snug, box, zone, i0, j0, w, h, facing: [fi, fj] };
-          }
+          found.push({
+            score: snug,
+            box,
+            zone,
+            i0,
+            j0,
+            w,
+            h,
+            facing: [fi, fj],
+          });
         }
       }
     }
-    if (!best) return null;
-    for (const k of best.box) taken[k] = near[k] = 1;
-    for (const k of best.zone) zones[k] = 1;
-    const x0 = g.minX + best.i0 * g.cell;
-    const z0 = g.minZ + best.j0 * g.cell;
-    const x1 = x0 + best.w * g.cell;
-    const z1 = z0 + best.h * g.cell;
-    placed.push({
-      piece,
-      facing: best.facing,
-      corners: [
-        { x: x0, z: z0 },
-        { x: x1, z: z0 },
-        { x: x1, z: z1 },
-        { x: x0, z: z1 },
-      ],
-    });
-  }
-  return placed;
+    // Stable: among equally snug spots the first found stays first.
+    found.sort((a, b) => b.score - a.score);
+    const kept: Spot[] = [];
+    const used = new Set<number>();
+    for (const spot of found) {
+      if (kept.length === SPOTS) break;
+      if (spot.box.some((k) => used.has(k))) continue;
+      kept.push(spot);
+      for (const k of spot.box) used.add(k);
+    }
+    return kept;
+  };
+  // shortcut: a fixed budget of pieces put down; raise it, or prune, if big
+  // rooms still miss pieces that would fit another way.
+  let budget = SEARCH_BUDGET;
+  /** Puts down pieces `n` on, trying each one's spots in turn. */
+  const placeFrom = (n: number): boolean => {
+    if (n === order.length) return !accept || accept([...placed]);
+    const piece = order[n];
+    for (const best of spotsFor(piece)) {
+      if (budget-- <= 0) return false;
+      const saved = [taken.slice(), near.slice(), zones.slice()];
+      for (const k of best.box) taken[k] = near[k] = 1;
+      for (const k of best.zone) zones[k] = 1;
+      const x0 = g.minX + best.i0 * g.cell;
+      const z0 = g.minZ + best.j0 * g.cell;
+      const x1 = x0 + best.w * g.cell;
+      const z1 = z0 + best.h * g.cell;
+      placed.push({
+        piece,
+        facing: best.facing,
+        corners: [
+          { x: x0, z: z0 },
+          { x: x1, z: z0 },
+          { x: x1, z: z1 },
+          { x: x0, z: z1 },
+        ],
+      });
+      if (placeFrom(n + 1)) return true;
+      placed.pop();
+      taken.set(saved[0]);
+      near.set(saved[1]);
+      zones.set(saved[2]);
+    }
+    return false;
+  };
+  return placeFrom(0) ? placed : null;
 }
