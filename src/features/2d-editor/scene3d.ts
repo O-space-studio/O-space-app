@@ -93,6 +93,19 @@ export const setAnisotropy = (max: number) => {
 export let texturesLoaded = 0;
 
 /** One three.js material per catalogue entry, with textures tiled every `repeatMeters`. */
+const paintMaterials = new Map<string, THREE.Material>();
+/** The wall paint in another colour, for a room painted on its own. */
+export function paintMaterial(color: string) {
+  let material = paintMaterials.get(color);
+  if (!material) {
+    const paint = WALL.paint.clone();
+    paint.color.set(color);
+    material = paint;
+    paintMaterials.set(color, material);
+  }
+  return material;
+}
+
 const finishMaterials = new Map<string, THREE.Material>();
 export function finishMaterial(id: string) {
   const cached = finishMaterials.get(id);

@@ -1,6 +1,13 @@
 import { gridFor, type Grid } from "./airflow";
 import { dividerCells, rooms as analysisRooms } from "./analysis";
-import { facingVector, type SurfaceGeo } from "./faces";
+import {
+  computeFaces,
+  computeSurfaces,
+  facingVector,
+  matchSurface,
+  type SurfaceGeo,
+} from "./faces";
+import { paintSurface } from "./ops";
 import type { Vec } from "./geometry";
 import {
   describeRooms,
@@ -9,7 +16,13 @@ import {
   type RoomTag,
 } from "./roomTypes";
 import type { Doc } from "./types";
-import { DEFAULT_FLOOR, fromFloor, toFloor } from "./walls3d";
+import {
+  DEFAULT_FLOOR,
+  faceRect,
+  fromFloor,
+  toFloor,
+  type Quad,
+} from "./walls3d";
 import type { Floor } from "@/lib/schema";
 
 /**
@@ -169,6 +182,47 @@ export function roomInFront(doc: Doc, found: Rooms, face: SurfaceGeo): number {
     if (room >= 0) return room;
   }
   return -1;
+}
+
+/** Lifts paint off its wall face, under where a finish would sit. */
+const PAINT_GAP_M = 0.0005;
+
+/**
+ * The plan's own walls painted by room, in 3D: every face looking into a room
+ * with its own paint, cut around doors and windows the way a finish is. Faces
+ * with a finish on them keep the finish; the rest show `wallPaint`.
+ */
+export function roomPaintQuads(
+  doc: Doc,
+  found: Rooms,
+  lowPlan = false,
+): (Quad & { color: string })[] {
+  if (!doc.roomPaints?.length || doc.ceilingHeightM === null) return [];
+  const paint = new Map<number, string>();
+  for (const rp of doc.roomPaints) {
+    const room = roomAtPoint(doc, found, rp);
+    if (room >= 0) paint.set(room, rp.color);
+  }
+  // Lowered plan walls stand half the ceiling height.
+  const height = lowPlan ? doc.ceilingHeightM / 2 : doc.ceilingHeightM;
+  return computeSurfaces(doc, computeFaces(doc)).flatMap((face) => {
+    if (face.parts.some((p) => p.wall.origin === "user")) return [];
+    if (doc.surfaces.some((s) => s.finishes.length && matchSurface(s, [face])))
+      return [];
+    const color = paint.get(roomInFront(doc, found, face));
+    if (!color) return [];
+    // A throwaway finish gives the face's pieces around its openings.
+    const op = paintSurface(doc, face, "paint");
+    if (!op.ok) return [];
+    const cut = op.doc.surfaces.at(-1)!;
+    return cut.finishes.flatMap((f) => {
+      const top = Math.min(f.top, height);
+      const quad =
+        top - f.bottom > 0.001 &&
+        faceRect(doc, cut, { ...f, top }, PAINT_GAP_M);
+      return quad ? [{ ...quad, color }] : [];
+    });
+  });
 }
 
 /**

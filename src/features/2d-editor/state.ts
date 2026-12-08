@@ -294,6 +294,7 @@ export function docFromLayout(layout: Layout): Doc {
     sockets: layout.sockets,
     furniture: layout.furniture,
     roomFloors: layout.roomFloors,
+    roomPaints: layout.roomPaints,
     northDeg: layout.northDeg,
   };
 }
@@ -378,6 +379,7 @@ export function docToLayout(doc: Doc): Layout {
     sockets: doc.sockets,
     furniture: doc.furniture,
     roomFloors: doc.roomFloors,
+    roomPaints: doc.roomPaints,
     northDeg: doc.northDeg,
   });
 }
