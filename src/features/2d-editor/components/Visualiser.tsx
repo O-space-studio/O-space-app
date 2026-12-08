@@ -378,6 +378,8 @@ export function Visualiser({
               airflow={blank ? null : (airflow?.current ?? null)}
               heat={heat ?? "speed"}
             />
+            {/* The worker's first frame takes a moment; the scene stays usable meanwhile. */}
+            {airOn && !airflow && <ViewBusy label="Working out the airflow…" />}
             {/* Down the right: the view's buttons, then the legend, with any
                 pop-up dropping over it. Clear of the zoom buttons. */}
             <div className="pointer-events-none absolute top-3 right-3 bottom-16 left-3 z-10 flex flex-col items-end gap-2">
