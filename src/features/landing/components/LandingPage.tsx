@@ -8,8 +8,9 @@ import { cn } from "@/lib/utils";
 import {
   CHAPTER_MS,
   CHAPTERS,
-  LAYER_MS,
   LAYERS,
+  layerAt,
+  layerSlice,
   videoUrl,
   zoomOutUrl,
 } from "../story";
@@ -31,12 +32,16 @@ const subscribeToMotion = subscribeTo(REDUCED_MOTION);
 const subscribeToShape = subscribeTo(PORTRAIT);
 const subscribeToNothing = () => () => {};
 
+/** Where stage (or layer) `i` starts in its clip, and how long it lasts, in ms. */
+const sliceOf = (inside: boolean, i: number) =>
+  inside ? layerSlice(i) : { start: i * CHAPTER_MS, ms: CHAPTER_MS };
+
 /**
- * Where to seek for stage (or layer) `i` of a clip cut into `ms` slices:
- * its start, so its transition plays, or when paused its settled last frame.
+ * Where to seek for a stage (or layer): its start, so its transition plays,
+ * or when paused its settled last frame.
  */
-const seekTo = (i: number, ms: number, playing: boolean) =>
-  playing ? (i * ms) / 1000 : ((i + 1) * ms) / 1000 - 0.1;
+const seekTo = (slice: { start: number; ms: number }, playing: boolean) =>
+  playing ? slice.start / 1000 : (slice.start + slice.ms) / 1000 - 0.1;
 
 /** Fine paper grain over the page, tinted with the brand brown. */
 const GRAIN = `url("data:image/svg+xml,${encodeURIComponent(
@@ -107,7 +112,7 @@ export function LandingPage() {
   /** The overview clip has its first frame: show the scene. */
   const overviewLoaded = (video: HTMLVideoElement) => {
     // Paused (or reduced motion): show the stage itself, not its transition.
-    if (!playing) video.currentTime = seekTo(step, CHAPTER_MS, false);
+    if (!playing) video.currentTime = seekTo(sliceOf(false, step), false);
     setSceneReady(true);
   };
   // The server-rendered <video> starts loading before React hydrates. Firefox
@@ -126,8 +131,7 @@ export function LandingPage() {
 
   const pick = (i: number) => {
     const video = (inside ? layers : overview).current;
-    if (video)
-      video.currentTime = seekTo(i, inside ? LAYER_MS : CHAPTER_MS, playing);
+    if (video) video.currentTime = seekTo(sliceOf(inside, i), playing);
     if (inside) setLayer(i);
     else setStep(i);
   };
@@ -211,12 +215,7 @@ export function LandingPage() {
           playsInline
           preload="none"
           onTimeUpdate={(e) =>
-            setLayer(
-              Math.min(
-                LAYERS.length - 1,
-                Math.floor((e.currentTarget.currentTime * 1000) / LAYER_MS),
-              ),
-            )
+            setLayer(layerAt(e.currentTarget.currentTime * 1000))
           }
           className={cn(
             "absolute inset-0 size-full object-cover transition-opacity duration-[1400ms]",
@@ -342,7 +341,7 @@ export function LandingPage() {
                     style={
                       i === current && playing
                         ? {
-                            animation: `story-fill ${inside ? LAYER_MS : CHAPTER_MS}ms linear forwards`,
+                            animation: `story-fill ${sliceOf(inside, i).ms}ms linear forwards`,
                           }
                         : undefined
                     }

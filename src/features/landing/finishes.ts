@@ -39,13 +39,17 @@ export function textureUrl(id: string, kind: "map" | "normalMap"): string {
   return `/${(material as Record<typeof kind, string>)[kind]}`;
 }
 
-/** Look up a finish by its catalogue id. Throws for an unknown id. */
-export function finish(id: string): Finish {
+/**
+ * Look up a finish by its catalogue id. Throws for an unknown id. `relief`
+ * adds its surface texture as faint relief, when the catalogue has one.
+ */
+export function finish(id: string, { relief = RELIEF.has(id) } = {}): Finish {
   const material = lookup(id);
   const series = (catalogue.series as Record<string, SeriesLook>)[
     material.series
   ];
-  const normalMap = RELIEF.has(id) ? textureUrl(id, "normalMap") : undefined;
+  const normalMap =
+    relief && "normalMap" in material ? textureUrl(id, "normalMap") : undefined;
   return {
     id,
     name: material.name,

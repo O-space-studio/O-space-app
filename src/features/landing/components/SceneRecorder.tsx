@@ -4,7 +4,13 @@ import type { RootState } from "@react-three/fiber";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { CHAPTER_MS, CHAPTERS, LAYER_MS, LAYERS } from "../story";
+import {
+  CHAPTER_MS,
+  CHAPTERS,
+  LAYER_DURATIONS_MS,
+  finishAt,
+  layerAt,
+} from "../story";
 import type { Schedule, View } from "./RoomScene";
 
 // The scene reads window while setting up, so it only renders in the browser.
@@ -23,7 +29,12 @@ interface Shot {
   step: number;
   view: View;
   layer: number;
+  /** The opened wall's finish (see RoomSceneProps). */
+  finish: number;
 }
+
+/** How long the inside clip's layers take, in ms. */
+const LAYERS_MS = LAYER_DURATIONS_MS.reduce((sum, ms) => sum + ms, 0);
 
 /** What each clip shows at `t` seconds; `before` is where it warms up and settles. */
 const SCRIPTS: Record<
@@ -32,22 +43,30 @@ const SCRIPTS: Record<
 > = {
   // Starts settled on the last stage, so the clip loops without a jump.
   overview: {
-    before: { step: CHAPTERS.length - 1, view: "overview", layer: 0 },
+    before: {
+      step: CHAPTERS.length - 1,
+      view: "overview",
+      layer: 0,
+      finish: -1,
+    },
     seconds: (CHAPTERS.length * CHAPTER_MS) / 1000,
     at: (t) => ({
       step: Math.floor((t * 1000) / CHAPTER_MS),
       view: "overview",
       layer: 0,
+      finish: -1,
     }),
   },
   // Plays once and holds on the last layer, with time to settle at the end.
   inside: {
-    before: { step: 0, view: "overview", layer: 0 },
-    seconds: (LAYERS.length * LAYER_MS + 3000) / 1000,
+    before: { step: 0, view: "overview", layer: 0, finish: -1 },
+    seconds: (LAYERS_MS + 3000) / 1000,
+    // Rounded to whole ms, so each change lands on its exact frame.
     at: (t) => ({
       step: 0,
       view: "inside",
-      layer: Math.min(LAYERS.length - 1, Math.floor((t * 1000) / LAYER_MS)),
+      layer: layerAt(Math.round(t * 1000)),
+      finish: finishAt(Math.round(t * 1000)),
     }),
   },
 };
@@ -101,7 +120,10 @@ export function SceneRecorder({
     if (next) {
       flushSync(() =>
         setShot((s) =>
-          s.step === next.step && s.view === next.view && s.layer === next.layer
+          s.step === next.step &&
+          s.view === next.view &&
+          s.layer === next.layer &&
+          s.finish === next.finish
             ? s
             : next,
         ),
@@ -125,7 +147,8 @@ export function SceneRecorder({
   async function record() {
     const state = scene.current;
     if (!state) return;
-    // Same names as the files in public/landing (see story.ts videoUrl).
+    // The files in public/landing take these names, plus INSIDE_CLIP_VERSION
+    // for inside clips (see story.ts videoUrl and docs/landing-video.md).
     const shape = width > height ? "wide" : "tall";
     const name =
       clip === "inside" ? `inside-${shape}` : `overview-${theme}-${shape}`;
@@ -171,6 +194,7 @@ export function SceneRecorder({
           step={shot.step}
           view={shot.view}
           layer={shot.layer}
+          finish={shot.finish}
           instant={false}
           capture={{ background: BACKGROUND[theme], schedule: time.schedule }}
           onReady={(state) => {

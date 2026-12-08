@@ -37,14 +37,76 @@ export const LAYERS: Caption[] = [
     title: "Finish panels",
     desc: "The surface you live with, and can change anytime.",
   },
-  // TODO: copy from the mockup is a placeholder; confirm with Aaron.
-  { title: "Dampeners", desc: "[Confirm purpose with Aaron]" },
-  { title: "Skeleton", desc: "The structure inside, in six module sizes." },
+  { title: "Connectors", desc: "Hold the finish panels to the wall core." },
+  { title: "Wall Core", desc: "The structure inside, in six module sizes." },
 ];
+
+/** The entry in LAYERS for the finish panels. */
+export const FINISH_LAYER = 1;
+/**
+ * Catalogue ids (src/lib/materials.json) the opened wall's finish panels step
+ * through while their layer is shown: one from each series, in an order that
+ * swaps between light and dark, warm and cool.
+ */
+export const FINISH_CYCLE = [
+  "OAK-03", // honey oak
+  "ACOUSTIC-FELT-10", // blue
+  "TOUCH-03", // sand
+  "GLOSSY-06", // oxblood
+  "STONE-VEIL-GREY", // blue-grey stone
+  "HUE-METALIC-1-1", // bronze
+  "ACOUSTIC-FABRIC-01", // teal
+  "HUE-LEATHER-1-1", // taupe
+  "HUE-4-2", // charcoal
+  "REAL-03", // mid-brown timber
+  "SLAT-02", // oak slats
+];
+/** How long each finish in FINISH_CYCLE stays on the wall. */
+export const FINISH_MS = 1500;
+/** The opened wall's finish before the cycle starts: the off-white on the flat's other walls. */
+export const FINISH_NEUTRAL = "HUE-1-1";
 
 /** How long each life stage, and each wall layer, stays on screen. The videos are cut to these. */
 export const CHAPTER_MS = 6000;
 export const LAYER_MS = 2600;
+/** Each wall layer's time on screen. The finish panels stay until every finish has shown. */
+export const LAYER_DURATIONS_MS = LAYERS.map((_, i) =>
+  i === FINISH_LAYER ? FINISH_MS * FINISH_CYCLE.length : LAYER_MS,
+);
+/** Where wall layer `i` starts in the inside clip, and how long it lasts, in ms. */
+export const layerSlice = (i: number) => ({
+  start: LAYER_DURATIONS_MS.slice(0, i).reduce((sum, ms) => sum + ms, 0),
+  ms: LAYER_DURATIONS_MS[i],
+});
+/**
+ * The finish on the opened wall `ms` into the inside clip, as an index into
+ * FINISH_CYCLE: -1 (the neutral finish) until the finish panels' caption,
+ * then each in turn, holding on the last.
+ */
+export function finishAt(ms: number) {
+  const { start } = layerSlice(FINISH_LAYER);
+  if (ms < start) return -1;
+  return Math.min(
+    FINISH_CYCLE.length - 1,
+    Math.floor((ms - start) / FINISH_MS),
+  );
+}
+/** The wall layer on screen `ms` into the inside clip. */
+export function layerAt(ms: number) {
+  let end = 0;
+  for (let i = 0; i < LAYER_DURATIONS_MS.length; i++) {
+    end += LAYER_DURATIONS_MS[i];
+    if (ms < end) return i;
+  }
+  return LAYER_DURATIONS_MS.length - 1;
+}
+
+/**
+ * Version in the inside clips' filenames. public/landing is cached for up to a
+ * week (next.config.ts), so re-recorded clips need new names or visitors keep
+ * the old ones: bump this and name the new files to match (docs/landing-video.md).
+ */
+export const INSIDE_CLIP_VERSION = "v2";
 
 /** Pre-recorded clips of the 3D flat, rendered from RoomScene. */
 export const videoUrl = (
@@ -54,12 +116,12 @@ export const videoUrl = (
   ext: "mp4" | "webp",
 ) =>
   clip === "inside"
-    ? `/landing/inside-${shape}.${ext}`
+    ? `/landing/inside-${shape}-${INSIDE_CLIP_VERSION}.${ext}`
     : `/landing/overview-${theme}-${shape}.${ext}`;
 
 /** The inside clip's fly-in played backwards: from the wall back out to the home. */
 export const zoomOutUrl = (shape: "wide" | "tall") =>
-  `/landing/inside-${shape}-out.mp4`;
+  `/landing/inside-${shape}-${INSIDE_CLIP_VERSION}-out.mp4`;
 
 export const FLOOR = { w: 600, d: 400 };
 /** Wall thickness and height. */
@@ -230,19 +292,21 @@ export function doorOf(stage: Stage): Doorway {
 
 /**
  * The wall's build-up across its thickness: offset and depth (in the same
- * units as T), colour, and which entry in LAYERS it belongs to.
+ * units as T), which entry in LAYERS it belongs to, and what is drawn there:
+ * finish panels stepping through FINISH_CYCLE, finish connectors with their
+ * raised faces toward `connectors` (-1 or 1 across the wall), or the wall
+ * core's panels.
  */
-export const WALL_BUILD_UP: {
+export const WALL_BUILD_UP: ({
   offset: number;
   depth: number;
-  color: string;
   layer: number;
-}[] = [
-  { offset: 0, depth: 2, color: "#efe9e1", layer: 1 },
-  { offset: 2, depth: 3, color: "#b9bc98", layer: 2 },
-  { offset: 5, depth: 4, color: "#6e4f42", layer: 3 },
-  { offset: 9, depth: 3, color: "#b9bc98", layer: 2 },
-  { offset: 12, depth: 2, color: "#efe9e1", layer: 1 },
+} & ({ finish: true } | { connectors: -1 | 1 } | { core: true }))[] = [
+  { offset: 0, depth: 2, finish: true, layer: FINISH_LAYER },
+  { offset: 2, depth: 3, connectors: -1, layer: 2 },
+  { offset: 5, depth: 4, core: true, layer: 3 },
+  { offset: 9, depth: 3, connectors: 1, layer: 2 },
+  { offset: 12, depth: 2, finish: true, layer: FINISH_LAYER },
 ];
 export const BRACKET_COLOR = "#b8b0a4";
 

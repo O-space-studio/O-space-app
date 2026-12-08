@@ -19,6 +19,7 @@ import {
   BRACKET_COLOR,
   COLORS,
   CUT,
+  FINISH_LAYER,
   FIXED_DOORS,
   FIXED_WALLS,
   FLOOR,
@@ -41,10 +42,13 @@ import {
   useRedrawOnChange,
 } from "./scene/common";
 import { Door } from "./scene/Door";
+import { FinishConnectors } from "./scene/FinishConnectors";
+import { FinishSlab, useFinishCycle } from "./scene/FinishSlab";
 import { Bed, Desk, FloorLamp, KidBed, Sofa, Table } from "./scene/Furniture";
 import { FiddleFig, OliveTree, SillPlant } from "./scene/Plants";
 import { Floor, Shell } from "./scene/Shell";
 import { DraftingMarks, Ground, LeafShadows } from "./scene/Surroundings";
+import { WallCore } from "./scene/WallCore";
 
 const wallBox = (w: PlanWall) =>
   w.vertical
@@ -85,7 +89,7 @@ const wallFinishes = [
   ...WALL_FINISHES.fixed,
   WALL_FINISHES.n1,
   WALL_FINISHES.n2,
-].map(lookUpFinish);
+].map((id) => lookUpFinish(id));
 
 // Flag any stage where things clip, while developing. Never runs in production.
 if (process.env.NODE_ENV !== "production") {
@@ -135,15 +139,23 @@ interface FlatProps {
   inside: boolean;
   layer: number;
   instant: boolean;
+  /** See RoomSceneProps. */
+  finish?: number;
 }
 
-function Flat({ stage: s, inside, layer, instant }: FlatProps) {
+function Flat({ stage: s, inside, layer, instant, finish }: FlatProps) {
   const common = { instant, dim: inside ? 0.82 : 0 };
 
   const walls = [...FIXED_WALLS, s.n1, s.n2];
   const lift = inside ? 100 : 0;
   const spread = inside ? 16 : 0;
   const gap = inside ? 28 : 0;
+  // The finish panels step through the catalogue while their layer is shown.
+  // Neutral until their caption, then they hold on the last one shown.
+  const cycle = useFinishCycle(
+    inside && layer === FINISH_LAYER && finish === undefined,
+  );
+  const finishIndex = finish ?? (!inside || layer < FINISH_LAYER ? -1 : cycle);
 
   return (
     <>
@@ -227,20 +239,33 @@ function Flat({ stage: s, inside, layer, instant }: FlatProps) {
           metalness={0.3}
         />
       ))}
-      {WALL_BUILD_UP.map((part, i) => (
-        <Box
-          key={`layer${i}`}
-          instant={instant}
-          {...slice(part.offset + (i - 2) * spread, part.depth)}
-          h={CUT - 6}
-          z={3 + lift}
-          up={inside}
-          dim={inside && layer !== part.layer ? 0.55 : 0}
-          glow={inside && layer === part.layer}
-          color={part.color}
-          roughness={0.85}
-        />
-      ))}
+      {WALL_BUILD_UP.map((part, i) => {
+        const placed = {
+          instant,
+          ...slice(part.offset + (i - 2) * spread, part.depth),
+          h: CUT - 6,
+          z: 3 + lift,
+          vertical: OPENED_WALL.vertical,
+          up: inside,
+          dim: inside && layer !== part.layer ? 0.55 : 0,
+          glow: inside && layer === part.layer,
+        };
+        if ("finish" in part) {
+          return (
+            <FinishSlab key={`layer${i}`} {...placed} index={finishIndex} />
+          );
+        }
+        if ("connectors" in part) {
+          return (
+            <FinishConnectors
+              key={`layer${i}`}
+              {...placed}
+              facing={part.connectors}
+            />
+          );
+        }
+        return <WallCore key={`layer${i}`} {...placed} />;
+      })}
     </>
   );
 }
@@ -431,6 +456,12 @@ export interface RoomSceneProps {
   onReady?: (state: RootState) => void;
   /** Render frame by frame onto an opaque background, for recording the landing video. */
   capture?: { background: string; schedule: Schedule };
+  /**
+   * The opened wall's finish, as an index into FINISH_CYCLE (-1 for the
+   * neutral one). The recorder sets it from the clip's time; otherwise the
+   * scene steps through them itself while the finish panels are shown.
+   */
+  finish?: number;
 }
 
 /** Phones, narrow windows and machines with few cores start at the lighter setting. */
@@ -444,7 +475,7 @@ function startingQuality(): Quality {
  * It renders only while something moves, so it costs nothing when still.
  */
 export default function RoomScene(props: RoomSceneProps) {
-  const { view, step, layer, instant, onReady, capture } = props;
+  const { view, step, layer, instant, onReady, capture, finish } = props;
   const inside = view === "inside";
   const stage = useChoreography(step, instant, capture?.schedule);
   // Start a quarter further out and settle in, unless motion is reduced.
@@ -510,7 +541,13 @@ export default function RoomScene(props: RoomSceneProps) {
       <LeafShadows />
       <Suspense fallback={null}>
         <Floor {...shared} />
-        <Flat stage={stage} inside={inside} layer={layer} instant={instant} />
+        <Flat
+          stage={stage}
+          inside={inside}
+          layer={layer}
+          instant={instant}
+          finish={finish}
+        />
       </Suspense>
       <ContactShadows
         position={[0, -0.145, 0]}

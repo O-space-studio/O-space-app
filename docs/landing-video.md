@@ -20,30 +20,68 @@ size and scaled down in step 2.
 | `inside-wide`         | `/dev/record-landing?clip=inside&theme=dark&w=1920&h=1080`    |
 | `inside-tall`         | `/dev/record-landing?clip=inside&theme=dark&w=1080&h=2160`    |
 
-## 2. Encode
+The inside clip is 27.3 s (819 frames). It flies in under "Brackets" with the
+neutral finish (2.6 s), steps the finish panels through `FINISH_CYCLE`
+(11 × 1.5 s), shows "Connectors" and "Wall Core" (2.6 s each), then holds 3 s
+to settle. The timings live in `src/features/landing/story.ts`
+(`LAYER_DURATIONS_MS`, `FINISH_MS`); the recorder and the landing page both
+read them, so change them there and re-record.
 
-From the project root, with `NAME` set to the output name above:
+## 2. Name the new files
+
+`public/landing` is cached by browsers for up to a week (`next.config.ts`), so
+a re-recorded clip must get a new filename, or returning visitors keep playing
+the old one (out of step with the captions if the timings changed).
+
+The inside clips carry a version: `inside-wide-v2.mp4`. Bump
+`INSIDE_CLIP_VERSION` in `src/features/landing/story.ts` (`v2` → `v3`), encode
+to the new names below, and `git rm` the old version's six files. The overview
+clips have no version yet; if you re-record them, give them one the same way.
+
+## 3. Encode
+
+From the project root, with `NAME` set to the output name above, and `OUT` to
+the published name: the same as `NAME` for overview clips, `$NAME-$V` for
+inside clips, where `V` is `INSIDE_CLIP_VERSION` (for example
+`OUT=inside-wide-v2`):
 
 ```sh
 ffmpeg -framerate 30 -i .landing-frames/$NAME/frame_%05d.png \
   -vf "scale=iw/2:ih/2:flags=lanczos,format=yuv420p" \
   -c:v libx264 -preset slow -crf 24 -movflags +faststart -an \
-  public/landing/$NAME.mp4
+  public/landing/$OUT.mp4
 
-# Poster: frame 177 (5.9 s, "Today" settled) for overview clips, frame 0 for inside.
-ffmpeg -i .landing-frames/$NAME/frame_00177.png -vf "scale=iw/2:ih/2:flags=lanczos" -quality 80 \
-  public/landing/$NAME.webp
+# Poster: FRAME=00177 (5.9 s, "Today" settled) for overview clips, FRAME=00000 for inside.
+ffmpeg -i .landing-frames/$NAME/frame_$FRAME.png -vf "scale=iw/2:ih/2:flags=lanczos" -quality 80 \
+  public/landing/$OUT.webp
 ```
 
-## 3. Zoom-out clips
+The poster needs an ffmpeg with the WebP encoder. Homebrew's `ffmpeg` doesn't
+have it ("Default encoder for format webp … is probably disabled"); its
+`ffmpeg-full` does. It's keg-only, so put it first on your `PATH`:
 
-"Back to your home" plays the inside clip's fly-in backwards. The fly-in is the first 78 frames (2.6 s, one `LAYER_MS`). For `SHAPE` in `wide` and `tall`:
+```sh
+brew install ffmpeg-full
+export PATH="$(brew --prefix ffmpeg-full)/bin:$PATH"
+```
+
+Or, without it, scale with ffmpeg and encode with `cwebp` (`brew install webp`),
+which uses the same libwebp at the same quality:
+
+```sh
+ffmpeg -i .landing-frames/$NAME/frame_$FRAME.png -vf "scale=iw/2:ih/2:flags=lanczos" /tmp/poster.png
+cwebp -q 80 /tmp/poster.png -o public/landing/$OUT.webp
+```
+
+## 4. Zoom-out clips
+
+"Back to your home" plays the inside clip's fly-in backwards. The fly-in is the first 78 frames (2.6 s, one `LAYER_MS`). For `SHAPE` in `wide` and `tall`, with `V` as above:
 
 ```sh
 ffmpeg -framerate 30 -start_number 0 -i .landing-frames/inside-$SHAPE/frame_%05d.png \
   -vf "trim=end_frame=78,scale=iw/2:ih/2:flags=lanczos,format=yuv420p,reverse" \
   -c:v libx264 -preset slow -crf 24 -movflags +faststart -an \
-  public/landing/inside-$SHAPE-out.mp4
+  public/landing/inside-$SHAPE-$V-out.mp4
 ```
 
 Trim and scale before `reverse`: it holds every frame in memory.
