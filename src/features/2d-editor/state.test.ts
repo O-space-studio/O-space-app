@@ -76,7 +76,12 @@ assert.equal(
   "panel wall is still the user's",
 );
 assert.equal(s.past.length, 0, "can't undo back into fixing");
-assert.ok(run(s, { type: "slide-wall", id: "w2", shift: 5 }).error);
+// w2 is non-structural now, which may be changed in a confirmed plan; the
+// rest of the flat's walls, and what any of them is built as, may not.
+assert.ok(run(s, { type: "slide-wall", id: "w1", shift: 5 }).error);
+assert.ok(
+  run(s, { type: "set-wall-kind", id: "w2", kind: "structural" }).error,
+);
 
 // A flat wall's thickness can only change while checking the plan...
 assert.ok(

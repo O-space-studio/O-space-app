@@ -2,7 +2,7 @@
 // npm test -- outlineDoc
 //
 // The gate for keeping today's saved format: every plan has to survive being
-// turned into outlines and back, with the same walls, corners and openings.
+// made blocks, with the same material, corners and openings.
 import assert from "node:assert/strict";
 import { Layout } from "@/lib/schema";
 import sample from "@/lib/schema/samples/layout-2room-flexi.json";
@@ -17,10 +17,12 @@ import {
   blocksOf,
   openSides,
   deletePiece,
+  docOutlines,
   docShapes,
   drawWall,
   moveShapeFace,
   rebuild,
+  separateBlocks,
   slideBy,
   slideRun,
 } from "./outlineDoc";
@@ -39,7 +41,7 @@ const underlay = { src: "/plan.png", width: 1000, height: 1000, opacity: 0.4 };
 
 /** The material of a doc, per group: its outline corners, as sorted strings. */
 const material = (doc: Doc) =>
-  docShapes(doc)
+  docOutlines(doc)
     .map(
       (s) =>
         `${s.group} ${s.corners
@@ -76,23 +78,35 @@ const openingSpots = (doc: Doc) => {
 /**
  * Openings stay put. Faces a plan drew a fraction apart (under AXIS_EPS)
  * become one face, which can nudge a wall's centreline by a fraction too.
+ * A door that reached into the wall across, as walls overlapped before they
+ * were blocks, slides back onto its own wall: along it, by less than a wall's
+ * thickness.
  */
 function sameSpots(after: Doc, before: Doc, name: string) {
   const a = openingSpots(after);
   for (const [id, ends] of openingSpots(before)) {
     const moved = a.get(id);
     assert.ok(moved, `${name}: ${id} kept`);
+    const along =
+      Math.abs(ends[1].x - ends[0].x) >= Math.abs(ends[1].y - ends[0].y)
+        ? "x"
+        : "y";
+    const across = along === "x" ? "y" : "x";
+    const slide = moved[0][along] - ends[0][along];
     ends.forEach((p, i) => {
-      const d = Math.hypot(p.x - moved[i].x, p.y - moved[i].y);
-      assert.ok(d <= AXIS_EPS, `${name}: ${id} moved ${d}`);
+      const d = Math.abs(p[across] - moved[i][across]);
+      assert.ok(d <= AXIS_EPS, `${name}: ${id} moved across ${d}`);
+      const s = moved[i][along] - p[along];
+      assert.ok(Math.abs(s - slide) <= AXIS_EPS, `${name}: ${id} same width`);
+      assert.ok(Math.abs(s) <= 15, `${name}: ${id} slid ${s}`);
     });
   }
 }
 
-/** Rebuild every shape of a doc from its own pieces. */
+/** Make a doc blocks, then rebuild every shape of it from its own pieces. */
 function roundTrip(doc: Doc): Doc {
-  let next = doc;
-  for (const shape of docShapes(doc)) {
+  let next = separateBlocks(doc);
+  for (const shape of docShapes(next)) {
     const op = rebuild(next, shape.wallIds, shape.group, shape.pieces);
     assert.ok(op.ok, op.ok ? "" : op.error);
     next = op.doc;
@@ -122,6 +136,21 @@ for (const [name, json] of Object.entries(plans)) {
   const again = roundTrip(after);
   assert.deepEqual(again.walls, after.walls, `${name}: stable walls`);
   assert.deepEqual(again.nodes, after.nodes, `${name}: stable nodes`);
+  // The flat's walls are blocks now: none share a node, none overlap.
+  const flat = after.walls.filter((w) => w.origin === "imported");
+  const ends = flat.flatMap((w) => [w.from, w.to]);
+  assert.equal(new Set(ends).size, ends.length, `${name}: own nodes`);
+  const blocks = docShapes(after).filter((s) => s.group !== "user:");
+  assert.equal(blocks.length, flat.length, `${name}: a block per wall`);
+  for (const a of blocks) {
+    for (const b of blocks) {
+      if (a === b) continue;
+      const [p, q] = [a.pieces[0], b.pieces[0]];
+      const ox = Math.min(p.x1, q.x1) - Math.max(p.x0, q.x0);
+      const oy = Math.min(p.y1, q.y1) - Math.max(p.y0, q.y0);
+      assert.ok(ox <= AXIS_EPS || oy <= AXIS_EPS, `${name}: no overlap`);
+    }
+  }
 }
 
 // ---- partitions: drawn the old way, priced the same after a round trip.
@@ -375,29 +404,141 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
   assert.ok(!blocked.ok);
 }
 
-// The flat's own walls, drawn while checking the plan: deleting the leg of
-// an L that holds the corner square leaves the other leg its full length.
+// The flat's own walls are blocks, exactly as drawn.
 {
-  let doc: Doc = {
+  const blank: Doc = {
     ...emptyDoc,
     scale: { metresPerUnit: 0.001, source: "user" },
   };
-  const step = (op: ReturnType<typeof drawWall>) => {
-    assert.ok(op.ok, op.ok ? "" : op.error);
-    doc = op.doc;
-  };
-  step(drawWall(doc, "review", { x0: 0, y0: 0, x1: 100, y1: 800 }));
-  step(drawWall(doc, "review", { x0: 0, y0: 800, x1: 2050, y1: 900 }));
-  const nodes = nodeMap(doc);
-  const foot = doc.walls.find((w) => {
-    const a = nodes.get(w.from)!;
-    const b = nodes.get(w.to)!;
-    return a.y === b.y;
+  const draw = (doc: Doc, ...rects: Rect[]) =>
+    rects.reduce((d, rect) => {
+      const op = drawWall(d, "review", rect);
+      assert.ok(op.ok, op.ok ? "" : op.error);
+      return op.doc;
+    }, doc);
+  const blocksOfDoc = (doc: Doc) =>
+    sorted(docShapes(doc).flatMap((s) => s.pieces));
+
+  // An L, each way round: the corner square belongs to whichever block
+  // was drawn over it. Nothing joins or gets cut again.
+  const across = { x0: 0, y0: 0, x1: 2000, y1: 100 };
+  const down = { x0: 1900, y0: 100, x1: 2000, y1: 1500 };
+  const l1 = draw(blank, across, down);
+  assert.deepEqual(blocksOfDoc(l1), sorted([across, down]));
+  const shortAcross = { x0: 0, y0: 0, x1: 1900, y1: 100 };
+  const longDown = { x0: 1900, y0: 0, x1: 2000, y1: 1500 };
+  const l2 = draw(blank, longDown, shortAcross);
+  assert.deepEqual(blocksOfDoc(l2), sorted([shortAcross, longDown]));
+  // Two walls, with nodes of their own; the outline is the same L.
+  assert.equal(l1.walls.length, 2);
+  assert.equal(l1.nodes.length, 4);
+  assert.deepEqual(material(l1), material(l2));
+
+  // A T drawn stem first, then a half on each side: three blocks.
+  const stem = { x0: 950, y0: 0, x1: 1050, y1: 1500 };
+  const left = { x0: 0, y0: 0, x1: 950, y1: 100 };
+  const right = { x0: 1050, y0: 0, x1: 2000, y1: 100 };
+  const tee = draw(blank, stem, left, right);
+  assert.deepEqual(blocksOfDoc(tee), sorted([stem, left, right]));
+
+  // Deleting a block leaves the others exactly as drawn, gap and all.
+  const stemWall = tee.walls.find((w) => {
+    const n = nodeMap(tee);
+    return n.get(w.from)!.x === n.get(w.to)!.x;
   })!;
-  step(deletePiece(doc, "review", foot.id));
-  assert.deepEqual(docShapes(doc)[0].pieces, [
-    { x0: 0, y0: 0, x1: 100, y1: 900 },
-  ]);
+  const gone = deletePiece(tee, "review", stemWall.id);
+  assert.ok(gone.ok);
+  assert.deepEqual(blocksOfDoc(gone.doc), sorted([left, right]));
+
+  // Moving a face moves only that block: the one it touches stays put, and
+  // the two still don't join.
+  const shapes = docShapes(l1);
+  const index = shapes.findIndex((s) => s.pieces[0].y1 === 1500);
+  const bottom = shapes[index].faces.find(
+    (f) => f.axis === "y" && f.at === 1500,
+  )!;
+  const longer = moveShapeFace(l1, "review", index, bottom, 300);
+  assert.ok(longer.ok);
+  assert.deepEqual(
+    blocksOfDoc(longer.doc),
+    sorted([across, { ...down, y1: 1800 }]),
+  );
+  // Its far face, against the other block: moving it in leaves a gap.
+  const top = shapes[index].faces.find((f) => f.axis === "y" && f.at === 100)!;
+  const pulled = moveShapeFace(l1, "review", index, top, -200);
+  assert.ok(pulled.ok);
+  assert.deepEqual(
+    blocksOfDoc(pulled.doc),
+    sorted([across, { ...down, y0: 300 }]),
+  );
+
+  // Still no overlaps, and no meeting at a lone corner, counting touching
+  // blocks of one kind as one wall.
+  assert.equal(
+    drawWall(l1, "review", { x0: 1500, y0: 50, x1: 1600, y1: 900 }).ok,
+    false,
+  );
+  const beside = drawWall(l1, "review", {
+    x0: 2000,
+    y0: 100,
+    x1: 2100,
+    y1: 900,
+  });
+  assert.ok(beside.ok, beside.ok ? "" : beside.error);
+  assert.equal(
+    drawWall(l1, "review", { x0: 2000, y0: 1500, x1: 2100, y1: 2000 }).ok,
+    false,
+  );
+
+  // Touching walls of different kinds stand together too. A structural
+  // block, with a non-structural wall standing on its right end: a new wall
+  // down that end meets the block along a face, so it may meet the other
+  // wall at their shared corner.
+  const base = draw(
+    blank,
+    { x0: 0, y0: 1000, x1: 1000, y1: 1220 },
+    { x0: 900, y0: 0, x1: 1000, y1: 1000 },
+  );
+  const mixed: Doc = {
+    ...base,
+    walls: base.walls.map((w) => {
+      const n = nodeMap(base);
+      const upright = n.get(w.from)!.x === n.get(w.to)!.x;
+      return upright ? { ...w, kind: "non-structural" as const } : w;
+    }),
+  };
+  const along = drawWall(mixed, "review", {
+    x0: 1000,
+    y0: 1000,
+    x1: 5000,
+    y1: 1220,
+  });
+  assert.ok(along.ok, along.ok ? "" : along.error);
+  // Meeting only the non-structural wall's top corner, it's still refused.
+  assert.equal(
+    drawWall(mixed, "review", { x0: 1000, y0: -500, x1: 1500, y1: 0 }).ok,
+    false,
+  );
+
+  // A plan saved before walls were blocks: an L sharing a node becomes two
+  // blocks, as it looked, and making it blocks again changes nothing.
+  const old: Doc = {
+    ...blank,
+    nodes: [
+      { id: "a", x: 0, y: 50 },
+      { id: "b", x: 1950, y: 50 },
+      { id: "c", x: 1950, y: 1500 },
+    ],
+    walls: [
+      { id: "w0", from: "a", to: "b", thickness: 100, origin: "imported" },
+      { id: "w1", from: "b", to: "c", thickness: 100, origin: "imported" },
+    ],
+  };
+  const made = separateBlocks(old);
+  assert.deepEqual(material(made), material(old));
+  assert.equal(docShapes(made).length, 2);
+  assert.deepEqual(separateBlocks(made), made);
+  assert.deepEqual(separateBlocks(l1), l1);
 }
 
 // Runs and joints: an L, a T and a cross each have one joint.

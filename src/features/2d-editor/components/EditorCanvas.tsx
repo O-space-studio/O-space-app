@@ -44,10 +44,12 @@ import {
   checkPlacement,
   contact,
   rectFrom,
+  uncovered,
   type Face,
   type Rect,
 } from "../outline";
 import {
+  docOutlines,
   docShapes,
   drawWall,
   isGroupLocked,
@@ -55,6 +57,7 @@ import {
   pieceOfWall,
   slideBy,
   slideRun,
+  standing,
   type DocShape,
   PARTITIONS,
   addJointWall,
@@ -74,7 +77,12 @@ import {
   resolveEnd,
   type NearMiss,
 } from "../endStop";
-import { boxSide, lineEnd } from "../wallDraft";
+import {
+  WRONG_WAY_HOLD_MS,
+  boxSide,
+  lineEnd,
+  startPastWall,
+} from "../wallDraft";
 import { inBuildingWall, planSpan } from "../panels";
 import type { AirField } from "../airflow";
 import type { CellField } from "../analysis";
@@ -496,8 +504,15 @@ export function EditorCanvas({
   const { doc, phase } = state;
   const faces = useMemo(() => computeFaces(doc), [doc]);
   const surfaces = useMemo(() => computeSurfaces(doc, faces), [doc, faces]);
-  // The walls as outlines: corners, faces and the pieces they split into.
+  // The walls as they're edited: each of the flat's walls the block it was
+  // drawn as, the ö.Walls joined into outlines.
   const shapes = useMemo(() => docShapes(doc), [doc]);
+  // The walls as they stand, blocks that touch as one outline: what new
+  // walls snap to and run up against.
+  const outlines = useMemo(() => docOutlines(doc), [doc]);
+  // The flat's walls that touch as one, whatever their kinds: where a new
+  // wall may go, as drawing it checks.
+  const together = useMemo(() => standing(shapes), [shapes]);
   // The walls whose bodies their shape's outline draws.
   const shaped = useMemo(
     () => new Set(shapes.flatMap((s) => s.wallIds)),
@@ -603,8 +618,8 @@ export function EditorCanvas({
   // ö.Walls only join each other through joints, so a new ö.Wall starts
   // from, and reaches, the flat's own walls; while checking the plan, any.
   const startShapes = freeThickness
-    ? shapes
-    : shapes.filter((s) => s.group !== PARTITIONS);
+    ? outlines
+    : outlines.filter((s) => s.group !== PARTITIONS);
 
   /**
    * Where a new wall starts: a corner of a wall's outline, a point on one of
@@ -671,7 +686,7 @@ export function EditorCanvas({
     const dir = toward[axis] < corner[axis] ? -1 : 1;
     const band = minWallLength(doc) / 4;
     const ahead = faceAhead(
-      shapes,
+      outlines,
       axis,
       corner[axis],
       dir,
@@ -686,7 +701,7 @@ export function EditorCanvas({
     const lo = Math.min(corner[axis], to);
     const hi = Math.max(corner[axis], to);
     // Not a line down the side of a wall: that closes no gap.
-    const alongAWall = shapes.some((s) =>
+    const alongAWall = outlines.some((s) =>
       s.faces.some(
         (f) =>
           f.axis === cross &&
@@ -696,7 +711,7 @@ export function EditorCanvas({
     );
     // Nor one through a wall itself.
     const mid = { ...corner, [axis]: (lo + hi) / 2 };
-    const inAWall = shapes.some((s) =>
+    const inAWall = outlines.some((s) =>
       s.pieces.some(
         (p) => mid.x > p.x0 && mid.x < p.x1 && mid.y > p.y0 && mid.y < p.y1,
       ),
@@ -1242,13 +1257,27 @@ export function EditorCanvas({
         probeAt(face.axis, past, (face.from + face.to) / 2),
       );
     };
+    // A block's face lying against another block has no handle; one partly
+    // against another has its handle on the part still in the open.
+    const around = partition
+      ? []
+      : shapes.filter((s) => s !== shape).flatMap((s) => s.pieces);
     return shape.faces.flatMap((face) => {
       const piece = endOf(face);
       if (partition && !piece) return [];
+      const open = partition
+        ? [[face.from, face.to] as const]
+        : uncovered(face, around);
+      if (open.length === 0) return [];
+      const [lo, hi] = open.reduce((p, q) =>
+        q[1] - q[0] > p[1] - p[0] ? q : p,
+      );
+      const mid = (lo + hi) / 2;
       return [
         {
           face,
-          at: { x: (face.a.x + face.b.x) / 2, y: (face.a.y + face.b.y) / 2 },
+          at:
+            face.axis === "x" ? { x: face.at, y: mid } : { x: mid, y: face.at },
           out: face.out,
           pieceLength: partition && piece ? panelsIn(piece, face.axis) : null,
           fixedOnWall: partition && piece ? otherEndOnWall(piece, face) : false,
@@ -1899,10 +1928,64 @@ export function EditorCanvas({
   const draftValid =
     (wallDraft?.step === "length" || wallDraft?.step === "thickness") &&
     draftRect
-      ? !checkPlacement([draftRect], shapes)
+      ? !checkPlacement([draftRect], together)
       : wallDraft?.step === "leg" && joint
         ? addJointWall(doc, joint, wallDraft.side, wallDraft.length, panel).ok
         : true;
+  // Drawn the wrong way. A flat's wall: the box turned back over the wall its
+  // line starts on. An ö.Wall, a set thickness so drawn in one step: it heads
+  // into the building wall it starts on. Its length stops at that wall's far
+  // face, so the box is taken out to the cursor instead. Held there a moment,
+  // the start moves past that wall.
+  const wrongWay: { end: Vec; box: Rect } | null =
+    draftValid || !drawFrom || !wallDraft
+      ? null
+      : wallDraft.step === "thickness" && line
+        ? { end: line, box: wallDraft.rect }
+        : wallDraft.step === "length" && !freeThickness && hover
+          ? (() => {
+              const { rect } = wallDraft;
+              const along = wallDraft.along === "x" ? "x" : "y";
+              const end = { ...drawFrom, [along]: hover[along] } as Vec;
+              const lo = Math.min(drawFrom[along], end[along]);
+              const hi = Math.max(drawFrom[along], end[along]);
+              const box =
+                along === "x"
+                  ? { ...rect, x0: lo, x1: hi }
+                  : { ...rect, y0: lo, y1: hi };
+              return { end, box };
+            })()
+          : null;
+  const pastStart =
+    wrongWay && drawFrom
+      ? startPastWall(
+          drawFrom,
+          wrongWay.end,
+          wrongWay.box,
+          outlines.flatMap((s) => s.pieces),
+          minWallLength(doc),
+        )
+      : null;
+  const wrongWayKey =
+    pastStart && drawFrom
+      ? `${drawFrom.x},${drawFrom.y}>${pastStart.x},${pastStart.y}`
+      : null;
+  const moveStart = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    moveStart.current = pastStart
+      ? () => {
+          const from = { x: pastStart.x, y: pastStart.y };
+          onDrawFrom(from);
+          // A flat's wall keeps its line; an ö.Wall only had its start.
+          if (line) onDrawLine({ from, end: line });
+        }
+      : null;
+  });
+  useEffect(() => {
+    if (!wrongWayKey) return;
+    const timer = setTimeout(() => moveStart.current?.(), WRONG_WAY_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [wrongWayKey]);
 
   // A measurement along a face is drawn just off it, into the room.
   const rulerEnd = ruler ? (ruler.b ?? snap?.point ?? ruler.a) : null;
@@ -2306,7 +2389,11 @@ export function EditorCanvas({
 
           {draftRect && (
             <>
-              <RectGhost rect={draftRect} valid={draftValid} k={k} />
+              <RectGhost
+                rect={wrongWayKey && wrongWay ? wrongWay.box : draftRect}
+                valid={draftValid}
+                k={k}
+              />
               {(wallDraft?.step === "length" || wallDraft?.step === "leg") &&
                 scale && (
                   <DimensionLine
