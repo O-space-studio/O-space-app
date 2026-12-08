@@ -146,6 +146,8 @@ const INITIAL_SETTINGS: Settings = {
   showDimensions: false,
   thickness: 8,
   showUnderlay: true,
+  showWalls: true,
+  wallOpacity: 1,
 };
 
 const TOOL_KEYS: Record<string, Tool> = {
@@ -407,6 +409,15 @@ export function Editor2D() {
   // Undo can take the scale or height away again; then 2D is all there is.
   const in3d = view === "3d" && !no3d;
   const inAnalyse = analysing && view === "2d" && !no3d;
+  // Check & improve has no Layers chip, so the walls show as normal there;
+  // the editor's own choice comes back on return. The floor plan keeps its.
+  const canvasSettings = useMemo(
+    () =>
+      inAnalyse
+        ? { ...drawSettings, showWalls: true, wallOpacity: 1 }
+        : drawSettings,
+    [inAnalyse, drawSettings],
+  );
   // New walls works with the rooms too (naming them, marking boundaries,
   // finding spots for spaces), without the heavier airflow and sightlines.
   const designing =
@@ -1238,7 +1249,7 @@ export function Editor2D() {
     setDrawFrom(null);
     notify(null);
     setView("2d");
-    setSettings((s) => ({ ...s, showUnderlay: true }));
+    setSettings((s) => ({ ...s, showUnderlay: true, showWalls: true }));
   };
 
   // Pick up the plan saved before visiting another step (the style quiz),
@@ -1756,7 +1767,11 @@ export function Editor2D() {
         doc={doc}
         warnings={state.warnings}
         selection={selection}
-        onSelect={setSelection}
+        onSelect={(s) => {
+          // Going to a flagged wall shows the walls, so it isn't picked unseen.
+          if (s) setSettings((st) => ({ ...st, showWalls: true }));
+          setSelection(s);
+        }}
         issue={issueFor("review-card")}
         template={!!state.template}
         blank={!!state.blank}
@@ -1887,7 +1902,7 @@ export function Editor2D() {
               state={state}
               dispatch={dispatch}
               tool={tool}
-              settings={drawSettings}
+              settings={canvasSettings}
               selection={selection}
               onSelect={setSelection}
               ruler={ruler}
@@ -1958,6 +1973,16 @@ export function Editor2D() {
                       opacity={doc.underlay?.opacity ?? 1}
                       onOpacity={(opacity) =>
                         dispatch({ type: "set-underlay-opacity", opacity })
+                      }
+                      showWalls={settings.showWalls}
+                      onShowWalls={(showWalls) => {
+                        // Nothing hidden stays picked.
+                        if (!showWalls) setSelection(null);
+                        setSettings((s) => ({ ...s, showWalls }));
+                      }}
+                      wallOpacity={settings.wallOpacity}
+                      onWallOpacity={(wallOpacity) =>
+                        setSettings((s) => ({ ...s, wallOpacity }))
                       }
                     />
                     <Legend />

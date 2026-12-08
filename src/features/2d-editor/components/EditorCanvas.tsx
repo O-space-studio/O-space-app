@@ -1453,6 +1453,10 @@ export function EditorCanvas({
       (d) => projectOnSegment(world, d.a, d.b).distance <= 6 / view.k,
     );
 
+  // The wall or opening under a point; none while the walls are hidden.
+  const pick = (p: Vec) =>
+    settings.showWalls ? hitTest(doc, p, view.k, { nodes: false }) : null;
+
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button === 1 || e.button === 2 || spaceHeld.current) {
       startPan(e);
@@ -1503,7 +1507,7 @@ export function EditorCanvas({
         (h) => dist(h.at, world) <= HANDLE_PX / view.k,
       );
       // Pressing a wall, door or handle leaves the room card (empty floor is on release).
-      if (analysis?.roomCard && (handle || hitTest(doc, world, view.k))) {
+      if (analysis?.roomCard && (handle || pick(world))) {
         analysis.onRoomClose();
       }
       if (handle && selected) {
@@ -1542,7 +1546,7 @@ export function EditorCanvas({
         return;
       }
       // Corners aren't dragged: walls change by their face handles.
-      const hit = hitTest(doc, world, view.k);
+      const hit = pick(world);
       reclick.current =
         !!hit && hit.kind === selection?.kind && hit.id === selection.id;
       onSelect(hit);
@@ -1801,7 +1805,7 @@ export function EditorCanvas({
   // ---- what to draw on top of the document
   const hovered =
     tool === "select" && hover && dragKind === null && !analysis?.placing
-      ? hitTest(doc, hover, view.k, { nodes: false })
+      ? pick(hover)
       : null;
   // Where the aircon being added would go. Fans never preview on hover.
   const hoverSpot =
@@ -2105,19 +2109,24 @@ export function EditorCanvas({
             />
           )}
 
-          <WallOutlines doc={doc} shapes={shapes} k={k} />
-          {doc.walls.map((w) => (
-            <WallShape
-              key={w.id}
-              doc={doc}
-              wall={w}
-              faces={faces.get(w.id)}
-              phase={phase}
-              k={k}
-              highlight={null}
-              inShape={shaped.has(w.id)}
-            />
-          ))}
+          {/* One group, so overlapping wall pieces fade as one shape. */}
+          {settings.showWalls && (
+            <g opacity={settings.wallOpacity}>
+              <WallOutlines doc={doc} shapes={shapes} k={k} />
+              {doc.walls.map((w) => (
+                <WallShape
+                  key={w.id}
+                  doc={doc}
+                  wall={w}
+                  faces={faces.get(w.id)}
+                  phase={phase}
+                  k={k}
+                  highlight={null}
+                  inShape={shaped.has(w.id)}
+                />
+              ))}
+            </g>
+          )}
           {/* The whole straight piece of wall, not just one stretch of it. */}
           {hoveredPiece && (
             <PieceOutline
@@ -2129,22 +2138,26 @@ export function EditorCanvas({
           {selected && (
             <PieceOutline rect={selected.piece} selected k={view.k} />
           )}
-          {doc.openings.map((o) => (
-            <OpeningShape
-              key={o.id}
-              doc={doc}
-              opening={o}
-              phase={phase}
-              k={k}
-              highlight={
-                o.id === selectedOpening?.id
-                  ? "selected"
-                  : hovered?.kind === "opening" && hovered.id === o.id
-                    ? "hover"
-                    : null
-              }
-            />
-          ))}
+          {settings.showWalls && (
+            <g opacity={settings.wallOpacity}>
+              {doc.openings.map((o) => (
+                <OpeningShape
+                  key={o.id}
+                  doc={doc}
+                  opening={o}
+                  phase={phase}
+                  k={k}
+                  highlight={
+                    o.id === selectedOpening?.id
+                      ? "selected"
+                      : hovered?.kind === "opening" && hovered.id === o.id
+                        ? "hover"
+                        : null
+                  }
+                />
+              ))}
+            </g>
+          )}
           {analysis?.eye && (
             <IsovistShape
               doc={doc}
