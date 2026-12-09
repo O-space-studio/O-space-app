@@ -5,6 +5,7 @@ import type {
   Floor,
   FloorplanDraft,
   Furniture,
+  Light,
   Node,
   Opening,
   PlanLabel,
@@ -41,6 +42,8 @@ export interface Doc {
   /** Power track sockets. Placed in the 3D view only. */
   sockets?: Socket[];
   furniture?: Furniture[];
+  /** Ceiling lights, for the 3D view's looks. */
+  lights?: Light[];
   /** Floors that differ from `floor`, by room. */
   roomFloors?: RoomFloor[];
   /** Compass bearing of the top of the drawing, for the feng shui lens. */
@@ -110,6 +113,10 @@ export interface Settings {
   /** Thickness of newly drawn walls, in drawing units. */
   thickness: number;
   showUnderlay: boolean;
+  /** Draw the walls and openings; hidden ones can't be picked either. */
+  showWalls: boolean;
+  /** How strongly the walls and openings show, from 0.05 to 1. */
+  wallOpacity: number;
 }
 
 /** Two points picked on the canvas, for measuring or setting the scale. */

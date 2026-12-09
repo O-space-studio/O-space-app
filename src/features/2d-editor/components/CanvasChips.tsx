@@ -1,11 +1,12 @@
 "use client";
 
-import { Check, ChevronDown, Image as ImageIcon } from "lucide-react";
+import { Check, ChevronDown, Layers } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { CollapsibleLegend } from "@/lib/ui/collapsible-legend";
 import { Popover, PopoverContent, PopoverTrigger } from "@/lib/ui/popover";
 import { Label } from "@/lib/ui/label";
+import { Separator } from "@/lib/ui/separator";
 import { Slider } from "@/lib/ui/slider";
 import { Switch } from "@/lib/ui/switch";
 
@@ -174,6 +175,10 @@ export function CanvasChips({
   onShowUnderlay,
   opacity,
   onOpacity,
+  showWalls,
+  onShowWalls,
+  wallOpacity,
+  onWallOpacity,
 }: {
   showLengths: boolean;
   canShowLengths: boolean;
@@ -184,6 +189,11 @@ export function CanvasChips({
   /** How strongly the floor plan image shows, from 0.05 to 1. */
   opacity: number;
   onOpacity: (opacity: number) => void;
+  showWalls: boolean;
+  onShowWalls: (on: boolean) => void;
+  /** How strongly the walls and openings show, from 0.05 to 1. */
+  wallOpacity: number;
+  onWallOpacity: (opacity: number) => void;
 }) {
   const lengthsOn = showLengths && canShowLengths;
   return (
@@ -208,41 +218,82 @@ export function CanvasChips({
         Show wall lengths
       </button>
 
-      {hasUnderlay && (
-        <Popover>
-          <PopoverTrigger
-            className={cn(CHIP, "group data-popup-open:bg-muted")}
-          >
-            <ImageIcon />
-            Floor plan image
-            <ChevronDown className="transition-transform group-data-popup-open:rotate-180" />
-          </PopoverTrigger>
-          <PopoverContent align="end" className="flex w-64 flex-col gap-4">
-            <div className="flex items-center justify-between gap-3">
-              <Label htmlFor="underlay-switch">Show it</Label>
-              <Switch
-                id="underlay-switch"
-                checked={showUnderlay}
-                onCheckedChange={onShowUnderlay}
+      <Popover>
+        <PopoverTrigger className={cn(CHIP, "group data-popup-open:bg-muted")}>
+          <Layers />
+          Layers
+          <ChevronDown className="transition-transform group-data-popup-open:rotate-180" />
+        </PopoverTrigger>
+        <PopoverContent align="end" className="flex w-64 flex-col gap-4">
+          {hasUnderlay && (
+            <>
+              <LayerControls
+                name="Floor plan image"
+                id="underlay"
+                showLabel="Show it"
+                show={showUnderlay}
+                onShow={onShowUnderlay}
+                opacity={opacity}
+                onOpacity={onOpacity}
               />
-            </div>
-            <div className="flex flex-col gap-2.5">
-              <Label htmlFor="underlay-opacity">Opacity</Label>
-              <Slider
-                id="underlay-opacity"
-                min={0.05}
-                max={1}
-                step={0.05}
-                value={[opacity]}
-                disabled={!showUnderlay}
-                onValueChange={(v) =>
-                  onOpacity(typeof v === "number" ? v : v[0])
-                }
-              />
-            </div>
-          </PopoverContent>
-        </Popover>
-      )}
+              <Separator />
+            </>
+          )}
+          <LayerControls
+            name="Walls"
+            id="walls"
+            showLabel="Show them"
+            show={showWalls}
+            onShow={onShowWalls}
+            opacity={wallOpacity}
+            onOpacity={onWallOpacity}
+          />
+        </PopoverContent>
+      </Popover>
     </div>
+  );
+}
+
+/** One layer in the Layers popover: a switch to show it and its opacity. */
+function LayerControls({
+  name,
+  id,
+  showLabel,
+  show,
+  onShow,
+  opacity,
+  onOpacity,
+}: {
+  name: string;
+  id: string;
+  showLabel: string;
+  show: boolean;
+  onShow: (on: boolean) => void;
+  /** From 0.05 to 1. */
+  opacity: number;
+  onOpacity: (opacity: number) => void;
+}) {
+  return (
+    <section className="flex flex-col gap-4" aria-label={name}>
+      <h4 className="font-sans text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        {name}
+      </h4>
+      <div className="flex items-center justify-between gap-3">
+        <Label htmlFor={`${id}-switch`}>{showLabel}</Label>
+        <Switch id={`${id}-switch`} checked={show} onCheckedChange={onShow} />
+      </div>
+      <div className="flex flex-col gap-2.5">
+        <Label htmlFor={`${id}-opacity`}>Opacity</Label>
+        <Slider
+          id={`${id}-opacity`}
+          min={0.05}
+          max={1}
+          step={0.05}
+          value={[opacity]}
+          disabled={!show}
+          onValueChange={(v) => onOpacity(typeof v === "number" ? v : v[0])}
+        />
+      </div>
+    </section>
   );
 }

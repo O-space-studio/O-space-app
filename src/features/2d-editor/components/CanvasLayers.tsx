@@ -37,6 +37,7 @@ import {
   type Phase,
 } from "../types";
 import type { Isovist } from "../isovist";
+import type { Rect } from "../outline";
 import type { DocShape } from "../outlineDoc";
 import { fromFloor } from "../walls3d";
 import { APPLIANCE_NAMES } from "./ApplianceCard";
@@ -296,10 +297,38 @@ export const WallShape = memo(function WallShape({
   );
 });
 
+/** Where two rectangles touch along an edge: that stretch of it, if any. */
+function seamOf(a: Rect, b: Rect): [Point, Point] | null {
+  const near = (p: number, q: number) => Math.abs(p - q) <= 1e-6;
+  const y0 = Math.max(a.y0, b.y0);
+  const y1 = Math.min(a.y1, b.y1);
+  const x0 = Math.max(a.x0, b.x0);
+  const x1 = Math.min(a.x1, b.x1);
+  for (const x of [a.x0, a.x1]) {
+    if ((near(x, b.x0) || near(x, b.x1)) && y1 - y0 > 1e-6) {
+      return [
+        { x, y: y0 },
+        { x, y: y1 },
+      ];
+    }
+  }
+  for (const y of [a.y0, a.y1]) {
+    if ((near(y, b.y0) || near(y, b.y1)) && x1 - x0 > 1e-6) {
+      return [
+        { x: x0, y },
+        { x: x1, y },
+      ];
+    }
+  }
+  return null;
+}
+
 /**
- * The walls' bodies, one outline per shape, so walls that meet are drawn as
- * one piece: no seams or mitre lines where they join. Doors and windows cut
- * gaps through them, with a line across the wall at each side of the gap.
+ * The walls' bodies, one outline per shape: each block of the flat's own
+ * walls, and each ö.Wall joined into one piece. Where two solid blocks meet,
+ * a thin line shows the seam; outlined blocks show it with their own edges.
+ * Doors and windows cut gaps through them, with a line across the wall at
+ * each side of the gap.
  */
 export const WallOutlines = memo(function WallOutlines({
   doc,
@@ -311,6 +340,20 @@ export const WallOutlines = memo(function WallOutlines({
   k: number;
 }) {
   const mask = useId();
+  // Seams between solid blocks of the flat's walls, drawn in the page's own
+  // colour so they read as a gap in the fill.
+  const solid = shapes.filter((s) => {
+    const [origin, kind] = s.group.split(":");
+    return (
+      origin === "imported" && kind !== "non-structural" && kind !== "gable-end"
+    );
+  });
+  const seams = solid.flatMap((a, i) =>
+    solid.slice(i + 1).flatMap((b) => {
+      const seam = seamOf(a.pieces[0], b.pieces[0]);
+      return seam ? [seam] : [];
+    }),
+  );
   // Each opening's footprint, a little deeper than its wall so the outline
   // stroke is cut too, and its two jambs.
   const cuts = doc.openings.flatMap((o) => {
@@ -378,6 +421,17 @@ export const WallOutlines = memo(function WallOutlines({
             />
           );
         })}
+        {seams.map(([p, q], i) => (
+          <line
+            key={`seam-${i}`}
+            x1={p.x}
+            y1={p.y}
+            x2={q.x}
+            y2={q.y}
+            strokeWidth={1 / k}
+            className="stroke-background"
+          />
+        ))}
       </g>
       {cuts.flatMap((c) =>
         c.jambs.map(([p, q], j) => (

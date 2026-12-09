@@ -20,6 +20,8 @@ export function useAirflow(doc: Doc, wind: Wind, on: boolean) {
     return () => {
       w.terminate();
       worker.current = null;
+      // Turned back on, it waits for a fresh frame rather than showing this one.
+      setAirflow(null);
     };
   }, [on]);
 

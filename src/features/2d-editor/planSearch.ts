@@ -164,7 +164,7 @@ function replay(target: Doc, source: Doc, ids: string[]): Doc | null {
     const b = wall && nodes.get(wall.to);
     if (!wall || !a || !b) return null;
     const before = new Set(d.walls.map((w) => w.id));
-    const op = addWall(d, "edit", {
+    const op = addWall(d, "user", {
       from: { x: a.x, y: a.y },
       to: { x: b.x, y: b.y },
       thickness: wall.thickness,

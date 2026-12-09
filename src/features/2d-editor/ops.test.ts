@@ -192,7 +192,7 @@ assert.equal(reducer(scaled, { type: "confirm" }).phase, "edit");
     ["c", "d"],
   ]);
   const draw = (from: [number, number], to: [number, number]) =>
-    addWall(room, "edit", {
+    addWall(room, "user", {
       from: { x: from[0], y: from[1] },
       to: { x: to[0], y: to[1] },
       thickness: 100,

@@ -4,6 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js";
+import { N8AOPass } from "n8ao";
+import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { packTracks } from "@/lib/power-track";
 import type { Appliance, Furniture, Socket } from "@/lib/schema";
@@ -24,7 +29,7 @@ import { layout, loadModel, modelFor } from "../models3d";
 import { detectRooms, roomAtFloor, roomFloors, type Rooms } from "../rooms";
 import type { RoomDivider } from "../roomTypes";
 import type { Doc, Picked } from "../types";
-import { walkBlockers, walkStart, walkStep } from "../walk";
+import { nearLights, walkBlockers, walkStart, walkStep } from "../walk";
 import {
   DEFAULT_FLOOR,
   WHITE_PAINT,
@@ -39,6 +44,7 @@ import {
   AMBER,
   WALL,
   addAirflow,
+  addCeilingLights,
   addLights,
   aimArrow,
   applianceMesh,
@@ -50,6 +56,7 @@ import {
   floorMesh,
   furnitureMesh,
   northArrow,
+  plasterOn,
   prismMesh,
   quadMesh,
   roomFloorMesh,
@@ -57,14 +64,20 @@ import {
   setAnisotropy,
   socketMesh,
   texturesLoaded,
+  texturesRequested,
   trackMesh,
   windowMesh,
   type FengShuiView,
 } from "../scene3d";
+import { ViewBusy } from "./ViewBusy";
 import type { Heat } from "../analysis";
 
 /** A pointer that moves less than this between down and up is a click, not a drag. */
 const CLICK_PX = 5;
+
+/** How far back the camera stands to fit a room or home of this radius (m). */
+const reach = (radius: number, fov: number) =>
+  (radius / Math.tan((fov * Math.PI) / 360)) * 1.15 + 1;
 
 /**
  * The layout in 3D. Starts looking straight down; drag to orbit, right-drag
@@ -72,13 +85,80 @@ const CLICK_PX = 5;
  * picks it; while `placing`, a click on the floor (fans) or a wall (aircon)
  * places one instead.
  */
+/** Each sky photo and light, loaded once and kept for the next walk. */
+const skies = new Map<string, Promise<THREE.Texture>>();
+function skyPhoto(url: string) {
+  if (!skies.has(url)) {
+    skies.set(
+      url,
+      new THREE.TextureLoader().loadAsync(url).then((t) => {
+        t.mapping = THREE.EquirectangularReflectionMapping;
+        t.colorSpace = THREE.SRGBColorSpace;
+        return t;
+      }),
+    );
+  }
+  return skies.get(url)!;
+}
+function skyLight(url: string) {
+  if (!skies.has(url)) {
+    skies.set(
+      url,
+      new HDRLoader().loadAsync(url).then((t) => {
+        t.mapping = THREE.EquirectangularReflectionMapping;
+        return t;
+      }),
+    );
+  }
+  return skies.get(url)!;
+}
+
+/** Matt white ceiling paint, seen from below (the floor's shape faces up). */
+const CEILING = plasterOn(
+  new THREE.MeshStandardMaterial({
+    color: "#f4f2ee",
+    roughness: 0.95,
+    side: THREE.BackSide,
+    shadowSide: THREE.DoubleSide,
+  }),
+);
+
 /** Eye height when walking through, m. */
 const EYE_M = 1.6;
 /** A wider view when walking, as the eye sees indoors, degrees. */
 const WALK_FOV = 70;
+/** How much of the sky photo's light and the fill light reach indoors while walking. */
+const WALK_SKY_LIGHT = 0.12;
+const WALK_FILL = 0.35;
 /** Walking and running pace, m/s. */
 const WALK_MS = 1.4;
 const RUN_MS = 2.5;
+/**
+ * How many windows light the rooms while walking: those of the walker's
+ * room, else the nearest. Each costs about 17 ms a frame on a laptop's
+ * graphics (Intel UHD 620); their light also goes through walls, so others
+ * would light the wrong rooms anyway.
+ */
+const WALK_WINDOWS = 2;
+/**
+ * How many rooms' ceiling lights shine while walking: the walker's, and the
+ * nearest other, seen through a doorway. Each costs about 12 ms a frame on
+ * that laptop.
+ */
+const WALK_ROOMS_LIT = 2;
+/**
+ * Walking keeps its pace as a game does: past `SLOW_MS` a frame it draws
+ * fewer pixels, a step of `RATIO_STEP` at a time down to `LOWEST_RATIO`
+ * (pixels per screen pixel), and under `FAST_MS` more again. Judged over
+ * `PACE_MS`.
+ */
+const SLOW_MS = 40;
+const FAST_MS = 20;
+const PACE_MS = 500;
+const RATIO_STEP = 0.25;
+const LOWEST_RATIO = 0.75;
+/** After standing still this long, s, a walker sees one frame drawn sharp. */
+const STILL_S = 0.3;
 
 export default function View3D({
   doc,
@@ -89,11 +169,14 @@ export default function View3D({
   onPlace,
   placingSocket,
   onPlaceSocket,
+  placingLight = false,
+  onPlaceLight,
   onFloor,
   onMoveFurniture,
   onMoveSocket,
   focus,
   zoom,
+  onZoomLevel,
   lowPlan,
   socketPads,
   dividers,
@@ -105,6 +188,7 @@ export default function View3D({
   onSectionSelect,
   walking = false,
   onStopWalking,
+  onWalkPaused,
 }: {
   doc: Doc;
   /** The feng shui grid on the floor, when shown. */
@@ -124,6 +208,10 @@ export default function View3D({
   /** The kind of socket the next click on a wall face places. */
   placingSocket: Socket["type"] | null;
   onPlaceSocket: (socket: Omit<Socket, "id">) => void;
+  /** Whether the next click on the floor places a ceiling light over it. */
+  placingLight?: boolean;
+  /** Where on the plan (drawing units) to hang the light. */
+  onPlaceLight?: (at: Vec) => void;
   /** The floor was clicked: which room, or -1 outside the rooms. */
   onFloor: (room: number) => void;
   /**
@@ -146,8 +234,13 @@ export default function View3D({
     key: number;
     room: { centre: { x: number; y: number }; radius: number } | null;
   } | null;
-  /** Move the camera closer (factor under 1) or further; a new key does it again. */
-  zoom: { key: number; factor: number } | null;
+  /**
+   * Move the camera closer (factor under 1) or further, or to a zoom level
+   * (1 shows the whole home, 2 is twice as close); a new key does it again.
+   */
+  zoom: { key: number; factor: number } | { key: number; level: number } | null;
+  /** Told the zoom level (1 shows the whole home) as the camera moves. */
+  onZoomLevel?: (level: number) => void;
   lowPlan: boolean;
   /** Draw the grab pad behind each socket. */
   socketPads: boolean;
@@ -159,9 +252,13 @@ export default function View3D({
   walking?: boolean;
   /** The walk was ended from inside the view (Esc). */
   onStopWalking?: () => void;
+  /** Walking with the mouse free (true: at the start, and after Esc) or held to look (false). */
+  onWalkPaused?: (paused: boolean) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   // The piece being dragged, and whether it can be put down where it is.
+  // Covered until the first frame is drawn with its textures in.
+  const [ready, setReady] = useState(false);
   const [moving, setMoving] = useState<{ id: string; ok: boolean } | null>(
     null,
   );
@@ -188,6 +285,10 @@ export default function View3D({
     lights: THREE.Group;
     air: THREE.Group;
     lens: THREE.Group;
+    /** A ceiling over each room, shown only while walking. */
+    ceilings: THREE.Group;
+    /** The plan's ceiling lights and the light they give. */
+    fittings: THREE.Group;
     /** The airflow on the floor, while shown. */
     flow: ReturnType<typeof addAirflow> | null;
     /** What it was drawn for: grid size and colouring. */
@@ -197,12 +298,22 @@ export default function View3D({
     size: [number, number];
     radius: number;
     rooms: Rooms | null;
+    renderer: THREE.WebGLRenderer;
+    /** The grey ground round the home, hidden under a photographed sky. */
+    ground: THREE.Mesh;
     canvas: HTMLCanvasElement;
+    /** While walking: draws with soft shadows where surfaces meet. */
+    post: EffectComposer | null;
     /** While walking: moves the walker on by a frame of `dt` seconds. */
-    walk: ((dt: number) => void) | null;
+    /** A walk's next frame; says whether the walker moved or looked round. */
+    walk: ((dt: number) => boolean) | null;
   } | null>(null);
   /** Set when the scene changed, so the render loop draws the next frame. */
   const dirty = useRef(true);
+  const zoomListener = useRef(onZoomLevel);
+  useEffect(() => {
+    zoomListener.current = onZoomLevel;
+  });
   // The click handler is set up once, so it reads these through refs.
   const latest = useRef({
     doc,
@@ -212,11 +323,14 @@ export default function View3D({
     onPlace,
     placingSocket,
     onPlaceSocket,
+    placingLight,
+    onPlaceLight,
     onFloor,
     onSectionSelect,
     onMoveFurniture,
     onMoveSocket,
     onStopWalking,
+    onWalkPaused,
   });
   useEffect(() => {
     latest.current = {
@@ -227,11 +341,14 @@ export default function View3D({
       onPlace,
       placingSocket,
       onPlaceSocket,
+      placingLight,
+      onPlaceLight,
       onFloor,
       onSectionSelect,
       onMoveFurniture,
       onMoveSocket,
       onStopWalking,
+      onWalkPaused,
     };
     // Any render may have changed the scene: draw the next frame.
     dirty.current = true;
@@ -239,18 +356,30 @@ export default function View3D({
 
   useEffect(() => {
     const el = host.current!;
-    // Log depth keeps the floor (1.5 mm over the ground) and finishes (1 mm off
-    // their walls) from flickering into what's under them when seen from afar.
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      logarithmicDepthBuffer: true,
-    });
+    // Reversed depth keeps the floor (1.5 mm over the ground) and finishes
+    // (1 mm off their walls) from flickering into what's under them when seen
+    // from afar. Log depth does too, where the graphics can't reverse depth,
+    // at about a fifth of every frame: it shades even what's hidden.
+    const make = (reversed: boolean) =>
+      new THREE.WebGLRenderer({
+        antialias: true,
+        reversedDepthBuffer: reversed,
+        logarithmicDepthBuffer: !reversed,
+      });
+    let renderer = make(true);
+    if (!renderer.capabilities.reversedDepthBuffer) {
+      renderer.dispose();
+      renderer = make(false);
+    }
     // Capped: past 1.5 the extra pixels cost far more than they show.
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     // Neutral tone mapping keeps the catalogue colours true while taming highlights.
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
+    // The sun and the scene stay put while the camera orbits or walks: redraw
+    // the shadows only when the scene changes, not every frame.
+    renderer.shadowMap.autoUpdate = false;
     // Reading back every shader's compile log is slow; only worth it in dev.
     renderer.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
     setAnisotropy(renderer.capabilities.getMaxAnisotropy());
@@ -280,7 +409,10 @@ export default function View3D({
     const lights = new THREE.Group();
     const air = new THREE.Group();
     const lens = new THREE.Group();
-    scene.add(shell, walls, lights, air, lens);
+    const ceilings = new THREE.Group();
+    const fittings = new THREE.Group();
+    ceilings.visible = false;
+    scene.add(shell, walls, lights, air, lens, ceilings, fittings);
     /** Everything a click can land on. */
     const pickable = () => [...shell.children, ...walls.children];
 
@@ -297,13 +429,18 @@ export default function View3D({
       lights,
       air,
       lens,
+      ceilings,
+      fittings,
       flow: null,
       airKey: "",
       framed: false,
       size: [1, 1],
       radius: 5,
       rooms: null,
+      renderer,
+      ground: floor,
       canvas: renderer.domElement,
+      post: null,
       walk: null,
     };
 
@@ -312,12 +449,14 @@ export default function View3D({
       renderer.setSize(w, h);
       camera.aspect = w / Math.max(h, 1);
       camera.updateProjectionMatrix();
+      world.current?.post?.setSize(w, h);
       dirty.current = true;
     };
     const observer = new ResizeObserver(resize);
     observer.observe(el);
     resize();
     let last = performance.now();
+    let lastLevel = 0;
     let seenTextures = -1;
     // Only draws when something changed: the camera moved (damping and fly-to
     // included), React updated the scene, a texture arrived, or air is flowing.
@@ -326,15 +465,31 @@ export default function View3D({
       // Capped, so a backgrounded tab doesn't fling the streaks on return.
       flow?.tick(Math.min((now - last) / 1000, 0.05));
       const walk = world.current?.walk;
-      walk?.(Math.min((now - last) / 1000, 0.05));
+      const walked = walk?.(Math.min((now - last) / 1000, 0.05)) ?? false;
       last = now;
       // Walking, the camera is the walker's: orbit controls would turn it back.
-      const moved = walk ? true : controls.update();
+      const moved = walk ? walked : controls.update();
+      // No zoom while walking: the camera is the walker's, not an orbit.
+      const built = walk ? undefined : world.current?.radius;
+      if (built) {
+        const level =
+          reach(built, camera.fov) /
+          camera.position.distanceTo(controls.target);
+        if (Math.abs(level - lastLevel) > lastLevel * 0.005) {
+          lastLevel = level;
+          zoomListener.current?.(level);
+        }
+      }
       if (!moved && !flow && !dirty.current && seenTextures === texturesLoaded)
         return;
+      if (dirty.current || seenTextures !== texturesLoaded)
+        renderer.shadowMap.needsUpdate = true;
       dirty.current = false;
       seenTextures = texturesLoaded;
-      renderer.render(scene, camera);
+      const post = world.current?.post;
+      if (post) post.render();
+      else renderer.render(scene, camera);
+      if (texturesLoaded >= texturesRequested) setReady(true);
     });
 
     let down: { x: number; y: number } | null = null;
@@ -448,8 +603,8 @@ export default function View3D({
       if (world.current?.walk) return;
       down = { x: e.clientX, y: e.clientY };
       if (e.button !== 0) return;
-      const { doc, placing, placingSocket } = latest.current;
-      if (placing || placingSocket) return;
+      const { doc, placing, placingSocket, placingLight } = latest.current;
+      if (placing || placingSocket || placingLight) return;
       const hits = rayAt(e).intersectObjects(walls.children);
       // A picked piece's handles are drawn over it, so they come first.
       const handle = hits.find(
@@ -588,7 +743,8 @@ export default function View3D({
     const finishDrag = () => {
       const dragged = drag;
       drag = null;
-      controls.enabled = true;
+      // Walking keeps the orbit controls off, or the wheel would zoom the walker.
+      controls.enabled = !world.current?.walk;
       if (!dragged?.to) return false;
       down = null;
       if (dragged.kind === "socket" && dragged.to) {
@@ -636,6 +792,12 @@ export default function View3D({
         !floor
           ? surfaceAtHit(doc, hit.point.toArray(), n.toArray())
           : null;
+      if (latest.current.placingLight) {
+        const at =
+          floor && hit && fromFloor(doc, { x: hit.point.x, y: hit.point.z });
+        if (at) latest.current.onPlaceLight?.(at);
+        return;
+      }
       if (placingSocket) {
         const spot = wallSpot(e);
         if (spot) onPlaceSocket({ type: placingSocket, ...spot });
@@ -702,6 +864,8 @@ export default function View3D({
       clear(lights);
       clear(air);
       clear(lens);
+      clear(ceilings);
+      clear(fittings);
       scene.environment?.dispose();
       floor.geometry.dispose();
       floorMaterial.dispose();
@@ -757,6 +921,7 @@ export default function View3D({
     if (!w) return;
     clear(w.shell);
     clear(w.lights);
+    clear(w.ceilings);
     const built = buildScene(shellDoc, lowPlan);
     if (!built) return;
     const preset = LIGHTINGS[lighting];
@@ -769,9 +934,18 @@ export default function View3D({
     // with no closed rooms yet, the whole plan gets one.
     const found = detectRooms(shellDoc, dividers);
     if (found) {
-      roomFloors(shellDoc, found).forEach((f, i) =>
-        w.shell.add(roomFloorMesh(found, i, built.size, f)),
-      );
+      roomFloors(shellDoc, found).forEach((f, i) => {
+        const mesh = roomFloorMesh(found, i, built.size, f);
+        w.shell.add(mesh);
+        // The same shape overhead: seen from below, and shading the rooms
+        // so the sun comes in through the windows.
+        if (shellDoc.ceilingHeightM === null) return;
+        const ceiling = new THREE.Mesh(mesh.geometry, CEILING);
+        ceiling.position.y = shellDoc.ceilingHeightM;
+        ceiling.castShadow = true;
+        ceiling.receiveShadow = true;
+        w.ceilings.add(ceiling);
+      });
     } else {
       w.shell.add(floorMesh(built.size, base));
     }
@@ -799,6 +973,12 @@ export default function View3D({
     }
   }, [shellDoc, lowPlan, lighting, dividers]);
 
+  // Walking, the front door stays shut: there's no landing outside to see.
+  const frontDoor = useMemo(
+    () => (walking ? walkStart(doc)?.door : undefined),
+    [walking, doc],
+  );
+
   useEffect(() => {
     const w = world.current;
     if (!w) return;
@@ -811,7 +991,8 @@ export default function View3D({
       id: string,
     ) => picked?.kind === kind && picked.id === id;
     for (const d of built.doors) {
-      w.walls.add(doorMesh(d, open.get(d.id) ?? 1, isPicked("opening", d.id)));
+      const swung = d.id === frontDoor ? 0 : (open.get(d.id) ?? 1);
+      w.walls.add(doorMesh(d, swung, isPicked("opening", d.id)));
     }
     for (const pane of built.windows) {
       if (!pane.openable) continue;
@@ -875,7 +1056,17 @@ export default function View3D({
       const b = toFloor(doc, d.b);
       if (a && b) w.walls.add(boundaryMesh(a, b));
     }
-  }, [doc, open, picked, lowPlan, socketPads, dividers, moving, modelsLoaded]);
+  }, [
+    doc,
+    open,
+    picked,
+    lowPlan,
+    socketPads,
+    dividers,
+    moving,
+    modelsLoaded,
+    frontDoor,
+  ]);
 
   // Walking: the camera at eye height inside the front door, the mouse to
   // look around once the view is clicked, WASD or the arrows to walk.
@@ -894,6 +1085,7 @@ export default function View3D({
       fov: camera.fov,
     };
     controls.enabled = false;
+    w.ceilings.visible = true;
     camera.fov = WALK_FOV;
     camera.updateProjectionMatrix();
     camera.position.set(start.at.x, EYE_M, start.at.y);
@@ -902,7 +1094,25 @@ export default function View3D({
       EYE_M,
       start.at.y + start.facing.y,
     );
-    const blockers = walkBlockers(latest.current.doc);
+    // Soft shadows where walls meet and furniture stands (ambient occlusion),
+    // then the usual tone mapping, then smoothed edges. Only while walking:
+    // it costs a few milliseconds a frame.
+    const { clientWidth: width, clientHeight: height } = canvas;
+    const post = new EffectComposer(w.renderer);
+    const ao = new N8AOPass(w.scene, camera, width, height);
+    ao.configuration.aoRadius = 1;
+    ao.configuration.distanceFalloff = 0.5;
+    ao.configuration.intensity = 4;
+    ao.configuration.gammaCorrection = false; // the output pass does it
+    post.addPass(ao);
+    post.addPass(new OutputPass());
+    post.addPass(new SMAAPass());
+    post.setSize(width, height);
+    w.post = post;
+    const blockers = walkBlockers(
+      latest.current.doc,
+      start.door ? [start.door] : [],
+    );
     const look = new PointerLockControls(camera, canvas);
     const held = new Set<string>();
     const ahead = new THREE.Vector3();
@@ -923,16 +1133,25 @@ export default function View3D({
       (t.tagName === "INPUT" ||
         t.tagName === "TEXTAREA" ||
         t.isContentEditable);
+    // The browser's Esc frees the mouse, pausing the walk to use the page;
+    // Esc again ends it. Some browsers pass the first Esc on too: not that.
+    let freed = 0;
     const onKeyDown = (e: KeyboardEvent) => {
       if (typing(e.target)) return;
-      if (e.code === "Escape") latest.current.onStopWalking?.();
+      if (e.code === "Escape" && !look.isLocked && Date.now() - freed > 300) {
+        latest.current.onStopWalking?.();
+      }
       if (!keys.has(e.code)) return;
       e.preventDefault(); // the arrows would scroll the page
       held.add(e.code);
     };
     const onKeyUp = (e: KeyboardEvent) => held.delete(e.code);
-    // Let go of the mouse (the browser's Esc does it) and the walk ends.
-    const onUnlock = () => latest.current.onStopWalking?.();
+    const onUnlock = () => {
+      freed = Date.now();
+      held.clear();
+      latest.current.onWalkPaused?.(true);
+    };
+    const onLock = () => latest.current.onWalkPaused?.(false);
     const onClick = () => look.lock();
     const onBlur = () => held.clear();
     window.addEventListener("keydown", onKeyDown);
@@ -940,13 +1159,74 @@ export default function View3D({
     window.addEventListener("blur", onBlur);
     canvas.addEventListener("click", onClick);
     look.addEventListener("unlock", onUnlock);
-    w.walk = (dt) => {
+    look.addEventListener("lock", onLock);
+    latest.current.onWalkPaused?.(true);
+    // Lighting every window costs more than all else in a frame: while
+    // walking, only the walker's own windows light the room. The rest go dark.
+    const windowLights = () =>
+      w.lights.children.filter(
+        (l): l is THREE.RectAreaLight => l instanceof THREE.RectAreaLight,
+      );
+    // The same for the ceiling lights, a light a room: only the walker's.
+    const roomLights = () =>
+      w.fittings.children.filter(
+        (l): l is THREE.SpotLight => l instanceof THREE.SpotLight,
+      );
+    const lightNear = () => {
+      keepNear(windowLights(), WALK_WINDOWS);
+      keepNear(roomLights(), WALK_ROOMS_LIT);
+    };
+    /** Of `lights`, only the `count` lighting the walker's room, else nearest, stay on. */
+    const keepNear = (lights: THREE.Light[], count: number) => {
+      const found = w.rooms;
+      const at = { x: camera.position.x, y: camera.position.z };
+      const all = lights.map((light) => {
+        const lit: Vec = light.userData.lights;
+        return { light, at: lit, room: found ? roomAtFloor(found, lit) : 0 };
+      });
+      const indoors = all.filter((l) => l.room >= 0);
+      const keep = nearLights(
+        indoors,
+        at,
+        found ? roomAtFloor(found, at) : -1,
+        count,
+      );
+      for (const { light } of all) light.visible = false;
+      for (const i of keep) indoors[i].light.visible = true;
+    };
+    const sharpest = w.renderer.getPixelRatio();
+    let ratio = sharpest;
+    let frames = 0;
+    let since = performance.now();
+    const setRatio = (r: number) => {
+      w.renderer.setPixelRatio(r);
+      post.setPixelRatio(r);
+    };
+    const pace = () => {
+      const now = performance.now();
+      frames++;
+      if (now - since < PACE_MS) return;
+      const ms = (now - since) / frames;
+      frames = 0;
+      since = now;
+      const next =
+        ms > SLOW_MS
+          ? Math.max(ratio - RATIO_STEP, LOWEST_RATIO)
+          : ms < FAST_MS
+            ? Math.min(ratio + RATIO_STEP, sharpest)
+            : ratio;
+      if (next === ratio) return;
+      ratio = next;
+      setRatio(ratio);
+    };
+    /** Steps the walker by the keys held; says whether they moved. */
+    const step = (dt: number) => {
       const on = (...codes: string[]) => codes.some((k) => held.has(k));
       const forward =
         Number(on("KeyW", "ArrowUp")) - Number(on("KeyS", "ArrowDown"));
       const right =
         Number(on("KeyD", "ArrowRight")) - Number(on("KeyA", "ArrowLeft"));
-      if (!forward && !right) return;
+      if (!forward && !right) return false;
       camera.getWorldDirection(ahead);
       const len = Math.hypot(ahead.x, ahead.z) || 1;
       const fx = ahead.x / len;
@@ -961,17 +1241,58 @@ export default function View3D({
         },
         blockers,
       );
+      const moved = at.x !== camera.position.x || at.y !== camera.position.z;
       camera.position.x = at.x;
       camera.position.z = at.y;
+      return moved;
+    };
+    // Standing still, nothing is drawn: once, sharp, then not until the
+    // walker moves or looks round again.
+    let looked = false;
+    const onLook = () => (looked = true);
+    look.addEventListener("change", onLook);
+    let stillFor = 0;
+    let sharp = false;
+    w.walk = (dt) => {
+      // Every step, and after the scene is rebuilt with all lights on.
+      lightNear();
+      const moved = step(dt) || looked;
+      looked = false;
+      if (moved) {
+        if (stillFor > 0) {
+          // Pace only the frames drawn on the move.
+          frames = 0;
+          since = performance.now();
+        }
+        if (sharp) setRatio(ratio);
+        sharp = false;
+        stillFor = 0;
+        pace();
+        return true;
+      }
+      stillFor += dt;
+      if (sharp || stillFor < STILL_S || ratio === sharpest) return false;
+      sharp = true;
+      setRatio(sharpest);
+      return true;
     };
     dirty.current = true;
     return () => {
       w.walk = null;
+      w.post = null;
+      post.dispose();
+      for (const light of [...windowLights(), ...roomLights()]) {
+        light.visible = true;
+      }
+      w.renderer.setPixelRatio(sharpest);
+      w.ceilings.visible = false;
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
       canvas.removeEventListener("click", onClick);
       look.removeEventListener("unlock", onUnlock);
+      look.removeEventListener("lock", onLock);
+      look.removeEventListener("change", onLook);
       look.unlock();
       look.dispose();
       camera.fov = before.fov;
@@ -984,6 +1305,70 @@ export default function View3D({
     };
   }, [walking]);
 
+  // Walking, the world outside is a photograph: seen through the windows,
+  // and lighting the rooms and their reflections. Until it loads, and in
+  // the plan view, the plain sky stays.
+  useEffect(() => {
+    const w = world.current;
+    if (!walking || !w) return;
+    const { scene, renderer, ground, lights } = w;
+    const before = {
+      background: scene.background,
+      environment: scene.environment,
+      reflections: scene.environmentIntensity,
+    };
+    // Indoors most light comes in through the windows. The sky photo's light
+    // and the fill light reach every surface (walls and ceilings don't shade
+    // them), so they're kept low; the shaded sun and window light do the rest.
+    const fills = lights.children.filter(
+      (l): l is THREE.HemisphereLight => l instanceof THREE.HemisphereLight,
+    );
+    const fill = fills.map((l) => l.intensity);
+    for (const l of fills) l.intensity *= WALK_FILL;
+    let gone = false;
+    let lit: THREE.Texture | null = null;
+    const hdri = LIGHTINGS[lighting].hdri;
+    void Promise.all([skyPhoto(`${hdri}.jpg`), skyLight(`${hdri}.hdr`)]).then(
+      ([photo, light]) => {
+        if (gone) return;
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        lit = pmrem.fromEquirectangular(light).texture;
+        pmrem.dispose();
+        scene.background = photo;
+        scene.environment = lit;
+        scene.environmentIntensity = WALK_SKY_LIGHT;
+        ground.visible = false;
+        dirty.current = true;
+      },
+    );
+    return () => {
+      gone = true;
+      lit?.dispose();
+      scene.background = before.background;
+      scene.environment = before.environment;
+      scene.environmentIntensity = before.reflections;
+      fills.forEach((l, i) => (l.intensity = fill[i]));
+      ground.visible = true;
+      dirty.current = true;
+    };
+    // Again when the shell is rebuilt: it puts the plain sky back.
+  }, [walking, lighting, shellDoc, lowPlan, dividers]);
+
+  // The ceiling lights, apart from the shell: placing one doesn't rebuild it.
+  const ceilingLights = doc.lights;
+  useEffect(() => {
+    const w = world.current;
+    if (!w) return;
+    clear(w.fittings);
+    addCeilingLights(
+      w.fittings,
+      { ...shellDoc, lights: ceilingLights },
+      detectRooms(shellDoc, dividers),
+      lighting,
+    );
+    dirty.current = true;
+  }, [ceilingLights, shellDoc, dividers, lighting]);
+
   // Fly the camera to a room, or back out to the whole plan.
   useEffect(() => {
     const w = world.current;
@@ -994,8 +1379,9 @@ export default function View3D({
     const target = focus.room
       ? new THREE.Vector3(focus.room.centre.x, 0.8, focus.room.centre.y)
       : new THREE.Vector3(0, 0, 0);
-    const reach = (radius / Math.tan((camera.fov * Math.PI) / 360)) * 1.15 + 1;
-    const goal = target.clone().addScaledVector(rise, reach);
+    const goal = target
+      .clone()
+      .addScaledVector(rise, reach(radius, camera.fov));
     const [p0, t0] = [camera.position.clone(), controls.target.clone()];
     const begun = performance.now();
     const quick = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1016,10 +1402,12 @@ export default function View3D({
     if (!zoom || !w) return;
     const { camera, controls } = w;
     const offset = camera.position.clone().sub(controls.target);
+    const length =
+      "level" in zoom
+        ? reach(w.radius, camera.fov) / zoom.level
+        : offset.length() * zoom.factor;
     // No closer than a metre, no further than a few homes away.
-    offset.setLength(
-      THREE.MathUtils.clamp(offset.length() * zoom.factor, 1, w.radius * 8),
-    );
+    offset.setLength(THREE.MathUtils.clamp(length, 1, w.radius * 8));
     camera.position.copy(controls.target).add(offset);
     controls.update();
     dirty.current = true;
@@ -1068,8 +1456,9 @@ export default function View3D({
     <>
       <div
         ref={host}
-        className={`absolute inset-0 ${placing || placingSocket ? "cursor-crosshair" : ""}`}
+        className={`absolute inset-0 ${placing || placingSocket || placingLight ? "cursor-crosshair" : ""}`}
       />
+      {!ready && <ViewBusy cover label="Building your home in 3D…" />}
     </>
   );
 }

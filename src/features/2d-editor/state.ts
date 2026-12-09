@@ -5,6 +5,7 @@ import {
   confirmDraft,
   type Floor,
   type Furniture,
+  type Light,
   type Scale,
   type Socket,
   type Surface,
@@ -50,6 +51,7 @@ import {
   deletePiece,
   docShapes,
   drawWall,
+  separateBlocks,
   setPieceLength,
   type JointSpot,
 } from "./outlineDoc";
@@ -58,6 +60,7 @@ import {
   type Anchor,
   type Doc,
   type OpeningType,
+  type Origin,
   type Phase,
 } from "./types";
 
@@ -91,7 +94,7 @@ export interface EditorState {
    * they're filled in, so the user sees the steps and can change the height.
    */
   checkSizes?: boolean;
-  /** A blank plan: the flat's own walls are drawn by hand on Existing walls. */
+  /** A blank plan: the flat's own walls are drawn by hand on Walls. */
   blank?: boolean;
   /** A template's own scale, to go back to after measuring it again. */
   standardScale?: Scale;
@@ -130,13 +133,14 @@ export type Action =
   /** The old way of adding a wall, between two points. Tests still use it. */
   | {
       type: "add-wall";
+      origin: Origin;
       from: Anchor;
       to: Anchor;
       thickness: number;
     }
   | { type: "add-node"; x: number; y: number }
   /** A rectangle of wall, drawn corner, thickness, length; joins walls it touches. */
-  | { type: "draw-wall"; rect: Rect }
+  | { type: "draw-wall"; rect: Rect; origin: Origin }
   /** A joint into an ö.Wall, and a new wall out of it on `side` of the run. */
   | { type: "joint-wall"; spot: JointSpot; side: 1 | -1; length: number }
   /** An end cap on an ö.Wall run's free end. */
@@ -222,6 +226,17 @@ export type Action =
     }
   | { type: "delete-appliance"; id: string }
   | { type: "place-socket"; socket: Omit<Socket, "id"> }
+  | { type: "place-light"; light: Omit<Light, "id"> }
+  | { type: "delete-light"; id: string }
+  /** `live` changes it without an undo step, for drags; `checkpoint` first. */
+  | {
+      type: "set-light";
+      id: string;
+      change: Partial<Pick<Light, "x" | "y" | "tone">>;
+      live?: boolean;
+    }
+  /** Every light at once, as auto-placing puts them. */
+  | { type: "set-lights"; lights: Omit<Light, "id">[] }
   | { type: "delete-socket"; id: string }
   /** `live` changes it without an undo step, for drags; `checkpoint` first. */
   | {
@@ -293,6 +308,7 @@ export function docFromLayout(layout: Layout): Doc {
     sockets: layout.sockets,
     furniture: layout.furniture,
     roomFloors: layout.roomFloors,
+    lights: layout.lights,
     northDeg: layout.northDeg,
   };
 }
@@ -377,6 +393,7 @@ export function docToLayout(doc: Doc): Layout {
     sockets: doc.sockets,
     furniture: doc.furniture,
     roomFloors: doc.roomFloors,
+    lights: doc.lights,
     northDeg: doc.northDeg,
   });
 }
@@ -433,6 +450,23 @@ function replaceOpenings(state: EditorState, op: Op): EditorState {
   return same ? state : replace(state, op);
 }
 
+/** Each item that was the user's before confirming, as it was, without its confidence. */
+function keepUserItems<T extends { id: string; origin: Origin }>(
+  confirmed: T[],
+  before: (T & { confidence?: number })[],
+): T[] {
+  const mine = new Map(
+    before.filter((x) => x.origin === "user").map((x) => [x.id, x]),
+  );
+  return confirmed.map((x) => {
+    const was = mine.get(x.id);
+    if (!was) return x;
+    const item = { ...was };
+    delete item.confidence;
+    return item;
+  });
+}
+
 function confirm(state: EditorState): EditorState {
   // Sizes are only right once the scale is known, so it comes first.
   if (!state.doc.scale) {
@@ -474,10 +508,17 @@ function confirm(state: EditorState): EditorState {
       underlay: state.doc.underlay,
       labels: state.doc.labels,
     });
+    const confirmed = docFromLayout(confirmDraft(draft));
     return {
       ...state,
       phase: "edit",
-      doc: docFromLayout(confirmDraft(draft)),
+      // A draft holds only the flat's own walls, so it marks everything
+      // imported: ö.Walls drawn while checking them go back as they were.
+      doc: {
+        ...confirmed,
+        walls: keepUserItems(confirmed.walls, state.doc.walls),
+        openings: keepUserItems(confirmed.openings, state.doc.openings),
+      },
       past: [], // undoing past this point would unfreeze the imported walls
       future: [],
       warnings: [],
@@ -548,7 +589,10 @@ function step(state: EditorState, action: Action): EditorState {
   const { doc, phase } = state;
   switch (action.type) {
     case "load-draft": {
-      const loaded = removeStubs(docFromDraft(action.draft)).doc;
+      // Plans saved before walls were blocks are made blocks once, here.
+      const loaded = separateBlocks(
+        removeStubs(docFromDraft(action.draft)).doc,
+      );
       const crooked = crookedWalls(loaded).length;
       return {
         ...initialState,
@@ -565,7 +609,10 @@ function step(state: EditorState, action: Action): EditorState {
       };
     }
     case "load-layout": {
-      const loaded = removeStubs(docFromLayout(action.layout)).doc;
+      // Plans saved before walls were blocks are made blocks once, here.
+      const loaded = separateBlocks(
+        removeStubs(docFromLayout(action.layout)).doc,
+      );
       // A template's size is shown as the length of its longest wall, so
       // the Size & height field has a real wall to show and change.
       const sized =
@@ -580,7 +627,7 @@ function step(state: EditorState, action: Action): EditorState {
           : loaded;
       return {
         ...initialState,
-        // A template is walked through Size & height and Existing walls,
+        // A template is walked through Size & height and Walls,
         // filled in. Confirming it then only freezes its walls.
         ...(action.template
           ? {
@@ -600,7 +647,7 @@ function step(state: EditorState, action: Action): EditorState {
     case "new-blank":
       // Nothing to measure on a blank plan: it's drawn in real sizes from the
       // start, at a scale where the default wall thickness is 100 mm. It walks
-      // every part, its own walls drawn on Existing walls, so they lock like a
+      // every part, its own walls drawn on Walls, so they lock like a
       // read plan's once confirmed.
       return {
         ...initialState,
@@ -633,7 +680,7 @@ function step(state: EditorState, action: Action): EditorState {
     case "add-wall":
       return commit(
         state,
-        addWall(doc, phase, {
+        addWall(doc, action.origin, {
           from: action.from,
           to: action.to,
           thickness: action.thickness,
@@ -843,7 +890,7 @@ function step(state: EditorState, action: Action): EditorState {
         return {
           ...state,
           error:
-            "Go back to Existing walls to change the thickness of the flat’s walls.",
+            "Go back to Walls to change the thickness of the flat’s walls.",
         };
       }
       if (!(action.thickness > 0)) {
@@ -890,7 +937,7 @@ function step(state: EditorState, action: Action): EditorState {
         },
       });
     case "draw-wall":
-      return commit(state, drawWall(doc, phase, action.rect));
+      return commit(state, drawWall(doc, action.origin, action.rect));
     case "add-cap":
       if (!doc.scale) {
         return { ...state, error: "Set the scale before adding joints." };
@@ -956,6 +1003,40 @@ function step(state: EditorState, action: Action): EditorState {
         doc: { ...doc, sockets: [...sockets, { ...action.socket, id }] },
       });
     }
+    case "place-light": {
+      const lights = doc.lights ?? [];
+      const id = nextId(
+        "l",
+        lights.map((l) => l.id),
+      );
+      return commit(state, {
+        ok: true,
+        doc: { ...doc, lights: [...lights, { ...action.light, id }] },
+      });
+    }
+    case "delete-light":
+      return commit(state, {
+        ok: true,
+        doc: { ...doc, lights: doc.lights?.filter((l) => l.id !== action.id) },
+      });
+    case "set-light":
+      return (action.live ? replace : commit)(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          lights: doc.lights?.map((l) =>
+            l.id === action.id ? { ...l, ...action.change } : l,
+          ),
+        },
+      });
+    case "set-lights":
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          lights: action.lights.map((l, i) => ({ ...l, id: `l${i + 1}` })),
+        },
+      });
     case "delete-socket":
       return commit(state, {
         ok: true,

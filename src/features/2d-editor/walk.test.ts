@@ -5,7 +5,7 @@ import { Layout } from "@/lib/schema";
 import { initialState, reducer } from "./state";
 import twoRoom from "./templates/default-2room.json";
 import { emptyDoc, type Doc } from "./types";
-import { walkBlockers, walkStart, walkStep } from "./walk";
+import { nearLights, walkBlockers, walkStart, walkStep } from "./walk";
 import { fromFloor } from "./walls3d";
 
 const flat = reducer(initialState, {
@@ -22,6 +22,7 @@ const flat = reducer(initialState, {
   assert.ok(p.y < 431 && p.y > 380, `inside the front door, at y ${p.y}`);
   assert.ok(p.x > 225 && p.x < 290, `in line with it, at x ${p.x}`);
   assert.ok(start.facing.y < -0.99, "facing in");
+  assert.equal(start.door, "o9", "the front door");
 }
 
 // A room with no door to the outdoors: its middle.
@@ -71,6 +72,11 @@ const flat = reducer(initialState, {
   // Back out of the front door: the doorway is open, so they leave.
   const out = walk(start.at, { x: 0, y: 0.05 }, 40);
   assert.ok(fromFloor(flat, out)!.y > 431, "out through the front door");
+  // Shut, it keeps them in.
+  const shut = walkBlockers(flat, ["o9"]);
+  let kept = start.at;
+  for (let n = 0; n < 40; n++) kept = walkStep(kept, { x: 0, y: 0.05 }, shut);
+  assert.ok(fromFloor(flat, kept)!.y < 431, "the shut front door stops them");
   // West across the open kitchen: its far wall (x = 45) stops them.
   const left = walk(start.at, { x: -0.05, y: 0 }, 200);
   const x = fromFloor(flat, left)!.x;
@@ -98,3 +104,27 @@ const flat = reducer(initialState, {
 assert.equal(walkStart({ ...emptyDoc }), null);
 
 console.log("walk: ok");
+
+// Lights in the walker's room come first, even when another is nearer.
+{
+  const lights = [
+    { at: { x: 5, y: 0 }, room: 0 },
+    { at: { x: 1, y: 0 }, room: 1 },
+    { at: { x: 2, y: 0 }, room: 1 },
+    { at: { x: 4, y: 0 }, room: 0 },
+  ];
+  assert.deepEqual(
+    [...nearLights(lights, { x: 0, y: 0 }, 0, 3)].sort(),
+    [0, 1, 3],
+  );
+  // Outside every room: just the nearest.
+  assert.deepEqual(
+    [...nearLights(lights, { x: 0, y: 0 }, -1, 2)].sort(),
+    [1, 2],
+  );
+  assert.equal(
+    nearLights(lights, { x: 0, y: 0 }, 0, 9).size,
+    4,
+    "no more than there are",
+  );
+}
