@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  ArrowLeft,
   ArrowLeftRight,
   ArrowUpDown,
   Lock,
@@ -95,11 +94,6 @@ interface Props {
   /** Start setting the scale from this wall's length. */
   onScaleFromWall: (wallId: string) => void;
   onNotice: (message: string) => void;
-  /**
-   * On New walls, the flat's own walls are only shown, with a way back to
-   * Existing walls to change them.
-   */
-  onEditExisting?: () => void;
 }
 
 /** What the inspector shows when nothing is selected. */
@@ -264,7 +258,6 @@ export function SelectionCard({
   onTool,
   onScaleFromWall,
   onNotice,
-  onEditExisting,
 }: Props) {
   const { scale } = doc;
   const wall =
@@ -463,37 +456,6 @@ export function SelectionCard({
           </Group>
           {confidence(wall.confidence)}
           <DeleteButton onClick={onDelete}>Delete wall</DeleteButton>
-        </Section>
-      );
-    }
-
-    if (onEditExisting) {
-      return (
-        <Section
-          title="Existing wall"
-          badge={<Badge variant="secondary">From your plan</Badge>}
-          description="Part of your flat. It's changed in Existing walls."
-        >
-          <div className="flex flex-col gap-1.5">
-            {wall.kind && (
-              <Row label="Type of wall">{KIND_LABEL[wall.kind]}</Row>
-            )}
-            {scale && (
-              <>
-                <Row label="Length">{formatMm(toMetres(scale, length))}</Row>
-                <Row label="Thickness">
-                  {formatMm(toMetres(scale, wall.thickness))}
-                </Row>
-              </>
-            )}
-          </div>
-          <Button
-            variant="outline"
-            className="self-start"
-            onClick={onEditExisting}
-          >
-            <ArrowLeft /> Edit in Existing walls
-          </Button>
         </Section>
       );
     }

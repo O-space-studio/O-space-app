@@ -270,12 +270,15 @@ test("every part with floor in the open flat fits a clear square", () => {
 test("finishable walls are listed in the parts they cross", () => {
   const chart = chartFor(lFlat(), 0, 2026)!;
   const bottomLeft = chart.sectors[6];
-  // The user wall runs 2.5 m into the bottom-left part (3 m wide): both its faces.
+  // The user wall runs 2.5 m into the bottom-left part (3 m wide): both its
+  // faces, and its end standing in the room.
   const drawn = bottomLeft.walls.filter((w) =>
     w.surface.parts.every((p) => p.wall.origin === "user"),
   );
-  assert.equal(drawn.length, 2);
-  for (const w of drawn) assert.ok(w.lengthM > 2 && w.lengthM < 2.6);
+  assert.equal(drawn.length, 3);
+  const sides = drawn.filter((w) => w.lengthM > 1);
+  assert.equal(sides.length, 2);
+  for (const w of sides) assert.ok(w.lengthM > 2 && w.lengthM < 2.6);
   // The plan's own walls count too, on the side facing into the flat: the
   // top-left part has the north wall's south face and the west wall's east face.
   assert.deepEqual(chart.sectors[0].walls.map((w) => w.surface.facing).sort(), [

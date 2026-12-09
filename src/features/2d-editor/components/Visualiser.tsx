@@ -1,6 +1,6 @@
 "use client";
 
-import { Footprints, Maximize, Minus, Plus } from "lucide-react";
+import { Footprints } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
   useEffect,
@@ -9,9 +9,9 @@ import {
   useRef,
   useState,
   type Dispatch,
+  type ReactNode,
 } from "react";
 import type { Appliance, Socket } from "@/lib/schema";
-import { Button } from "@/lib/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
 import { Toggle } from "@/lib/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
@@ -38,14 +38,14 @@ import { useAirflow } from "./useAirflow";
 import { hasHeat, type CoolMode, type Heat } from "../analysis";
 import { WallLegend } from "./WallLegend";
 import { STAGE_BAR } from "./check/ViewSwitcher";
+import { ViewBusy } from "./ViewBusy";
+import { ZoomControl } from "./ZoomControl";
 import { WallsTab } from "./WallsTab";
 
 // three.js only loads once someone opens the 3D view.
 const View3D = dynamic(() => import("./View3D"), {
   ssr: false,
-  loading: () => (
-    <p className="p-4 text-sm text-muted-foreground">Loading 3D view…</p>
-  ),
+  loading: () => <ViewBusy cover label="Building your home in 3D…" />,
 });
 
 /** No rooms described yet: a stable empty list for the style card. */
@@ -68,6 +68,7 @@ export function Visualiser({
   startWithAir = false,
   tags,
   dividers,
+  extra,
 }: {
   doc: Doc;
   dispatch: Dispatch<Action>;
@@ -84,6 +85,8 @@ export function Visualiser({
   tags: RoomTag[];
   /** Room boundaries from Check & improve, which split rooms here too. */
   dividers: RoomDivider[];
+  /** More buttons for the bar, like Export. */
+  extra?: ReactNode;
 }) {
   // The panel's tab: what's being finished. One step of the journey, not
   // a part of it, so the tabs can be used in any order.
@@ -202,11 +205,10 @@ export function Visualiser({
     ];
   }, [found]);
 
-  const [zoom, setZoom] = useState<{ key: number; factor: number } | null>(
-    null,
-  );
-  const zoomBy = (factor: number) =>
-    setZoom((z) => ({ key: (z?.key ?? 0) + 1, factor }));
+  const [zoom, setZoom] = useState<{ key: number; level: number } | null>(null);
+  const [zoomLevel, setZoomLevel] = useState(1);
+  const zoomTo = (level: number) =>
+    setZoom((z) => ({ key: (z?.key ?? 0) + 1, level }));
 
   const goTo = (i: number | null) => {
     if (i !== null) setRoom(i);
@@ -302,6 +304,7 @@ export function Visualiser({
         actions={{ editor: onBack, analyse: onAnalyse }}
         onSave={onSave}
         saved={saved}
+        extra={extra}
       />
       <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 lg:flex-row">
         <section className="flex min-h-96 min-w-0 flex-1 flex-col">
@@ -374,6 +377,7 @@ export function Visualiser({
               }}
               focus={focus}
               zoom={zoom}
+              onZoomLevel={setZoomLevel}
               lowPlan={lowPlan}
               socketPads={tab === "Plugs"}
               dividers={dividers}
@@ -394,6 +398,8 @@ export function Visualiser({
                   : "Mouse to look around · WASD or arrows to walk · Shift to run · Esc to pause"}
               </p>
             )}
+            {/* The worker's first frame takes a moment; the scene stays usable meanwhile. */}
+            {airOn && !airflow && <ViewBusy label="Working out the airflow…" />}
             {/* Down the right: the view's buttons, then the legend, with any
                 pop-up dropping over it. Clear of the zoom buttons. */}
             <div className="pointer-events-none absolute top-3 right-3 bottom-16 left-3 z-10 flex flex-col items-end gap-2">
@@ -502,40 +508,13 @@ export function Visualiser({
               </div>
             </div>
             <div className="absolute right-3 bottom-3 z-10">
-              {/* The same controls as the 2D editor's zoom. */}
-              <div
-                role="group"
-                aria-label="Zoom"
-                className={cn("flex items-center gap-0.5", STAGE_BAR)}
-              >
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Zoom out"
-                  title="Zoom out"
-                  onClick={() => zoomBy(1.25)}
-                >
-                  <Minus />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Zoom in"
-                  title="Zoom in"
-                  onClick={() => zoomBy(0.8)}
-                >
-                  <Plus />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Show the whole home"
-                  title="Show the whole home"
-                  onClick={() => goTo(null)}
-                >
-                  <Maximize />
-                </Button>
-              </div>
+              {/* The same controls as the plan's zoom. */}
+              <ZoomControl
+                level={zoomLevel}
+                onLevel={zoomTo}
+                onFit={() => goTo(null)}
+                fitLabel="Show the whole home"
+              />
             </div>
             {!walking && found && found.rooms.length > 1 && (
               <RoomMinimap

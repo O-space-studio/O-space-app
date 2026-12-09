@@ -1,7 +1,7 @@
 // Run from the repo root:
 // npm test -- glass
 import assert from "node:assert/strict";
-import { glassRunMm, glassToolTakes, splitGlass } from "./glass";
+import { glassRunMm, splitGlass } from "./glass";
 
 // Runs round to whole 300 mm steps, never under one 600 mm panel.
 assert.equal(glassRunMm(1300), 1200);
@@ -24,11 +24,5 @@ for (let mm = 600; mm <= 6000; mm += 300) {
     mm,
   );
 }
-
-// One tool: Window on the flat's own walls, Glass panel on ö.Wall partitions.
-assert.equal(glassToolTakes(false, { origin: "imported" }), true);
-assert.equal(glassToolTakes(false, { origin: "user" }), false);
-assert.equal(glassToolTakes(true, { origin: "user" }), true);
-assert.equal(glassToolTakes(true, { origin: "imported" }), false);
 
 console.log("glass ok");

@@ -66,10 +66,6 @@ export const isWallLocked = (
 
 const LOCKED_WALL = "Structural walls from the floor plan can't be changed.";
 
-/** Items added while reviewing belong to the imported plan; later ones are the user's. */
-export const originFor = (phase: Phase): Origin =>
-  phase === "review" ? "imported" : "user";
-
 export function nextId(prefix: string, ids: string[]) {
   const taken = new Set(ids);
   let i = taken.size + 1;
@@ -239,7 +235,7 @@ function clashes(before: Doc | null, after: Doc, walls: EditorWall[]) {
 
 export function addWall(
   doc: Doc,
-  phase: Phase,
+  origin: Origin,
   input: { from: Anchor; to: Anchor; thickness: number },
 ): Op {
   const { from, to, thickness } = input;
@@ -287,10 +283,10 @@ export function addWall(
     from: first.nodeId,
     to: second.nodeId,
     thickness,
-    origin: originFor(phase),
-    // A wall of the flat's own, drawn while fixing the plan, is taken as
-    // structural until said otherwise; that's the safe guess.
-    ...(phase === "review"
+    origin,
+    // A wall of the flat's own is taken as structural until said otherwise;
+    // that's the safe guess.
+    ...(origin === "imported"
       ? { confidence: 1, kind: "structural" as const }
       : {}),
   };
@@ -930,6 +926,7 @@ export function addOpening(
     width,
   );
   if (!placed.ok) return fail(placed.error);
+  const origin: Origin = phase === "review" ? wall.origin : "user";
   const opening: EditorOpening = {
     id: nextId(
       "o",
@@ -939,8 +936,10 @@ export function addOpening(
     type: input.type,
     offset: placed.offset,
     width,
-    origin: originFor(phase),
-    ...(phase === "review" ? { confidence: 1 } : {}),
+    // While the walls are checked, a door or window belongs with its wall:
+    // the flat's own, or an ö.Wall's. Once confirmed, anything added is new.
+    origin,
+    ...(origin === "imported" ? { confidence: 1 } : {}),
   };
   return ok({ ...doc, openings: [...doc.openings, opening] });
 }
