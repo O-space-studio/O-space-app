@@ -1128,6 +1128,11 @@ export function addLights(
         .set(...pane.centre)
         .addScaledVector(out, pane.depth + 0.01);
       light.lookAt(light.position.clone().add(out));
+      // The floor point it lights, half a metre out: which room it's for.
+      light.userData.lights = {
+        x: light.position.x + out.x * 0.5,
+        y: light.position.z + out.z * 0.5,
+      };
       group.add(light);
     }
   }

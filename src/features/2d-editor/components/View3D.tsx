@@ -28,7 +28,7 @@ import { LIGHTINGS, type Lighting } from "../lighting";
 import { detectRooms, roomAtFloor, roomFloors, type Rooms } from "../rooms";
 import type { RoomDivider } from "../roomTypes";
 import type { Doc, Picked } from "../types";
-import { walkBlockers, walkStart, walkStep } from "../walk";
+import { nearLights, walkBlockers, walkStart, walkStep } from "../walk";
 import {
   DEFAULT_FLOOR,
   WHITE_PAINT,
@@ -125,6 +125,13 @@ const WALK_FILL = 0.35;
 /** Walking and running pace, m/s. */
 const WALK_MS = 1.4;
 const RUN_MS = 2.5;
+/**
+ * How many windows light the rooms while walking: those of the walker's
+ * room, else the nearest. Each costs about 17 ms a frame on a laptop's
+ * graphics (Intel UHD 620); their light also goes through walls, so others
+ * would light the wrong rooms anyway.
+ */
+const WALK_WINDOWS = 2;
 
 export default function View3D({
   doc,
@@ -1062,7 +1069,32 @@ export default function View3D({
     look.addEventListener("unlock", onUnlock);
     look.addEventListener("lock", onLock);
     latest.current.onWalkPaused?.(true);
+    // Lighting every window costs more than all else in a frame: while
+    // walking, only the walker's own windows light the room. The rest go dark.
+    const windowLights = () =>
+      w.lights.children.filter(
+        (l): l is THREE.RectAreaLight => l instanceof THREE.RectAreaLight,
+      );
+    const lightNear = () => {
+      const found = w.rooms;
+      const at = { x: camera.position.x, y: camera.position.z };
+      const all = windowLights().map((light) => {
+        const lit: Vec = light.userData.lights;
+        return { light, at: lit, room: found ? roomAtFloor(found, lit) : 0 };
+      });
+      const indoors = all.filter((l) => l.room >= 0);
+      const keep = nearLights(
+        indoors,
+        at,
+        found ? roomAtFloor(found, at) : -1,
+        WALK_WINDOWS,
+      );
+      for (const { light } of all) light.visible = false;
+      for (const i of keep) indoors[i].light.visible = true;
+    };
     w.walk = (dt) => {
+      // Every step, and after the scene is rebuilt with all lights on.
+      lightNear();
       const on = (...codes: string[]) => codes.some((k) => held.has(k));
       const forward =
         Number(on("KeyW", "ArrowUp")) - Number(on("KeyS", "ArrowDown"));
@@ -1091,6 +1123,7 @@ export default function View3D({
       w.walk = null;
       w.post = null;
       post.dispose();
+      for (const light of windowLights()) light.visible = true;
       w.ceilings.visible = false;
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);

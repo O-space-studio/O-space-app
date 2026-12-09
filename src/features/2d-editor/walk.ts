@@ -128,3 +128,28 @@ export function walkStep(at: Vec, move: Vec, blockers: readonly Vec[][]): Vec {
   if (hits(at)) return tries[0];
   return tries.find((p) => !hits(p)) ?? at;
 }
+
+/**
+ * The `count` lights to keep on while walking, as indices into `lights`
+ * (each with the floor point it lights and that point's room, or -1): those
+ * lighting the walker's room first, then the nearest. Lighting every window
+ * costs more than all else in a frame; the count stays the same as the
+ * walker moves so the shaders aren't rebuilt.
+ */
+export function nearLights(
+  lights: readonly { at: Vec; room: number }[],
+  at: Vec,
+  room: number,
+  count: number,
+): Set<number> {
+  const far = (i: number) =>
+    (room >= 0 && lights[i].room === room ? 0 : 1e6) +
+    (lights[i].at.x - at.x) ** 2 +
+    (lights[i].at.y - at.y) ** 2;
+  return new Set(
+    lights
+      .map((_, i) => i)
+      .sort((a, b) => far(a) - far(b))
+      .slice(0, count),
+  );
+}
