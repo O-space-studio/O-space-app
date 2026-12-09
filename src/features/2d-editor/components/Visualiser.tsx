@@ -378,9 +378,12 @@ export function Visualiser({
               airflow={blank ? null : (airflow?.current ?? null)}
               heat={heat ?? "speed"}
             />
-            {/* Down the right: the view's buttons, then the legend, with any
-                pop-up dropping over it. Clear of the zoom buttons. */}
-            <div className="pointer-events-none absolute top-3 right-3 bottom-16 left-3 z-10 flex flex-col items-end gap-2">
+            {/* Down the right: the view's buttons, the legend with any pop-up
+                dropping over it, the zoom halfway down the space left under
+                them, then the rooms map in the corner. When space runs short
+                the legend and cards scroll; the zoom and map keep their
+                size. */}
+            <div className="pointer-events-none absolute inset-3 z-10 flex flex-col items-end gap-2">
               <div className="flex flex-wrap justify-end gap-1.5 *:pointer-events-auto">
                 <ToggleGroup
                   value={[lighting]}
@@ -426,15 +429,17 @@ export function Visualiser({
                   ))}
                 </div>
               </div>
-              <div className="relative min-h-0 w-72 max-w-full flex-1">
+              {/* The legend and the cards share one cell, so it's as tall as
+                  the taller of them. */}
+              <div className="grid min-h-0 w-72 max-w-full grid-rows-[minmax(0,1fr)] *:col-start-1 *:row-start-1">
                 <div
                   inert={covered}
-                  className="pointer-events-auto absolute top-0 right-0"
+                  className="pointer-events-auto min-h-0 justify-self-end overflow-y-auto"
                 >
                   <WallLegend />
                 </div>
                 {covered && (
-                  <div className="relative flex max-h-full flex-col gap-2 overflow-y-auto *:pointer-events-auto *:shrink-0">
+                  <div className="relative flex min-h-0 flex-col gap-2 overflow-y-auto *:pointer-events-auto *:shrink-0">
                     <OpeningCard
                       doc={doc}
                       open={opened}
@@ -459,25 +464,27 @@ export function Visualiser({
                   </div>
                 )}
               </div>
-            </div>
-            {/* Bottom right, beside the legend and view buttons: the rooms
-                map, then the zoom. */}
-            <div className="pointer-events-none absolute right-3 bottom-3 z-10 flex items-end gap-2 *:pointer-events-auto">
-              {found && found.rooms.length > 1 && (
-                <RoomMinimap
-                  found={found}
-                  size={size}
-                  room={room}
-                  onRoom={goTo}
-                />
-              )}
-              {/* The same controls as the plan's zoom. */}
-              <ZoomControl
-                level={zoomLevel}
-                onLevel={zoomTo}
-                onFit={() => goTo(null)}
-                fitLabel="Show the whole home"
-              />
+              <div className="flex flex-1 flex-col items-end gap-2">
+                {/* The same controls as the plan's zoom. */}
+                <div className="pointer-events-auto my-auto">
+                  <ZoomControl
+                    level={zoomLevel}
+                    onLevel={zoomTo}
+                    onFit={() => goTo(null)}
+                    fitLabel="Show the whole home"
+                  />
+                </div>
+                {found && found.rooms.length > 1 && (
+                  <div className="pointer-events-auto">
+                    <RoomMinimap
+                      found={found}
+                      size={size}
+                      room={room}
+                      onRoom={goTo}
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </section>
