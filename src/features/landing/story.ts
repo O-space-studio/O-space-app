@@ -84,7 +84,7 @@ export const LAYER_DURATIONS_MS = LAYERS.map((_, i) =>
   i === FINISH_LAYER ? FINISH_MS * FINISH_CYCLE.length : LAYER_MS,
 );
 /** Where wall layer `i` starts in one pass through the layers, in ms. */
-const layerOffset = (i: number) =>
+export const layerOffset = (i: number) =>
   LAYER_DURATIONS_MS.slice(0, i).reduce((sum, ms) => sum + ms, 0);
 /** One pass through every wall layer, in ms. */
 export const INSIDE_PASS_MS = layerOffset(LAYER_DURATIONS_MS.length);
