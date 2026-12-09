@@ -13,6 +13,8 @@ export interface LightingPreset {
   reflections: number;
   /** Light coming in through each window, both ways. */
   window: { color: string; intensity: number };
+  /** How bright the ceiling lights are: full at night, faint in daylight. */
+  fittings: number;
   /**
    * The world outside while walking through: `<hdri>.jpg` to see (an HDB
    * estate in Singapore), `<hdri>.hdr` to light by. The sun above is where
@@ -29,6 +31,7 @@ export const LIGHTINGS: Record<Lighting, LightingPreset> = {
     sun: { color: "#fff3e0", intensity: 3, elevation: 48, azimuth: 126 },
     reflections: 0.3,
     window: { color: "#e3f0ff", intensity: 4 },
+    fittings: 0.35,
     hdri: "/hdri/day",
   },
   sundown: {
@@ -38,6 +41,7 @@ export const LIGHTINGS: Record<Lighting, LightingPreset> = {
     sun: { color: "#ff9a52", intensity: 2.4, elevation: 8, azimuth: 130 },
     reflections: 0.25,
     window: { color: "#ffb06b", intensity: 5 },
+    fittings: 0.7,
     hdri: "/hdri/sundown",
   },
   night: {
@@ -47,6 +51,7 @@ export const LIGHTINGS: Record<Lighting, LightingPreset> = {
     sun: { color: "#a9bbff", intensity: 0.35, elevation: 40, azimuth: 140 },
     reflections: 0.06,
     window: { color: "#8fa8ff", intensity: 1.6 },
+    fittings: 1,
     hdri: "/hdri/night",
   },
 };
