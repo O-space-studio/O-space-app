@@ -124,7 +124,7 @@ const judge = (
   from: { x: number; y: number },
   to: { x: number; y: number },
 ) => {
-  const op = addWall(flat, "edit", { from, to, thickness: 80 });
+  const op = addWall(flat, "user", { from, to, thickness: 80 });
   assert.ok(op.ok);
   const g2 = gridFor(op.doc)!;
   const proposal: Proposal = {

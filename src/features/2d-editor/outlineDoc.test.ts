@@ -193,7 +193,7 @@ function room(): Doc {
       { x: 3000, y: 1500 },
     ],
   ]) {
-    const op = addWall(doc, "edit", { from, to, thickness: 100 });
+    const op = addWall(doc, "user", { from, to, thickness: 100 });
     assert.ok(op.ok, op.ok ? "" : op.error);
     doc = op.doc;
   }
@@ -236,7 +236,7 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
     doc = op.doc;
   };
   // A partition down from the top wall's surface: 1500 mm of panels.
-  step(drawWall(doc, "edit", { x0: 1450, y0: 100, x1: 1550, y1: 1600 }));
+  step(drawWall(doc, "user", { x0: 1450, y0: 100, x1: 1550, y1: 1600 }));
   assert.deepEqual(countPanels(doc)!.panels, { 900: 1, 600: 1 });
 
   // The + at its free end: a corner joint past the end, then a wall out of
@@ -264,7 +264,7 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
   assert.equal(count.adaptors, 1);
 
   // ö.Walls only join through joints; overlaps and lone corners are refused.
-  const touching = drawWall(doc, "edit", {
+  const touching = drawWall(doc, "user", {
     x0: 1550,
     y0: 500,
     x1: 2000,
@@ -272,10 +272,10 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
   });
   assert.ok(!touching.ok && touching.error === JOIN_ONLY);
   assert.equal(
-    drawWall(doc, "edit", { x0: 1400, y0: 500, x1: 2000, y1: 600 }).ok,
+    drawWall(doc, "user", { x0: 1400, y0: 500, x1: 2000, y1: 600 }).ok,
     false,
   );
-  const corner = drawWall(doc, "edit", {
+  const corner = drawWall(doc, "user", {
     x0: 2750,
     y0: 1700,
     x1: 2850,
@@ -374,7 +374,7 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
 // A door in the way of a joint stops it.
 {
   let doc = room();
-  const op = drawWall(doc, "edit", { x0: 1450, y0: 100, x1: 1550, y1: 1900 });
+  const op = drawWall(doc, "user", { x0: 1450, y0: 100, x1: 1550, y1: 1900 });
   assert.ok(op.ok);
   doc = op.doc;
   const wall = doc.walls.find((w) => w.origin === "user")!;
@@ -412,7 +412,7 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
   };
   const draw = (doc: Doc, ...rects: Rect[]) =>
     rects.reduce((d, rect) => {
-      const op = drawWall(d, "review", rect);
+      const op = drawWall(d, "imported", rect);
       assert.ok(op.ok, op.ok ? "" : op.error);
       return op.doc;
     }, doc);
@@ -475,10 +475,10 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
   // Still no overlaps, and no meeting at a lone corner, counting touching
   // blocks of one kind as one wall.
   assert.equal(
-    drawWall(l1, "review", { x0: 1500, y0: 50, x1: 1600, y1: 900 }).ok,
+    drawWall(l1, "imported", { x0: 1500, y0: 50, x1: 1600, y1: 900 }).ok,
     false,
   );
-  const beside = drawWall(l1, "review", {
+  const beside = drawWall(l1, "imported", {
     x0: 2000,
     y0: 100,
     x1: 2100,
@@ -486,7 +486,7 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
   });
   assert.ok(beside.ok, beside.ok ? "" : beside.error);
   assert.equal(
-    drawWall(l1, "review", { x0: 2000, y0: 1500, x1: 2100, y1: 2000 }).ok,
+    drawWall(l1, "imported", { x0: 2000, y0: 1500, x1: 2100, y1: 2000 }).ok,
     false,
   );
 
@@ -507,7 +507,7 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
       return upright ? { ...w, kind: "non-structural" as const } : w;
     }),
   };
-  const along = drawWall(mixed, "review", {
+  const along = drawWall(mixed, "imported", {
     x0: 1000,
     y0: 1000,
     x1: 5000,
@@ -516,7 +516,7 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
   assert.ok(along.ok, along.ok ? "" : along.error);
   // Meeting only the non-structural wall's top corner, it's still refused.
   assert.equal(
-    drawWall(mixed, "review", { x0: 1000, y0: -500, x1: 1500, y1: 0 }).ok,
+    drawWall(mixed, "imported", { x0: 1000, y0: -500, x1: 1500, y1: 0 }).ok,
     false,
   );
 
@@ -571,7 +571,7 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
     assert.ok(op.ok, op.ok ? "" : op.error);
     doc = op.doc;
   };
-  step(drawWall(doc, "edit", { x0: 1450, y0: 100, x1: 1550, y1: 1600 }));
+  step(drawWall(doc, "user", { x0: 1450, y0: 100, x1: 1550, y1: 1600 }));
   const partOf = (d: Doc) => {
     const shapes = docShapes(d);
     const index = shapes.findIndex((x) => x.group === "user:");
@@ -685,7 +685,7 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
     assert.ok(op.ok, op.ok ? "" : op.error);
     doc = op.doc;
   };
-  step(drawWall(doc, "edit", { x0: 1450, y0: 100, x1: 1550, y1: 1600 }));
+  step(drawWall(doc, "user", { x0: 1450, y0: 100, x1: 1550, y1: 1600 }));
   let shapes = docShapes(doc);
   let index = shapes.findIndex((x) => x.group === "user:");
   step(
@@ -755,7 +755,7 @@ console.log("outlineDoc ok");
     assert.ok(op.ok, op.ok ? "" : op.error);
     doc = op.doc;
   };
-  step(drawWall(doc, "edit", { x0: 1450, y0: 100, x1: 1550, y1: 1600 }));
+  step(drawWall(doc, "user", { x0: 1450, y0: 100, x1: 1550, y1: 1600 }));
   let p = partitionOf(doc);
   // A lone run has no joint to move with: its sides have no handle.
   assert.equal(slideRun(doc, "edit", p.index, p.runs[0], 300).ok, false);

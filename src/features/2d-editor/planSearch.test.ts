@@ -96,7 +96,7 @@ let flat: Doc = {
     },
   ],
 };
-const panel = addWall(flat, "edit", {
+const panel = addWall(flat, "user", {
   from: { x: 4000, y: 2500 },
   to: { x: 4000, y: 5000 },
   thickness: 100,

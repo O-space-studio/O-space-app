@@ -2,6 +2,7 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "./button";
+import { LinkPending } from "./link-pending";
 
 export type BackTarget =
   { onClick: () => void; href?: never } | { href: string; onClick?: never };
@@ -21,18 +22,13 @@ export function BackButton({
     "px-3.5 hover:bg-accent hover:text-accent-foreground",
     className,
   );
-  const content = (
-    <>
-      <ArrowLeft /> Back
-    </>
-  );
   return target.href !== undefined ? (
     <Link href={target.href} className={classes}>
-      {content}
+      <LinkPending icon={<ArrowLeft />} /> Back
     </Link>
   ) : (
     <button type="button" className={classes} onClick={target.onClick}>
-      {content}
+      <ArrowLeft /> Back
     </button>
   );
 }

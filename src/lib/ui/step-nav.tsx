@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { BackButton, type BackTarget } from "./back-button";
 import { buttonVariants } from "./button";
+import { LinkPending, Spinner } from "./link-pending";
 
 /** Something to fix before Next can go on, and the element where it shows. */
 export interface StepIssue {
@@ -112,16 +113,11 @@ function NextButton({
   onShowIssues,
   pending,
 }: NextAction) {
-  const content = (
-    <>
-      {label} <ArrowRight />
-    </>
-  );
   const first = issues?.[0];
   if (href && !pending && !first) {
     return (
       <Link href={href} onClick={onClick} className={NEXT}>
-        {content}
+        {label} <LinkPending icon={<ArrowRight />} />
       </Link>
     );
   }
@@ -136,7 +132,7 @@ function NextButton({
         jumpTo(first.id);
       }}
     >
-      {content}
+      {label} {pending ? <Spinner /> : <ArrowRight />}
     </button>
   );
 }

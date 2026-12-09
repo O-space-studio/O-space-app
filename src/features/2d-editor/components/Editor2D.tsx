@@ -22,6 +22,7 @@ import {
   type NextAction,
   type StepIssue,
 } from "@/lib/ui/step-nav";
+import { PageLoading } from "@/lib/ui/page-loading";
 import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { AIRCON_C, OUTDOOR_C, type Wind } from "../airflow";
@@ -66,7 +67,13 @@ import {
   takeArrival,
 } from "../persist";
 import type { EditorFile } from "../schema";
-import { docToLayout, initialState, planIssues, reducer } from "../state";
+import {
+  crookedWalls,
+  docToLayout,
+  initialState,
+  planIssues,
+  reducer,
+} from "../state";
 import {
   parseProjectFile,
   writeProjectFile,
@@ -98,21 +105,10 @@ import { RoomCoolCard } from "./check/RoomCoolCard";
 import { RoomCard } from "./RoomCard";
 import { IdeaCard } from "./check/IdeaCard";
 import type { Overlay } from "./check/ViewSwitcher";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/lib/ui/alert-dialog";
 import { ApplianceCard } from "./ApplianceCard";
 import { ApplianceBar, placingHint } from "./ApplianceBar";
 import { MapViewCard } from "./check/MapViewCard";
 import { Inspector } from "./Inspector";
-import { LayoutCard } from "./LayoutCard";
 import { NewWallsPanel } from "./NewWallsPanel";
 import { SidePanel } from "./SidePanel";
 import { ReviewCard } from "./ReviewCard";
@@ -146,6 +142,8 @@ const INITIAL_SETTINGS: Settings = {
   showDimensions: false,
   thickness: 8,
   showUnderlay: true,
+  showWalls: true,
+  wallOpacity: 1,
 };
 
 const TOOL_KEYS: Record<string, Tool> = {
@@ -155,6 +153,7 @@ const TOOL_KEYS: Record<string, Tool> = {
   n: "window",
   m: "measure",
   c: "calibrate",
+  o: "wall",
 };
 
 /**
@@ -169,7 +168,7 @@ function toolHint(
   tool: Tool,
   step: "thickness" | "length" | null,
   scaleKnown: boolean,
-  partitions: boolean,
+  owall: boolean,
 ) {
   switch (tool) {
     case "wall":
@@ -177,13 +176,13 @@ function toolHint(
         ? "Move to the side the wall goes, out to its thickness, then click. Esc stops."
         : step === "length"
           ? "Click where the wall ends, or type its length. Esc stops."
-          : "Click open floor or a wall's face to start a wall. On an ö.Wall, click the + at its end or a spot along it for a joint; hold Alt to swap a panel for it.";
+          : owall
+            ? "Click open floor or a wall's face to start an ö.Wall. On an ö.Wall, click the + at its end or a spot along it for a joint; hold Alt to swap a panel for it."
+            : "Click open floor or a wall's face to start one of your flat's walls.";
     case "door":
       return "Click a dashed slot on your walls, or a non-structural wall.";
     case "window":
-      return partitions
-        ? "Click an ö.Wall partition to put in glass panels. Drag the ends to widen it."
-        : "Click one of your flat's walls where it has a window.";
+      return "Click your flat's wall where it has a window, or an ö.Wall to put in glass panels.";
     case "measure":
       return scaleKnown
         ? "Click two points to measure between them."
@@ -198,6 +197,8 @@ export function Editor2D() {
   // How far the project has got, kept for this browser tab.
   const journey = useJourney();
   const [chosenTool, setTool] = useState<Tool>("select");
+  // Which wall the wall tool draws: an ö.Wall, or one of the flat's own.
+  const [owall, setOwall] = useState(false);
   const [selection, setSelection] = useState<Selection>(null);
   const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS);
   const [ruler, setRuler] = useState<Ruler | null>(null);
@@ -261,7 +262,7 @@ export function Editor2D() {
   const [dividers, setDividers] = useState<RoomDivider[]>(
     () => loadRooms().dividers,
   );
-  const [splitting, setSplitting] = useState(false);
+  const [splittingOn, setSplitting] = useState(false);
   const [dividerFrom, setDividerFrom] = useState<Vec | null>(null);
   // Boundaries added or removed, so undo can take them back in order with walls.
   const [dividerLog, setDividerLog] = useState<
@@ -288,8 +289,6 @@ export function Editor2D() {
     tags: RoomTag[];
     dividers: RoomDivider[];
   } | null>(null);
-  // Asking before unfreezing the flat's own walls (step 1b).
-  const [askFixWalls, setAskFixWalls] = useState(false);
   // A finished part of the editor gone back to, on the plan it was chosen on.
   const [revisit, setRevisit] = useState<{
     part: number;
@@ -322,16 +321,9 @@ export function Editor2D() {
   // Without a partition, going on to the style quiz asks first.
   const hasPartitions = doc.walls.some((w) => w.origin === "user");
   // The parts of the Editor step, in the order they're needed: the plan, its
-  // real sizes, checking the walls read from it, then drawing the layout.
+  // real sizes, then its walls: the flat's own and the ö.Walls.
   const sized = !!doc.scale && doc.ceilingHeightM !== null;
-  const reached =
-    phase === "empty"
-      ? 0
-      : !sized || state.checkSizes
-        ? 1
-        : phase === "review"
-          ? 2
-          : 3;
+  const reached = phase === "empty" ? 0 : !sized || state.checkSizes ? 1 : 2;
   const overPlan = choosing;
   // A finished part gone back to, which the plan alone can't say. Only on
   // the plan it was chosen on, and never past what's reached.
@@ -407,11 +399,23 @@ export function Editor2D() {
   // Undo can take the scale or height away again; then 2D is all there is.
   const in3d = view === "3d" && !no3d;
   const inAnalyse = analysing && view === "2d" && !no3d;
-  // New walls works with the rooms too (naming them, marking boundaries,
-  // finding spots for spaces), without the heavier airflow and sightlines.
-  const designing =
-    partAt === 3 && phase === "edit" && view === "2d" && !analysing;
+  // Walls works with the rooms too (naming them, marking boundaries, finding
+  // spots for spaces), without the heavier airflow and sightlines. Rooms are
+  // only found once every wall runs straight.
+  const crooked = useMemo(() => crookedWalls(doc).length > 0, [doc]);
+  const designing = partAt === 2 && view === "2d" && !analysing && !crooked;
+  // Check & improve has no Layers chip, so the walls show as normal there;
+  // the editor's own choice comes back on return. The floor plan keeps its.
+  const canvasSettings = useMemo(
+    () =>
+      inAnalyse
+        ? { ...drawSettings, showWalls: true, wallOpacity: 1 }
+        : drawSettings,
+    [inAnalyse, drawSettings],
+  );
   const roomsOn = inAnalyse || designing;
+  // A boundary is drawn only while the rooms are on the plan.
+  const splitting = splittingOn && roomsOn;
   // While a wall face, door or window is dragged, the rooms, routes and
   // sightlines stay on the plan from before the drag, and catch up on
   // release: working them out on every mouse move made dragging lag.
@@ -442,7 +446,7 @@ export function Editor2D() {
   // Ideas are for the plan they were worked out on; any wall change retires them.
   const staleIdeas = ideas.status !== "idle" && ideas.req.doc !== airDoc;
   // Lenses: each analysis is worked out only while something shows it, and
-  // dropped when nothing does. New walls shows the rooms. Check & improve's
+  // dropped when nothing does. Walls shows the rooms. Check & improve's
   // panel checks routes, sightlines, views and fresh air, so those run there,
   // plus the one heat map picked.
   const dayOn = inAnalyse && overlay === "footfall";
@@ -742,7 +746,7 @@ export function Editor2D() {
   const runFix = (fix: Fix) => {
     const action = fix.action;
     if (!action) return;
-    // Ideas and room boundaries are worked on in New walls.
+    // Ideas and room boundaries are worked on in Walls.
     if (action.kind === "ideas" || action.kind === "boundary") {
       setAnalysing(false);
     }
@@ -765,18 +769,18 @@ export function Editor2D() {
     }
   };
 
-  /** Step 1b: unfreeze the flat's own walls to correct them. */
-  const fixWalls = () => {
-    setAskFixWalls(false);
-    switchView("2d");
-    setTool("select");
-    suggestions.clear();
-    dispatch({ type: "reopen" });
-  };
+  // On Walls, the flat's own walls can be changed: a confirmed plan opens
+  // again there (coming back from another step, or loaded), and is confirmed
+  // again on the way out.
+  useEffect(() => {
+    if (partAt === 2 && phase === "edit" && view === "2d" && !analysing) {
+      dispatch({ type: "reopen" });
+    }
+  }, [partAt, phase, view, analysing]);
 
   const analysis = useMemo((): AnalysisLayer | undefined => {
     if (!roomsOn) return undefined;
-    // The lenses and the eye are Check & improve's; New walls has the rooms.
+    // The lenses and the eye are Check & improve's; Walls has the rooms.
     const field = !inAnalyse
       ? null
       : overlay === "footfall"
@@ -805,7 +809,7 @@ export function Editor2D() {
       isovist: eyeOn ? eyeView : null,
       // Without the eye, a press on open floor pans, as with Move.
       onEye: eyeOn ? setEye : undefined,
-      // On New walls, clicking a room's floor opens it to name.
+      // On Walls, clicking a room's floor opens it to name.
       onFloor:
         designing && !goalPicking && !splitting && grid && roomMap
           ? (at: Vec) => {
@@ -943,7 +947,7 @@ export function Editor2D() {
   const canvasAnalysis: AnalysisLayer | undefined = analysis && {
     ...analysis,
     // A room's label opens its numbers on Check & improve, and its name and
-    // type on New walls.
+    // type on Walls.
     roomCard: !pickedInfo ? null : inAnalyse ? (
       <RoomCoolCard
         name={pickedInfo.name}
@@ -1080,14 +1084,15 @@ export function Editor2D() {
     dispatch({ type: "undo" });
     setToast(null);
   };
-  const labels = ["Plan", "Set the scale", "Existing walls", "New walls"];
+  const labels = ["Plan", "Set the scale", "Walls"];
   const editorParts = {
     labels,
     at: partAt,
     // Every part opened before can be gone to again, back or forward, from
     // the bar: what the plan allows, or further if it got there before
     // going back.
-    reached: Math.max(reached, journey.editorReached),
+    // A journey kept from when Walls was two parts can say 3.
+    reached: Math.max(reached, Math.min(journey.editorReached, 2)),
     onSelect: (part: number) => {
       if (part === 0) {
         setChoosing(true);
@@ -1099,17 +1104,16 @@ export function Editor2D() {
         goForward(part);
         return;
       }
-      // Back: Existing walls unfreezes the flat's walls to correct them; Size
-      // & height opens to measure again.
-      if (part === 2 && phase === "edit") fixWalls();
+      // Back: Size & height opens to measure again.
       setRevisit(part === 1 ? { part: 1, loadId: state.loadId } : null);
     },
   };
 
   /**
    * Forward to a part reached before, doing on the way what Next would:
-   * setting the sizes, then confirming the plan. If something on the way
-   * still needs fixing, it stops there and shows what, as Next does.
+   * setting the sizes, then (past Walls, leaving the editor) confirming the
+   * plan. If something on the way still needs fixing, it stops there and
+   * shows what, as Next does.
    */
   const goForward = (part: number) => {
     const showAt = (at: number) => {
@@ -1123,12 +1127,15 @@ export function Editor2D() {
       if (state.checkSizes) dispatch({ type: "sizes-checked" });
       setMeasuringOn(false);
     }
-    // A confirmed plan is fixed again by unfreezing its walls.
-    if (part === 2 && phase === "edit") fixWalls();
-    if (part === 3 && phase === "review") {
+    if (part > 2 && phase === "review") {
       if (planIssues(state).some((i) => i.part === "check")) return showAt(2);
+      // Confirming can still refuse; then stay, with its message showing.
+      // From Size & height the state is a step behind, so it isn't tried.
+      const refused =
+        partAt === 2 && reducer(state, { type: "confirm" }).phase !== "edit";
       dispatch({ type: "confirm" });
       setSelection(null);
+      if (refused) return false;
     }
     setRevisit(null);
     return true;
@@ -1140,7 +1147,7 @@ export function Editor2D() {
    * the finished plan. Stays, showing what to fix, if something isn't done.
    */
   const leaveFor = (go: () => void) => () => {
-    if (phase !== "empty" && partAt < 3 && !goForward(3)) return;
+    if (phase !== "empty" && !goForward(3)) return;
     go();
   };
 
@@ -1169,22 +1176,21 @@ export function Editor2D() {
     // the mark. An ö.Wall's thickness is set, so it goes past the mark
     // (or before it, flipped) and only its length is left to choose.
     const from = { x: placement.mark.x, y: placement.mark.y };
+    setOwall(true);
     setDrawFrom(from);
-    if (phase === "edit") {
-      const dx = placement.farEdge.x - from.x;
-      const dy = placement.farEdge.y - from.y;
-      const axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
-      const off = axis === "x" ? dx : dy;
-      setDrawSide({
-        from,
-        side: { axis, sign: off < 0 ? -1 : 1, thickness: partitionThickness },
-      });
-    }
+    const dx = placement.farEdge.x - from.x;
+    const dy = placement.farEdge.y - from.y;
+    const axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+    const off = axis === "x" ? dx : dy;
+    setDrawSide({
+      from,
+      side: { axis, sign: off < 0 ? -1 : 1, thickness: partitionThickness },
+    });
     notify(null);
   };
 
   const selectTool = useCallback(
-    (next: Tool) => {
+    (next: Tool, ownWall?: boolean) => {
       // The scale is measured on Size & height.
       if (next === "calibrate") {
         setRevisit({ part: 1, loadId: state.loadId });
@@ -1196,6 +1202,7 @@ export function Editor2D() {
         return;
       }
       setTool(next);
+      if (ownWall !== undefined) setOwall(ownWall);
       setSplitting(false);
       setDividerFrom(null);
       setRuler(null);
@@ -1238,7 +1245,7 @@ export function Editor2D() {
     setDrawFrom(null);
     notify(null);
     setView("2d");
-    setSettings((s) => ({ ...s, showUnderlay: true }));
+    setSettings((s) => ({ ...s, showUnderlay: true, showWalls: true }));
   };
 
   // Pick up the plan saved before visiting another step (the style quiz),
@@ -1276,9 +1283,9 @@ export function Editor2D() {
   }, [notify]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // Saved while confirmed, and while a confirmed plan is opened again to fix
-  // its walls, so going back never stops saving.
-  const saving = phase === "edit" || !!state.reopened;
+  // Saved from the moment there's a plan: ö.Walls are drawn before it's
+  // first confirmed, and must survive a reload.
+  const saving = phase !== "empty";
   const { saveNow, saveFailed, savingNow, savedDoc } = usePlanSave(
     doc,
     saving,
@@ -1286,9 +1293,11 @@ export function Editor2D() {
   );
   useEffect(() => saveRooms({ tags, dividers }), [tags, dividers]);
 
-  // Open the quiz in the nav bar once the plan is ready for it. Skipped until
-  // the saved plan has had its chance to load, so it doesn't flicker shut.
-  const planReady = !no3d;
+  // Open the quiz in the nav bar once the plan is ready for it: sized, with
+  // straight walls, so leaving confirms it. Not tied to the phase, which is
+  // `review` all the while Walls is open. Skipped until the saved plan has
+  // had its chance to load, so it doesn't flicker shut.
+  const planReady = sized && !crooked;
   useEffect(() => {
     if (state.loadId === 0) return;
     updateJourney((j) => (j.planReady === planReady ? j : { ...j, planReady }));
@@ -1344,11 +1353,14 @@ export function Editor2D() {
 
   /** Download the whole project, for someone else to open. */
   const exportProject = () => {
-    const text = writeProjectFile(
-      docToLayout(doc),
-      { tags, dividers },
-      journey,
-    );
+    let layout;
+    try {
+      layout = docToLayout(doc);
+    } catch {
+      notify("Your plan can't be exported yet. Check its walls first.");
+      return;
+    }
+    const text = writeProjectFile(layout, { tags, dividers }, journey);
     const url = URL.createObjectURL(
       new Blob([text], { type: "application/json" }),
     );
@@ -1506,19 +1518,21 @@ export function Editor2D() {
         setFlipped((f) => !f);
       } else if (key === "f") {
         canvas.current?.fit();
-      } else if (key === "b" && editorParts.at === 3 && !inAnalyse) {
+      } else if (key === "b" && designing) {
         toggleBoundary();
       } else if (TOOL_KEYS[key] && !inAnalyse) {
-        const next = TOOL_KEYS[key];
-        selectTool(next);
+        selectTool(
+          TOOL_KEYS[key],
+          key === "o" ? true : key === "w" ? false : undefined,
+        );
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // Before the saved plan is read: just the page, not an empty editor.
-  if (!arrived) return <div className="h-dvh bg-background" />;
+  // Before the saved plan is read: a loading screen, not an empty editor.
+  if (!arrived) return <PageLoading />;
 
   if (in3d) {
     return (
@@ -1549,7 +1563,7 @@ export function Editor2D() {
       <LengthBox
         inputRef={lengthInput}
         step={drawStep ?? "length"}
-        thicknessSet={phase !== "review"}
+        thicknessSet={owall}
         onPlace={(m) => {
           const problem = canvas.current?.placeWall(m) ?? null;
           // Back to the canvas, ready for the next wall in the chain.
@@ -1577,13 +1591,10 @@ export function Editor2D() {
         onTool={selectTool}
         onScaleFromWall={scaleFromWall}
         onNotice={notify}
-        onEditExisting={
-          editorParts.at === 3 ? () => editorParts.onSelect(2) : undefined
-        }
       />
     ) : (
-      // Existing walls starts from a wall; New walls has its overview.
-      editorParts.at === 2 && <NothingSelected />
+      // Without the rooms, Walls starts from a wall; with them, the overview.
+      editorParts.at === 2 && !designing && <NothingSelected />
     );
 
   // The one Back and Next pair for whatever 2D part is showing. The 3D
@@ -1694,10 +1705,7 @@ export function Editor2D() {
           ? {
               back: backPart,
               next: withIssues({
-                label:
-                  phase === "review"
-                    ? "Next: Existing walls"
-                    : "Next: New walls",
+                label: "Next: Walls",
                 onClick: () => {
                   applyScale();
                   if (state.checkSizes) dispatch({ type: "sizes-checked" });
@@ -1706,25 +1714,14 @@ export function Editor2D() {
                 },
               }),
             }
-          : editorParts.at === 2
-            ? {
-                back: backPart,
-                next: withIssues({
-                  // Confirms the plan on the way.
-                  label: "Confirm existing walls",
-                  onClick: () => {
-                    dispatch({ type: "confirm" });
-                    setSelection(null);
-                  },
-                }),
-              }
-            : {
-                back: backPart,
-                next: {
-                  label: "Next: Check & improve",
-                  onClick: startAnalyse,
-                },
-              };
+          : {
+              back: backPart,
+              next: withIssues({
+                // Confirms the plan on the way.
+                label: "Next: Check & improve",
+                onClick: leaveFor(startAnalyse),
+              }),
+            };
 
   // The Plan part: picking or changing the plan, with nothing else around.
   const onPlan = phase === "empty" || overPlan;
@@ -1751,70 +1748,65 @@ export function Editor2D() {
         ceilingIssue={issueFor("ceiling")}
         standard={!!state.template}
       />
-    ) : editorParts.at === 2 && phase === "review" ? (
-      <ReviewCard
-        doc={doc}
-        warnings={state.warnings}
-        selection={selection}
-        onSelect={setSelection}
-        issue={issueFor("review-card")}
-        template={!!state.template}
-        blank={!!state.blank}
-      />
-    ) : editorParts.at === 3 && !selection ? (
+    ) : editorParts.at === 2 ? (
       <>
-        <LayoutCard />
-        <NewWallsPanel
-          ideasShown={shownIdeas.length}
-          picking={goalPicking}
-          onPickSpace={(on) => {
-            setSplitting(false);
-            setGoalPicking(on ? "space" : null);
+        <ReviewCard
+          doc={doc}
+          warnings={state.warnings}
+          selection={selection}
+          onSelect={(s) => {
+            // Going to a flagged wall shows the walls, so it isn't picked unseen.
+            if (s) setSettings((st) => ({ ...st, showWalls: true }));
+            setSelection(s);
           }}
-          space={space}
-          onSpace={(change) => setSpace((s) => ({ ...s, ...change }))}
-          others={otherSpaces}
-          onAddSpace={() => setOtherSpaces((list) => [...list, space])}
-          onRemoveSpace={(i) =>
-            setOtherSpaces((list) => list.filter((_, n) => n !== i))
-          }
-          hack={hack}
-          onHack={setHack}
-          onGoal={chooseGoal}
-          state={ideas}
-          stale={staleIdeas}
-          dividers={dividers.length}
-          drawing={splitting}
+          issue={issueFor("review-card")}
+          template={!!state.template}
+          blank={!!state.blank}
         />
+        {!designing ? (
+          <p className="text-sm text-muted-foreground">
+            Straighten the walls in red to name rooms and find spaces.
+          </p>
+        ) : (
+          !selection && (
+            <>
+              <NewWallsPanel
+                ideasShown={shownIdeas.length}
+                picking={goalPicking}
+                onPickSpace={(on) => {
+                  setSplitting(false);
+                  setGoalPicking(on ? "space" : null);
+                }}
+                space={space}
+                onSpace={(change) => setSpace((s) => ({ ...s, ...change }))}
+                others={otherSpaces}
+                onAddSpace={() => setOtherSpaces((list) => [...list, space])}
+                onRemoveSpace={(i) =>
+                  setOtherSpaces((list) => list.filter((_, n) => n !== i))
+                }
+                hack={hack}
+                onHack={setHack}
+                onGoal={chooseGoal}
+                state={ideas}
+                stale={staleIdeas}
+                dividers={dividers.length}
+                drawing={splitting}
+              />
+            </>
+          )
+        )}
       </>
     ) : null;
 
   // The line above the toolbar: boundary drawing's, else the tool in hand's.
   const hint = !splitting
-    ? toolHint(tool, drawStep, !!doc.scale, editorParts.at === 3)
+    ? toolHint(tool, drawStep, !!doc.scale, owall)
     : drawThen
       ? `Draw a line between ${drawThen.room} and the living room. Esc stops.`
       : "Click each corner, or just once by a wall end. Esc stops.";
 
   return (
     <TooltipProvider>
-      <AlertDialog open={askFixWalls} onOpenChange={setAskFixWalls}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              Change the flat&rsquo;s own walls?
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              Only do this if the plan was read wrong. Your panel walls stay as
-              they are. Press Next when you&rsquo;ve finished.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={fixWalls}>Fix walls</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
       {/* The foot is kept clear for the Back and Next bar. */}
       <div className={cn("flex h-dvh flex-col bg-background", STEP_BAR_SPACE)}>
         {inAnalyse ? (
@@ -1841,23 +1833,16 @@ export function Editor2D() {
             parts={editorParts}
             extra={exportButton}
             onSave={phase === "empty" ? undefined : saveNow}
-            cantSave={
-              saving
-                ? null
-                : "Your plan saves once you confirm its existing walls."
-            }
             saved={
               phase === "empty"
                 ? null
-                : !saving
-                  ? "Saved once you confirm your existing walls"
-                  : saveFailed
-                    ? {
-                        warn: "Not saved: your browser's storage is full or blocked",
-                      }
-                    : savingNow || savedDoc !== doc
-                      ? "Saving…"
-                      : true
+                : saveFailed
+                  ? {
+                      warn: "Not saved: your browser's storage is full or blocked",
+                    }
+                  : savingNow || savedDoc !== doc
+                    ? "Saving…"
+                    : true
             }
             actions={{
               analyse: leaveFor(startAnalyse),
@@ -1887,7 +1872,7 @@ export function Editor2D() {
               state={state}
               dispatch={dispatch}
               tool={tool}
-              settings={drawSettings}
+              settings={canvasSettings}
               selection={selection}
               onSelect={setSelection}
               ruler={ruler}
@@ -1901,7 +1886,7 @@ export function Editor2D() {
               drawJoint={drawJoint}
               onDrawJoint={setDrawJoint}
               partition={placement}
-              partitions={editorParts.at === 3}
+              partitions={owall}
               onNotice={notify}
               onDragEnd={saveNow}
               onDragging={holdAnalysis}
@@ -1924,10 +1909,10 @@ export function Editor2D() {
                       tool={tool}
                       scaleKnown={!!doc.scale}
                       onlyScale={measuring}
-                      partitions={editorParts.at === 3}
+                      owall={owall}
                       onTool={selectTool}
                       boundary={splitting}
-                      onBoundary={toggleBoundary}
+                      onBoundary={designing ? toggleBoundary : undefined}
                       canUndo={state.past.length > 0 || dividerLog.length > 0}
                       canRedo={state.future.length > 0}
                       onUndo={undo}
@@ -1958,6 +1943,16 @@ export function Editor2D() {
                       opacity={doc.underlay?.opacity ?? 1}
                       onOpacity={(opacity) =>
                         dispatch({ type: "set-underlay-opacity", opacity })
+                      }
+                      showWalls={settings.showWalls}
+                      onShowWalls={(showWalls) => {
+                        // Nothing hidden stays picked.
+                        if (!showWalls) setSelection(null);
+                        setSettings((s) => ({ ...s, showWalls }));
+                      }}
+                      wallOpacity={settings.wallOpacity}
+                      onWallOpacity={(wallOpacity) =>
+                        setSettings((s) => ({ ...s, wallOpacity }))
                       }
                     />
                     <Legend />
