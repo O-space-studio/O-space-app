@@ -132,6 +132,17 @@ const RUN_MS = 2.5;
  * would light the wrong rooms anyway.
  */
 const WALK_WINDOWS = 2;
+/**
+ * Walking keeps its pace as a game does: past `SLOW_MS` a frame it draws
+ * fewer pixels, a step of `RATIO_STEP` at a time down to `LOWEST_RATIO`
+ * (pixels per screen pixel), and under `FAST_MS` more again. Judged over
+ * `PACE_MS`.
+ */
+const SLOW_MS = 40;
+const FAST_MS = 20;
+const PACE_MS = 500;
+const RATIO_STEP = 0.25;
+const LOWEST_RATIO = 0.75;
 
 export default function View3D({
   doc,
@@ -1101,7 +1112,30 @@ export default function View3D({
       for (const { light } of all) light.visible = false;
       for (const i of keep) indoors[i].light.visible = true;
     };
+    const sharpest = w.renderer.getPixelRatio();
+    let ratio = sharpest;
+    let frames = 0;
+    let since = performance.now();
+    const pace = () => {
+      const now = performance.now();
+      frames++;
+      if (now - since < PACE_MS) return;
+      const ms = (now - since) / frames;
+      frames = 0;
+      since = now;
+      const next =
+        ms > SLOW_MS
+          ? Math.max(ratio - RATIO_STEP, LOWEST_RATIO)
+          : ms < FAST_MS
+            ? Math.min(ratio + RATIO_STEP, sharpest)
+            : ratio;
+      if (next === ratio) return;
+      ratio = next;
+      w.renderer.setPixelRatio(ratio);
+      post.setPixelRatio(ratio);
+    };
     w.walk = (dt) => {
+      pace();
       // Every step, and after the scene is rebuilt with all lights on.
       lightNear();
       const on = (...codes: string[]) => codes.some((k) => held.has(k));
@@ -1133,6 +1167,7 @@ export default function View3D({
       w.post = null;
       post.dispose();
       for (const light of windowLights()) light.visible = true;
+      w.renderer.setPixelRatio(sharpest);
       w.ceilings.visible = false;
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
