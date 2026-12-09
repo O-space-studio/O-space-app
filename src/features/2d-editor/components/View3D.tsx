@@ -292,12 +292,21 @@ export default function View3D({
 
   useEffect(() => {
     const el = host.current!;
-    // Log depth keeps the floor (1.5 mm over the ground) and finishes (1 mm off
-    // their walls) from flickering into what's under them when seen from afar.
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      logarithmicDepthBuffer: true,
-    });
+    // Reversed depth keeps the floor (1.5 mm over the ground) and finishes
+    // (1 mm off their walls) from flickering into what's under them when seen
+    // from afar. Log depth does too, where the graphics can't reverse depth,
+    // at about a fifth of every frame: it shades even what's hidden.
+    const make = (reversed: boolean) =>
+      new THREE.WebGLRenderer({
+        antialias: true,
+        reversedDepthBuffer: reversed,
+        logarithmicDepthBuffer: !reversed,
+      });
+    let renderer = make(true);
+    if (!renderer.capabilities.reversedDepthBuffer) {
+      renderer.dispose();
+      renderer = make(false);
+    }
     // Capped: past 1.5 the extra pixels cost far more than they show.
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     // Neutral tone mapping keeps the catalogue colours true while taming highlights.
