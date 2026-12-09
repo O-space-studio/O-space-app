@@ -26,7 +26,13 @@ import {
 import type { Vec } from "../geometry";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { layout, loadModel, modelFor } from "../models3d";
-import { detectRooms, roomAtFloor, roomFloors, type Rooms } from "../rooms";
+import {
+  detectRooms,
+  roomAtFloor,
+  roomFloors,
+  roomPaintQuads,
+  type Rooms,
+} from "../rooms";
 import type { RoomDivider } from "../roomTypes";
 import type { Doc, Picked } from "../types";
 import { nearLights, walkBlockers, walkStart, walkStep } from "../walk";
@@ -53,6 +59,7 @@ import {
   doorMesh,
   fengShuiMesh,
   finishMaterial,
+  paintMaterial,
   floorMesh,
   furnitureMesh,
   northArrow,
@@ -888,6 +895,7 @@ export default function View3D({
     floor,
     wallPaint,
     roomFloors: savedFloors,
+    roomPaints,
   } = doc;
   const shellDoc: Doc = useMemo(
     () => ({
@@ -901,6 +909,7 @@ export default function View3D({
       floor,
       wallPaint,
       roomFloors: savedFloors,
+      roomPaints,
     }),
     [
       nodes,
@@ -913,6 +922,7 @@ export default function View3D({
       floor,
       wallPaint,
       savedFloors,
+      roomPaints,
     ],
   );
 
@@ -963,6 +973,10 @@ export default function View3D({
       const mesh = quadMesh(f, finishMaterial(f.material));
       mesh.userData.pickable = true;
       w.shell.add(mesh);
+    }
+    // Not pickable: a click goes through to the wall behind.
+    for (const q of found ? roomPaintQuads(shellDoc, found, lowPlan) : []) {
+      w.shell.add(quadMesh(q, paintMaterial(q.color)));
     }
     if (!w.framed) {
       // Straight down over the middle, far enough to see everything.

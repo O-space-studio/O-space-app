@@ -12,8 +12,14 @@ import {
   type Underlay,
   type WallKind,
 } from "@/lib/schema";
-import { LOOKS } from "@/lib/looks";
-import { computeFaces, computeSurfaces, surfaceNeedsRedo } from "./faces";
+import { LOOKS, type Role } from "@/lib/looks";
+import {
+  computeFaces,
+  computeSurfaces,
+  matchSurface,
+  surfaceNeedsRedo,
+} from "./faces";
+import type { FacePlace } from "./style";
 import { refitFinishes } from "./refitFinishes";
 import { FURNITURE, floorWalls, hitsWall } from "./furniture3d";
 import { detectRooms, roomAtPoint } from "./rooms";
@@ -188,8 +194,14 @@ export type Action =
       wallPaint: string;
       floor: Floor;
       roomFloors: { point: Vec; floor: Floor }[];
+      /** O.space wall faces' finishes by the room they face; others: applyLook's. */
+      faceRoles: (FacePlace & { role: Role })[];
+      /** Paint on the flat's walls in a room, `point` inside it. */
+      roomPaints: { point: Vec; color: string }[];
       /** New furniture for each room's type, added before the colours go on. */
       add: Furniture[];
+      /** Pieces a style applied before added, taken off so styles swap. */
+      replaces?: string[];
       pieces: { id: string; color: string }[];
     }
   | { type: "set-floor"; floor: Floor }
@@ -308,6 +320,7 @@ export function docFromLayout(layout: Layout): Doc {
     sockets: layout.sockets,
     furniture: layout.furniture,
     roomFloors: layout.roomFloors,
+    roomPaints: layout.roomPaints,
     lights: layout.lights,
     northDeg: layout.northDeg,
   };
@@ -393,6 +406,7 @@ export function docToLayout(doc: Doc): Layout {
     sockets: doc.sockets,
     furniture: doc.furniture,
     roomFloors: doc.roomFloors,
+    roomPaints: doc.roomPaints,
     lights: doc.lights,
     northDeg: doc.northDeg,
   });
@@ -779,7 +793,11 @@ function step(state: EditorState, action: Action): EditorState {
         return { ...state, error: "That look isn't in the catalogue." };
       // Furniture, floors and colours go on even when there are no O.space
       // walls to paint yet (the card says so); the look needs drawn walls.
-      const painted = applyLook(doc, look);
+      const painted = applyLook(
+        doc,
+        look,
+        (face) => action.faceRoles.find((f) => matchSurface(f, [face]))?.role,
+      );
       const base = painted.ok ? painted.doc : doc;
       const colour = new Map(action.pieces.map((p) => [p.id, p.color]));
       return commit(state, {
@@ -793,7 +811,17 @@ function step(state: EditorState, action: Action): EditorState {
             ...point,
             floor,
           })),
-          furniture: [...(base.furniture ?? []), ...action.add].map((f) => ({
+          roomPaints: action.roomPaints.map(({ point, color }, i) => ({
+            id: `rp${i + 1}`,
+            ...point,
+            color,
+          })),
+          furniture: [
+            ...(base.furniture ?? []).filter(
+              (f) => !action.replaces?.includes(f.id),
+            ),
+            ...action.add,
+          ].map((f) => ({
             ...f,
             color: colour.get(f.id) ?? f.color,
           })),

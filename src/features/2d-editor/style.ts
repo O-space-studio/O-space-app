@@ -1,16 +1,24 @@
 import { z } from "zod";
-import { Floor, FurnitureType, type Furniture } from "@/lib/schema";
+import {
+  Floor,
+  FurnitureType,
+  type Furniture,
+  type Surface,
+} from "@/lib/schema";
 import {
   FLOORS,
   LOOKS,
+  ROLES,
   SOFAS,
   type FloorId,
   type Look,
+  type Role,
   type SofaId,
 } from "@/lib/looks";
-import { roomAtPoint, type Rooms } from "./rooms";
+import { computeFaces, computeSurfaces } from "./faces";
+import { roomAtPoint, roomInFront, type Rooms } from "./rooms";
 import { ROOM_TYPES, type RoomInfo, type RoomType } from "./roomTypes";
-import { CATALOGUE } from "./schema";
+import { CATALOGUE, materialById } from "./schema";
 import type { Doc } from "./types";
 
 /**
@@ -150,10 +158,21 @@ export interface NewPiece {
   color: string;
 }
 
+/**
+ * One room's walls: which of the look's finishes goes on the O.space walls
+ * facing into it, and the paint for the flat's own walls in it.
+ */
+export interface RoomWalls {
+  room: number;
+  wallFinish: Role;
+  paint: string;
+}
+
 /** What the model returns. `room` is always a position in `rooms`. */
 export interface StylePick {
   name: string;
   wallPaint: string;
+  rooms: RoomWalls[];
   add: NewPiece[];
   pieces: { id: string; color: string }[];
   floors: { room: number; floor: Floor }[];
@@ -169,6 +188,10 @@ export interface Style {
   floor: Floor;
   /** Per-room floors, by position in the request's `rooms`. */
   roomFloors: { room: number; floor: Floor }[];
+  /** The finish on the O.space walls facing into a room, where chosen. */
+  roomFinishes: { room: number; role: Role }[];
+  /** Paint on the flat's own walls in a room, where chosen. */
+  roomPaints: { room: number; color: string }[];
   /** New pieces for furnish.ts to place, most important first in each room. */
   add: NewPiece[];
   pieces: { id: string; color: string }[];
@@ -185,6 +208,13 @@ const Colour = z.string().describe("hex colour like #a1b2c3");
 export const StylePickWire = z.object({
   name: z.string(),
   wallPaint: Colour,
+  rooms: z.array(
+    z.object({
+      room: z.number(),
+      wallFinish: z.enum(ROLES as [Role, ...Role[]]),
+      paint: Colour,
+    }),
+  ),
   add: z.array(
     z.object({ room: z.number(), type: FurnitureType, color: Colour }),
   ),
@@ -218,6 +248,7 @@ export function cleanPick(req: StyleRequest, raw: StylePickWire): StylePick {
   return {
     name: name || fallback.name,
     wallPaint: isHex(raw.wallPaint) ? raw.wallPaint : fallback.wallPaint,
+    rooms: raw.rooms.filter((r) => isRoom(r.room) && isHex(r.paint)),
     add: raw.add.filter((p) => isRoom(p.room) && isHex(p.color)),
     pieces: raw.pieces.filter((p) => ids.has(p.id) && isHex(p.color)),
     floors:
@@ -270,6 +301,22 @@ const TONE_FLOOR: Record<Look["tone"], FloorId> = {
   dark: "dark",
 };
 const WET: RoomType[] = ["kitchen", "bathroom"];
+
+/** Under this, a room is small and its paint stays light. */
+const SMALL_M2 = 8;
+
+/**
+ * Light enough for a small room or the home's base paint: rough lightness,
+ * 0 black to 1 white. Moody paint is for bigger rooms.
+ */
+const isLight = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 >= 0.6;
+};
+
+/** Felt, fabric and timber slats: not for steam and splashes. */
+const soaks = (material: string) =>
+  materialById.get(material)?.series.startsWith("acoustic") ?? false;
 
 /** A soft paint for the flat's own walls, by the look's tone, without the model. */
 const TONE_PAINT: Record<Look["tone"], string> = {
@@ -343,6 +390,9 @@ export function fallbackPick(req: StyleRequest): StylePick {
   return {
     name: look.name,
     wallPaint: TONE_PAINT[look.tone],
+    // Without the model nobody knows the rooms' needs: both sides of each
+    // wall alike, one paint everywhere.
+    rooms: [],
     add: req.rooms.flatMap((r, room) =>
       defaultsFor(r).map((type) => ({ room, type, color: colours[type] })),
     ),
@@ -420,11 +470,25 @@ export function enforceAnswers(req: StyleRequest, pick: StylePick): Style {
     lookId: look.id,
     name: pick.name,
     why: pick.why,
-    wallPaint: pick.wallPaint.toLowerCase(),
+    wallPaint: isLight(pick.wallPaint)
+      ? pick.wallPaint.toLowerCase()
+      : TONE_PAINT[look.tone],
     floor: decided
       ? floorFrom(req.quiz.floor)
       : floorFrom(TONE_FLOOR[look.tone]),
     roomFloors,
+    roomFinishes: req.rooms.flatMap((r, room) => {
+      const chose = pick.rooms.find((w) => w.room === room)?.wallFinish;
+      if (!chose) return [];
+      const wet = WET.includes(r.type) && soaks(look[chose]);
+      return [{ room, role: wet ? "main" : chose }];
+    }),
+    // A dark paint in a small room shows the base paint instead.
+    roomPaints: req.rooms.flatMap((r, room) => {
+      const paint = pick.rooms.find((w) => w.room === room)?.paint;
+      if (!paint || (r.areaM2 < SMALL_M2 && !isLight(paint))) return [];
+      return [{ room, color: paint.toLowerCase() }];
+    }),
     add: keepAdds(req, pick.add).map((p) =>
       p.type === "sofa" && fixedSofa ? { ...p, color: fixedSofa } : p,
     ),
@@ -478,4 +542,42 @@ export function roomBrief(
     );
   }
   return outside.pieces.length ? [...rooms, outside] : rooms;
+}
+
+/** Where a wall face is, as finishes save it. */
+export type FacePlace = Pick<Surface, "runs" | "facing" | "at" | "from" | "to">;
+
+/**
+ * The style's finish for each O.space wall face, by the room it looks into.
+ * `rooms` is the brief the style answered (positions to the 3D view's rooms).
+ * Faces looking into no chosen room are left out, for applyLook to decide.
+ */
+export function faceRoles(
+  doc: Doc,
+  found: Rooms | null,
+  rooms: readonly RoomBrief[],
+  style: Pick<Style, "roomFinishes">,
+): (FacePlace & { role: Role })[] {
+  if (!found) return [];
+  const role = new Map<number, Role>();
+  for (const f of style.roomFinishes) {
+    const i = rooms[f.room]?.room ?? -1;
+    if (i >= 0) role.set(i, f.role);
+  }
+  return computeSurfaces(doc, computeFaces(doc)).flatMap((s) => {
+    if (!s.parts.every((p) => p.wall.origin === "user")) return [];
+    const r = role.get(roomInFront(doc, found, s));
+    return r
+      ? [
+          {
+            runs: s.runs,
+            facing: s.facing,
+            at: s.at,
+            from: s.from,
+            to: s.to,
+            role: r,
+          },
+        ]
+      : [];
+  });
 }

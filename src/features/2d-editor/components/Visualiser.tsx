@@ -31,7 +31,7 @@ import { FloorsTab, type FloorRoom } from "./FloorsTab";
 import { FurnitureTab } from "./FurnitureTab";
 import { OpeningCard } from "./OpeningCard";
 import { SidePanel } from "./SidePanel";
-import { StyleCard } from "./StyleCard";
+import { IdeasTab } from "./IdeasTab";
 import { LightsTab } from "./LightsTab";
 import { PlugsTab } from "./PlugsTab";
 import { RoomMinimap } from "./RoomMinimap";
@@ -52,7 +52,14 @@ const View3D = dynamic(() => import("./View3D"), {
 /** No rooms described yet: a stable empty list for the style card. */
 const NO_ROOM_INFO: readonly (RoomInfo | null)[] = [];
 
-const TABS = ["Walls", "Floors", "Plugs", "Furniture", "Lights"] as const;
+const TABS = [
+  "Ideas",
+  "Walls",
+  "Floors",
+  "Plugs",
+  "Furniture",
+  "Lights",
+] as const;
 type Tab = (typeof TABS)[number];
 
 /**
@@ -91,7 +98,7 @@ export function Visualiser({
 }) {
   // The panel's tab: what's being finished. One step of the journey, not
   // a part of it, so the tabs can be used in any order.
-  const [tab, setTab] = useState<Tab>("Walls");
+  const [tab, setTab] = useState<Tab>("Ideas");
   const [picked, setPicked] = useState<Picked>(null);
   const [lowPlan, setLowPlan] = useState(false);
   /** Walking through the home at eye height. */
@@ -580,6 +587,7 @@ export function Visualiser({
                 picked={picked}
                 onPick={setPicked}
                 dispatch={dispatch}
+                onIdeas={() => choose("Ideas")}
               />
             )}
             {tab === "Floors" && (
@@ -608,6 +616,26 @@ export function Visualiser({
                 dispatch={dispatch}
               />
             )}
+            {tab === "Ideas" && (
+              <IdeasTab
+                dispatch={dispatch}
+                doc={doc}
+                found={found}
+                of={described?.of ?? NO_ROOM_INFO}
+                analysis={described?.analysis ?? null}
+              />
+            )}
+            {tab === "Furniture" && (
+              <FurnitureTab
+                doc={doc}
+                found={found}
+                room={room}
+                onRoom={goTo}
+                picked={picked}
+                onPick={setPicked}
+                dispatch={dispatch}
+              />
+            )}
             {tab === "Lights" && (
               <LightsTab
                 doc={doc}
@@ -622,26 +650,6 @@ export function Visualiser({
                 onTone={setLightTone}
                 dispatch={dispatch}
               />
-            )}
-            {tab === "Furniture" && (
-              <>
-                <StyleCard
-                  dispatch={dispatch}
-                  doc={doc}
-                  found={found}
-                  of={described?.of ?? NO_ROOM_INFO}
-                  analysis={described?.analysis ?? null}
-                />
-                <FurnitureTab
-                  doc={doc}
-                  found={found}
-                  room={room}
-                  onRoom={goTo}
-                  picked={picked}
-                  onPick={setPicked}
-                  dispatch={dispatch}
-                />
-              </>
             )}
           </div>
           {/* Back and Next step through the tabs, then on to the price. */}

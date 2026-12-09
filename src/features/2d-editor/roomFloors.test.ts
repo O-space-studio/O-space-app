@@ -1,7 +1,13 @@
 // Run from the repo root:
 // JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/roomFloors.test.ts
 import assert from "node:assert/strict";
-import { detectRooms, roomAtPoint, roomFloors, roomSeed } from "./rooms";
+import {
+  detectRooms,
+  roomAtPoint,
+  roomFloors,
+  roomPaintQuads,
+  roomSeed,
+} from "./rooms";
 import { emptyDoc, type Doc } from "./types";
 
 /** 1 unit = 1 mm. A 6 m × 3 m flat, with a partition at x = 3 m and a door in it. */
@@ -83,5 +89,18 @@ for (const door of [true, false]) {
     roomFloors(dressed, found).map((f) => f.color),
     ["#111111", "#222222"],
   );
+
+  // The right room's own paint goes on the faces looking into it only: x is
+  // centred on the flat, so they all sit right of the partition.
+  const painted: Doc = {
+    ...doc,
+    roomPaints: [{ id: "rp1", ...seed, color: "#335577" }],
+  };
+  const quads = roomPaintQuads(painted, found);
+  assert.ok(quads.every((q) => q.color === "#335577"));
+  assert.ok(quads.every((q) => q.positions.every(([x]) => x > 0)));
+  // Four faces; the door cuts the partition's into pieces beside and above it.
+  assert.equal(quads.length, door ? 6 : 4);
+  assert.equal(roomPaintQuads(doc, found).length, 0);
 }
 console.log("rooms: ok");

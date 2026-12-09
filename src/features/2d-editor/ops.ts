@@ -29,8 +29,10 @@ import {
   direction,
   matchSurface,
   surfaceSnapshot,
+  type SurfaceGeo,
 } from "./faces";
 import { GLASS_MIN_MM, GLASS_STEP_MM, glassRunMm } from "./glass";
+import type { Role } from "@/lib/looks";
 import type { Surface } from "@/lib/schema";
 import { canFinish } from "./finishable";
 import { starterSpan } from "./runPlan";
@@ -1195,21 +1197,29 @@ export function paintSurface(
 }
 
 /** The finishes of a starting look, by the part of the room they go on. */
-interface LookFinishes {
-  main: string;
-  highlight: string;
-  accent: string;
-}
+type LookFinishes = Record<Role, string>;
 
 /** The shortest face that can take the accent, in metres. */
 const ACCENT_MIN_M = 1;
 
+/** The two sides of one wall: opposite faces sharing a wall. */
+const otherSide = (a: SurfaceGeo, b: SurfaceGeo) =>
+  a.runs === b.runs &&
+  a.facing !== b.facing &&
+  a.parts.some((p) => b.parts.some((q) => q.wall.id === p.wall.id));
+
 /**
  * Put a starting look on every wall face the user drew: the main finish
- * everywhere, the highlight on the longest face, and the accent on the
- * shortest face of at least a metre. Replaces any finishes already there.
+ * everywhere, the highlight on the longest wall and the accent on the
+ * shortest wall of at least a metre, both sides alike. `roleOf` overrides a
+ * face's part (e.g. by the room it faces); a face it doesn't know takes its
+ * other side's. Replaces any finishes already there.
  */
-export function applyLook(doc: Doc, look: LookFinishes): Op {
+export function applyLook(
+  doc: Doc,
+  look: LookFinishes,
+  roleOf: (face: SurfaceGeo) => Role | undefined = () => undefined,
+): Op {
   if (!doc.scale || doc.ceilingHeightM === null) {
     return fail("Set the scale and ceiling height first.");
   }
@@ -1225,17 +1235,27 @@ export function applyLook(doc: Doc, look: LookFinishes): Op {
   const highlight = faces[0];
   const accent = faces
     .slice(1)
-    .findLast((s) => (s.to - s.from) * metresPerUnit >= ACCENT_MIN_M);
+    .findLast(
+      (s) =>
+        (s.to - s.from) * metresPerUnit >= ACCENT_MIN_M &&
+        !otherSide(s, highlight),
+    );
+  const byLength = (face: SurfaceGeo): Role =>
+    face === highlight || otherSide(face, highlight)
+      ? "highlight"
+      : accent && (face === accent || otherSide(face, accent))
+        ? "accent"
+        : "main";
+  const role = (face: SurfaceGeo): Role => {
+    const own = roleOf(face);
+    if (own) return own;
+    const back = faces.find((f) => otherSide(f, face));
+    return (back && roleOf(back)) ?? byLength(face);
+  };
 
   let next = doc;
   for (const face of faces) {
-    const material =
-      face === highlight
-        ? look.highlight
-        : face === accent
-          ? look.accent
-          : look.main;
-    const op = paintSurface(next, face, material);
+    const op = paintSurface(next, face, look[role(face)]);
     if (!op.ok) return op;
     next = op.doc;
   }

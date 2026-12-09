@@ -1,5 +1,13 @@
 import { gridFor, type Grid } from "./airflow";
 import { dividerCells, rooms as analysisRooms } from "./analysis";
+import {
+  computeFaces,
+  computeSurfaces,
+  facingVector,
+  matchSurface,
+  type SurfaceGeo,
+} from "./faces";
+import { paintSurface } from "./ops";
 import type { Vec } from "./geometry";
 import {
   describeRooms,
@@ -8,7 +16,13 @@ import {
   type RoomTag,
 } from "./roomTypes";
 import type { Doc } from "./types";
-import { DEFAULT_FLOOR, fromFloor, toFloor } from "./walls3d";
+import {
+  DEFAULT_FLOOR,
+  faceRect,
+  fromFloor,
+  toFloor,
+  type Quad,
+} from "./walls3d";
 import type { Floor } from "@/lib/schema";
 
 /**
@@ -145,6 +159,70 @@ export function roomAtFloor(found: Rooms, p: Vec): number {
 export function roomAtPoint(doc: Doc, found: Rooms, p: Vec): number {
   const f = toFloor(doc, p);
   return f ? roomAtFloor(found, f) : -1;
+}
+
+/** How far in front of a wall face to look for its room, in metres. */
+const IN_FRONT_M = 0.2;
+
+/**
+ * The room a wall face looks into, or -1. Tried a quarter, half and three
+ * quarters along, so a doorway in front of one point doesn't hide the room.
+ */
+export function roomInFront(doc: Doc, found: Rooms, face: SurfaceGeo): number {
+  if (!doc.scale) return -1;
+  const ahead = IN_FRONT_M / doc.scale.metresPerUnit;
+  const d = facingVector(face.facing);
+  for (const t of [0.5, 0.25, 0.75]) {
+    const along = face.from + (face.to - face.from) * t;
+    const p =
+      face.runs === "east-west"
+        ? { x: along, y: face.at + d.y * ahead }
+        : { x: face.at + d.x * ahead, y: along };
+    const room = roomAtPoint(doc, found, p);
+    if (room >= 0) return room;
+  }
+  return -1;
+}
+
+/** Lifts paint off its wall face, under where a finish would sit. */
+const PAINT_GAP_M = 0.0005;
+
+/**
+ * The plan's own walls painted by room, in 3D: every face looking into a room
+ * with its own paint, cut around doors and windows the way a finish is. Faces
+ * with a finish on them keep the finish; the rest show `wallPaint`.
+ */
+export function roomPaintQuads(
+  doc: Doc,
+  found: Rooms,
+  lowPlan = false,
+): (Quad & { color: string })[] {
+  if (!doc.roomPaints?.length || doc.ceilingHeightM === null) return [];
+  const paint = new Map<number, string>();
+  for (const rp of doc.roomPaints) {
+    const room = roomAtPoint(doc, found, rp);
+    if (room >= 0) paint.set(room, rp.color);
+  }
+  // Lowered plan walls stand half the ceiling height.
+  const height = lowPlan ? doc.ceilingHeightM / 2 : doc.ceilingHeightM;
+  return computeSurfaces(doc, computeFaces(doc)).flatMap((face) => {
+    if (face.parts.some((p) => p.wall.origin === "user")) return [];
+    if (doc.surfaces.some((s) => s.finishes.length && matchSurface(s, [face])))
+      return [];
+    const color = paint.get(roomInFront(doc, found, face));
+    if (!color) return [];
+    // A throwaway finish gives the face's pieces around its openings.
+    const op = paintSurface(doc, face, "paint");
+    if (!op.ok) return [];
+    const cut = op.doc.surfaces.at(-1)!;
+    return cut.finishes.flatMap((f) => {
+      const top = Math.min(f.top, height);
+      const quad =
+        top - f.bottom > 0.001 &&
+        faceRect(doc, cut, { ...f, top }, PAINT_GAP_M);
+      return quad ? [{ ...quad, color }] : [];
+    });
+  });
 }
 
 /**

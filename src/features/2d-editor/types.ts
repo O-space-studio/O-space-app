@@ -10,6 +10,7 @@ import type {
   Opening,
   PlanLabel,
   RoomFloor,
+  RoomPaint,
   Scale,
   Socket,
   Surface,
@@ -46,6 +47,8 @@ export interface Doc {
   lights?: Light[];
   /** Floors that differ from `floor`, by room. */
   roomFloors?: RoomFloor[];
+  /** Paint on the plan's own walls that differs from `wallPaint`, by room. */
+  roomPaints?: RoomPaint[];
   /** Compass bearing of the top of the drawing, for the feng shui lens. */
   northDeg?: number;
 }
