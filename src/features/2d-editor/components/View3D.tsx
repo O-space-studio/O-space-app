@@ -162,6 +162,8 @@ export default function View3D({
   onPlace,
   placingSocket,
   onPlaceSocket,
+  placingLight = false,
+  onPlaceLight,
   onFloor,
   onMoveFurniture,
   onMoveSocket,
@@ -198,6 +200,10 @@ export default function View3D({
   /** The kind of socket the next click on a wall face places. */
   placingSocket: Socket["type"] | null;
   onPlaceSocket: (socket: Omit<Socket, "id">) => void;
+  /** Whether the next click on the floor places a ceiling light over it. */
+  placingLight?: boolean;
+  /** Where on the plan (drawing units) to hang the light. */
+  onPlaceLight?: (at: Vec) => void;
   /** The floor was clicked: which room, or -1 outside the rooms. */
   onFloor: (room: number) => void;
   /**
@@ -286,6 +292,8 @@ export default function View3D({
     onPlace,
     placingSocket,
     onPlaceSocket,
+    placingLight,
+    onPlaceLight,
     onFloor,
     onSectionSelect,
     onMoveFurniture,
@@ -302,6 +310,8 @@ export default function View3D({
       onPlace,
       placingSocket,
       onPlaceSocket,
+      placingLight,
+      onPlaceLight,
       onFloor,
       onSectionSelect,
       onMoveFurniture,
@@ -549,8 +559,8 @@ export default function View3D({
       if (world.current?.walk) return;
       down = { x: e.clientX, y: e.clientY };
       if (e.button !== 0) return;
-      const { doc, placing, placingSocket } = latest.current;
-      if (placing || placingSocket) return;
+      const { doc, placing, placingSocket, placingLight } = latest.current;
+      if (placing || placingSocket || placingLight) return;
       const hits = rayAt(e).intersectObjects(walls.children);
       // A picked piece's handles are drawn over it, so they come first.
       const handle = hits.find(
@@ -737,6 +747,12 @@ export default function View3D({
         !floor
           ? surfaceAtHit(doc, hit.point.toArray(), n.toArray())
           : null;
+      if (latest.current.placingLight) {
+        const at =
+          floor && hit && fromFloor(doc, { x: hit.point.x, y: hit.point.z });
+        if (at) latest.current.onPlaceLight?.(at);
+        return;
+      }
       if (placingSocket) {
         const spot = wallSpot(e);
         if (spot) onPlaceSocket({ type: placingSocket, ...spot });
@@ -1396,7 +1412,7 @@ export default function View3D({
     <>
       <div
         ref={host}
-        className={`absolute inset-0 ${placing || placingSocket ? "cursor-crosshair" : ""}`}
+        className={`absolute inset-0 ${placing || placingSocket || placingLight ? "cursor-crosshair" : ""}`}
       />
     </>
   );

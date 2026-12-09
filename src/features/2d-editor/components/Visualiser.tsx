@@ -10,7 +10,7 @@ import {
   useState,
   type Dispatch,
 } from "react";
-import type { Appliance, Socket } from "@/lib/schema";
+import type { Appliance, Light, Socket } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
 import { Toggle } from "@/lib/ui/toggle";
@@ -32,6 +32,7 @@ import { FurnitureTab } from "./FurnitureTab";
 import { OpeningCard } from "./OpeningCard";
 import { SidePanel } from "./SidePanel";
 import { StyleCard } from "./StyleCard";
+import { LightsTab } from "./LightsTab";
 import { PlugsTab } from "./PlugsTab";
 import { RoomMinimap } from "./RoomMinimap";
 import { useAirflow } from "./useAirflow";
@@ -51,7 +52,7 @@ const View3D = dynamic(() => import("./View3D"), {
 /** No rooms described yet: a stable empty list for the style card. */
 const NO_ROOM_INFO: readonly (RoomInfo | null)[] = [];
 
-const TABS = ["Walls", "Floors", "Plugs", "Furniture"] as const;
+const TABS = ["Walls", "Floors", "Plugs", "Furniture", "Lights"] as const;
 type Tab = (typeof TABS)[number];
 
 /**
@@ -103,6 +104,8 @@ export function Visualiser({
     lens === "temp" && coolMode === "feels" ? "feels" : lens;
   const [wind, setWind] = useState<Wind>("N");
   const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
+  const [placingLight, setPlacingLight] = useState<Light["type"] | null>(null);
+  const [lightTone, setLightTone] = useState<Light["tone"]>("warm-white");
   const [placingSocket, setPlacingSocket] = useState<Socket["type"] | null>(
     null,
   );
@@ -340,6 +343,14 @@ export function Visualiser({
               onPlaceSocket={(socket) => {
                 dispatch({ type: "place-socket", socket });
                 setPlacingSocket(null);
+              }}
+              placingLight={tab === "Lights" && placingLight !== null}
+              onPlaceLight={(at) => {
+                if (!placingLight) return;
+                dispatch({
+                  type: "place-light",
+                  light: { type: placingLight, ...at, tone: lightTone },
+                });
               }}
               onFloor={(r) => {
                 if (r < 0) return;
@@ -612,6 +623,21 @@ export function Visualiser({
                   setPicked(null);
                 }}
                 onPick={setPicked}
+                dispatch={dispatch}
+              />
+            )}
+            {tab === "Lights" && (
+              <LightsTab
+                doc={doc}
+                found={found}
+                of={described?.of ?? NO_ROOM_INFO}
+                placing={placingLight}
+                onPlacing={(t) => {
+                  setPlacingLight(t);
+                  setPicked(null);
+                }}
+                tone={lightTone}
+                onTone={setLightTone}
                 dispatch={dispatch}
               />
             )}
