@@ -31,6 +31,8 @@ interface Shot {
   layer: number;
   /** The opened wall's finish (see RoomSceneProps). */
   finish: number;
+  /** Time into the inside clip (see RoomSceneProps); none for the overview. */
+  ms?: number;
 }
 
 /** What each clip shows at `t` seconds; `before` is where it warms up and settles. */
@@ -65,6 +67,7 @@ const SCRIPTS: Record<
       view: "inside",
       layer: layerAt(Math.round(t * 1000)),
       finish: finishAt(Math.round(t * 1000)),
+      ms: Math.round(t * 1000),
     }),
   },
 };
@@ -121,7 +124,8 @@ export function SceneRecorder({
           s.step === next.step &&
           s.view === next.view &&
           s.layer === next.layer &&
-          s.finish === next.finish
+          s.finish === next.finish &&
+          s.ms === next.ms
             ? s
             : next,
         ),
@@ -193,6 +197,7 @@ export function SceneRecorder({
           view={shot.view}
           layer={shot.layer}
           finish={shot.finish}
+          clipMs={shot.ms}
           instant={false}
           capture={{ background: BACKGROUND[theme], schedule: time.schedule }}
           onReady={(state) => {

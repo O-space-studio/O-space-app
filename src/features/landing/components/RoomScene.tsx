@@ -13,6 +13,7 @@ import { EffectComposer, N8AO } from "@react-three/postprocessing";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { checkStages, choreograph } from "../collisions";
+import { OPEN, explodeAt } from "../explode";
 import { finish as lookUpFinish } from "../finishes";
 import {
   BEDS,
@@ -141,15 +142,31 @@ interface FlatProps {
   instant: boolean;
   /** See RoomSceneProps. */
   finish?: number;
+  /** See RoomSceneProps. */
+  clipMs?: number;
 }
 
-function Flat({ stage: s, inside, layer, instant, finish }: FlatProps) {
+/** How far the opened wall rises out of the flat, and how far its pieces fly apart. */
+const LIFT = 100;
+const BRACKET_GAP = 28;
+const LAYER_GAP = 16;
+
+function Flat({ stage: s, inside, layer, instant, finish, clipMs }: FlatProps) {
   const common = { instant, dim: inside ? 0.82 : 0 };
 
   const walls = [...FIXED_WALLS, s.n1, s.n2];
-  const lift = inside ? 100 : 0;
-  const spread = inside ? 16 : 0;
-  const gap = inside ? 28 : 0;
+  // With the clip's time, the opened wall comes apart piece by piece and
+  // follows it exactly; without it, it's simply open.
+  const snap = clipMs !== undefined;
+  const e = snap ? explodeAt(clipMs) : OPEN;
+  const lift = LIFT * e.lift;
+  /** How far each entry in WALL_BUILD_UP has come out. The core stays. */
+  const out = [e.finish[0], e.connectors[0], 0, e.connectors[1], e.finish[1]];
+  // The brackets stay wide enough to hold every layer that's out.
+  const reach =
+    LAYER_GAP * Math.max(...out.map((v, i) => (v * Math.abs(i - 2)) / 2));
+  // While it's whole, the wall reads as one piece: nothing dims.
+  const apart = e.brackets > 0 || out.some((v) => v > 0);
   // The finish panels step through the catalogue while their layer is shown.
   // Neutral until their caption, then they hold on the last one shown.
   const cycle = useFinishCycle(
@@ -205,67 +222,77 @@ function Flat({ stage: s, inside, layer, instant, finish }: FlatProps) {
       {/* The O.space walls, cut away like a model, with their tracks. The
           opened one steps aside while its layers are shown. */}
       {walls.map((w, i) => (
-        <Box
-          key={i}
-          {...common}
-          {...wallBox(w)}
-          h={CUT}
-          up={w.up && !(inside && w === OPENED_WALL)}
-          delay={i === walls.length - 1 ? 300 : 0}
-          color={COLORS.finish}
-          finish={wallFinishes[i]}
-          cap
-          base
-        />
+        // The opened wall swaps at once for its pieces, which start in its place.
+        <group key={i} visible={!(inside && w === OPENED_WALL)}>
+          <Box
+            {...common}
+            {...wallBox(w)}
+            h={CUT}
+            up={w.up}
+            delay={i === walls.length - 1 ? 300 : 0}
+            color={COLORS.finish}
+            finish={wallFinishes[i]}
+            cap
+            base
+          />
+        </group>
       ))}
       {/* Every gap in a wall is a doorway, so no wall ends in mid-air */}
       {[...FIXED_DOORS, doorOf(s)].map((door, i) => (
         <Door key={i} door={door} common={common} />
       ))}
 
-      {/* Inside the opened wall: brackets top and bottom, then its layers */}
-      {[-1, 1].map((side) => (
-        <Box
-          key={`bracket${side}`}
-          instant={instant}
-          {...slice(-3 - 2 * spread, T + 6 + 4 * spread)}
-          h={3}
-          z={side < 0 ? lift - gap : lift + CUT - 3 + gap}
-          up={inside}
-          dim={inside && layer !== 0 ? 0.55 : 0}
-          glow={inside && layer === 0}
-          color={BRACKET_COLOR}
-          roughness={0.4}
-          metalness={0.3}
-        />
-      ))}
-      {WALL_BUILD_UP.map((part, i) => {
-        const placed = {
-          instant,
-          ...slice(part.offset + (i - 2) * spread, part.depth),
-          h: CUT - 6,
-          z: 3 + lift,
-          vertical: OPENED_WALL.vertical,
-          up: inside,
-          dim: inside && layer !== part.layer ? 0.55 : 0,
-          glow: inside && layer === part.layer,
-        };
-        if ("finish" in part) {
-          return (
-            <FinishSlab key={`layer${i}`} {...placed} index={finishIndex} />
-          );
-        }
-        if ("connectors" in part) {
-          return (
-            <FinishConnectors
-              key={`layer${i}`}
-              {...placed}
-              facing={part.connectors}
-            />
-          );
-        }
-        return <WallCore key={`layer${i}`} {...placed} />;
-      })}
+      {/* Inside the opened wall: brackets top and bottom, then its layers.
+          Together they are the wall, whole, until they come apart. */}
+      <group visible={inside}>
+        {[-1, 1].map((side) => (
+          <Box
+            key={`bracket${side}`}
+            instant={instant}
+            snap={snap}
+            {...slice(-3 - 2 * reach, T + 6 + 4 * reach)}
+            h={3}
+            z={
+              side < 0
+                ? lift - BRACKET_GAP * e.brackets
+                : lift + CUT - 3 + BRACKET_GAP * e.brackets
+            }
+            dim={inside && apart && layer !== 0 ? 0.55 : 0}
+            glow={inside && layer === 0}
+            color={BRACKET_COLOR}
+            roughness={0.4}
+            metalness={0.3}
+          />
+        ))}
+        {WALL_BUILD_UP.map((part, i) => {
+          const placed = {
+            instant,
+            snap,
+            ...slice(part.offset + (i - 2) * LAYER_GAP * out[i], part.depth),
+            h: CUT - 6,
+            z: 3 + lift,
+            vertical: OPENED_WALL.vertical,
+            up: true,
+            dim: inside && apart && layer !== part.layer ? 0.55 : 0,
+            glow: inside && layer === part.layer,
+          };
+          if ("finish" in part) {
+            return (
+              <FinishSlab key={`layer${i}`} {...placed} index={finishIndex} />
+            );
+          }
+          if ("connectors" in part) {
+            return (
+              <FinishConnectors
+                key={`layer${i}`}
+                {...placed}
+                facing={part.connectors}
+              />
+            );
+          }
+          return <WallCore key={`layer${i}`} {...placed} />;
+        })}
+      </group>
     </>
   );
 }
@@ -462,6 +489,12 @@ export interface RoomSceneProps {
    * scene steps through them itself while the finish panels are shown.
    */
   finish?: number;
+  /**
+   * Time into the inside clip, in ms. The recorder sets it, and the opened
+   * wall comes apart and back together on it (explode.ts); without it, the
+   * wall is simply open.
+   */
+  clipMs?: number;
 }
 
 /** Phones, narrow windows and machines with few cores start at the lighter setting. */
@@ -475,7 +508,8 @@ function startingQuality(): Quality {
  * It renders only while something moves, so it costs nothing when still.
  */
 export default function RoomScene(props: RoomSceneProps) {
-  const { view, step, layer, instant, onReady, capture, finish } = props;
+  const { view, step, layer, instant, onReady, capture, finish, clipMs } =
+    props;
   const inside = view === "inside";
   const stage = useChoreography(step, instant, capture?.schedule);
   // Start a quarter further out and settle in, unless motion is reduced.
@@ -547,6 +581,7 @@ export default function RoomScene(props: RoomSceneProps) {
           layer={layer}
           instant={instant}
           finish={finish}
+          clipMs={clipMs}
         />
       </Suspense>
       <ContactShadows

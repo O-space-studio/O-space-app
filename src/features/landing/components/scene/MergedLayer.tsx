@@ -58,6 +58,8 @@ export interface LayerProps {
   dim: number;
   glow: boolean;
   instant: boolean;
+  /** Follow position exactly, for parts moved by a clock of their own. */
+  snap?: boolean;
 }
 
 const GLOW = "#d2bca4";
@@ -184,9 +186,10 @@ export function MergedLayer({
       moving = true;
       return current + gap * k;
     };
-    g.position.x = ease(g.position.x, (p.x + p.w / 2 - FLOOR.w / 2) * S);
-    g.position.y = ease(g.position.y, (p.z ?? 0) * S);
-    g.position.z = ease(g.position.z, (p.y + p.d / 2 - FLOOR.d / 2) * S);
+    const place = p.snap ? (_: number, goal: number) => goal : ease;
+    g.position.x = place(g.position.x, (p.x + p.w / 2 - FLOOR.w / 2) * S);
+    g.position.y = place(g.position.y, (p.z ?? 0) * S);
+    g.position.z = place(g.position.z, (p.y + p.d / 2 - FLOOR.d / 2) * S);
     g.scale.y = ease(g.scale.y, p.up ? p.h / start.size.height : 0.001);
     g.visible = g.scale.y > 0.004;
     if (moving) state.invalidate();
