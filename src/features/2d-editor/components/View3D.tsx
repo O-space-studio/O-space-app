@@ -8,7 +8,6 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js";
 import { N8AOPass } from "n8ao";
-import { onModelLoad } from "../furnitureModels";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { packTracks } from "@/lib/power-track";
@@ -17,6 +16,7 @@ import type { AirField } from "../airflow";
 import { matchSurface, type SurfaceGeo } from "../faces";
 import {
   floorWalls,
+  furnitureParts,
   hitsWall,
   resizeFrom,
   sizeOf,
@@ -25,6 +25,7 @@ import {
 } from "../furniture3d";
 import type { Vec } from "../geometry";
 import { LIGHTINGS, type Lighting } from "../lighting";
+import { layout, loadModel, modelFor } from "../models3d";
 import { detectRooms, roomAtFloor, roomFloors, type Rooms } from "../rooms";
 import type { RoomDivider } from "../roomTypes";
 import type { Doc, Picked } from "../types";
@@ -261,6 +262,18 @@ export default function View3D({
   const [moving, setMoving] = useState<{ id: string; ok: boolean } | null>(
     null,
   );
+  // Counts models loaded, to redraw the pieces shown as boxes till then.
+  const [modelsLoaded, setModelsLoaded] = useState(0);
+  useEffect(() => {
+    for (const f of doc.furniture ?? []) {
+      const size = sizeOf(f);
+      const parts = furnitureParts(f.type, f.color, size);
+      for (const { id } of layout(f.type, size, parts)?.places ?? []) {
+        if (!modelFor(id))
+          loadModel(id).then(() => setModelsLoaded((n) => n + 1));
+      }
+    }
+  }, [doc.furniture]);
   const world = useRef<{
     camera: THREE.PerspectiveCamera;
     controls: OrbitControls;
@@ -966,10 +979,6 @@ export default function View3D({
     [walking, doc],
   );
 
-  // Furniture models load as they're first needed: redraw as each arrives.
-  const [models, setModels] = useState(0);
-  useEffect(() => onModelLoad(() => setModels((n) => n + 1)), []);
-
   useEffect(() => {
     const w = world.current;
     if (!w) return;
@@ -1055,7 +1064,7 @@ export default function View3D({
     socketPads,
     dividers,
     moving,
-    models,
+    modelsLoaded,
     frontDoor,
   ]);
 
