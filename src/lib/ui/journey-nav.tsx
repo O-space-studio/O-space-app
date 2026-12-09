@@ -10,8 +10,7 @@ import { Logo } from "./logo";
 
 export type JourneyStep = "editor" | "analyse" | "quiz" | "3d" | "buy";
 
-const EDITOR_FIRST =
-  "Finish the editor first: every part of it, up to New walls.";
+const EDITOR_FIRST = "Finish the editor first: every part of it, up to Walls.";
 const QUIZ_FIRST = "Finish the quiz first: pick a starting look.";
 
 /**
