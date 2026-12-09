@@ -41,6 +41,13 @@ export interface Face {
 export interface WallFaces {
   left: Face;
   right: Face;
+  /**
+   * The wall's end faces, at its `from` and `to` ends: only where it ends
+   * on its own, as a node no other wall shares. Where walls share a node,
+   * their side faces meet there instead.
+   */
+  start?: Face;
+  end?: Face;
   /** The wall's filled shape, including the wedges it shares at its nodes. */
   outline: Vec[];
 }
@@ -143,6 +150,7 @@ export function computeFaces(
   }
 
   const result = new Map<string, WallFaces>();
+  const alone = (nodeId: string) => (rays.get(nodeId)?.length ?? 0) === 1;
   for (const w of doc.walls) {
     const c = corners.get(w.id);
     const a = nodes.get(w.from);
@@ -153,6 +161,10 @@ export function computeFaces(
     result.set(w.id, {
       left: { start: leftStart, end: leftEnd },
       right: { start: rightStart, end: rightEnd },
+      ...(alone(w.from)
+        ? { start: { start: rightStart, end: leftStart } }
+        : {}),
+      ...(alone(w.to) ? { end: { start: leftEnd, end: rightEnd } } : {}),
       outline: [leftStart, leftEnd, b, rightEnd, rightStart, a],
     });
   }
@@ -284,6 +296,9 @@ export const buildingOffset = (doc: Doc, p: Vec, d: Vec) =>
 
 // ---------------------------------------------------------------- surfaces
 
+/** Which face of a wall: one of its sides, or the end at its `from` or `to`. */
+export type FaceSide = Side | "start" | "end";
+
 /**
  * A straight stretch of wall face, made of one or more faces that meet end to
  * end. Same coordinates as a saved `Surface`, plus which faces it is made of.
@@ -294,52 +309,77 @@ export interface SurfaceGeo {
   from: number;
   to: number;
   facing: Facing;
-  parts: { wall: EditorWall; side: Side }[];
+  parts: { wall: EditorWall; side: FaceSide }[];
 }
 
 /** Coordinates closer than this, in drawing units, are the same. */
 const SAME_UNITS = 0.01;
 
+/** The compass direction of a unit vector along x or y (+y is south). */
+const facingAlong = (d: Vec): Facing =>
+  Math.abs(d.y) >= Math.abs(d.x)
+    ? d.y < 0
+      ? "north"
+      : "south"
+    : d.x < 0
+      ? "west"
+      : "east";
+
+interface Box {
+  wall: EditorWall;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** The material of each straight wall, as the box around its filled shape. */
+function boxesOf(doc: Doc, faces: Map<string, WallFaces>): Box[] {
+  return doc.walls.flatMap((wall) => {
+    const geo = wallDirection(doc, wall);
+    const f = faces.get(wall.id);
+    if (!geo || !f) return [];
+    const straight =
+      Math.abs(geo.a.x - geo.b.x) <= AXIS_EPS ||
+      Math.abs(geo.a.y - geo.b.y) <= AXIS_EPS;
+    if (!straight) return [];
+    const xs = f.outline.map((p) => p.x);
+    const ys = f.outline.map((p) => p.y);
+    return [
+      {
+        wall,
+        x0: Math.min(...xs),
+        y0: Math.min(...ys),
+        x1: Math.max(...xs),
+        y1: Math.max(...ys),
+      },
+    ];
+  });
+}
+
 /**
- * A wall face, cut where another wall butts into it without sharing a node
- * with it: an ö.Wall drawn out from a plan wall's face, a T the plan left
- * unsplit, or a wall crossing a run right where two of its walls meet. The
- * face stops either side of it, as it does at a node.
+ * A wall face, cut wherever another wall's material lies right against it,
+ * on the side it faces: a wall butting into it (an ö.Wall drawn out from a
+ * plan wall's face, a T's stem), the end of a wall that runs on into the
+ * next, or a wall lying alongside it. No one sees or finishes those parts.
  */
-function cutAtButts(
-  doc: Doc,
-  nodes: Map<string, Vec>,
+function cutWhereCovered(
   wall: EditorWall,
   piece: SurfaceGeo,
+  boxes: Box[],
 ): SurfaceGeo[] {
   const [along, across] =
     piece.runs === "east-west" ? (["x", "y"] as const) : (["y", "x"] as const);
-  const out = facingVector(piece.facing)[across];
+  // Just in front of the face.
+  const front = piece.at + facingVector(piece.facing)[across] * SAME_UNITS;
   const gaps: [number, number][] = [];
-  for (const s of doc.walls) {
-    if (s === wall) continue;
-    const a = nodes.get(s.from);
-    const b = nodes.get(s.to);
-    if (!a || !b) continue;
-    for (const [id, p, q] of [
-      [s.from, a, b],
-      [s.to, b, a],
-    ] as const) {
-      // A wall sharing a node with this one already ends this face there.
-      if (id === wall.from || id === wall.to) continue;
-      // It runs straight across the face, away from it on the face's side...
-      if (Math.abs(p[along] - q[along]) > AXIS_EPS) continue;
-      if ((q[across] - piece.at) * out <= SAME_UNITS) continue;
-      // ...from an end inside this wall or on its face.
-      const into = (piece.at - p[across]) * out;
-      if (into < -SAME_UNITS || into > wall.thickness + SAME_UNITS) continue;
-      // Anywhere it covers part of the face, even right where two walls of
-      // a straight run meet: their faces would join across it otherwise.
-      const lo = p[along] - s.thickness / 2;
-      const hi = p[along] + s.thickness / 2;
-      if (hi <= piece.from + EPS || lo >= piece.to - EPS) continue;
-      gaps.push([lo, hi]);
-    }
+  for (const box of boxes) {
+    if (box.wall === wall) continue;
+    const [c0, c1] = across === "x" ? [box.x0, box.x1] : [box.y0, box.y1];
+    if (front <= c0 || front >= c1) continue;
+    const [lo, hi] = along === "x" ? [box.x0, box.x1] : [box.y0, box.y1];
+    if (hi <= piece.from + EPS || lo >= piece.to - EPS) continue;
+    gaps.push([lo, hi]);
   }
   if (gaps.length === 0) return [piece];
   gaps.sort((g, h) => g[0] - h[0]);
@@ -359,39 +399,53 @@ function cutAtButts(
 
 /**
  * Every surface in the layout. Two faces join when they lie on the same line,
- * face the same way, and one ends exactly where the next begins. Where another
- * wall attaches on that side, its thickness leaves a gap, so they don't.
+ * face the same way, and one ends exactly where the next begins: the end of
+ * one wall and the side of the next, at an L drawn as two blocks, make one
+ * surface round the outside. Where another wall lies against a face, that
+ * part isn't a surface (`cutWhereCovered`), so faces either side of it don't
+ * join.
  */
 export function computeSurfaces(
   doc: Doc,
   faces: Map<string, WallFaces>,
 ): SurfaceGeo[] {
   const pieces: SurfaceGeo[] = [];
-  const nodes = nodeMap(doc);
+  const boxes = boxesOf(doc, faces);
   for (const w of doc.walls) {
     const f = faces.get(w.id);
     const geo = wallDirection(doc, w);
     if (!f || !geo) continue;
     const runs: Surface["runs"] =
       Math.abs(geo.a.y - geo.b.y) <= AXIS_EPS ? "east-west" : "north-south";
-    for (const side of SIDES) {
-      const { start, end } = f[side];
-      const [along, across] = runs === "east-west" ? ["x", "y"] : ["y", "x"];
-      const lo = Math.min(start[along as "x"], end[along as "x"]);
-      const hi = Math.max(start[along as "x"], end[along as "x"]);
-      if (hi - lo < EPS) continue;
+    const [along, across] = runs === "east-west" ? ["x", "y"] : ["y", "x"];
+    const straight =
+      Math.abs(geo.a[across as "y"] - geo.b[across as "y"]) <= AXIS_EPS;
+    const add = (
+      { start, end }: Face,
+      side: FaceSide,
+      facing: Facing,
+      lineRuns: Surface["runs"],
+    ) => {
+      const [on, off] = lineRuns === runs ? [along, across] : [across, along];
+      const lo = Math.min(start[on as "x"], end[on as "x"]);
+      const hi = Math.max(start[on as "x"], end[on as "x"]);
+      if (hi - lo < EPS) return;
       const piece: SurfaceGeo = {
-        runs,
-        at: (start[across as "y"] + end[across as "y"]) / 2,
+        runs: lineRuns,
+        at: (start[off as "y"] + end[off as "y"]) / 2,
         from: lo,
         to: hi,
-        facing: facingOf(doc, w, side),
+        facing,
         parts: [{ wall: w, side }],
       };
-      const straight =
-        Math.abs(geo.a[across as "y"] - geo.b[across as "y"]) <= AXIS_EPS;
-      pieces.push(...(straight ? cutAtButts(doc, nodes, w, piece) : [piece]));
-    }
+      pieces.push(...(straight ? cutWhereCovered(w, piece, boxes) : [piece]));
+    };
+    for (const side of SIDES) add(f[side], side, facingOf(doc, w, side), runs);
+    // A crooked wall's ends aren't surfaces anyone finishes.
+    if (!straight) continue;
+    const endRuns = runs === "east-west" ? "north-south" : "east-west";
+    if (f.start) add(f.start, "start", facingAlong(scale(geo.u, -1)), endRuns);
+    if (f.end) add(f.end, "end", facingAlong(geo.u), endRuns);
   }
 
   const key = (s: SurfaceGeo) => `${s.runs}|${s.facing}`;
@@ -405,7 +459,8 @@ export function computeSurfaces(
       last &&
       key(last) === key(piece) &&
       Math.abs(last.at - piece.at) < SAME_UNITS &&
-      Math.abs(last.to - piece.from) < SAME_UNITS
+      // Meeting end to end, or overlapping: walls flush on one line.
+      piece.from <= last.to + SAME_UNITS
     ) {
       last.to = Math.max(last.to, piece.to);
       last.parts.push(...piece.parts);
@@ -445,7 +500,9 @@ export function surfaceSnapshot(
   const m = (units: number) =>
     Math.round(toMetres(doc.scale!, units) * 1000) / 1000;
   const along = surface.runs === "east-west" ? "x" : "y";
-  const openings = surface.parts.flatMap(({ wall }) => {
+  const openings = surface.parts.flatMap(({ wall, side }) => {
+    // A wall's end holds none of its doors and windows.
+    if (side === "start" || side === "end") return [];
     const geo = wallDirection(doc, wall);
     if (!geo) return [];
     return openingsOn(doc, wall.id).map((o) => {

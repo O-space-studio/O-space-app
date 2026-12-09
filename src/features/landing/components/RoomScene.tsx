@@ -8,20 +8,23 @@ import {
   Lightformer,
   PerformanceMonitor,
 } from "@react-three/drei";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Canvas, useFrame, type RootState } from "@react-three/fiber";
 import { EffectComposer, N8AO } from "@react-three/postprocessing";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { checkStages, choreograph } from "../collisions";
+import { OPEN, explodeAt } from "../explode";
 import { finish as lookUpFinish } from "../finishes";
 import {
   BEDS,
   BRACKET_COLOR,
   COLORS,
   CUT,
+  FINISH_LAYER,
   FIXED_DOORS,
   FIXED_WALLS,
   FLOOR,
+  INSIDE_PASS_MS,
   OPENED_WALL,
   STAGES,
   T,
@@ -41,10 +44,13 @@ import {
   useRedrawOnChange,
 } from "./scene/common";
 import { Door } from "./scene/Door";
+import { FinishConnectors } from "./scene/FinishConnectors";
+import { FinishSlab, useFinishCycle } from "./scene/FinishSlab";
 import { Bed, Desk, FloorLamp, KidBed, Sofa, Table } from "./scene/Furniture";
 import { FiddleFig, OliveTree, SillPlant } from "./scene/Plants";
 import { Floor, Shell } from "./scene/Shell";
 import { DraftingMarks, Ground, LeafShadows } from "./scene/Surroundings";
+import { WallCore } from "./scene/WallCore";
 
 const wallBox = (w: PlanWall) =>
   w.vertical
@@ -85,7 +91,7 @@ const wallFinishes = [
   ...WALL_FINISHES.fixed,
   WALL_FINISHES.n1,
   WALL_FINISHES.n2,
-].map(lookUpFinish);
+].map((id) => lookUpFinish(id));
 
 // Flag any stage where things clip, while developing. Never runs in production.
 if (process.env.NODE_ENV !== "production") {
@@ -95,12 +101,23 @@ if (process.env.NODE_ENV !== "production") {
   }
 }
 
+/** Runs `run` after `ms`; returns a cancel. The recorder swaps in its own clock. */
+export type Schedule = (run: () => void, ms: number) => () => void;
+const realSchedule: Schedule = (run, ms) => {
+  const timer = setTimeout(run, ms);
+  return () => clearTimeout(timer);
+};
+
 /**
  * The arrangement on screen. When the stage changes, it steps through the
  * moves from `choreograph`, so walls are lifted out of the way instead of
  * passing through furniture. Reduced motion jumps straight to the new stage.
  */
-function useChoreography(step: number, instant: boolean): Stage {
+function useChoreography(
+  step: number,
+  instant: boolean,
+  schedule: Schedule = realSchedule,
+): Stage {
   const [shown, setShown] = useState<Stage>(() => STAGES[step]);
   const current = useRef<Stage>(STAGES[step]);
   useEffect(() => {
@@ -108,14 +125,14 @@ function useChoreography(step: number, instant: boolean): Stage {
     const frames = instant
       ? [{ stage: target, delay: 0 }]
       : choreograph(current.current, target);
-    const timers = frames.map((frame) =>
-      setTimeout(() => {
+    const cancels = frames.map((frame) =>
+      schedule(() => {
         current.current = frame.stage;
         setShown(frame.stage);
       }, frame.delay),
     );
-    return () => timers.forEach(clearTimeout);
-  }, [step, instant]);
+    return () => cancels.forEach((cancel) => cancel());
+  }, [step, instant, schedule]);
   return shown;
 }
 
@@ -124,15 +141,36 @@ interface FlatProps {
   inside: boolean;
   layer: number;
   instant: boolean;
+  /** See RoomSceneProps. */
+  finish?: number;
+  /** See RoomSceneProps. */
+  clipMs?: number;
 }
 
-function Flat({ stage: s, inside, layer, instant }: FlatProps) {
+/** How far the opened wall rises out of the flat, and how far its pieces fly apart. */
+const LIFT = 100;
+const BRACKET_GAP = 28;
+const LAYER_GAP = 16;
+
+function Flat({ stage: s, inside, layer, instant, finish, clipMs }: FlatProps) {
   const common = { instant, dim: inside ? 0.82 : 0 };
 
   const walls = [...FIXED_WALLS, s.n1, s.n2];
-  const lift = inside ? 100 : 0;
-  const spread = inside ? 16 : 0;
-  const gap = inside ? 28 : 0;
+  // With the clip's time, the opened wall comes apart piece by piece and
+  // follows it exactly; without it, it's simply open.
+  const snap = clipMs !== undefined;
+  const e = snap ? explodeAt(clipMs) : OPEN;
+  const lift = LIFT * e.lift;
+  /** How far each entry in WALL_BUILD_UP has come out. The core stays. */
+  const out = [e.finish[0], e.connectors[0], 0, e.connectors[1], e.finish[1]];
+  // While it's whole, the wall reads as one piece: nothing dims.
+  const apart = e.brackets > 0 || out.some((v) => v > 0);
+  // The finish panels step through the catalogue while their layer is shown.
+  // Neutral until their caption, then they hold on the last one shown.
+  const cycle = useFinishCycle(
+    inside && layer === FINISH_LAYER && finish === undefined,
+  );
+  const finishIndex = finish ?? (!inside || layer < FINISH_LAYER ? -1 : cycle);
 
   return (
     <>
@@ -182,54 +220,78 @@ function Flat({ stage: s, inside, layer, instant }: FlatProps) {
       {/* The O.space walls, cut away like a model, with their tracks. The
           opened one steps aside while its layers are shown. */}
       {walls.map((w, i) => (
-        <Box
-          key={i}
-          {...common}
-          {...wallBox(w)}
-          h={CUT}
-          up={w.up && !(inside && w === OPENED_WALL)}
-          delay={i === walls.length - 1 ? 300 : 0}
-          color={COLORS.finish}
-          finish={wallFinishes[i]}
-          cap
-          base
-        />
+        // The opened wall swaps at once for its pieces, which start in its place.
+        <group key={i} visible={!(inside && w === OPENED_WALL)}>
+          <Box
+            {...common}
+            {...wallBox(w)}
+            h={CUT}
+            up={w.up}
+            delay={i === walls.length - 1 ? 300 : 0}
+            color={COLORS.finish}
+            finish={wallFinishes[i]}
+            cap
+            base
+          />
+        </group>
       ))}
       {/* Every gap in a wall is a doorway, so no wall ends in mid-air */}
       {[...FIXED_DOORS, doorOf(s)].map((door, i) => (
         <Door key={i} door={door} common={common} />
       ))}
 
-      {/* Inside the opened wall: brackets top and bottom, then its layers */}
-      {[-1, 1].map((side) => (
-        <Box
-          key={`bracket${side}`}
-          instant={instant}
-          {...slice(-3 - 2 * spread, T + 6 + 4 * spread)}
-          h={3}
-          z={side < 0 ? lift - gap : lift + CUT - 3 + gap}
-          up={inside}
-          dim={inside && layer !== 0 ? 0.55 : 0}
-          glow={inside && layer === 0}
-          color={BRACKET_COLOR}
-          roughness={0.4}
-          metalness={0.3}
-        />
-      ))}
-      {WALL_BUILD_UP.map((part, i) => (
-        <Box
-          key={`layer${i}`}
-          instant={instant}
-          {...slice(part.offset + (i - 2) * spread, part.depth)}
-          h={CUT - 6}
-          z={3 + lift}
-          up={inside}
-          dim={inside && layer !== part.layer ? 0.55 : 0}
-          glow={inside && layer === part.layer}
-          color={part.color}
-          roughness={0.85}
-        />
-      ))}
+      {/* Inside the opened wall: brackets top and bottom, then its layers.
+          Together they are the wall, whole, until they come apart. */}
+      <group visible={inside}>
+        {[-1, 1].map((side) => (
+          <Box
+            key={`bracket${side}`}
+            instant={instant}
+            snap={snap}
+            // The wall's own width: they don't grow as its layers spread.
+            {...slice(-3, T + 6)}
+            h={3}
+            z={
+              side < 0
+                ? lift - BRACKET_GAP * e.brackets
+                : lift + CUT - 3 + BRACKET_GAP * e.brackets
+            }
+            dim={inside && apart && layer !== 0 ? 0.55 : 0}
+            glow={inside && layer === 0}
+            color={BRACKET_COLOR}
+            roughness={0.4}
+            metalness={0.3}
+          />
+        ))}
+        {WALL_BUILD_UP.map((part, i) => {
+          const placed = {
+            instant,
+            snap,
+            ...slice(part.offset + (i - 2) * LAYER_GAP * out[i], part.depth),
+            h: CUT - 6,
+            z: 3 + lift,
+            vertical: OPENED_WALL.vertical,
+            up: true,
+            dim: inside && apart && layer !== part.layer ? 0.55 : 0,
+            glow: inside && layer === part.layer,
+          };
+          if ("finish" in part) {
+            return (
+              <FinishSlab key={`layer${i}`} {...placed} index={finishIndex} />
+            );
+          }
+          if ("connectors" in part) {
+            return (
+              <FinishConnectors
+                key={`layer${i}`}
+                {...placed}
+                facing={part.connectors}
+              />
+            );
+          }
+          return <WallCore key={`layer${i}`} {...placed} />;
+        })}
+      </group>
     </>
   );
 }
@@ -349,19 +411,30 @@ export type View = "overview" | "inside";
 const OVERVIEW_R = 21.5;
 const INSIDE_R = 15;
 
-/** Where the camera looks from, for a view and screen shape. */
+/** How far the camera drifts around the opened wall, in degrees either way. */
+const DRIFT = { azimuth: 6, polar: 2 };
+
+/**
+ * Where the camera looks from, for a view and screen shape. `drift`, from -1
+ * to 1 each way, swings it a little around the opened wall.
+ */
 function cameraGoal(
   goal: THREE.Vector3,
   inside: boolean,
   aspect: number,
   pullBack = 1,
+  drift = { azimuth: 0, polar: 0 },
 ) {
   // Pull back on narrow screens so the whole flat fits.
   const fit = Math.max(1, 1.5 / aspect);
   const target = inside ? OPENED_CENTRE : ROOM_CENTRE;
   // Inside a wall, look along it from the side, so its layers fan out in view.
-  const azimuth = THREE.MathUtils.degToRad(inside ? 62 : 38);
-  const polar = THREE.MathUtils.degToRad(inside ? 58 : 54);
+  const azimuth = THREE.MathUtils.degToRad(
+    (inside ? 62 : 38) + DRIFT.azimuth * drift.azimuth,
+  );
+  const polar = THREE.MathUtils.degToRad(
+    (inside ? 58 : 54) + DRIFT.polar * drift.polar,
+  );
   const r = (inside ? INSIDE_R : OVERVIEW_R) * fit * pullBack;
   return goal.set(
     target.x + r * Math.sin(polar) * Math.sin(azimuth),
@@ -372,9 +445,19 @@ function cameraGoal(
 
 /**
  * Eases between the overview of the flat and a close look at the opened wall.
- * On load it settles in from a little further out.
+ * On load it settles in from a little further out. Inside, on the clip's
+ * clock, it drifts in a slow figure of eight, once per pass, so it ends each
+ * pass where it began and the loop joins without a jump.
  */
-function CameraRig({ view, instant }: { view: View; instant: boolean }) {
+function CameraRig({
+  view,
+  instant,
+  clipMs,
+}: {
+  view: View;
+  instant: boolean;
+  clipMs?: number;
+}) {
   const look = useRef(ROOM_CENTRE.clone());
   const goal = useMemo(() => new THREE.Vector3(), []);
   const shift = useRef(0);
@@ -386,7 +469,14 @@ function CameraRig({ view, instant }: { view: View; instant: boolean }) {
     const aspect = size.width / size.height;
     const k = easeStep(dt, instant, 1.1);
     const inside = view === "inside";
-    cameraGoal(goal, inside, aspect);
+    const turn =
+      inside && !instant && clipMs !== undefined
+        ? (2 * Math.PI * clipMs) / INSIDE_PASS_MS
+        : 0;
+    cameraGoal(goal, inside, aspect, 1, {
+      azimuth: Math.sin(turn),
+      polar: Math.sin(2 * turn),
+    });
     const target = inside ? OPENED_CENTRE : ROOM_CENTRE;
     const shiftGoal = aspect > 1 ? 0.11 : 0.06;
     const moving =
@@ -417,7 +507,21 @@ export interface RoomSceneProps {
   layer: number;
   /** Snap instead of easing, for reduced motion. */
   instant: boolean;
-  onReady?: () => void;
+  onReady?: (state: RootState) => void;
+  /** Render frame by frame onto an opaque background, for recording the landing video. */
+  capture?: { background: string; schedule: Schedule };
+  /**
+   * The opened wall's finish, as an index into FINISH_CYCLE (-1 for the
+   * neutral one). The recorder sets it from the clip's time; otherwise the
+   * scene steps through them itself while the finish panels are shown.
+   */
+  finish?: number;
+  /**
+   * Time into the inside clip, in ms. The recorder sets it, and the opened
+   * wall comes apart and back together on it (explode.ts); without it, the
+   * wall is simply open.
+   */
+  clipMs?: number;
 }
 
 /** Phones, narrow windows and machines with few cores start at the lighter setting. */
@@ -431,9 +535,10 @@ function startingQuality(): Quality {
  * It renders only while something moves, so it costs nothing when still.
  */
 export default function RoomScene(props: RoomSceneProps) {
-  const { view, step, layer, instant, onReady } = props;
+  const { view, step, layer, instant, onReady, capture, finish, clipMs } =
+    props;
   const inside = view === "inside";
-  const stage = useChoreography(step, instant);
+  const stage = useChoreography(step, instant, capture?.schedule);
   // Start a quarter further out and settle in, unless motion is reduced.
   const [start] = useState(() =>
     cameraGoal(
@@ -444,7 +549,9 @@ export default function RoomScene(props: RoomSceneProps) {
     ).toArray(),
   );
   // Step down if the device can't keep up.
-  const [quality, setQuality] = useState<Quality>(startingQuality);
+  const [quality, setQuality] = useState<Quality>(() =>
+    capture ? "high" : startingQuality(),
+  );
   const shared = useMemo(
     () => ({ instant, dim: inside ? 0.82 : 0 }),
     [instant, inside],
@@ -452,22 +559,27 @@ export default function RoomScene(props: RoomSceneProps) {
 
   return (
     <Canvas
-      frameloop="demand"
+      frameloop={capture ? "never" : "demand"}
       shadows="percentage"
-      dpr={quality === "high" ? [1, 1.5] : 1}
+      dpr={capture ? 2 : quality === "high" ? [1, 1.5] : 1}
       camera={{ fov: 22, near: 0.1, far: 80, position: start }}
       gl={{
         antialias: false,
         alpha: true,
         powerPreference: "high-performance",
+        preserveDrawingBuffer: !!capture,
       }}
       onCreated={(state) => {
         state.gl.toneMapping = THREE.NeutralToneMapping;
         state.gl.toneMappingExposure = 1.02;
-        onReady?.();
+        onReady?.(state);
       }}
     >
-      <PerformanceMonitor onDecline={() => setQuality("low")} />
+      {capture ? (
+        <color attach="background" args={[capture.background]} />
+      ) : (
+        <PerformanceMonitor onDecline={() => setQuality("low")} />
+      )}
       <DimDriver {...shared} />
       <Lights inside={inside} instant={instant} quality={quality} />
       <Environment resolution={128} frames={1} environmentIntensity={0.45}>
@@ -490,7 +602,14 @@ export default function RoomScene(props: RoomSceneProps) {
       <LeafShadows />
       <Suspense fallback={null}>
         <Floor {...shared} />
-        <Flat stage={stage} inside={inside} layer={layer} instant={instant} />
+        <Flat
+          stage={stage}
+          inside={inside}
+          layer={layer}
+          instant={instant}
+          finish={finish}
+          clipMs={clipMs}
+        />
       </Suspense>
       <ContactShadows
         position={[0, -0.145, 0]}
@@ -501,7 +620,7 @@ export default function RoomScene(props: RoomSceneProps) {
         color="#3c261c"
         frames={1}
       />
-      <CameraRig view={view} instant={instant} />
+      <CameraRig view={view} instant={instant} clipMs={clipMs} />
       <Effects quality={quality} />
     </Canvas>
   );

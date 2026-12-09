@@ -98,7 +98,7 @@ function FixRow({
 
 /**
  * Check & improve's panel: only what to fix, each with a way to fix it (a
- * layout idea, a fan…). Rooms and new spaces are set up in New walls; the
+ * layout idea, a fan…). Rooms and new spaces are set up in Walls; the
  * lenses on the plan show why.
  */
 export function CheckPanel({

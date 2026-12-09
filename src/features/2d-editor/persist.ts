@@ -101,7 +101,7 @@ const RoomTagList = z.array(
   }),
 );
 
-const SavedRooms = z.object({
+export const SavedRooms = z.object({
   tags: RoomTagList.catch([]),
   dividers: z.array(z.object({ id: z.string(), a: Point, b: Point })).catch([]),
 });

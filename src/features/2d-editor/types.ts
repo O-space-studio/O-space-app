@@ -113,6 +113,10 @@ export interface Settings {
   /** Thickness of newly drawn walls, in drawing units. */
   thickness: number;
   showUnderlay: boolean;
+  /** Draw the walls and openings; hidden ones can't be picked either. */
+  showWalls: boolean;
+  /** How strongly the walls and openings show, from 0.05 to 1. */
+  wallOpacity: number;
 }
 
 /** Two points picked on the canvas, for measuring or setting the scale. */

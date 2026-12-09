@@ -10,8 +10,7 @@ import { Logo } from "./logo";
 
 export type JourneyStep = "editor" | "analyse" | "quiz" | "3d" | "buy";
 
-const EDITOR_FIRST =
-  "Finish the editor first: every part of it, up to New walls.";
+const EDITOR_FIRST = "Finish the editor first: every part of it, up to Walls.";
 const QUIZ_FIRST = "Finish the quiz first: pick a starting look.";
 
 /**
@@ -174,6 +173,7 @@ export function JourneyNav({
   parts,
   actions,
   saved = true,
+  extra,
 }: {
   current: JourneyStep;
   parts?: StepParts;
@@ -188,6 +188,8 @@ export function JourneyNav({
   onSave?: () => void;
   /** Why it can't be saved yet, which disables the Save button. */
   cantSave?: string | null;
+  /** More buttons for the page, beside the saved status (like Export). */
+  extra?: ReactNode;
 }) {
   const journey = useJourney();
   const at = STEPS.findIndex((s) => s.id === current);
@@ -318,6 +320,7 @@ export function JourneyNav({
                   : saved}
             </span>
           )}
+          {extra}
           {/* Hidden for now: auto-save keeps the plan on this device after
               every change, so a Save button isn't needed. */}
           {/* {onSave && (

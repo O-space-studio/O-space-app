@@ -162,6 +162,8 @@ export const setAnisotropy = (max: number) => {
 };
 /** Bumped when a texture arrives, so an idle view redraws to show it. */
 export let texturesLoaded = 0;
+/** Textures asked for; the 3D view is ready once as many have arrived (or failed). */
+export let texturesRequested = 0;
 
 /** One three.js material per catalogue entry, with textures tiled every `repeatMeters`. */
 const finishMaterials = new Map<string, THREE.Material>();
@@ -175,14 +177,21 @@ export function finishMaterial(id: string) {
     // One image spans `repeatMeters` across, and as far up as its shape says:
     // the images aren't square, so a square tile would stretch them.
     const across = m.repeatMeters ?? 1;
-    const t = textures.load(`/${path}`, (loaded) => {
-      const { width, height } = loaded.image as {
-        width: number;
-        height: number;
-      };
-      loaded.repeat.set(1 / across, width / (across * height));
-      texturesLoaded++;
-    });
+    const t = textures.load(
+      `/${path}`,
+      (loaded) => {
+        const { width, height } = loaded.image as {
+          width: number;
+          height: number;
+        };
+        loaded.repeat.set(1 / across, width / (across * height));
+        texturesLoaded++;
+      },
+      undefined,
+      // A missing image still counts, so the loading screen can't stick.
+      () => texturesLoaded++,
+    );
+    texturesRequested++;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.setScalar(1 / across);
     t.anisotropy = anisotropy;

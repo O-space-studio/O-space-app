@@ -10,7 +10,7 @@ import { emptyDoc, type Doc } from "./types";
 import { fromFloor } from "./walls3d";
 
 /**
- * Rooms drawn on New walls are found as the user drew them, the same in the
+ * Rooms drawn on Walls are found as the user drew them, the same in the
  * editor and the 3D view, down to a small store room, and each can be named.
  */
 
@@ -41,9 +41,9 @@ const base: Doc = {
   openings: [],
 };
 
-/** Draw a 100 mm partition, as on New walls. */
+/** Draw a 100 mm partition, as on Walls. */
 const add = (doc: Doc, from: [number, number], to: [number, number]) => {
-  const op = addWall(doc, "edit", {
+  const op = addWall(doc, "user", {
     from: { x: from[0], y: from[1] },
     to: { x: to[0], y: to[1] },
     thickness: 100,
@@ -93,7 +93,7 @@ for (const [what, doc, count] of cases) {
   }
 }
 
-// The store room can be named on New walls, and 3D calls it the same.
+// The store room can be named on Walls, and 3D calls it the same.
 {
   const g = gridFor(store)!;
   const r = rooms(g);

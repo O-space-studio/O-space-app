@@ -2,7 +2,7 @@
 // npm test -- wallDraft
 import assert from "node:assert/strict";
 import type { Face } from "./outline";
-import { boxSide, lineEnd } from "./wallDraft";
+import { boxSide, lineEnd, startPastWall } from "./wallDraft";
 
 const face = (axis: "x" | "y", at: number, from: number, to: number): Face => ({
   a: axis === "x" ? { x: at, y: from } : { x: from, y: at },
@@ -80,3 +80,78 @@ assert.equal(boxSide(from, run, { x: 0, y: -221 }, beside).thickness, 220);
 // A face past the line's end doesn't count.
 const past = { ...box, faces: [face("y", 230, 2500, 3000)] };
 assert.equal(boxSide(from, run, { x: 0, y: 221 }, past).thickness, 220);
+
+// Drawing the wrong way: a line down the end of a wall, from its corner, and
+// a box turned back over that wall. The start moves to where the wall ends.
+{
+  const wall = { x0: 0, y0: 0, x1: 2000, y1: 100 };
+  const down = { x: 0, y: 1500 };
+  const over = { x0: 0, y0: 0, x1: 100, y1: 1500 };
+  assert.deepEqual(startPastWall({ x: 0, y: 0 }, down, over, [wall], 50), {
+    x: 0,
+    y: 100,
+  });
+  // Up from the bottom corner works the same way round.
+  assert.deepEqual(
+    startPastWall(
+      { x: 0, y: 100 },
+      { x: 0, y: -1400 },
+      {
+        x0: 0,
+        y0: -1400,
+        x1: 100,
+        y1: 100,
+      },
+      [wall],
+      50,
+    ),
+    { x: 0, y: 0 },
+  );
+  // The box clear of the wall: nothing to fix.
+  const clear = { x0: -100, y0: 0, x1: 0, y1: 1500 };
+  assert.equal(startPastWall({ x: 0, y: 0 }, down, clear, [wall], 50), null);
+  // A wall in the way further along isn't the one it starts on.
+  const ahead = { x0: -500, y0: 800, x1: 500, y1: 900 };
+  const start = { x: 0, y: 200 };
+  const box = { x0: 0, y0: 200, x1: 100, y1: 1500 };
+  assert.equal(startPastWall(start, down, box, [wall, ahead], 50), null);
+  // Nothing left of the line past the wall.
+  assert.equal(
+    startPastWall(
+      { x: 0, y: 0 },
+      { x: 0, y: 120 },
+      {
+        x0: 0,
+        y0: 0,
+        x1: 100,
+        y1: 120,
+      },
+      [wall],
+      50,
+    ),
+    null,
+  );
+  // An ö.Wall started on the wall's top face, partway along, heading down
+  // into it: its box out to the cursor. The start goes to the bottom face.
+  assert.deepEqual(
+    startPastWall(
+      { x: 1000, y: 0 },
+      { x: 1000, y: 1500 },
+      { x0: 1000, y0: 0, x1: 1075, y1: 1500 },
+      [wall],
+      50,
+    ),
+    { x: 1000, y: 100 },
+  );
+  // Pointed away from the wall, it's drawn as it is.
+  assert.equal(
+    startPastWall(
+      { x: 1000, y: 0 },
+      { x: 1000, y: -1500 },
+      { x0: 1000, y0: -1500, x1: 1075, y1: 0 },
+      [wall],
+      50,
+    ),
+    null,
+  );
+}

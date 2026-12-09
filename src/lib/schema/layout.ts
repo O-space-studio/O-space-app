@@ -257,6 +257,14 @@ export const Light = z.object({
   tone: z.enum(["cool", "warm-white", "warm"]),
 });
 
+/** The paint on the plan's own walls in one room, named by a point inside it. */
+export const RoomPaint = z.object({
+  id: z.string().min(1),
+  x: z.number(),
+  y: z.number(),
+  color: Hex,
+});
+
 export const ScaleSource = z.enum([
   "printed-area", // read from text on the plan
   "printed-dimension", // read from a dimension line on the plan
@@ -321,6 +329,7 @@ export const Layout = z
     furniture: z.array(Furniture).default([]), // placed in 3D
     roomFloors: z.array(RoomFloor).default([]), // used by 3D; beat `floor` in their room
     lights: z.array(Light).default([]), // placed in 3D, for looks only
+    roomPaints: z.array(RoomPaint).default([]), // used by 3D; beat `wallPaint` in their room
     // Compass bearing of the top of the drawing, in degrees clockwise from
     // true north. Used by the feng shui lens; unknown when absent.
     northDeg: z.number().min(0).lt(360).optional(),
@@ -399,4 +408,5 @@ export type FurnitureType = z.infer<typeof FurnitureType>;
 export type Furniture = z.infer<typeof Furniture>;
 export type RoomFloor = z.infer<typeof RoomFloor>;
 export type Light = z.infer<typeof Light>;
+export type RoomPaint = z.infer<typeof RoomPaint>;
 export type Layout = z.infer<typeof Layout>;
