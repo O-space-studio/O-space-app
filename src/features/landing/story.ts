@@ -127,7 +127,7 @@ export function layerAt(ms: number) {
  * week (next.config.ts), so re-recorded clips need new names or visitors keep
  * the old ones: bump this and name the new files to match (docs/landing-video.md).
  */
-export const INSIDE_CLIP_VERSION = "v5";
+export const INSIDE_CLIP_VERSION = "v6";
 
 /** Pre-recorded clips of the 3D flat, rendered from RoomScene. */
 export const videoUrl = (
