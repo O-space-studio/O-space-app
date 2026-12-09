@@ -163,9 +163,6 @@ function Flat({ stage: s, inside, layer, instant, finish, clipMs }: FlatProps) {
   const lift = LIFT * e.lift;
   /** How far each entry in WALL_BUILD_UP has come out. The core stays. */
   const out = [e.finish[0], e.connectors[0], 0, e.connectors[1], e.finish[1]];
-  // The brackets stay wide enough to hold every layer that's out.
-  const reach =
-    LAYER_GAP * Math.max(...out.map((v, i) => (v * Math.abs(i - 2)) / 2));
   // While it's whole, the wall reads as one piece: nothing dims.
   const apart = e.brackets > 0 || out.some((v) => v > 0);
   // The finish panels step through the catalogue while their layer is shown.
@@ -251,7 +248,8 @@ function Flat({ stage: s, inside, layer, instant, finish, clipMs }: FlatProps) {
             key={`bracket${side}`}
             instant={instant}
             snap={snap}
-            {...slice(-3 - 2 * reach, T + 6 + 4 * reach)}
+            // The wall's own width: they don't grow as its layers spread.
+            {...slice(-3, T + 6)}
             h={3}
             z={
               side < 0
