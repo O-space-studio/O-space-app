@@ -22,6 +22,7 @@ import {
   type NextAction,
   type StepIssue,
 } from "@/lib/ui/step-nav";
+import { PageLoading } from "@/lib/ui/page-loading";
 import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { AIRCON_C, OUTDOOR_C, type Wind } from "../airflow";
@@ -1517,8 +1518,8 @@ export function Editor2D() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // Before the saved plan is read: just the page, not an empty editor.
-  if (!arrived) return <div className="h-dvh bg-background" />;
+  // Before the saved plan is read: a loading screen, not an empty editor.
+  if (!arrived) return <PageLoading />;
 
   if (in3d) {
     return (
