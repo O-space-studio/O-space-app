@@ -143,6 +143,8 @@ const FAST_MS = 20;
 const PACE_MS = 500;
 const RATIO_STEP = 0.25;
 const LOWEST_RATIO = 0.75;
+/** After standing still this long, s, a walker sees one frame drawn sharp. */
+const STILL_S = 0.3;
 
 export default function View3D({
   doc,
@@ -261,7 +263,8 @@ export default function View3D({
     /** While walking: draws with soft shadows where surfaces meet. */
     post: EffectComposer | null;
     /** While walking: moves the walker on by a frame of `dt` seconds. */
-    walk: ((dt: number) => void) | null;
+    /** A walk's next frame; says whether the walker moved or looked round. */
+    walk: ((dt: number) => boolean) | null;
   } | null>(null);
   /** Set when the scene changed, so the render loop draws the next frame. */
   const dirty = useRef(true);
@@ -409,10 +412,10 @@ export default function View3D({
       // Capped, so a backgrounded tab doesn't fling the streaks on return.
       flow?.tick(Math.min((now - last) / 1000, 0.05));
       const walk = world.current?.walk;
-      walk?.(Math.min((now - last) / 1000, 0.05));
+      const walked = walk?.(Math.min((now - last) / 1000, 0.05)) ?? false;
       last = now;
       // Walking, the camera is the walker's: orbit controls would turn it back.
-      const moved = walk ? true : controls.update();
+      const moved = walk ? walked : controls.update();
       if (!moved && !flow && !dirty.current && seenTextures === texturesLoaded)
         return;
       if (dirty.current || seenTextures !== texturesLoaded)
@@ -1116,6 +1119,10 @@ export default function View3D({
     let ratio = sharpest;
     let frames = 0;
     let since = performance.now();
+    const setRatio = (r: number) => {
+      w.renderer.setPixelRatio(r);
+      post.setPixelRatio(r);
+    };
     const pace = () => {
       const now = performance.now();
       frames++;
@@ -1131,19 +1138,16 @@ export default function View3D({
             : ratio;
       if (next === ratio) return;
       ratio = next;
-      w.renderer.setPixelRatio(ratio);
-      post.setPixelRatio(ratio);
+      setRatio(ratio);
     };
-    w.walk = (dt) => {
-      pace();
-      // Every step, and after the scene is rebuilt with all lights on.
-      lightNear();
+    /** Steps the walker by the keys held; says whether they moved. */
+    const step = (dt: number) => {
       const on = (...codes: string[]) => codes.some((k) => held.has(k));
       const forward =
         Number(on("KeyW", "ArrowUp")) - Number(on("KeyS", "ArrowDown"));
       const right =
         Number(on("KeyD", "ArrowRight")) - Number(on("KeyA", "ArrowLeft"));
-      if (!forward && !right) return;
+      if (!forward && !right) return false;
       camera.getWorldDirection(ahead);
       const len = Math.hypot(ahead.x, ahead.z) || 1;
       const fx = ahead.x / len;
@@ -1158,8 +1162,40 @@ export default function View3D({
         },
         blockers,
       );
+      const moved = at.x !== camera.position.x || at.y !== camera.position.z;
       camera.position.x = at.x;
       camera.position.z = at.y;
+      return moved;
+    };
+    // Standing still, nothing is drawn: once, sharp, then not until the
+    // walker moves or looks round again.
+    let looked = false;
+    const onLook = () => (looked = true);
+    look.addEventListener("change", onLook);
+    let stillFor = 0;
+    let sharp = false;
+    w.walk = (dt) => {
+      // Every step, and after the scene is rebuilt with all lights on.
+      lightNear();
+      const moved = step(dt) || looked;
+      looked = false;
+      if (moved) {
+        if (stillFor > 0) {
+          // Pace only the frames drawn on the move.
+          frames = 0;
+          since = performance.now();
+        }
+        if (sharp) setRatio(ratio);
+        sharp = false;
+        stillFor = 0;
+        pace();
+        return true;
+      }
+      stillFor += dt;
+      if (sharp || stillFor < STILL_S || ratio === sharpest) return false;
+      sharp = true;
+      setRatio(sharpest);
+      return true;
     };
     dirty.current = true;
     return () => {
@@ -1175,6 +1211,7 @@ export default function View3D({
       canvas.removeEventListener("click", onClick);
       look.removeEventListener("unlock", onUnlock);
       look.removeEventListener("lock", onLock);
+      look.removeEventListener("change", onLook);
       look.unlock();
       look.dispose();
       camera.fov = before.fov;
