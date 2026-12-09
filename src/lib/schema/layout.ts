@@ -226,6 +226,19 @@ export const RoomFloor = z.object({
   floor: Floor,
 });
 
+/**
+ * A ceiling light, for the 3D view's realism only: not sold or priced. `x`,
+ * `y` is where it hangs, in drawing units. `tone` is its colour temperature:
+ * cool 6500K, warm white 4000K, warm 2700K.
+ */
+export const Light = z.object({
+  id: z.string().min(1),
+  type: z.enum(["downlight", "pendant"]),
+  x: z.number(),
+  y: z.number(),
+  tone: z.enum(["cool", "warm-white", "warm"]),
+});
+
 /** The paint on the plan's own walls in one room, named by a point inside it. */
 export const RoomPaint = z.object({
   id: z.string().min(1),
@@ -297,6 +310,7 @@ export const Layout = z
     sockets: z.array(Socket).default([]), // placed in 3D, priced in the buy step
     furniture: z.array(Furniture).default([]), // placed in 3D
     roomFloors: z.array(RoomFloor).default([]), // used by 3D; beat `floor` in their room
+    lights: z.array(Light).default([]), // placed in 3D, for looks only
     roomPaints: z.array(RoomPaint).default([]), // used by 3D; beat `wallPaint` in their room
     // Compass bearing of the top of the drawing, in degrees clockwise from
     // true north. Used by the feng shui lens; unknown when absent.
@@ -375,5 +389,6 @@ export type Socket = z.infer<typeof Socket>;
 export type FurnitureType = z.infer<typeof FurnitureType>;
 export type Furniture = z.infer<typeof Furniture>;
 export type RoomFloor = z.infer<typeof RoomFloor>;
+export type Light = z.infer<typeof Light>;
 export type RoomPaint = z.infer<typeof RoomPaint>;
 export type Layout = z.infer<typeof Layout>;
