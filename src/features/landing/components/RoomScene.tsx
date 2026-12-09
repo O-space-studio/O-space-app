@@ -24,6 +24,7 @@ import {
   FIXED_DOORS,
   FIXED_WALLS,
   FLOOR,
+  INSIDE_PASS_MS,
   OPENED_WALL,
   STAGES,
   T,
@@ -412,19 +413,30 @@ export type View = "overview" | "inside";
 const OVERVIEW_R = 21.5;
 const INSIDE_R = 15;
 
-/** Where the camera looks from, for a view and screen shape. */
+/** How far the camera drifts around the opened wall, in degrees either way. */
+const DRIFT = { azimuth: 6, polar: 2 };
+
+/**
+ * Where the camera looks from, for a view and screen shape. `drift`, from -1
+ * to 1 each way, swings it a little around the opened wall.
+ */
 function cameraGoal(
   goal: THREE.Vector3,
   inside: boolean,
   aspect: number,
   pullBack = 1,
+  drift = { azimuth: 0, polar: 0 },
 ) {
   // Pull back on narrow screens so the whole flat fits.
   const fit = Math.max(1, 1.5 / aspect);
   const target = inside ? OPENED_CENTRE : ROOM_CENTRE;
   // Inside a wall, look along it from the side, so its layers fan out in view.
-  const azimuth = THREE.MathUtils.degToRad(inside ? 62 : 38);
-  const polar = THREE.MathUtils.degToRad(inside ? 58 : 54);
+  const azimuth = THREE.MathUtils.degToRad(
+    (inside ? 62 : 38) + DRIFT.azimuth * drift.azimuth,
+  );
+  const polar = THREE.MathUtils.degToRad(
+    (inside ? 58 : 54) + DRIFT.polar * drift.polar,
+  );
   const r = (inside ? INSIDE_R : OVERVIEW_R) * fit * pullBack;
   return goal.set(
     target.x + r * Math.sin(polar) * Math.sin(azimuth),
@@ -435,9 +447,19 @@ function cameraGoal(
 
 /**
  * Eases between the overview of the flat and a close look at the opened wall.
- * On load it settles in from a little further out.
+ * On load it settles in from a little further out. Inside, on the clip's
+ * clock, it drifts in a slow figure of eight, once per pass, so it ends each
+ * pass where it began and the loop joins without a jump.
  */
-function CameraRig({ view, instant }: { view: View; instant: boolean }) {
+function CameraRig({
+  view,
+  instant,
+  clipMs,
+}: {
+  view: View;
+  instant: boolean;
+  clipMs?: number;
+}) {
   const look = useRef(ROOM_CENTRE.clone());
   const goal = useMemo(() => new THREE.Vector3(), []);
   const shift = useRef(0);
@@ -449,7 +471,14 @@ function CameraRig({ view, instant }: { view: View; instant: boolean }) {
     const aspect = size.width / size.height;
     const k = easeStep(dt, instant, 1.1);
     const inside = view === "inside";
-    cameraGoal(goal, inside, aspect);
+    const turn =
+      inside && !instant && clipMs !== undefined
+        ? (2 * Math.PI * clipMs) / INSIDE_PASS_MS
+        : 0;
+    cameraGoal(goal, inside, aspect, 1, {
+      azimuth: Math.sin(turn),
+      polar: Math.sin(2 * turn),
+    });
     const target = inside ? OPENED_CENTRE : ROOM_CENTRE;
     const shiftGoal = aspect > 1 ? 0.11 : 0.06;
     const moving =
@@ -593,7 +622,7 @@ export default function RoomScene(props: RoomSceneProps) {
         color="#3c261c"
         frames={1}
       />
-      <CameraRig view={view} instant={instant} />
+      <CameraRig view={view} instant={instant} clipMs={clipMs} />
       <Effects quality={quality} />
     </Canvas>
   );
