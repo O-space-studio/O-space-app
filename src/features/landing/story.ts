@@ -84,7 +84,7 @@ export const LAYER_DURATIONS_MS = LAYERS.map((_, i) =>
   i === FINISH_LAYER ? FINISH_MS * FINISH_CYCLE.length : LAYER_MS,
 );
 /** Where wall layer `i` starts in one pass through the layers, in ms. */
-const layerOffset = (i: number) =>
+export const layerOffset = (i: number) =>
   LAYER_DURATIONS_MS.slice(0, i).reduce((sum, ms) => sum + ms, 0);
 /** One pass through every wall layer, in ms. */
 export const INSIDE_PASS_MS = layerOffset(LAYER_DURATIONS_MS.length);
@@ -127,7 +127,7 @@ export function layerAt(ms: number) {
  * week (next.config.ts), so re-recorded clips need new names or visitors keep
  * the old ones: bump this and name the new files to match (docs/landing-video.md).
  */
-export const INSIDE_CLIP_VERSION = "v5";
+export const INSIDE_CLIP_VERSION = "v6";
 
 /** Pre-recorded clips of the 3D flat, rendered from RoomScene. */
 export const videoUrl = (

@@ -24,7 +24,15 @@ The inside clip is 35.4 s (1062 frames): two 17.7 s passes through the layers.
 Each pass shows "Brackets" with the neutral finish (2.6 s), steps the finish
 panels through `FINISH_CYCLE` (11 × 0.9 s), then shows "Connectors" and
 "Wall Core" (2.6 s each). In the first pass, "Brackets" is the fly-in; it
-plays once. The second pass starts with the camera inside the wall, and the
+plays once.
+
+The opened wall starts each pass whole. In the first pass it rises out of
+the flat as one wall during the fly-in. Then one kind of piece springs out
+per caption: the brackets 1.3 s into "Brackets", the finish panels and then
+the connectors as their captions start. The core stays put. Every piece
+comes back together in the last second of "Wall Core", and the camera drifts
+once around the wall per pass, so each pass ends as it began. The timings
+live in `src/features/landing/explode.ts` (checked by `npm test -- explode`). The second pass starts with the camera inside the wall, and the
 landing page loops it, jumping back to 17.7 s (frame 531,
 `INSIDE_LOOP_START_MS`) when the clip ends. The timings live in
 `src/features/landing/story.ts` (`LAYER_DURATIONS_MS`, `FINISH_MS`); the
@@ -81,7 +89,7 @@ cwebp -q 80 /tmp/poster.png -o public/landing/$OUT.webp
 
 ## 4. Zoom-out clips
 
-"Back to your home" plays the inside clip's fly-in backwards. The fly-in is the first 78 frames (2.6 s, one `LAYER_MS`). For `SHAPE` in `wide` and `tall`, with `V` as above:
+"Back to your home" plays the inside clip's fly-in backwards. The fly-in is the first 78 frames (2.6 s, one `LAYER_MS`). It includes the brackets popping out, so played backwards they snap back in as the camera pulls away. For `SHAPE` in `wide` and `tall`, with `V` as above:
 
 ```sh
 ffmpeg -framerate 30 -start_number 0 -i .landing-frames/inside-$SHAPE/frame_%05d.png \
