@@ -62,6 +62,10 @@ import type { Heat } from "../analysis";
 /** A pointer that moves less than this between down and up is a click, not a drag. */
 const CLICK_PX = 5;
 
+/** How far back the camera stands to fit a room or home of this radius (m). */
+const reach = (radius: number, fov: number) =>
+  (radius / Math.tan((fov * Math.PI) / 360)) * 1.15 + 1;
+
 /**
  * The layout in 3D. Starts looking straight down; drag to orbit, right-drag
  * to pan, scroll to zoom. Clicking a wall face, door, window or appliance
@@ -82,6 +86,7 @@ export default function View3D({
   onMoveSocket,
   focus,
   zoom,
+  onZoomLevel,
   lowPlan,
   socketPads,
   dividers,
@@ -132,8 +137,13 @@ export default function View3D({
     key: number;
     room: { centre: { x: number; y: number }; radius: number } | null;
   } | null;
-  /** Move the camera closer (factor under 1) or further; a new key does it again. */
-  zoom: { key: number; factor: number } | null;
+  /**
+   * Move the camera closer (factor under 1) or further, or to a zoom level
+   * (1 shows the whole home, 2 is twice as close); a new key does it again.
+   */
+  zoom: { key: number; factor: number } | { key: number; level: number } | null;
+  /** Told the zoom level (1 shows the whole home) as the camera moves. */
+  onZoomLevel?: (level: number) => void;
   lowPlan: boolean;
   /** Draw the grab pad behind each socket. */
   socketPads: boolean;
@@ -170,6 +180,10 @@ export default function View3D({
   } | null>(null);
   /** Set when the scene changed, so the render loop draws the next frame. */
   const dirty = useRef(true);
+  const zoomListener = useRef(onZoomLevel);
+  useEffect(() => {
+    zoomListener.current = onZoomLevel;
+  });
   // The click handler is set up once, so it reads these through refs.
   const latest = useRef({
     doc,
@@ -281,6 +295,7 @@ export default function View3D({
     observer.observe(el);
     resize();
     let last = performance.now();
+    let lastLevel = 0;
     let seenTextures = -1;
     // Only draws when something changed: the camera moved (damping and fly-to
     // included), React updated the scene, a texture arrived, or air is flowing.
@@ -290,6 +305,16 @@ export default function View3D({
       flow?.tick(Math.min((now - last) / 1000, 0.05));
       last = now;
       const moved = controls.update();
+      const built = world.current?.radius;
+      if (built) {
+        const level =
+          reach(built, camera.fov) /
+          camera.position.distanceTo(controls.target);
+        if (Math.abs(level - lastLevel) > lastLevel * 0.005) {
+          lastLevel = level;
+          zoomListener.current?.(level);
+        }
+      }
       if (!moved && !flow && !dirty.current && seenTextures === texturesLoaded)
         return;
       dirty.current = false;
@@ -845,8 +870,9 @@ export default function View3D({
     const target = focus.room
       ? new THREE.Vector3(focus.room.centre.x, 0.8, focus.room.centre.y)
       : new THREE.Vector3(0, 0, 0);
-    const reach = (radius / Math.tan((camera.fov * Math.PI) / 360)) * 1.15 + 1;
-    const goal = target.clone().addScaledVector(rise, reach);
+    const goal = target
+      .clone()
+      .addScaledVector(rise, reach(radius, camera.fov));
     const [p0, t0] = [camera.position.clone(), controls.target.clone()];
     const begun = performance.now();
     const quick = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -867,10 +893,12 @@ export default function View3D({
     if (!zoom || !w) return;
     const { camera, controls } = w;
     const offset = camera.position.clone().sub(controls.target);
+    const length =
+      "level" in zoom
+        ? reach(w.radius, camera.fov) / zoom.level
+        : offset.length() * zoom.factor;
     // No closer than a metre, no further than a few homes away.
-    offset.setLength(
-      THREE.MathUtils.clamp(offset.length() * zoom.factor, 1, w.radius * 8),
-    );
+    offset.setLength(THREE.MathUtils.clamp(length, 1, w.radius * 8));
     camera.position.copy(controls.target).add(offset);
     controls.update();
     dirty.current = true;
