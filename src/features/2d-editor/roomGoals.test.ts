@@ -79,7 +79,7 @@ function flat({ southWindow = 1 as number | null } = {}): Doc {
           ]),
     ],
   };
-  const walled = addWall(base, "edit", {
+  const walled = addWall(base, "user", {
     from: { x: 0, y: 2500 },
     to: { x: 6000, y: 2500 },
     thickness: 100,

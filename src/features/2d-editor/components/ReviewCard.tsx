@@ -57,14 +57,14 @@ export function ReviewCard({
   return (
     <Section
       id="review-card"
-      title="Existing walls"
-      description={
+      title="Walls"
+      description={`${
         blank
-          ? "Draw your flat's own walls: the outside walls and any you're keeping. Your new walls come next."
+          ? "Draw your flat's own walls with Wall: the outside walls and any you're keeping."
           : template
             ? "These are the template's walls. Drag any that differ in your flat."
             : "Check each wall matches your flat. Drag any that are off."
-      }
+      } Then draw your new walls with ö.Wall, in 150 mm panel steps.`}
       step
     >
       {issue && <IssueNote>{issue}</IssueNote>}
