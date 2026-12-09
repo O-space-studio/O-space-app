@@ -52,11 +52,13 @@ export function RoomCoolCard({
           <p className="font-medium tabular-nums">
             {mode === "feels"
               ? `Feels like ${comfort.feelsC.toFixed(1)} °C`
-              : `Air temperature ${comfort.airC.toFixed(1)} °C`}
+              : `Real air temperature ${comfort.airC.toFixed(1)} °C`}
           </p>
           <Details>
             <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-muted-foreground">
-              <dt>{mode === "feels" ? "Air temperature" : "Feels like"}</dt>
+              <dt>
+                {mode === "feels" ? "Real air temperature" : "Feels like"}
+              </dt>
               <dd className="text-right tabular-nums">
                 {(mode === "feels" ? comfort.airC : comfort.feelsC).toFixed(1)}{" "}
                 °C

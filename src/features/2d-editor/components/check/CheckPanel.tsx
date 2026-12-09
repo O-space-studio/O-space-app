@@ -133,7 +133,7 @@ export function CheckPanel({
       <Section title="Check & improve" step required={false}>
         <ApplianceBar placing={placing} onPlacing={onPlacing} />
       </Section>
-      <section className="flex flex-col gap-2" aria-label="To fix">
+      <section className="flex flex-col gap-2" aria-label="To adjust">
         <h3 className="flex items-center gap-2 text-h4">
           {goals && !toFix.length && (
             <Check aria-hidden="true" className="size-4 text-primary" />
@@ -141,8 +141,8 @@ export function CheckPanel({
           {!goals
             ? "Checking your rooms…"
             : toFix.length
-              ? `${toFix.length} thing${toFix.length > 1 ? "s" : ""} to fix`
-              : "Nothing to fix"}
+              ? `${toFix.length} thing${toFix.length > 1 ? "s" : ""} to adjust`
+              : "Nothing to adjust"}
         </h3>
         {goals && !toFix.length && fixes[0] && (
           <Details>{fixes[0].why}</Details>

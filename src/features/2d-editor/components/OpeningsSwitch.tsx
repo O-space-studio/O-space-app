@@ -12,7 +12,7 @@ const CHOICES = {
 };
 
 const MODE_NOTES: Record<OpeningsMode, string> = {
-  auto: "Closed in rooms with an aircon, open elsewhere.",
+  auto: "Closed in rooms with an aircon that is turned on, and opened otherwise.",
   open: "Every door and window is open.",
   closed: "Every door and window is closed.",
   custom: "Custom: some were set one by one.",
