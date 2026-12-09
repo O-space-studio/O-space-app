@@ -460,7 +460,17 @@ export function Visualiser({
                 )}
               </div>
             </div>
-            <div className="absolute right-3 bottom-3 z-10">
+            {/* Bottom right, beside the legend and view buttons: the rooms
+                map, then the zoom. */}
+            <div className="pointer-events-none absolute right-3 bottom-3 z-10 flex items-end gap-2 *:pointer-events-auto">
+              {found && found.rooms.length > 1 && (
+                <RoomMinimap
+                  found={found}
+                  size={size}
+                  room={room}
+                  onRoom={goTo}
+                />
+              )}
               {/* The same controls as the plan's zoom. */}
               <ZoomControl
                 level={zoomLevel}
@@ -469,14 +479,6 @@ export function Visualiser({
                 fitLabel="Show the whole home"
               />
             </div>
-            {found && found.rooms.length > 1 && (
-              <RoomMinimap
-                found={found}
-                size={size}
-                room={room}
-                onRoom={goTo}
-              />
-            )}
           </div>
         </section>
 

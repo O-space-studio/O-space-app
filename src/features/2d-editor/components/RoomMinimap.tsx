@@ -102,7 +102,7 @@ export function RoomMinimap({
 
   return (
     <div
-      className="absolute bottom-4 left-4 overflow-hidden rounded-xl bg-[#1b1b19] shadow-md"
+      className="relative shrink-0 overflow-hidden rounded-xl bg-[#1b1b19] shadow-md"
       style={{ width: W, height: H }}
       role="group"
       aria-label="Rooms"
