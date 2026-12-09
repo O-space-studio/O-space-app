@@ -191,32 +191,6 @@ export function resizeFrom(
   return { w, d, centre: { x: anchor.x + half.x, y: anchor.y + half.y } };
 }
 
-/** A chair: its seat's middle, and which way (along z) its back is. */
-export interface Seat {
-  x: number;
-  z: number;
-  back: 1 | -1;
-}
-
-/** The desk's chair, pulled up to its front. */
-export const deskChair = ({ d }: { d: number }): Seat => ({
-  x: 0.1,
-  z: d / 2 + 0.3,
-  back: 1,
-});
-
-/** The dining table's chairs: one or two along each long side, facing in. */
-export function diningSeats({ w, d }: { w: number; d: number }): Seat[] {
-  const xs = w < 1 ? [0] : [-0.4, 0.4];
-  return [
-    ...xs.map((x) => ({ x, z: -d / 2 + 0.25, back: -1 as const })),
-    ...xs.map((x) => ({ x, z: d / 2 - 0.25, back: 1 as const })),
-  ];
-}
-
-/** The dining table's top, deep (z): shallower on a small table, to leave room for its chairs. */
-export const diningTop = (d: number) => Math.min(0.9, d - 0.4);
-
 /** What a piece is built from, in the colour and size it was given. */
 export function furnitureParts(
   type: FurnitureType,
@@ -292,19 +266,18 @@ export function furnitureParts(
         b(0.025, 0.4, 0.03, -0.05, 0.9, hd + 0.02, "#6b5a45"),
         b(0.025, 0.4, 0.03, 0.05, 0.9, hd + 0.02, "#6b5a45"),
       ]);
-    case "desk": {
-      const chair = deskChair(size);
+    case "desk":
       return boxes([
         b(0.4, 0.72, d, -hw + 0.2, 0, 0, shade(c, 0.9)),
         b(0.05, 0.72, d, hw - 0.025, 0, 0, shade(c, 0.7)),
         b(w, 0.05, d, 0, 0.72, 0, c),
         b(0.5, 0.3, 0.04, 0.1, 0.77, -0.15, "#2c2c2a"),
         b(0.14, 0.05, 0.14, 0.1, 0.77, -0.12, "#444444"),
-        b(0.42, 0.05, 0.42, chair.x, 0.45, chair.z, "#4a4a46"),
-        b(0.42, 0.3, 0.05, chair.x, 0.5, chair.z + chair.back * 0.2, "#4a4a46"),
-        b(0.05, 0.45, 0.05, chair.x, 0, chair.z, "#333333"),
+        // The chair, pulled up to the front of the desk.
+        b(0.42, 0.05, 0.42, 0.1, 0.45, hd + 0.3, "#4a4a46"),
+        b(0.42, 0.3, 0.05, 0.1, 0.5, hd + 0.5, "#4a4a46"),
+        b(0.05, 0.45, 0.05, 0.1, 0, hd + 0.3, "#333333"),
       ]);
-    }
     case "armchair":
       return boxes([
         b(w, 0.18, d, 0, 0.05, 0, shade(c, 0.8)),
@@ -367,7 +340,8 @@ export function furnitureParts(
     case "dining-table": {
       // A small table has a shallower top and one chair a side, to stay
       // inside its footprint.
-      const top = diningTop(d);
+      const top = Math.min(0.9, d - 0.4);
+      const seats = w < 1 ? [0] : [-0.4, 0.4];
       const leg = (x: number, z: number) =>
         b(0.06, 0.72, 0.06, x, 0, z, shade(c, 0.7));
       const chair = (x: number, z: number, back: number) => [
@@ -385,7 +359,8 @@ export function furnitureParts(
         leg(-hw + 0.08, ht - 0.08),
         leg(hw - 0.08, ht - 0.08),
         b(w, 0.04, top, 0, 0.72, 0, c),
-        ...diningSeats(size).flatMap((s) => chair(s.x, s.z, s.back)),
+        ...seats.flatMap((x) => chair(x, -hd + 0.25, -1)),
+        ...seats.flatMap((x) => chair(x, hd - 0.25, 1)),
       ]);
     }
     case "bar-stools": {

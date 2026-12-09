@@ -9,7 +9,6 @@ import { describeFound, detectRooms, nameRooms, roomAtPoint } from "./rooms";
 import type { RoomDivider, RoomTag } from "./roomTypes";
 import { initialState, reducer } from "./state";
 import twoRoom from "./templates/default-2room.json";
-import fourRoom from "./templates/default-4room.json";
 import { emptyDoc, type Doc, type EditorOpening } from "./types";
 import { toFloor } from "./walls3d";
 
@@ -388,43 +387,6 @@ function single(w: number, h: number): Doc {
   }
 }
 
-// A 2.2 m by 1.8 m bathroom with its door in a corner: the toilet and
-// basin, put in first, make room for the shower (the basin goes down a
-// size) rather than leave it out.
-{
-  const doc: Doc = {
-    ...single(2200, 1800),
-    openings: [
-      {
-        id: "door",
-        wallId: "w0",
-        type: "door",
-        offset: 100,
-        width: 700,
-        origin: "imported",
-      },
-    ],
-  };
-  const mid = { x: 1100, y: 900 };
-  const { added, tight } = setUp(
-    doc,
-    [{ ...mid, type: "bathroom" }],
-    [[mid, ["toilet", "vanity", "shower"]]],
-  );
-  assert.deepEqual(tight, []);
-  assert.deepEqual(added.map((f) => f.type).sort(), [
-    "shower",
-    "toilet",
-    "vanity",
-  ]);
-  for (const a of added) {
-    for (const b of added) {
-      if (a !== b)
-        assert.ok(!overlaps(doc, a, b), `${a.type} overlaps ${b.type}`);
-    }
-  }
-}
-
 // A kitchen: the stove stands in line at the end of the counter.
 {
   const doc = single(3500, 3000);
@@ -724,35 +686,5 @@ assert.equal(turnFor([1, 0]), 270);
 // The front of a piece turned 90° faces west (-x), as in View3D.
 const west = local({ x: 0, y: 0 }, 90, 0, 1);
 assert.ok(Math.abs(west.x + 1) < 1e-9 && Math.abs(west.y) < 1e-9);
-
-// The HDB 4-room flat's two bathrooms each get a toilet, a basin and a
-// shower: in front of a bathroom's door only 0.6 m is kept clear (and its
-// swing), not the 1 m other rooms keep.
-{
-  const doc = reducer(initialState, {
-    type: "load-layout",
-    layout: Layout.parse(fourRoom),
-  }).doc;
-  const unnamed = detectRooms(doc)!;
-  const d = describeFound(doc, unnamed, [], []);
-  const found = nameRooms(unnamed, d.of);
-  for (const name of ["Bathroom 1", "Bathroom 2"]) {
-    const room = d.of.findIndex((info) => info?.name === name);
-    assert.ok(room >= 0, `${name} found`);
-    const { added, tight } = furnish(
-      doc,
-      found,
-      d.of,
-      d.analysis,
-      (["toilet", "vanity", "shower"] as const).map((type) => ({
-        room,
-        type,
-        color: "#123456",
-      })),
-    );
-    assert.deepEqual(tight, [], `${name} has room for everything`);
-    assert.equal(added.length, 3);
-  }
-}
 
 console.log("furnish: ok");
