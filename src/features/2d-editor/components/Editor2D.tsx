@@ -22,6 +22,7 @@ import {
   type NextAction,
   type StepIssue,
 } from "@/lib/ui/step-nav";
+import { PageLoading } from "@/lib/ui/page-loading";
 import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { AIRCON_C, OUTDOOR_C, type Wind } from "../airflow";
@@ -141,6 +142,8 @@ const INITIAL_SETTINGS: Settings = {
   showDimensions: false,
   thickness: 8,
   showUnderlay: true,
+  showWalls: true,
+  wallOpacity: 1,
 };
 
 const TOOL_KEYS: Record<string, Tool> = {
@@ -401,6 +404,19 @@ export function Editor2D() {
   // only found once every wall runs straight.
   const crooked = useMemo(() => crookedWalls(doc).length > 0, [doc]);
   const designing = partAt === 2 && view === "2d" && !analysing && !crooked;
+  // Check & improve has no Layers chip, so the walls show as normal there;
+  // the editor's own choice comes back on return. The floor plan keeps its.
+  const canvasSettings = useMemo(
+    () =>
+      inAnalyse
+        ? { ...drawSettings, showWalls: true, wallOpacity: 1 }
+        : drawSettings,
+    [inAnalyse, drawSettings],
+  );
+  // New walls works with the rooms too (naming them, marking boundaries,
+  // finding spots for spaces), without the heavier airflow and sightlines.
+  const designing =
+    partAt === 3 && phase === "edit" && view === "2d" && !analysing;
   const roomsOn = inAnalyse || designing;
   // A boundary is drawn only while the rooms are on the plan.
   const splitting = splittingOn && roomsOn;
@@ -1233,7 +1249,7 @@ export function Editor2D() {
     setDrawFrom(null);
     notify(null);
     setView("2d");
-    setSettings((s) => ({ ...s, showUnderlay: true }));
+    setSettings((s) => ({ ...s, showUnderlay: true, showWalls: true }));
   };
 
   // Pick up the plan saved before visiting another step (the style quiz),
@@ -1519,8 +1535,8 @@ export function Editor2D() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // Before the saved plan is read: just the page, not an empty editor.
-  if (!arrived) return <div className="h-dvh bg-background" />;
+  // Before the saved plan is read: a loading screen, not an empty editor.
+  if (!arrived) return <PageLoading />;
 
   if (in3d) {
     return (
@@ -1742,7 +1758,11 @@ export function Editor2D() {
           doc={doc}
           warnings={state.warnings}
           selection={selection}
-          onSelect={setSelection}
+          onSelect={(s) => {
+            // Going to a flagged wall shows the walls, so it isn't picked unseen.
+            if (s) setSettings((st) => ({ ...st, showWalls: true }));
+            setSelection(s);
+          }}
           issue={issueFor("review-card")}
           template={!!state.template}
           blank={!!state.blank}
@@ -1856,7 +1876,7 @@ export function Editor2D() {
               state={state}
               dispatch={dispatch}
               tool={tool}
-              settings={drawSettings}
+              settings={canvasSettings}
               selection={selection}
               onSelect={setSelection}
               ruler={ruler}
@@ -1927,6 +1947,16 @@ export function Editor2D() {
                       opacity={doc.underlay?.opacity ?? 1}
                       onOpacity={(opacity) =>
                         dispatch({ type: "set-underlay-opacity", opacity })
+                      }
+                      showWalls={settings.showWalls}
+                      onShowWalls={(showWalls) => {
+                        // Nothing hidden stays picked.
+                        if (!showWalls) setSelection(null);
+                        setSettings((s) => ({ ...s, showWalls }));
+                      }}
+                      wallOpacity={settings.wallOpacity}
+                      onWallOpacity={(wallOpacity) =>
+                        setSettings((s) => ({ ...s, wallOpacity }))
                       }
                     />
                     <Legend />
