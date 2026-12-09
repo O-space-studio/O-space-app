@@ -413,10 +413,6 @@ export function Editor2D() {
         : drawSettings,
     [inAnalyse, drawSettings],
   );
-  // New walls works with the rooms too (naming them, marking boundaries,
-  // finding spots for spaces), without the heavier airflow and sightlines.
-  const designing =
-    partAt === 3 && phase === "edit" && view === "2d" && !analysing;
   const roomsOn = inAnalyse || designing;
   // A boundary is drawn only while the rooms are on the plan.
   const splitting = splittingOn && roomsOn;
