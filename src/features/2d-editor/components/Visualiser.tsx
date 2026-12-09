@@ -507,15 +507,18 @@ export function Visualiser({
                 )}
               </div>
             </div>
-            <div className="absolute right-3 bottom-3 z-10">
-              {/* The same controls as the plan's zoom. */}
-              <ZoomControl
-                level={zoomLevel}
-                onLevel={zoomTo}
-                onFit={() => goTo(null)}
-                fitLabel="Show the whole home"
-              />
-            </div>
+            {/* No zooming while walking. */}
+            {!walking && (
+              <div className="absolute right-3 bottom-3 z-10">
+                {/* The same controls as the plan's zoom. */}
+                <ZoomControl
+                  level={zoomLevel}
+                  onLevel={zoomTo}
+                  onFit={() => goTo(null)}
+                  fitLabel="Show the whole home"
+                />
+              </div>
+            )}
             {!walking && found && found.rooms.length > 1 && (
               <RoomMinimap
                 found={found}

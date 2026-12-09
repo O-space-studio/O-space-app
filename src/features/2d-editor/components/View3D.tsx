@@ -435,7 +435,8 @@ export default function View3D({
       last = now;
       // Walking, the camera is the walker's: orbit controls would turn it back.
       const moved = walk ? walked : controls.update();
-      const built = world.current?.radius;
+      // No zoom while walking: the camera is the walker's, not an orbit.
+      const built = walk ? undefined : world.current?.radius;
       if (built) {
         const level =
           reach(built, camera.fov) /
@@ -708,7 +709,8 @@ export default function View3D({
     const finishDrag = () => {
       const dragged = drag;
       drag = null;
-      controls.enabled = true;
+      // Walking keeps the orbit controls off, or the wheel would zoom the walker.
+      controls.enabled = !world.current?.walk;
       if (!dragged?.to) return false;
       down = null;
       if (dragged.kind === "socket" && dragged.to) {
