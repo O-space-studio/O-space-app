@@ -380,9 +380,8 @@ export function Visualiser({
             />
             {/* Down the right: the view's buttons, the legend with any pop-up
                 dropping over it, the zoom halfway down the space left under
-                them, then the rooms map in the corner. When space runs short
-                the legend and cards scroll; the zoom and map keep their
-                size. */}
+                them, then the rooms map in the corner. Open cards never
+                scroll: a tall one drops over the zoom instead. */}
             <div className="pointer-events-none absolute inset-3 z-10 flex flex-col items-end gap-2">
               <div className="flex flex-wrap justify-end gap-1.5 *:pointer-events-auto">
                 <ToggleGroup
@@ -429,17 +428,19 @@ export function Visualiser({
                   ))}
                 </div>
               </div>
-              {/* The legend and the cards share one cell, so it's as tall as
-                  the taller of them. */}
-              <div className="grid min-h-0 w-72 max-w-full grid-rows-[minmax(0,1fr)] *:col-start-1 *:row-start-1">
+              {/* The legend sets where the zoom goes, and on a short view
+                  gives way (it scrolls) so the zoom and map keep their size.
+                  Cards drop over it, and over the zoom and map below when
+                  they're tall. */}
+              <div className="relative flex min-h-0 w-72 max-w-full justify-end">
                 <div
                   inert={covered}
-                  className="pointer-events-auto min-h-0 justify-self-end overflow-y-auto"
+                  className="pointer-events-auto min-h-0 overflow-y-auto"
                 >
                   <WallLegend />
                 </div>
                 {covered && (
-                  <div className="relative flex min-h-0 flex-col gap-2 overflow-y-auto *:pointer-events-auto *:shrink-0">
+                  <div className="absolute inset-x-0 top-0 z-10 flex flex-col gap-2 *:pointer-events-auto">
                     <OpeningCard
                       doc={doc}
                       open={opened}
