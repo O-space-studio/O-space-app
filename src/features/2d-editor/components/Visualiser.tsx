@@ -36,15 +36,14 @@ import { useAirflow } from "./useAirflow";
 import { hasHeat, type CoolMode, type Heat } from "../analysis";
 import { WallLegend } from "./WallLegend";
 import { STAGE_BAR } from "./check/ViewSwitcher";
+import { ViewBusy } from "./ViewBusy";
 import { ZoomControl } from "./ZoomControl";
 import { WallsTab } from "./WallsTab";
 
 // three.js only loads once someone opens the 3D view.
 const View3D = dynamic(() => import("./View3D"), {
   ssr: false,
-  loading: () => (
-    <p className="p-4 text-sm text-muted-foreground">Loading 3D view…</p>
-  ),
+  loading: () => <ViewBusy cover label="Building your home in 3D…" />,
 });
 
 const TABS = ["Walls", "Floors", "Plugs", "Furniture"] as const;
@@ -378,6 +377,8 @@ export function Visualiser({
               airflow={blank ? null : (airflow?.current ?? null)}
               heat={heat ?? "speed"}
             />
+            {/* The worker's first frame takes a moment; the scene stays usable meanwhile. */}
+            {airOn && !airflow && <ViewBusy label="Working out the airflow…" />}
             {/* Down the right: the view's buttons, then the legend, with any
                 pop-up dropping over it. Clear of the zoom buttons. */}
             <div className="pointer-events-none absolute top-3 right-3 bottom-16 left-3 z-10 flex flex-col items-end gap-2">
