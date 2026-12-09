@@ -13,6 +13,12 @@ export interface LightingPreset {
   reflections: number;
   /** Light coming in through each window, both ways. */
   window: { color: string; intensity: number };
+  /**
+   * The world outside while walking through: `<hdri>.jpg` to see (an HDB
+   * estate in Singapore), `<hdri>.hdr` to light by. The sun above is where
+   * the light's is.
+   */
+  hdri: string;
 }
 
 export const LIGHTINGS: Record<Lighting, LightingPreset> = {
@@ -20,17 +26,19 @@ export const LIGHTINGS: Record<Lighting, LightingPreset> = {
     label: "Day",
     sky: "#eef1f4",
     ambient: { sky: "#dfe9f5", ground: "#b8ad9c", intensity: 0.7 },
-    sun: { color: "#fff3e0", intensity: 3, elevation: 50, azimuth: 35 },
+    sun: { color: "#fff3e0", intensity: 3, elevation: 48, azimuth: 126 },
     reflections: 0.3,
     window: { color: "#e3f0ff", intensity: 4 },
+    hdri: "/hdri/day",
   },
   sundown: {
     label: "Sundown",
     sky: "#e7b48c",
     ambient: { sky: "#ffc89a", ground: "#6b5a4c", intensity: 0.5 },
-    sun: { color: "#ff9a52", intensity: 2.4, elevation: 12, azimuth: 250 },
+    sun: { color: "#ff9a52", intensity: 2.4, elevation: 8, azimuth: 130 },
     reflections: 0.25,
     window: { color: "#ffb06b", intensity: 5 },
+    hdri: "/hdri/sundown",
   },
   night: {
     label: "Night",
@@ -39,5 +47,6 @@ export const LIGHTINGS: Record<Lighting, LightingPreset> = {
     sun: { color: "#a9bbff", intensity: 0.35, elevation: 40, azimuth: 140 },
     reflections: 0.06,
     window: { color: "#8fa8ff", intensity: 1.6 },
+    hdri: "/hdri/night",
   },
 };

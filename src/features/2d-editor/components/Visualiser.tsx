@@ -1,5 +1,6 @@
 "use client";
 
+import { Footprints } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
   useEffect,
@@ -20,7 +21,7 @@ import { cn } from "@/lib/utils";
 import { openness, placed, type Wind } from "../airflow";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { describeFound, detectRooms, nameRooms } from "../rooms";
-import type { RoomDivider, RoomTag } from "../roomTypes";
+import type { RoomDivider, RoomInfo, RoomTag } from "../roomTypes";
 import { type Action } from "../state";
 import type { Doc, Picked } from "../types";
 import { AirflowCard } from "./AirflowCard";
@@ -30,6 +31,7 @@ import { FloorsTab, type FloorRoom } from "./FloorsTab";
 import { FurnitureTab } from "./FurnitureTab";
 import { OpeningCard } from "./OpeningCard";
 import { SidePanel } from "./SidePanel";
+import { StyleCard } from "./StyleCard";
 import { PlugsTab } from "./PlugsTab";
 import { RoomMinimap } from "./RoomMinimap";
 import { useAirflow } from "./useAirflow";
@@ -45,6 +47,9 @@ const View3D = dynamic(() => import("./View3D"), {
   ssr: false,
   loading: () => <ViewBusy cover label="Building your home in 3D…" />,
 });
+
+/** No rooms described yet: a stable empty list for the style card. */
+const NO_ROOM_INFO: readonly (RoomInfo | null)[] = [];
 
 const TABS = ["Walls", "Floors", "Plugs", "Furniture"] as const;
 type Tab = (typeof TABS)[number];
@@ -88,6 +93,9 @@ export function Visualiser({
   const [tab, setTab] = useState<Tab>("Walls");
   const [picked, setPicked] = useState<Picked>(null);
   const [lowPlan, setLowPlan] = useState(false);
+  /** Walking through the home at eye height. */
+  const [walking, setWalking] = useState(false);
+  const [walkPaused, setWalkPaused] = useState(true);
   const [lighting, setLighting] = useState<Lighting>("day");
   // Which of Airflow and Temperature is on, if either, and Temperature's reading.
   const [lens, setLens] = useState<"speed" | "temp" | null>(
@@ -376,13 +384,26 @@ export function Visualiser({
               lighting={lighting}
               airflow={blank ? null : (airflow?.current ?? null)}
               heat={heat ?? "speed"}
+              walking={walking}
+              onStopWalking={() => setWalking(false)}
+              onWalkPaused={setWalkPaused}
             />
+            {walking && (
+              <p
+                role="status"
+                className="pointer-events-none absolute inset-x-3 bottom-16 z-10 mx-auto w-fit max-w-full rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs"
+              >
+                {walkPaused
+                  ? "Click the view to walk · Esc to stop"
+                  : "Mouse to look around · WASD or arrows to walk · Shift to run · Esc to pause"}
+              </p>
+            )}
             {/* The worker's first frame takes a moment; the scene stays usable meanwhile. */}
             {airOn && !airflow && <ViewBusy label="Working out the airflow…" />}
             {/* Down the right: the view's buttons, then the legend, with any
                 pop-up dropping over it. Clear of the zoom buttons. */}
             <div className="pointer-events-none absolute top-3 right-3 bottom-16 left-3 z-10 flex flex-col items-end gap-2">
-              <div className="flex flex-wrap justify-end gap-1.5 *:pointer-events-auto">
+              <div className="flex flex-wrap justify-end gap-1.5 *:pointer-events-auto *:shrink-0">
                 <ToggleGroup
                   value={[lighting]}
                   onValueChange={(v) => v[0] && setLighting(v[0] as Lighting)}
@@ -426,13 +447,38 @@ export function Visualiser({
                     </Toggle>
                   ))}
                 </div>
+                <div
+                  role="group"
+                  aria-label="Walk through"
+                  className={cn("flex items-center gap-0.5", STAGE_BAR)}
+                >
+                  <Toggle
+                    size="sm"
+                    pressed={walking}
+                    onPressedChange={(on) => {
+                      setWalking(on);
+                      setPicked(null);
+                      setPlacing(null);
+                      setPlacingSocket(null);
+                    }}
+                    disabled={!doc.scale}
+                    title={
+                      doc.scale
+                        ? "See the home as if you're standing in it"
+                        : "Set the plan's scale first"
+                    }
+                  >
+                    <Footprints />
+                    Walk through
+                  </Toggle>
+                </div>
               </div>
               <div className="relative min-h-0 w-72 max-w-full flex-1">
                 <div
                   inert={covered}
                   className="pointer-events-auto absolute top-0 right-0"
                 >
-                  <WallLegend />
+                  {!walking && <WallLegend />}
                 </div>
                 {covered && (
                   <div className="relative flex max-h-full flex-col gap-2 overflow-y-auto *:pointer-events-auto *:shrink-0">
@@ -461,16 +507,19 @@ export function Visualiser({
                 )}
               </div>
             </div>
-            <div className="absolute right-3 bottom-3 z-10">
-              {/* The same controls as the plan's zoom. */}
-              <ZoomControl
-                level={zoomLevel}
-                onLevel={zoomTo}
-                onFit={() => goTo(null)}
-                fitLabel="Show the whole home"
-              />
-            </div>
-            {found && found.rooms.length > 1 && (
+            {/* No zooming while walking. */}
+            {!walking && (
+              <div className="absolute right-3 bottom-3 z-10">
+                {/* The same controls as the plan's zoom. */}
+                <ZoomControl
+                  level={zoomLevel}
+                  onLevel={zoomTo}
+                  onFit={() => goTo(null)}
+                  fitLabel="Show the whole home"
+                />
+              </div>
+            )}
+            {!walking && found && found.rooms.length > 1 && (
               <RoomMinimap
                 found={found}
                 size={size}
@@ -549,15 +598,24 @@ export function Visualiser({
               />
             )}
             {tab === "Furniture" && (
-              <FurnitureTab
-                doc={doc}
-                found={found}
-                room={room}
-                onRoom={goTo}
-                picked={picked}
-                onPick={setPicked}
-                dispatch={dispatch}
-              />
+              <>
+                <StyleCard
+                  dispatch={dispatch}
+                  doc={doc}
+                  found={found}
+                  of={described?.of ?? NO_ROOM_INFO}
+                  analysis={described?.analysis ?? null}
+                />
+                <FurnitureTab
+                  doc={doc}
+                  found={found}
+                  room={room}
+                  onRoom={goTo}
+                  picked={picked}
+                  onPick={setPicked}
+                  dispatch={dispatch}
+                />
+              </>
             )}
           </div>
           {/* Back and Next step through the tabs, then on to the price. */}

@@ -175,6 +175,22 @@ export type Action =
   /** Take every finish off the walls, out-of-date ones too. Doors keep theirs. */
   | { type: "clear-finishes" }
   | { type: "apply-look"; lookId: string }
+  /**
+   * A styled room, as one undo step: the quiz look on the walls, the plan's
+   * floor (and per-room floors, each at a point inside its room) and a colour
+   * for each furniture piece by id.
+   */
+  | {
+      type: "apply-style";
+      lookId: string;
+      /** Paint for the flat's own walls (the look goes on the user's). */
+      wallPaint: string;
+      floor: Floor;
+      roomFloors: { point: Vec; floor: Floor }[];
+      /** New furniture for each room's type, added before the colours go on. */
+      add: Furniture[];
+      pieces: { id: string; color: string }[];
+    }
   | { type: "set-floor"; floor: Floor }
   /** One room's floor: `point` is inside it. `null` goes back to the plan's floor. */
   /** `dividers`: the user's room boundaries, which split rooms too. */
@@ -742,6 +758,33 @@ function step(state: EditorState, action: Action): EditorState {
       if (!look)
         return { ...state, error: "That look isn't in the catalogue." };
       return commit(state, applyLook(doc, look));
+    }
+    case "apply-style": {
+      const look = LOOKS.find((l) => l.id === action.lookId);
+      if (!look)
+        return { ...state, error: "That look isn't in the catalogue." };
+      // Furniture, floors and colours go on even when there are no O.space
+      // walls to paint yet (the card says so); the look needs drawn walls.
+      const painted = applyLook(doc, look);
+      const base = painted.ok ? painted.doc : doc;
+      const colour = new Map(action.pieces.map((p) => [p.id, p.color]));
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...base,
+          wallPaint: action.wallPaint,
+          floor: action.floor,
+          roomFloors: action.roomFloors.map(({ point, floor }, i) => ({
+            id: `rf${i + 1}`,
+            ...point,
+            floor,
+          })),
+          furniture: [...(base.furniture ?? []), ...action.add].map((f) => ({
+            ...f,
+            color: colour.get(f.id) ?? f.color,
+          })),
+        },
+      });
     }
     case "set-floor":
       return commit(state, { ok: true, doc: { ...doc, floor: action.floor } });
