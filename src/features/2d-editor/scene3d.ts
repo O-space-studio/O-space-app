@@ -7,16 +7,10 @@ import { heatLevel, type Heat } from "./analysis";
 import { facingVector, type SurfaceGeo } from "./faces";
 import { starInfo, type Chart } from "./fengshui";
 import { body, furnitureParts, resizable, sizeOf } from "./furniture3d";
-import { fitModel, modelFor } from "./furnitureModels";
 import { pointOnWall } from "./geometry";
 import { LIGHTINGS, type Lighting } from "./lighting";
 import { TONES } from "./lights";
-import {
-  layout,
-  modelFor as partModelFor,
-  type Model,
-  type Place,
-} from "./models3d";
+import { layout, modelFor, type Model, type Place } from "./models3d";
 import { wallPieces } from "./panels";
 import { roomAtFloor, type Rooms } from "./rooms";
 import { CATALOGUE, materialById } from "./schema";
@@ -934,7 +928,7 @@ function tinted(m: THREE.MeshStandardMaterial, model: Model, color: string) {
 
 /** One loaded model of a piece, placed, turned and sized as `layout` says. */
 function placeMesh(p: Place, color: string, tag: Record<string, unknown>) {
-  const model = partModelFor(p.id)!;
+  const model = modelFor(p.id)!;
   const copy = model.scene.clone(true);
   copy.position.set(p.at[0], 0, p.at[1]);
   if (p.back) copy.rotation.y = Math.PI;
@@ -978,7 +972,7 @@ export function furnitureMesh(
   const size = sizeOf(f);
   let parts = furnitureParts(f.type, f.color, size);
   const models = seeThrough ? undefined : layout(f.type, size, parts);
-  if (models?.places.every((p) => partModelFor(p.id))) {
+  if (models?.places.every((p) => modelFor(p.id))) {
     for (const p of models.places) group.add(placeMesh(p, f.color, tag));
     parts = models.keep.map((i) => parts[i]);
   }
@@ -997,29 +991,6 @@ export function furnitureMesh(
       mesh.userData = tag;
       group.add(mesh);
     }
-  }
-  // Its real model, where it has one, in the boxes' place. Boxes while it
-  // loads, and while it's moved (they go see-through).
-  const model = seeThrough ? null : modelFor(f.type);
-  if (model) {
-    const target = new THREE.Box3();
-    for (const part of group.children) {
-      if (!(part instanceof THREE.Mesh)) continue;
-      part.updateMatrix();
-      part.geometry.computeBoundingBox();
-      target.union(
-        part.geometry.boundingBox!.clone().applyMatrix4(part.matrix),
-      );
-      part.geometry.dispose();
-    }
-    group.clear();
-    const fitted = fitModel(model, target);
-    fitted.traverse((o) => {
-      // Its geometry is the loaded model's, shared by every copy: `clear` keeps it.
-      o.userData = { ...tag, shared: true };
-      o.castShadow = o.receiveShadow = true;
-    });
-    group.add(fitted);
   }
   if (!highlight && !moving) return [group];
   const glow = new THREE.Group();

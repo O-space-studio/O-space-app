@@ -8,7 +8,6 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js";
 import { N8AOPass } from "n8ao";
-import { onModelLoad } from "../furnitureModels";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { packTracks } from "@/lib/power-track";
@@ -980,10 +979,6 @@ export default function View3D({
     [walking, doc],
   );
 
-  // Furniture models load as they're first needed: redraw as each arrives.
-  const [models, setModels] = useState(0);
-  useEffect(() => onModelLoad(() => setModels((n) => n + 1)), []);
-
   useEffect(() => {
     const w = world.current;
     if (!w) return;
@@ -1069,7 +1064,6 @@ export default function View3D({
     socketPads,
     dividers,
     moving,
-    models,
     modelsLoaded,
     frontDoor,
   ]);
