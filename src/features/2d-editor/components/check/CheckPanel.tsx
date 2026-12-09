@@ -8,6 +8,7 @@ import {
   X,
 } from "lucide-react";
 import { useState } from "react";
+import type { Appliance } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import {
   Collapsible,
@@ -16,6 +17,7 @@ import {
 } from "@/lib/ui/collapsible";
 import type { Fix } from "../../fixes";
 import { goalsMet, type RoomGoal } from "../../roomGoals";
+import { ApplianceBar } from "../ApplianceBar";
 import { Section } from "../Section";
 import { Details } from "./Details";
 import { shortAction, shortTitle } from "./prompts";
@@ -102,6 +104,8 @@ function FixRow({
  * lenses on the plan show why.
  */
 export function CheckPanel({
+  placing,
+  onPlacing,
   fixes,
   airconFixes,
   onAircon,
@@ -109,6 +113,9 @@ export function CheckPanel({
   goals,
   busy,
 }: {
+  /** The aircon or fan being added, if any. */
+  placing: Appliance["type"] | null;
+  onPlacing: (type: Appliance["type"] | null) => void;
   fixes: Fix[];
   /** Items that offer an aircon: too warm, with none in the room. */
   airconFixes: Set<string>;
@@ -123,7 +130,9 @@ export function CheckPanel({
 
   return (
     <div className="flex flex-col gap-6 text-sm">
-      <Section title="Check & improve" step required={false} />
+      <Section title="Check & improve" step required={false}>
+        <ApplianceBar placing={placing} onPlacing={onPlacing} />
+      </Section>
       <section className="flex flex-col gap-2" aria-label="To fix">
         <h3 className="flex items-center gap-2 text-h4">
           {goals && !toFix.length && (
