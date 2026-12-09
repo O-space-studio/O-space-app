@@ -1,6 +1,5 @@
 "use client";
 
-import { Maximize, Minus, Plus } from "lucide-react";
 import {
   useEffect,
   useImperativeHandle,
@@ -87,7 +86,6 @@ import { inBuildingWall, planSpan } from "../panels";
 import type { AirField } from "../airflow";
 import type { CellField } from "../analysis";
 import type { Isovist } from "../isovist";
-import { glassToolRefusal, glassToolTakes } from "../glass";
 import { dividerEnd } from "../roomTypes";
 import type { Placement } from "../partition";
 import { labelClearOf } from "../labelLayout";
@@ -137,6 +135,7 @@ import {
   WallShape,
 } from "./CanvasLayers";
 import { fitView, useCanvasView, type View } from "./useCanvasView";
+import { ZoomControl } from "./ZoomControl";
 
 /** A layout idea's room in blue; the floor kept clear (walking routes, in front of doors) in grey. */
 const IDEA_TINT: [number, number, number, number] = [59, 130, 246, 110];
@@ -405,8 +404,8 @@ interface Props {
   /** The editing tools, shown centred along the bottom, beside the zoom controls. */
   toolbar?: ReactNode;
   /**
-   * New walls: the Window tool is the Glass panel tool, for ö.Wall
-   * partitions only. Elsewhere it is for the flat's own walls only.
+   * The wall tool draws ö.Wall partitions, a set thickness, joined through
+   * joints. Otherwise it draws the flat's own walls, of any thickness.
    */
   partitions?: boolean;
   ref?: Ref<CanvasHandle>;
@@ -601,11 +600,8 @@ export function EditorCanvas({
       units: stop.reached && ahead !== null ? ahead : unitsOf(stop.mm),
     };
   };
-  /**
-   * The flat's own walls, drawn while checking the plan, take any
-   * thickness. ö.Wall partitions are a set thickness.
-   */
-  const freeThickness = phase === "review";
+  /** The flat's own walls take any thickness. ö.Wall partitions are a set thickness. */
+  const freeThickness = !partitions;
   // The thickness only counts for the start it was chosen at.
   const side = drawSide && drawSide.from === drawFrom ? drawSide.side : null;
   // Likewise the line, once its length is chosen.
@@ -1138,9 +1134,10 @@ export function EditorCanvas({
 
   /** Add a drawn rectangle of wall. Returns why it couldn't, or null. */
   const placeRect = (rect: Rect) => {
-    const op = drawWall(doc, phase, rect);
+    const origin = partitions ? "user" : "imported";
+    const op = drawWall(doc, origin, rect);
     if (!op.ok) return op.error;
-    dispatch({ type: "draw-wall", rect });
+    dispatch({ type: "draw-wall", rect, origin });
     onDrawFrom(null);
     return null;
   };
@@ -1453,6 +1450,10 @@ export function EditorCanvas({
       (d) => projectOnSegment(world, d.a, d.b).distance <= 6 / view.k,
     );
 
+  // The wall or opening under a point; none while the walls are hidden.
+  const pick = (p: Vec) =>
+    settings.showWalls ? hitTest(doc, p, view.k, { nodes: false }) : null;
+
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button === 1 || e.button === 2 || spaceHeld.current) {
       startPan(e);
@@ -1503,7 +1504,7 @@ export function EditorCanvas({
         (h) => dist(h.at, world) <= HANDLE_PX / view.k,
       );
       // Pressing a wall, door or handle leaves the room card (empty floor is on release).
-      if (analysis?.roomCard && (handle || hitTest(doc, world, view.k))) {
+      if (analysis?.roomCard && (handle || pick(world))) {
         analysis.onRoomClose();
       }
       if (handle && selected) {
@@ -1542,7 +1543,7 @@ export function EditorCanvas({
         return;
       }
       // Corners aren't dragged: walls change by their face handles.
-      const hit = hitTest(doc, world, view.k);
+      const hit = pick(world);
       reclick.current =
         !!hit && hit.kind === selection?.kind && hit.id === selection.id;
       onSelect(hit);
@@ -1576,10 +1577,6 @@ export function EditorCanvas({
       const slot = tool === "door" ? slotAt(world) : undefined;
       const near = slot ? null : nearestWall(doc, world, 14 / view.k);
       if (!slot && !near) return;
-      if (tool === "window" && near && !glassToolTakes(partitions, near.wall)) {
-        onNotice(glassToolRefusal(partitions));
-        return;
-      }
       const input = {
         wallId: slot ? slot.wallId : near!.wall.id,
         type: tool as "door" | "window",
@@ -1801,7 +1798,7 @@ export function EditorCanvas({
   // ---- what to draw on top of the document
   const hovered =
     tool === "select" && hover && dragKind === null && !analysis?.placing
-      ? hitTest(doc, hover, view.k, { nodes: false })
+      ? pick(hover)
       : null;
   // Where the aircon being added would go. Fans never preview on hover.
   const hoverSpot =
@@ -1843,7 +1840,6 @@ export function EditorCanvas({
         width,
       });
       const made = op.ok ? op.doc.openings.at(-1) : undefined;
-      const takes = type === "door" || glassToolTakes(partitions, near.wall);
       openingGhost = {
         opening: {
           wallId: near.wall.id,
@@ -1851,7 +1847,7 @@ export function EditorCanvas({
           offset: made ? made.offset : Math.max(0, near.along - width / 2),
           width: made ? made.width : width,
         },
-        valid: !!made && takes,
+        valid: !!made,
       };
     }
   }
@@ -2066,7 +2062,7 @@ export function EditorCanvas({
 
   // 100% is the whole plan fitted to the canvas.
   const fitK = fitView(boundingBox(doc), nav.size).k;
-  const zoomPct = Math.round((k / fitK) * 100);
+  const zoomLevel = k / fitK;
 
   return (
     <div className="relative size-full">
@@ -2105,19 +2101,24 @@ export function EditorCanvas({
             />
           )}
 
-          <WallOutlines doc={doc} shapes={shapes} k={k} />
-          {doc.walls.map((w) => (
-            <WallShape
-              key={w.id}
-              doc={doc}
-              wall={w}
-              faces={faces.get(w.id)}
-              phase={phase}
-              k={k}
-              highlight={null}
-              inShape={shaped.has(w.id)}
-            />
-          ))}
+          {/* One group, so overlapping wall pieces fade as one shape. */}
+          {settings.showWalls && (
+            <g opacity={settings.wallOpacity}>
+              <WallOutlines doc={doc} shapes={shapes} k={k} />
+              {doc.walls.map((w) => (
+                <WallShape
+                  key={w.id}
+                  doc={doc}
+                  wall={w}
+                  faces={faces.get(w.id)}
+                  phase={phase}
+                  k={k}
+                  highlight={null}
+                  inShape={shaped.has(w.id)}
+                />
+              ))}
+            </g>
+          )}
           {/* The whole straight piece of wall, not just one stretch of it. */}
           {hoveredPiece && (
             <PieceOutline
@@ -2129,22 +2130,26 @@ export function EditorCanvas({
           {selected && (
             <PieceOutline rect={selected.piece} selected k={view.k} />
           )}
-          {doc.openings.map((o) => (
-            <OpeningShape
-              key={o.id}
-              doc={doc}
-              opening={o}
-              phase={phase}
-              k={k}
-              highlight={
-                o.id === selectedOpening?.id
-                  ? "selected"
-                  : hovered?.kind === "opening" && hovered.id === o.id
-                    ? "hover"
-                    : null
-              }
-            />
-          ))}
+          {settings.showWalls && (
+            <g opacity={settings.wallOpacity}>
+              {doc.openings.map((o) => (
+                <OpeningShape
+                  key={o.id}
+                  doc={doc}
+                  opening={o}
+                  phase={phase}
+                  k={k}
+                  highlight={
+                    o.id === selectedOpening?.id
+                      ? "selected"
+                      : hovered?.kind === "opening" && hovered.id === o.id
+                        ? "hover"
+                        : null
+                  }
+                />
+              ))}
+            </g>
+          )}
           {analysis?.eye && (
             <IsovistShape
               doc={doc}
@@ -2558,41 +2563,13 @@ export function EditorCanvas({
         ref={dockRef}
         className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col items-center gap-2 @3xl:grid @3xl:grid-cols-[1fr_auto_1fr] @3xl:items-end"
       >
-        <div
-          role="group"
-          aria-label="Zoom"
-          className="pointer-events-auto flex h-9 items-center self-end rounded-full border bg-card shadow-xs @3xl:col-start-3 @3xl:row-start-1 @3xl:justify-self-end"
-        >
-          <button
-            type="button"
-            aria-label="Zoom out"
-            title="Zoom out"
-            onClick={() => nav.zoomBy(0.8)}
-            className="flex size-9 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <Minus className="size-4" />
-          </button>
-          <span className="min-w-11 text-center text-xs tabular-nums">
-            {zoomPct}%
-          </span>
-          <button
-            type="button"
-            aria-label="Zoom in"
-            title="Zoom in"
-            onClick={() => nav.zoomBy(1.25)}
-            className="flex size-9 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <Plus className="size-4" />
-          </button>
-          <button
-            type="button"
-            aria-label="Fit to screen (F)"
-            title="Fit to screen (F)"
-            onClick={() => nav.fit(boundingBox(doc))}
-            className="flex size-9 items-center justify-center rounded-full border-l hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <Maximize className="size-3.5" />
-          </button>
+        <div className="pointer-events-auto self-end @3xl:col-start-3 @3xl:row-start-1 @3xl:justify-self-end">
+          <ZoomControl
+            level={zoomLevel}
+            onLevel={(level) => nav.zoomBy(level / zoomLevel)}
+            onFit={() => nav.fit(boundingBox(doc))}
+            fitLabel="Fit to screen (F)"
+          />
         </div>
         {toolbar && (
           <div className="pointer-events-auto max-w-full @3xl:col-start-2 @3xl:row-start-1">

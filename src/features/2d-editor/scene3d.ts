@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
 import { TRACK_M, type Track } from "@/lib/power-track";
-import type { Appliance, Floor, Furniture, Socket } from "@/lib/schema";
+import type { Appliance, Floor, Furniture, Light, Socket } from "@/lib/schema";
 import { blowDir, type AirField } from "./airflow";
 import { heatLevel, type Heat } from "./analysis";
 import { facingVector, type SurfaceGeo } from "./faces";
@@ -9,9 +9,10 @@ import { starInfo, type Chart } from "./fengshui";
 import { body, furnitureParts, resizable, sizeOf } from "./furniture3d";
 import { pointOnWall } from "./geometry";
 import { LIGHTINGS, type Lighting } from "./lighting";
+import { TONES } from "./lights";
 import { layout, modelFor, type Model, type Place } from "./models3d";
 import { wallPieces } from "./panels";
-import type { Rooms } from "./rooms";
+import { roomAtFloor, type Rooms } from "./rooms";
 import { CATALOGUE, materialById } from "./schema";
 import type { Doc } from "./types";
 import {
@@ -83,14 +84,86 @@ export const WALL = {
   }),
 };
 
+/** Metres one plaster texture spans before it repeats. */
+const PLASTER_M = 2;
+
+/**
+ * The faint unevenness of rolled paint on plaster, as heights 0.8 to 1, the
+ * same on all four edges so it tiles without a seam. Made once. As a bump map
+ * it catches light raking along a wall; as a roughness map it breaks up the
+ * sheen. Fixed, not random, so walls look the same every time.
+ */
+let plaster: THREE.DataTexture | null = null;
+export function plasterTexture() {
+  if (plaster) return plaster;
+  const n = 512;
+  const height = new Float32Array(n * n);
+  let seed = 7;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const ease = (t: number) => t * t * (3 - 2 * t);
+  // Layers of smoothed random grids, finer ones fainter: value noise.
+  let amp = 1;
+  for (const cells of [8, 16, 32, 64, 128]) {
+    const grid = Float32Array.from({ length: cells * cells }, rand);
+    const at = (x: number, y: number) =>
+      grid[(y % cells) * cells + (x % cells)];
+    for (let y = 0; y < n; y++) {
+      const gy = (y * cells) / n;
+      const y0 = Math.floor(gy);
+      const ty = ease(gy - y0);
+      for (let x = 0; x < n; x++) {
+        const gx = (x * cells) / n;
+        const x0 = Math.floor(gx);
+        const tx = ease(gx - x0);
+        const top = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * tx;
+        const low = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * tx;
+        height[y * n + x] += amp * (top + (low - top) * ty);
+      }
+    }
+    amp *= 0.55;
+  }
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const h of height) [lo, hi] = [Math.min(lo, h), Math.max(hi, h)];
+  const data = new Uint8Array(n * n * 4);
+  height.forEach((h, i) => {
+    const v = Math.round(204 + (51 * (h - lo)) / (hi - lo));
+    data.set([v, v, v, 255], i * 4);
+  });
+  plaster = new THREE.DataTexture(data, n, n);
+  plaster.wrapS = plaster.wrapT = THREE.RepeatWrapping;
+  plaster.repeat.setScalar(1 / PLASTER_M);
+  plaster.magFilter = THREE.LinearFilter;
+  plaster.minFilter = THREE.LinearMipmapLinearFilter;
+  plaster.generateMipmaps = true;
+  plaster.needsUpdate = true;
+  return plaster;
+}
+
+/** Paint over plaster, for walls and ceilings: uneven, with an uneven sheen. */
+export function plasterOn(material: THREE.MeshStandardMaterial) {
+  const surface = plasterTexture();
+  material.bumpMap = surface;
+  material.bumpScale = PLASTER_BUMP;
+  material.roughnessMap = surface;
+  return material;
+}
+/** How deep the plaster's unevenness looks. */
+const PLASTER_BUMP = 1;
+plasterOn(WALL.paint);
+
 const textures = new THREE.TextureLoader();
 /** Sharpest texture filtering the GPU offers; set once the renderer exists. */
 let anisotropy = 1;
 export const setAnisotropy = (max: number) => {
   anisotropy = max;
+  // Walls are mostly seen at a slant: without this their plaster smears.
+  plasterTexture().anisotropy = max;
 };
 /** Bumped when a texture arrives, so an idle view redraws to show it. */
 export let texturesLoaded = 0;
+/** Textures asked for; the 3D view is ready once as many have arrived (or failed). */
+export let texturesRequested = 0;
 
 /** One three.js material per catalogue entry, with textures tiled every `repeatMeters`. */
 const paintMaterials = new Map<string, THREE.Material>();
@@ -117,14 +190,21 @@ export function finishMaterial(id: string) {
     // One image spans `repeatMeters` across, and as far up as its shape says:
     // the images aren't square, so a square tile would stretch them.
     const across = m.repeatMeters ?? 1;
-    const t = textures.load(`/${path}`, (loaded) => {
-      const { width, height } = loaded.image as {
-        width: number;
-        height: number;
-      };
-      loaded.repeat.set(1 / across, width / (across * height));
-      texturesLoaded++;
-    });
+    const t = textures.load(
+      `/${path}`,
+      (loaded) => {
+        const { width, height } = loaded.image as {
+          width: number;
+          height: number;
+        };
+        loaded.repeat.set(1 / across, width / (across * height));
+        texturesLoaded++;
+      },
+      undefined,
+      // A missing image still counts, so the loading screen can't stick.
+      () => texturesLoaded++,
+    );
+    texturesRequested++;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.setScalar(1 / across);
     t.anisotropy = anisotropy;
@@ -472,46 +552,109 @@ export function applianceMesh(
   return [group];
 }
 
-/** A tiling texture of the floor's joints, and how many metres one tile covers. */
+/** A number from 0 to 1 that only depends on `n`: fixed, so floors look the same every time. */
+const hash = (n: number) => {
+  const s = Math.sin(n * 12.9898) * 43758.5453;
+  return s - Math.floor(s);
+};
+
+/** Roughness as a grey for a roughness map: 0 glossy, 1 matt. */
+const grey = (roughness: number) => {
+  const v = Math.round(roughness * 255);
+  return `rgb(${v},${v},${v})`;
+};
+/** Satin-varnished boards, a little rougher along the grain; glazed tiles; matt joints. */
+const BOARD_ROUGH = 0.5;
+const GRAIN_ROUGH = 0.65;
+const TILE_ROUGH = 0.22;
+
+/**
+ * Tiling textures of the floor (its colour, and how rough it is where) and
+ * how many metres one tile covers.
+ */
 function floorTexture(color: string, pattern: "plank" | "tile") {
   // plank: five 0.18 m boards, 1.2 m long, joints staggered; tile: one 0.6 m tile.
   const [w, h] = pattern === "plank" ? [1.2, 0.9] : [0.6, 0.6];
   const px = 400; // per metre
-  const canvas = document.createElement("canvas");
-  canvas.width = w * px;
-  canvas.height = h * px;
-  const g = canvas.getContext("2d")!;
+  const canvas = () => {
+    const c = document.createElement("canvas");
+    c.width = w * px;
+    c.height = h * px;
+    return [c, c.getContext("2d")!] as const;
+  };
+  const [colours, g] = canvas();
+  const [roughness, r] = canvas();
+  const { width, height } = colours;
   const base = new THREE.Color(color);
   const shade = (k: number) =>
     `#${base.clone().offsetHSL(0, 0, k).getHexString()}`;
+  // The joints: matt everywhere, then the faces drawn over them.
+  r.fillStyle = grey(1);
+  r.fillRect(0, 0, width, height);
   if (pattern === "tile") {
     g.fillStyle = shade(-0.08);
-    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.fillRect(0, 0, width, height);
     g.fillStyle = color;
-    g.fillRect(2, 2, canvas.width - 4, canvas.height - 4);
+    g.fillRect(2, 2, width - 4, height - 4);
+    r.fillStyle = grey(TILE_ROUGH);
+    r.fillRect(2, 2, width - 4, height - 4);
   } else {
-    const row = canvas.height / 5;
-    for (let r = 0; r < 5; r++) {
-      const joint = ((r * 0.4) % 1) * canvas.width;
-      // Two boards per row, each a touch lighter or darker. Fixed, not random,
-      // so the floor looks the same every time it's drawn.
+    const row = height / 5;
+    for (let n = 0; n < 5; n++) {
+      const joint = ((n * 0.4) % 1) * width;
+      const top = n * row;
+      // Two boards per row, each a touch lighter or darker.
       for (const [x0, k] of [
-        [joint - canvas.width, 0],
+        [joint - width, 0],
         [joint, 1],
       ]) {
-        g.fillStyle = shade(Math.sin((r + 1) * (k + 3) * 12.9898) * 0.03);
-        g.fillRect(x0, r * row, canvas.width, row);
+        const board = (n + 1) * (k + 3);
+        g.fillStyle = shade((hash(board) - 0.5) * 0.06);
+        g.fillRect(x0, top, width, row);
+        r.fillStyle = grey(BOARD_ROUGH);
+        r.fillRect(x0, top + 1.5, width, row - 1.5);
+        // Grain: faint, gently wavy lines along the board.
+        for (let line = 0; line < 14; line++) {
+          const seed = board * 31 + line;
+          const y = top + 3 + hash(seed) * (row - 6);
+          const wave = (hash(seed + 0.5) - 0.5) * row * 0.25;
+          g.globalAlpha = 0.06 + hash(seed + 0.25) * 0.1;
+          g.strokeStyle = shade(-0.15 - hash(seed + 0.75) * 0.1);
+          g.lineWidth = 0.6 + hash(seed + 0.6) * 1.6;
+          r.strokeStyle = grey(GRAIN_ROUGH);
+          r.lineWidth = g.lineWidth;
+          for (const c of [g, r]) {
+            c.beginPath();
+            c.moveTo(x0, y);
+            c.bezierCurveTo(
+              x0 + width / 3,
+              y + wave,
+              x0 + (2 * width) / 3,
+              y - wave,
+              x0 + width,
+              y,
+            );
+            c.stroke();
+          }
+          g.globalAlpha = 1;
+        }
       }
       g.fillStyle = shade(-0.12);
-      g.fillRect(0, r * row, canvas.width, 1.5);
-      g.fillRect(joint - 1, r * row, 2, row);
+      g.fillRect(0, top, width, 1.5);
+      g.fillRect(joint - 1, top, 2, row);
+      r.fillStyle = grey(1);
+      r.fillRect(joint - 1, top, 2, row);
     }
   }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = anisotropy;
-  return { texture, w, h };
+  const texture = (c: HTMLCanvasElement) => {
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = anisotropy;
+    return t;
+  };
+  const map = texture(colours);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return { map, roughnessMap: texture(roughness), w, h };
 }
 
 /**
@@ -531,16 +674,26 @@ function floorMaterial(
   if (floorCache.size >= 12) {
     const [oldKey, old] = floorCache.entries().next().value!;
     old.map?.dispose();
+    old.roughnessMap?.dispose();
     old.dispose();
     floorCache.delete(oldKey);
   }
   const material = new THREE.MeshStandardMaterial({ roughness: 0.75 });
   if (floor.pattern === "plain") {
     material.color.set(floor.color);
+    // Faintly mottled, as a screed or vinyl floor is: the plaster's unevenness.
+    material.roughnessMap = plasterTexture().clone();
+    material.roughnessMap.repeat.set(size[0] / PLASTER_M, size[1] / PLASTER_M);
   } else {
-    const { texture, w, h } = floorTexture(floor.color, floor.pattern);
-    texture.repeat.set(size[0] / w, size[1] / h);
-    material.map = texture;
+    const { map, roughnessMap, w, h } = floorTexture(
+      floor.color,
+      floor.pattern,
+    );
+    map.repeat.set(size[0] / w, size[1] / h);
+    roughnessMap.repeat.copy(map.repeat);
+    material.map = map;
+    material.roughnessMap = roughnessMap;
+    material.roughness = 1; // the map says how rough
   }
   floorCache.set(key, material);
   return material;
@@ -1003,6 +1156,9 @@ export function addLights(
   sun.shadow.mapSize.setScalar(2048);
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.02;
+  // Soft edges, as a real sun's shadow has a few metres from what casts it.
+  sun.shadow.radius = 4;
+  sun.shadow.blurSamples = 16;
   group.add(sun, sun.target);
 
   for (const pane of built.windows) {
@@ -1018,8 +1174,114 @@ export function addLights(
         .set(...pane.centre)
         .addScaledVector(out, pane.depth + 0.01);
       light.lookAt(light.position.clone().add(out));
+      // The floor point it lights, half a metre out: which room it's for.
+      light.userData.lights = {
+        x: light.position.x + out.x * 0.5,
+        y: light.position.z + out.z * 0.5,
+      };
       group.add(light);
     }
+  }
+}
+
+/** A downlight's glowing face, a pendant's shade, cord and bulb: shared by all. */
+const DOWNLIGHT = new THREE.CylinderGeometry(0.06, 0.06, 0.012, 20);
+const SHADE = new THREE.ConeGeometry(0.18, 0.16, 24, 1, true);
+const CORD = new THREE.CylinderGeometry(0.004, 0.004, 1, 6);
+const BULB = new THREE.SphereGeometry(0.05, 12, 8);
+const SHADE_MATERIAL = new THREE.MeshStandardMaterial({
+  color: "#2b2b2b",
+  roughness: 0.6,
+  side: THREE.DoubleSide,
+});
+const GLOW = Object.fromEntries(
+  Object.entries(TONES).map(([tone, { color }]) => [
+    tone,
+    // A lit bulb looks nearly white, tinted by its tone.
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).lerp(new THREE.Color("#ffffff"), 0.6),
+    }),
+  ]),
+) as Record<Light["tone"], THREE.MeshBasicMaterial>;
+/** Half the angle a room's ceiling lights spread over, radians. */
+const FITTING_SPREAD = Math.PI * 0.42;
+/** How far a pendant hangs below the ceiling, m. */
+const PENDANT_DROP_M = 0.7;
+/** One ceiling light's brightness at night (candela-like, as three.js has it). */
+const FITTING_INTENSITY = 4;
+
+/**
+ * The plan's ceiling lights: each fitting, glowing, and the light they give.
+ * A room's lights shine as one light from their middle, in their mixed
+ * colour, without shadows: a light per fitting would cost a frame dearly.
+ */
+export function addCeilingLights(
+  group: THREE.Group,
+  doc: Doc,
+  found: Rooms | null,
+  lighting: Lighting,
+) {
+  const lights = doc.lights ?? [];
+  const top = doc.ceilingHeightM ?? 2.6;
+  const rooms = new Map<number, { at: THREE.Vector3; color: THREE.Color }[]>();
+  lights.forEach((light, i) => {
+    const at = toFloor(doc, light);
+    if (!at) return;
+    const glow = GLOW[light.tone];
+    const shared = { shared: true };
+    if (light.type === "downlight") {
+      const disc = new THREE.Mesh(DOWNLIGHT, glow);
+      disc.position.set(at.x, top - 0.006, at.y);
+      disc.userData = shared;
+      group.add(disc);
+    } else {
+      const shade = new THREE.Mesh(SHADE, SHADE_MATERIAL);
+      shade.position.set(at.x, top - PENDANT_DROP_M, at.y);
+      const cord = new THREE.Mesh(CORD, SHADE_MATERIAL);
+      cord.scale.y = PENDANT_DROP_M;
+      cord.position.set(at.x, top - PENDANT_DROP_M / 2, at.y);
+      const bulb = new THREE.Mesh(BULB, glow);
+      bulb.position.set(at.x, top - PENDANT_DROP_M - 0.05, at.y);
+      for (const m of [shade, cord, bulb]) {
+        m.userData = shared;
+        group.add(m);
+      }
+    }
+    const room = found ? roomAtFloor(found, at) : -1;
+    const key = room >= 0 ? room : -1 - i;
+    const list = rooms.get(key) ?? [];
+    list.push({
+      at: new THREE.Vector3(at.x, top - 0.05, at.y),
+      color: new THREE.Color(TONES[light.tone].color),
+    });
+    rooms.set(key, list);
+  });
+  const strength = FITTING_INTENSITY * LIGHTINGS[lighting].fittings;
+  for (const list of rooms.values()) {
+    const at = new THREE.Vector3();
+    const color = new THREE.Color(0, 0, 0);
+    for (const l of list) {
+      at.add(l.at);
+      color.add(l.color);
+    }
+    at.divideScalar(list.length);
+    color.multiplyScalar(1 / list.length);
+    // Down from the ceiling and spread wide, as downlights shine: a light
+    // hanging in the room would put a hot spot on the ceiling.
+    const light = new THREE.SpotLight(
+      color,
+      strength * list.length,
+      0,
+      FITTING_SPREAD,
+      0.8,
+      2,
+    );
+    light.position.copy(at);
+    light.target.position.set(at.x, 0, at.z);
+    group.add(light.target);
+    // The floor point it lights, for keeping only the walker's room lit.
+    light.userData.lights = { x: at.x, y: at.z };
+    group.add(light);
   }
 }
 

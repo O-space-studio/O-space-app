@@ -1,6 +1,6 @@
 "use client";
 
-import { Footprints, Maximize, Minus, Plus } from "lucide-react";
+import { Footprints } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
   useEffect,
@@ -11,8 +11,7 @@ import {
   type Dispatch,
   type ReactNode,
 } from "react";
-import type { Appliance, Socket } from "@/lib/schema";
-import { Button } from "@/lib/ui/button";
+import type { Appliance, Light, Socket } from "@/lib/schema";
 import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
 import { Toggle } from "@/lib/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
@@ -33,26 +32,34 @@ import { FurnitureTab } from "./FurnitureTab";
 import { OpeningCard } from "./OpeningCard";
 import { SidePanel } from "./SidePanel";
 import { IdeasTab } from "./IdeasTab";
+import { LightsTab } from "./LightsTab";
 import { PlugsTab } from "./PlugsTab";
 import { RoomMinimap } from "./RoomMinimap";
 import { useAirflow } from "./useAirflow";
 import { hasHeat, type CoolMode, type Heat } from "../analysis";
 import { WallLegend } from "./WallLegend";
 import { STAGE_BAR } from "./check/ViewSwitcher";
+import { ViewBusy } from "./ViewBusy";
+import { ZoomControl } from "./ZoomControl";
 import { WallsTab } from "./WallsTab";
 
 // three.js only loads once someone opens the 3D view.
 const View3D = dynamic(() => import("./View3D"), {
   ssr: false,
-  loading: () => (
-    <p className="p-4 text-sm text-muted-foreground">Loading 3D view…</p>
-  ),
+  loading: () => <ViewBusy cover label="Building your home in 3D…" />,
 });
 
 /** No rooms described yet: a stable empty list for the style card. */
 const NO_ROOM_INFO: readonly (RoomInfo | null)[] = [];
 
-const TABS = ["Ideas", "Walls", "Floors", "Plugs", "Furniture"] as const;
+const TABS = [
+  "Ideas",
+  "Walls",
+  "Floors",
+  "Plugs",
+  "Furniture",
+  "Lights",
+] as const;
 type Tab = (typeof TABS)[number];
 
 /**
@@ -96,6 +103,7 @@ export function Visualiser({
   const [lowPlan, setLowPlan] = useState(false);
   /** Walking through the home at eye height. */
   const [walking, setWalking] = useState(false);
+  const [walkPaused, setWalkPaused] = useState(true);
   const [lighting, setLighting] = useState<Lighting>("day");
   // Which of Airflow and Temperature is on, if either, and Temperature's reading.
   const [lens, setLens] = useState<"speed" | "temp" | null>(
@@ -106,6 +114,8 @@ export function Visualiser({
     lens === "temp" && coolMode === "feels" ? "feels" : lens;
   const [wind, setWind] = useState<Wind>("N");
   const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
+  const [placingLight, setPlacingLight] = useState<Light["type"] | null>(null);
+  const [lightTone, setLightTone] = useState<Light["tone"]>("warm-white");
   const [placingSocket, setPlacingSocket] = useState<Socket["type"] | null>(
     null,
   );
@@ -205,11 +215,10 @@ export function Visualiser({
     ];
   }, [found]);
 
-  const [zoom, setZoom] = useState<{ key: number; factor: number } | null>(
-    null,
-  );
-  const zoomBy = (factor: number) =>
-    setZoom((z) => ({ key: (z?.key ?? 0) + 1, factor }));
+  const [zoom, setZoom] = useState<{ key: number; level: number } | null>(null);
+  const [zoomLevel, setZoomLevel] = useState(1);
+  const zoomTo = (level: number) =>
+    setZoom((z) => ({ key: (z?.key ?? 0) + 1, level }));
 
   const goTo = (i: number | null) => {
     if (i !== null) setRoom(i);
@@ -345,6 +354,14 @@ export function Visualiser({
                 dispatch({ type: "place-socket", socket });
                 setPlacingSocket(null);
               }}
+              placingLight={tab === "Lights" && placingLight !== null}
+              onPlaceLight={(at) => {
+                if (!placingLight) return;
+                dispatch({
+                  type: "place-light",
+                  light: { type: placingLight, ...at, tone: lightTone },
+                });
+              }}
               onFloor={(r) => {
                 if (r < 0) return;
                 setRoom(r);
@@ -378,6 +395,7 @@ export function Visualiser({
               }}
               focus={focus}
               zoom={zoom}
+              onZoomLevel={setZoomLevel}
               lowPlan={lowPlan}
               socketPads={tab === "Plugs"}
               dividers={dividers}
@@ -386,20 +404,24 @@ export function Visualiser({
               heat={heat ?? "speed"}
               walking={walking}
               onStopWalking={() => setWalking(false)}
+              onWalkPaused={setWalkPaused}
             />
             {walking && (
               <p
                 role="status"
-                className="pointer-events-none absolute top-3 left-3 z-10 w-fit max-w-[calc(100%-1.5rem)] rounded-full border bg-card px-3.5 py-1.5 text-xs text-muted-foreground shadow-xs"
+                className="pointer-events-none absolute inset-x-3 bottom-16 z-10 mx-auto w-fit max-w-full rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs"
               >
-                Click to look around · WASD or arrows to walk · Shift to run ·
-                Esc to stop
+                {walkPaused
+                  ? "Click the view to walk · Esc to stop"
+                  : "Mouse to look around · WASD or arrows to walk · Shift to run · Esc to pause"}
               </p>
             )}
+            {/* The worker's first frame takes a moment; the scene stays usable meanwhile. */}
+            {airOn && !airflow && <ViewBusy label="Working out the airflow…" />}
             {/* Down the right: the view's buttons, then the legend, with any
                 pop-up dropping over it. Clear of the zoom buttons. */}
             <div className="pointer-events-none absolute top-3 right-3 bottom-16 left-3 z-10 flex flex-col items-end gap-2">
-              <div className="flex flex-wrap justify-end gap-1.5 *:pointer-events-auto">
+              <div className="flex flex-wrap justify-end gap-1.5 *:pointer-events-auto *:shrink-0">
                 <ToggleGroup
                   value={[lighting]}
                   onValueChange={(v) => v[0] && setLighting(v[0] as Lighting)}
@@ -442,6 +464,12 @@ export function Visualiser({
                       {label}
                     </Toggle>
                   ))}
+                </div>
+                <div
+                  role="group"
+                  aria-label="Walk through"
+                  className={cn("flex items-center gap-0.5", STAGE_BAR)}
+                >
                   <Toggle
                     size="sm"
                     pressed={walking}
@@ -468,7 +496,7 @@ export function Visualiser({
                   inert={covered}
                   className="pointer-events-auto absolute top-0 right-0"
                 >
-                  <WallLegend />
+                  {!walking && <WallLegend />}
                 </div>
                 {covered && (
                   <div className="relative flex max-h-full flex-col gap-2 overflow-y-auto *:pointer-events-auto *:shrink-0">
@@ -497,42 +525,18 @@ export function Visualiser({
                 )}
               </div>
             </div>
-            <div className="absolute right-3 bottom-3 z-10">
-              {/* The same controls as the 2D editor's zoom. */}
-              <div
-                role="group"
-                aria-label="Zoom"
-                className={cn("flex items-center gap-0.5", STAGE_BAR)}
-              >
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Zoom out"
-                  title="Zoom out"
-                  onClick={() => zoomBy(1.25)}
-                >
-                  <Minus />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Zoom in"
-                  title="Zoom in"
-                  onClick={() => zoomBy(0.8)}
-                >
-                  <Plus />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Show the whole home"
-                  title="Show the whole home"
-                  onClick={() => goTo(null)}
-                >
-                  <Maximize />
-                </Button>
+            {/* No zooming while walking. */}
+            {!walking && (
+              <div className="absolute right-3 bottom-3 z-10">
+                {/* The same controls as the plan's zoom. */}
+                <ZoomControl
+                  level={zoomLevel}
+                  onLevel={zoomTo}
+                  onFit={() => goTo(null)}
+                  fitLabel="Show the whole home"
+                />
               </div>
-            </div>
+            )}
             {!walking && found && found.rooms.length > 1 && (
               <RoomMinimap
                 found={found}
@@ -629,6 +633,21 @@ export function Visualiser({
                 onRoom={goTo}
                 picked={picked}
                 onPick={setPicked}
+                dispatch={dispatch}
+              />
+            )}
+            {tab === "Lights" && (
+              <LightsTab
+                doc={doc}
+                found={found}
+                of={described?.of ?? NO_ROOM_INFO}
+                placing={placingLight}
+                onPlacing={(t) => {
+                  setPlacingLight(t);
+                  setPicked(null);
+                }}
+                tone={lightTone}
+                onTone={setLightTone}
                 dispatch={dispatch}
               />
             )}

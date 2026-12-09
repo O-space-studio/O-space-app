@@ -45,6 +45,8 @@ export interface BoxProps {
   /** The matching track along the floor, where the wall is pressed in place. */
   base?: boolean;
   instant: boolean;
+  /** Follow position and footprint exactly, for parts moved by a clock of their own. */
+  snap?: boolean;
 }
 
 /**
@@ -151,11 +153,12 @@ export function Box(props: BoxProps) {
       moving = true;
       return current + gap * k;
     };
-    g.position.x = ease(g.position.x, (p.x + p.w / 2 - FLOOR.w / 2) * S);
-    g.position.y = ease(g.position.y, (p.z ?? 0) * S);
-    g.position.z = ease(g.position.z, (p.y + p.d / 2 - FLOOR.d / 2) * S);
-    g.scale.x = ease(g.scale.x, p.w / start.w);
-    g.scale.z = ease(g.scale.z, p.d / start.d);
+    const place = p.snap ? (_: number, goal: number) => goal : ease;
+    g.position.x = place(g.position.x, (p.x + p.w / 2 - FLOOR.w / 2) * S);
+    g.position.y = place(g.position.y, (p.z ?? 0) * S);
+    g.position.z = place(g.position.z, (p.y + p.d / 2 - FLOOR.d / 2) * S);
+    g.scale.x = place(g.scale.x, p.w / start.w);
+    g.scale.z = place(g.scale.z, p.d / start.d);
     if (!waiting) g.scale.y = ease(g.scale.y, up ? p.h / start.h : 0.001);
     g.visible = g.scale.y > 0.004;
 

@@ -180,7 +180,7 @@ assert.ok(
 // running just in front of it would block it; one well clear of the front
 // door (0.3 m past its frame) is fine.
 const mm = (metres: number) => metres * 1000;
-const onWindow = addWall(big, "edit", {
+const onWindow = addWall(big, "user", {
   from: { x: 2980, y: 0 },
   to: { x: 2980, y: 2000 },
   thickness: 100,
@@ -201,7 +201,7 @@ const panes: Doc = {
   ),
 };
 const toWindow = (x: number) => {
-  const op = addWall(panes, "edit", {
+  const op = addWall(panes, "user", {
     from: { x, y: 0 },
     to: { x, y: 2000 },
     thickness: 100,
@@ -217,7 +217,7 @@ assert.ok(
   "just beside the frame",
 );
 // One running along the glass, 30 cm in front of it, isn't allowed either.
-const inFront = addWall(big, "edit", {
+const inFront = addWall(big, "user", {
   from: { x: 2600, y: 300 },
   to: { x: 4400, y: 300 },
   thickness: 100,
@@ -246,7 +246,7 @@ assert.ok(inFront.ok);
     "would run along a window",
   );
 }
-const clear = addWall(big, "edit", {
+const clear = addWall(big, "user", {
   from: { x: 1800, y: 0 },
   to: { x: 1800, y: 2000 },
   thickness: 100,
