@@ -5,6 +5,7 @@ import {
   confirmDraft,
   type Floor,
   type Furniture,
+  type Light,
   type Scale,
   type Socket,
   type Surface,
@@ -225,6 +226,17 @@ export type Action =
     }
   | { type: "delete-appliance"; id: string }
   | { type: "place-socket"; socket: Omit<Socket, "id"> }
+  | { type: "place-light"; light: Omit<Light, "id"> }
+  | { type: "delete-light"; id: string }
+  /** `live` changes it without an undo step, for drags; `checkpoint` first. */
+  | {
+      type: "set-light";
+      id: string;
+      change: Partial<Pick<Light, "x" | "y" | "tone">>;
+      live?: boolean;
+    }
+  /** Every light at once, as auto-placing puts them. */
+  | { type: "set-lights"; lights: Omit<Light, "id">[] }
   | { type: "delete-socket"; id: string }
   /** `live` changes it without an undo step, for drags; `checkpoint` first. */
   | {
@@ -296,6 +308,7 @@ export function docFromLayout(layout: Layout): Doc {
     sockets: layout.sockets,
     furniture: layout.furniture,
     roomFloors: layout.roomFloors,
+    lights: layout.lights,
     northDeg: layout.northDeg,
   };
 }
@@ -380,6 +393,7 @@ export function docToLayout(doc: Doc): Layout {
     sockets: doc.sockets,
     furniture: doc.furniture,
     roomFloors: doc.roomFloors,
+    lights: doc.lights,
     northDeg: doc.northDeg,
   });
 }
@@ -989,6 +1003,40 @@ function step(state: EditorState, action: Action): EditorState {
         doc: { ...doc, sockets: [...sockets, { ...action.socket, id }] },
       });
     }
+    case "place-light": {
+      const lights = doc.lights ?? [];
+      const id = nextId(
+        "l",
+        lights.map((l) => l.id),
+      );
+      return commit(state, {
+        ok: true,
+        doc: { ...doc, lights: [...lights, { ...action.light, id }] },
+      });
+    }
+    case "delete-light":
+      return commit(state, {
+        ok: true,
+        doc: { ...doc, lights: doc.lights?.filter((l) => l.id !== action.id) },
+      });
+    case "set-light":
+      return (action.live ? replace : commit)(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          lights: doc.lights?.map((l) =>
+            l.id === action.id ? { ...l, ...action.change } : l,
+          ),
+        },
+      });
+    case "set-lights":
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          lights: action.lights.map((l, i) => ({ ...l, id: `l${i + 1}` })),
+        },
+      });
     case "delete-socket":
       return commit(state, {
         ok: true,

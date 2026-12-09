@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
 import { TRACK_M, type Track } from "@/lib/power-track";
-import type { Appliance, Floor, Furniture, Socket } from "@/lib/schema";
+import type { Appliance, Floor, Furniture, Light, Socket } from "@/lib/schema";
 import { blowDir, type AirField } from "./airflow";
 import { heatLevel, type Heat } from "./analysis";
 import { facingVector, type SurfaceGeo } from "./faces";
@@ -10,8 +10,9 @@ import { body, furnitureParts, resizable, sizeOf } from "./furniture3d";
 import { fitModel, modelFor } from "./furnitureModels";
 import { pointOnWall } from "./geometry";
 import { LIGHTINGS, type Lighting } from "./lighting";
+import { TONES } from "./lights";
 import { wallPieces } from "./panels";
-import type { Rooms } from "./rooms";
+import { roomAtFloor, type Rooms } from "./rooms";
 import { CATALOGUE, materialById } from "./schema";
 import type { Doc } from "./types";
 import {
@@ -1144,6 +1145,107 @@ export function addLights(
       };
       group.add(light);
     }
+  }
+}
+
+/** A downlight's glowing face, a pendant's shade, cord and bulb: shared by all. */
+const DOWNLIGHT = new THREE.CylinderGeometry(0.06, 0.06, 0.012, 20);
+const SHADE = new THREE.ConeGeometry(0.18, 0.16, 24, 1, true);
+const CORD = new THREE.CylinderGeometry(0.004, 0.004, 1, 6);
+const BULB = new THREE.SphereGeometry(0.05, 12, 8);
+const SHADE_MATERIAL = new THREE.MeshStandardMaterial({
+  color: "#2b2b2b",
+  roughness: 0.6,
+  side: THREE.DoubleSide,
+});
+const GLOW = Object.fromEntries(
+  Object.entries(TONES).map(([tone, { color }]) => [
+    tone,
+    // A lit bulb looks nearly white, tinted by its tone.
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).lerp(new THREE.Color("#ffffff"), 0.6),
+    }),
+  ]),
+) as Record<Light["tone"], THREE.MeshBasicMaterial>;
+/** Half the angle a room's ceiling lights spread over, radians. */
+const FITTING_SPREAD = Math.PI * 0.42;
+/** How far a pendant hangs below the ceiling, m. */
+const PENDANT_DROP_M = 0.7;
+/** One ceiling light's brightness at night (candela-like, as three.js has it). */
+const FITTING_INTENSITY = 4;
+
+/**
+ * The plan's ceiling lights: each fitting, glowing, and the light they give.
+ * A room's lights shine as one light from their middle, in their mixed
+ * colour, without shadows: a light per fitting would cost a frame dearly.
+ */
+export function addCeilingLights(
+  group: THREE.Group,
+  doc: Doc,
+  found: Rooms | null,
+  lighting: Lighting,
+) {
+  const lights = doc.lights ?? [];
+  const top = doc.ceilingHeightM ?? 2.6;
+  const rooms = new Map<number, { at: THREE.Vector3; color: THREE.Color }[]>();
+  lights.forEach((light, i) => {
+    const at = toFloor(doc, light);
+    if (!at) return;
+    const glow = GLOW[light.tone];
+    const shared = { shared: true };
+    if (light.type === "downlight") {
+      const disc = new THREE.Mesh(DOWNLIGHT, glow);
+      disc.position.set(at.x, top - 0.006, at.y);
+      disc.userData = shared;
+      group.add(disc);
+    } else {
+      const shade = new THREE.Mesh(SHADE, SHADE_MATERIAL);
+      shade.position.set(at.x, top - PENDANT_DROP_M, at.y);
+      const cord = new THREE.Mesh(CORD, SHADE_MATERIAL);
+      cord.scale.y = PENDANT_DROP_M;
+      cord.position.set(at.x, top - PENDANT_DROP_M / 2, at.y);
+      const bulb = new THREE.Mesh(BULB, glow);
+      bulb.position.set(at.x, top - PENDANT_DROP_M - 0.05, at.y);
+      for (const m of [shade, cord, bulb]) {
+        m.userData = shared;
+        group.add(m);
+      }
+    }
+    const room = found ? roomAtFloor(found, at) : -1;
+    const key = room >= 0 ? room : -1 - i;
+    const list = rooms.get(key) ?? [];
+    list.push({
+      at: new THREE.Vector3(at.x, top - 0.05, at.y),
+      color: new THREE.Color(TONES[light.tone].color),
+    });
+    rooms.set(key, list);
+  });
+  const strength = FITTING_INTENSITY * LIGHTINGS[lighting].fittings;
+  for (const list of rooms.values()) {
+    const at = new THREE.Vector3();
+    const color = new THREE.Color(0, 0, 0);
+    for (const l of list) {
+      at.add(l.at);
+      color.add(l.color);
+    }
+    at.divideScalar(list.length);
+    color.multiplyScalar(1 / list.length);
+    // Down from the ceiling and spread wide, as downlights shine: a light
+    // hanging in the room would put a hot spot on the ceiling.
+    const light = new THREE.SpotLight(
+      color,
+      strength * list.length,
+      0,
+      FITTING_SPREAD,
+      0.8,
+      2,
+    );
+    light.position.copy(at);
+    light.target.position.set(at.x, 0, at.z);
+    group.add(light.target);
+    // The floor point it lights, for keeping only the walker's room lit.
+    light.userData.lights = { x: at.x, y: at.z };
+    group.add(light);
   }
 }
 

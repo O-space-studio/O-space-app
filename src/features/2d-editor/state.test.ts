@@ -9,7 +9,7 @@ import layout from "@/lib/schema/samples/layout-2room-flexi.json";
 import { FloorplanDraft, Layout } from "@/lib/schema";
 import { doorSwing, hitTest } from "./geometry";
 import { openingsMode } from "./openings";
-import { initialState, reducer, type EditorState } from "./state";
+import { docToLayout, initialState, reducer, type EditorState } from "./state";
 
 const run = (state: EditorState, ...actions: Parameters<typeof reducer>[1][]) =>
   actions.reduce(reducer, state);
@@ -261,6 +261,47 @@ assert.equal(run(initialState, { type: "reopen" }).phase, "empty");
   const auto = run(opened, { type: "set-all-openings", open: null });
   assert.equal(openingsMode(auto.doc), "auto");
   assert.equal(run(auto, { type: "set-all-openings", open: null }), auto);
+}
+
+// Ceiling lights: placed, retoned, saved with the plan, replaced all at
+// once by auto-placing, each one undo step.
+{
+  const lit = run(
+    s,
+    {
+      type: "place-light",
+      light: { type: "downlight", x: 100, y: 100, tone: "warm" },
+    },
+    {
+      type: "place-light",
+      light: { type: "pendant", x: 200, y: 100, tone: "warm" },
+    },
+  );
+  assert.deepEqual(
+    lit.doc.lights?.map((l) => l.id),
+    ["l1", "l2"],
+  );
+  const cool = run(lit, {
+    type: "set-light",
+    id: "l2",
+    change: { tone: "cool" },
+  });
+  assert.equal(cool.doc.lights?.[1].tone, "cool");
+  const saved = Layout.parse(JSON.parse(JSON.stringify(docToLayout(cool.doc))));
+  assert.deepEqual(saved.lights, cool.doc.lights, "saved with the plan");
+  const auto = run(cool, {
+    type: "set-lights",
+    lights: [{ type: "downlight", x: 5, y: 5, tone: "warm-white" }],
+  });
+  assert.equal(auto.doc.lights?.length, 1);
+  assert.equal(run(auto, { type: "undo" }).doc.lights?.length, 2);
+  const gone = run(cool, { type: "delete-light", id: "l1" });
+  assert.deepEqual(
+    gone.doc.lights?.map((l) => l.id),
+    ["l2"],
+  );
+  // Plans saved before lights load with none.
+  assert.deepEqual(Layout.parse({ ...layout }).lights, []);
 }
 
 // ö.Walls drawn while the flat's walls are checked stay ö.Walls, with their

@@ -43,6 +43,7 @@ import {
   AMBER,
   WALL,
   addAirflow,
+  addCeilingLights,
   addLights,
   aimArrow,
   applianceMesh,
@@ -139,6 +140,12 @@ const RUN_MS = 2.5;
  */
 const WALK_WINDOWS = 2;
 /**
+ * How many rooms' ceiling lights shine while walking: the walker's, and the
+ * nearest other, seen through a doorway. Each costs about 12 ms a frame on
+ * that laptop.
+ */
+const WALK_ROOMS_LIT = 2;
+/**
  * Walking keeps its pace as a game does: past `SLOW_MS` a frame it draws
  * fewer pixels, a step of `RATIO_STEP` at a time down to `LOWEST_RATIO`
  * (pixels per screen pixel), and under `FAST_MS` more again. Judged over
@@ -161,6 +168,8 @@ export default function View3D({
   onPlace,
   placingSocket,
   onPlaceSocket,
+  placingLight = false,
+  onPlaceLight,
   onFloor,
   onMoveFurniture,
   onMoveSocket,
@@ -198,6 +207,10 @@ export default function View3D({
   /** The kind of socket the next click on a wall face places. */
   placingSocket: Socket["type"] | null;
   onPlaceSocket: (socket: Omit<Socket, "id">) => void;
+  /** Whether the next click on the floor places a ceiling light over it. */
+  placingLight?: boolean;
+  /** Where on the plan (drawing units) to hang the light. */
+  onPlaceLight?: (at: Vec) => void;
   /** The floor was clicked: which room, or -1 outside the rooms. */
   onFloor: (room: number) => void;
   /**
@@ -261,6 +274,8 @@ export default function View3D({
     lens: THREE.Group;
     /** A ceiling over each room, shown only while walking. */
     ceilings: THREE.Group;
+    /** The plan's ceiling lights and the light they give. */
+    fittings: THREE.Group;
     /** The airflow on the floor, while shown. */
     flow: ReturnType<typeof addAirflow> | null;
     /** What it was drawn for: grid size and colouring. */
@@ -295,6 +310,8 @@ export default function View3D({
     onPlace,
     placingSocket,
     onPlaceSocket,
+    placingLight,
+    onPlaceLight,
     onFloor,
     onSectionSelect,
     onMoveFurniture,
@@ -311,6 +328,8 @@ export default function View3D({
       onPlace,
       placingSocket,
       onPlaceSocket,
+      placingLight,
+      onPlaceLight,
       onFloor,
       onSectionSelect,
       onMoveFurniture,
@@ -378,8 +397,9 @@ export default function View3D({
     const air = new THREE.Group();
     const lens = new THREE.Group();
     const ceilings = new THREE.Group();
+    const fittings = new THREE.Group();
     ceilings.visible = false;
-    scene.add(shell, walls, lights, air, lens, ceilings);
+    scene.add(shell, walls, lights, air, lens, ceilings, fittings);
     /** Everything a click can land on. */
     const pickable = () => [...shell.children, ...walls.children];
 
@@ -397,6 +417,7 @@ export default function View3D({
       air,
       lens,
       ceilings,
+      fittings,
       flow: null,
       airKey: "",
       framed: false,
@@ -569,8 +590,8 @@ export default function View3D({
       if (world.current?.walk) return;
       down = { x: e.clientX, y: e.clientY };
       if (e.button !== 0) return;
-      const { doc, placing, placingSocket } = latest.current;
-      if (placing || placingSocket) return;
+      const { doc, placing, placingSocket, placingLight } = latest.current;
+      if (placing || placingSocket || placingLight) return;
       const hits = rayAt(e).intersectObjects(walls.children);
       // A picked piece's handles are drawn over it, so they come first.
       const handle = hits.find(
@@ -758,6 +779,12 @@ export default function View3D({
         !floor
           ? surfaceAtHit(doc, hit.point.toArray(), n.toArray())
           : null;
+      if (latest.current.placingLight) {
+        const at =
+          floor && hit && fromFloor(doc, { x: hit.point.x, y: hit.point.z });
+        if (at) latest.current.onPlaceLight?.(at);
+        return;
+      }
       if (placingSocket) {
         const spot = wallSpot(e);
         if (spot) onPlaceSocket({ type: placingSocket, ...spot });
@@ -825,6 +852,7 @@ export default function View3D({
       clear(air);
       clear(lens);
       clear(ceilings);
+      clear(fittings);
       scene.environment?.dispose();
       floor.geometry.dispose();
       floorMaterial.dispose();
@@ -1130,10 +1158,20 @@ export default function View3D({
       w.lights.children.filter(
         (l): l is THREE.RectAreaLight => l instanceof THREE.RectAreaLight,
       );
+    // The same for the ceiling lights, a light a room: only the walker's.
+    const roomLights = () =>
+      w.fittings.children.filter(
+        (l): l is THREE.SpotLight => l instanceof THREE.SpotLight,
+      );
     const lightNear = () => {
+      keepNear(windowLights(), WALK_WINDOWS);
+      keepNear(roomLights(), WALK_ROOMS_LIT);
+    };
+    /** Of `lights`, only the `count` lighting the walker's room, else nearest, stay on. */
+    const keepNear = (lights: THREE.Light[], count: number) => {
       const found = w.rooms;
       const at = { x: camera.position.x, y: camera.position.z };
-      const all = windowLights().map((light) => {
+      const all = lights.map((light) => {
         const lit: Vec = light.userData.lights;
         return { light, at: lit, room: found ? roomAtFloor(found, lit) : 0 };
       });
@@ -1142,7 +1180,7 @@ export default function View3D({
         indoors,
         at,
         found ? roomAtFloor(found, at) : -1,
-        WALK_WINDOWS,
+        count,
       );
       for (const { light } of all) light.visible = false;
       for (const i of keep) indoors[i].light.visible = true;
@@ -1234,7 +1272,9 @@ export default function View3D({
       w.walk = null;
       w.post = null;
       post.dispose();
-      for (const light of windowLights()) light.visible = true;
+      for (const light of [...windowLights(), ...roomLights()]) {
+        light.visible = true;
+      }
       w.renderer.setPixelRatio(sharpest);
       w.ceilings.visible = false;
       window.removeEventListener("keydown", onKeyDown);
@@ -1304,6 +1344,21 @@ export default function View3D({
     };
     // Again when the shell is rebuilt: it puts the plain sky back.
   }, [walking, lighting, shellDoc, lowPlan, dividers]);
+
+  // The ceiling lights, apart from the shell: placing one doesn't rebuild it.
+  const ceilingLights = doc.lights;
+  useEffect(() => {
+    const w = world.current;
+    if (!w) return;
+    clear(w.fittings);
+    addCeilingLights(
+      w.fittings,
+      { ...shellDoc, lights: ceilingLights },
+      detectRooms(shellDoc, dividers),
+      lighting,
+    );
+    dirty.current = true;
+  }, [ceilingLights, shellDoc, dividers, lighting]);
 
   // Fly the camera to a room, or back out to the whole plan.
   useEffect(() => {
@@ -1392,7 +1447,7 @@ export default function View3D({
     <>
       <div
         ref={host}
-        className={`absolute inset-0 ${placing || placingSocket ? "cursor-crosshair" : ""}`}
+        className={`absolute inset-0 ${placing || placingSocket || placingLight ? "cursor-crosshair" : ""}`}
       />
       {!ready && <ViewBusy cover label="Building your home in 3D…" />}
     </>
