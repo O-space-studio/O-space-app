@@ -106,7 +106,7 @@ import { RoomCard } from "./RoomCard";
 import { IdeaCard } from "./check/IdeaCard";
 import type { Overlay } from "./check/ViewSwitcher";
 import { ApplianceCard } from "./ApplianceCard";
-import { ApplianceBar, placingHint } from "./ApplianceBar";
+import { placingHint } from "./ApplianceBar";
 import { MapViewCard } from "./check/MapViewCard";
 import { Inspector } from "./Inspector";
 import { NewWallsPanel } from "./NewWallsPanel";
@@ -1892,33 +1892,24 @@ export function Editor2D() {
               onDragging={holdAnalysis}
               analysis={canvasAnalysis}
               toolbar={
-                inAnalyse ? (
-                  <ApplianceBar
-                    palette
-                    placing={placing}
-                    onPlacing={(type) => {
-                      setPlacing(type);
-                      if (type) setPickedAppliance(null);
-                    }}
+                // Check & improve adds aircons and fans from its panel.
+                !inAnalyse &&
+                phase !== "empty" &&
+                // Size & height has no tools: its panel measures a wall.
+                editorParts.at !== 1 && (
+                  <ToolPalette
+                    tool={tool}
+                    scaleKnown={!!doc.scale}
+                    onlyScale={measuring}
+                    owall={owall}
+                    onTool={selectTool}
+                    boundary={splitting}
+                    onBoundary={designing ? toggleBoundary : undefined}
+                    canUndo={state.past.length > 0 || dividerLog.length > 0}
+                    canRedo={state.future.length > 0}
+                    onUndo={undo}
+                    onRedo={() => dispatch({ type: "redo" })}
                   />
-                ) : (
-                  phase !== "empty" &&
-                  // Size & height has no tools: its panel measures a wall.
-                  editorParts.at !== 1 && (
-                    <ToolPalette
-                      tool={tool}
-                      scaleKnown={!!doc.scale}
-                      onlyScale={measuring}
-                      owall={owall}
-                      onTool={selectTool}
-                      boundary={splitting}
-                      onBoundary={designing ? toggleBoundary : undefined}
-                      canUndo={state.past.length > 0 || dividerLog.length > 0}
-                      canRedo={state.future.length > 0}
-                      onUndo={undo}
-                      onRedo={() => dispatch({ type: "redo" })}
-                    />
-                  )
                 )
               }
             />
@@ -2106,6 +2097,11 @@ export function Editor2D() {
           {inAnalyse ? (
             <SidePanel label="Check & improve">
               <CheckPanel
+                placing={placing}
+                onPlacing={(type) => {
+                  setPlacing(type);
+                  if (type) setPickedAppliance(null);
+                }}
                 fixes={fixes}
                 airconFixes={airconFixes}
                 onAircon={() => {

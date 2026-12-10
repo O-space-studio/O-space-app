@@ -28,11 +28,9 @@ const VIEWS: Record<
   Exclude<View, "none">,
   { title?: string; ends?: [string, string]; about?: string }
 > = {
-  // Line of sight has no colour map: only the viewer's outline and its area.
-  seen: {
-    about:
-      "What can be seen from the sofa, dining table and kitchen. Click the floor to move the viewer.",
-  },
+  // Line of sight has no colour map: only the viewer's outline and its area,
+  // explained by the tooltip beside it.
+  seen: {},
   speed: {
     title: "Breeze",
     ends: ["Still", "Breezy"],
@@ -43,7 +41,7 @@ const VIEWS: Record<
     about: "A breeze makes a spot feel cooler than the air is.",
   },
   temp: {
-    title: "Air temperature",
+    title: "Real air temperature",
     ends: [`Cool ${AIRCON_C} °C`, `Warm ${OUTDOOR_C} °C`],
     about: "The air itself. Fans don’t cool it; only an aircon does.",
   },
@@ -119,18 +117,22 @@ export function ViewDescription({
         <OpeningsSwitch mode={mode} dispatch={dispatch} />
       )}
       {children}
-      <Details key={view}>
-        {shown?.about && <p className="text-muted-foreground">{shown.about}</p>}
-        {view === "speed" && airflow && (
-          <AirReadings airflow={airflow} mode={mode} />
-        )}
-        {(temperature || view === "none") && air?.temp && (
-          <TempReadings airflow={airflow!} roomTemps={roomTemps} />
-        )}
-        {view === "none" && !air?.temp && (
-          <p className="text-muted-foreground">{NO_TEMPS}</p>
-        )}
-      </Details>
+      {view !== "seen" && (
+        <Details key={view}>
+          {shown?.about && (
+            <p className="text-muted-foreground">{shown.about}</p>
+          )}
+          {view === "speed" && airflow && (
+            <AirReadings airflow={airflow} mode={mode} />
+          )}
+          {(temperature || view === "none") && air?.temp && (
+            <TempReadings airflow={airflow!} roomTemps={roomTemps} />
+          )}
+          {view === "none" && !air?.temp && (
+            <p className="text-muted-foreground">{NO_TEMPS}</p>
+          )}
+        </Details>
+      )}
     </div>
   );
 }

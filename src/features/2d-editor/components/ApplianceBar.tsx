@@ -10,45 +10,28 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/lib/ui/dropdown-menu";
-import { cn } from "@/lib/utils";
 import { APPLIANCE_NAMES } from "./ApplianceCard";
-import { BUTTON } from "./ToolPalette";
 
 const FANS = ["ceiling-fan", "floor-fan"] as const;
 
-/**
- * Add an aircon or fan. `palette` looks like the editor's toolbar; else it's
- * compact, to sit inside a card.
- */
+/** Add an aircon or fan: two buttons that share the width of their card or panel. */
 export function ApplianceBar({
   placing,
   onPlacing,
-  palette = false,
 }: {
   placing: Appliance["type"] | null;
   onPlacing: (type: Appliance["type"] | null) => void;
-  palette?: boolean;
 }) {
   const fan = placing !== null && placing !== "aircon";
-  const button = (pressed?: boolean) =>
-    palette ? (
-      <button type="button" aria-pressed={pressed} className={BUTTON} />
-    ) : (
-      <Button
-        size="sm"
-        variant={pressed ? "secondary" : "ghost"}
-        aria-pressed={pressed}
-      />
-    );
+  const button = (pressed?: boolean) => (
+    <Button
+      variant={pressed ? "secondary" : "outline"}
+      aria-pressed={pressed}
+      className="h-10 flex-1"
+    />
+  );
   return (
-    <div
-      role="toolbar"
-      aria-label="Aircon and fans"
-      className={cn(
-        "flex items-center",
-        palette ? "gap-0.5 rounded-xl border bg-card p-1.5 shadow-md" : "gap-1",
-      )}
-    >
+    <div role="toolbar" aria-label="Aircon and fans" className="flex gap-2">
       {cloneElement(
         button(placing === "aircon"),
         { onClick: () => onPlacing(placing === "aircon" ? null : "aircon") },
@@ -60,7 +43,7 @@ export function ApplianceBar({
           <Fan data-icon="inline-start" />
           Add fan
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" className="w-40">
+        <DropdownMenuContent>
           {FANS.map((type) => (
             <DropdownMenuItem key={type} onClick={() => onPlacing(type)}>
               {APPLIANCE_NAMES[type]}
