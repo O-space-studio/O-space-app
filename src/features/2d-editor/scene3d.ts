@@ -1162,6 +1162,8 @@ export function addLights(
   group.add(sun, sun.target);
 
   for (const pane of built.windows) {
+    // O.space glass panels stand between rooms: no daylight or moonlight comes through them.
+    if (!pane.openable) continue;
     for (const side of [1, -1]) {
       const light = new THREE.RectAreaLight(
         w.color,
