@@ -1067,7 +1067,8 @@ export function FieldOverlay({
       }
       const t = scale === "sqrt" ? Math.sqrt(linear) : linear;
       const [r, g, b] = blues ? speedColour(t) : hsl(0.66 * (1 - t), 0.85, 0.5);
-      image.data.set([r, g, b, 150], k * 4);
+      // Air speed is opaque, so pale still air doesn't fade into the white page.
+      image.data.set([r, g, b, blues ? 255 : 150], k * 4);
     }
     ctx.putImageData(image, 0, 0);
     return canvas.toDataURL();

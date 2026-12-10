@@ -111,7 +111,7 @@ export const hasHeat = (a: AirField, heat: Heat) =>
  * lightness changes, so it reads the same with any kind of colour blindness.
  */
 const BLUES: [number, number, number][] = [
-  [219, 234, 254], // blue-100
+  [191, 219, 254], // blue-200: still air must still read as blue on a white page
   [147, 197, 253], // blue-300
   [59, 130, 246], // blue-500
   [29, 78, 216], // blue-700

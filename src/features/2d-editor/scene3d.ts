@@ -1312,7 +1312,15 @@ export function addAirflow(group: THREE.Group, first: AirField, heat: Heat) {
           colour.setHSL(0.66 * (1 - warm), 0.85, 0.5, THREE.SRGBColorSpace);
         // Texture rows run south to north once the plane is laid flat.
         const px = ((f.nz - 1 - j) * f.nx + i) * 4;
-        pixels.set([colour.r * 255, colour.g * 255, colour.b * 255, 170], px);
+        pixels.set(
+          [
+            colour.r * 255,
+            colour.g * 255,
+            colour.b * 255,
+            heat === "speed" ? 255 : 170,
+          ],
+          px,
+        );
       }
     }
     map.needsUpdate = true;
