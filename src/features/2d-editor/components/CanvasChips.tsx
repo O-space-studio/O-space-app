@@ -204,7 +204,10 @@ export function CanvasChips({
         disabled={!canShowLengths}
         title={canShowLengths ? undefined : "Set the scale to see lengths"}
         onClick={() => onShowLengths(!lengthsOn)}
-        className={cn(CHIP, "aria-pressed:bg-muted")}
+        className={cn(
+          CHIP,
+          "aria-pressed:bg-accent-strong aria-pressed:text-accent-strong-foreground",
+        )}
       >
         <span
           aria-hidden="true"
