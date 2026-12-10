@@ -61,5 +61,8 @@
     "prettier": "^3.9.10",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "allowScripts": {
+    "protobufjs@7.6.6": true
   }
 }
