@@ -1,7 +1,10 @@
 import { useSyncExternalStore } from "react";
 
-/** The page's padding: how far the plan and 3D view bleed past their box. */
-export const BLEED = 16;
+/**
+ * How far the plan and 3D view bleed past their box, in px: the page's
+ * padding at the left, the floating header above and the bottom bar below.
+ */
+export const PAD = { left: 16, top: 88, bottom: 80 };
 
 // How far the view runs on under the panel, from its box's right edge: the
 // gap, the panel and the page's padding. 0 when the panel is stacked below

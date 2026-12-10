@@ -178,10 +178,11 @@ export function StepNav({
   return createPortal(
     <nav
       aria-label="Back and next"
-      // No bar behind it: the hint and the buttons float over the page.
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex h-16 items-center gap-4 px-4 sm:px-6"
+      // Runs the full width, fading out toward the page above it. Only its
+      // own controls take clicks.
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex h-16 items-center gap-4 bg-linear-to-t from-background from-35% to-background/0 px-4 sm:px-6"
     >
-      <div className="pointer-events-auto ml-auto flex min-w-0 items-center gap-3 rounded-2xl border border-[rgba(40,35,30,0.08)] bg-[rgba(255,253,250,0.94)] p-1.5 shadow-[0_12px_32px_rgba(35,30,25,0.08)] backdrop-blur-sm">
+      <div className="pointer-events-auto ml-auto flex min-w-0 items-center gap-3">
         {first ? (
           // What to fix, by name: click it to be taken there again.
           <p

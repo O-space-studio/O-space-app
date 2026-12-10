@@ -17,8 +17,8 @@ import { Button } from "@/lib/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
 import { Toggle } from "@/lib/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
-import { JourneyNav } from "@/lib/ui/journey-nav";
-import { STEP_BAR_SPACE, StepNav } from "@/lib/ui/step-nav";
+import { JourneyNav, NAV_SPACE } from "@/lib/ui/journey-nav";
+import { StepNav } from "@/lib/ui/step-nav";
 import { cn } from "@/lib/utils";
 import { openness, placed, type Wind } from "../airflow";
 import type { Ideas } from "../ideas";
@@ -357,26 +357,29 @@ export function Visualiser({
   }, [dispatch]);
 
   return (
-    // The foot is kept clear for the Back and Next bar. Stacked on smaller
-    // screens, the page grows with its content so none of it ends up under
-    // that bar.
+    // The header and the Back and Next bar float over the page; the page's
+    // padding keeps its content clear of them. Stacked on smaller screens,
+    // the page grows with its content.
     <div
-      className={cn(
-        "flex min-h-dvh flex-col bg-background lg:h-dvh",
-        STEP_BAR_SPACE,
-      )}
+      className={cn("relative flex min-h-dvh flex-col bg-background lg:h-dvh")}
       // The sky's colour across the whole page, so the 3D view runs full
       // width under the floating side panel.
       style={{ backgroundColor: LIGHTINGS[lighting].sky }}
     >
       <JourneyNav
+        overlay
         current="3d"
         actions={{ editor: onBack, analyse: onAnalyse }}
         onSave={onSave}
         saved={saved}
         extra={extra}
       />
-      <div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-hidden p-4 lg:flex-row">
+      <div
+        className={cn(
+          "relative flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-4 pb-20 lg:flex-row",
+          NAV_SPACE,
+        )}
+      >
         <section className="flex min-h-96 min-w-0 flex-1 flex-col">
           {/* No heading or looks above: the 3D view runs the full height, level with the panel. */}
           <div id="view-3d" className="relative min-h-80 flex-1">

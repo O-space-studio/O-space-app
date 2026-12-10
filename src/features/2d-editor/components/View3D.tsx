@@ -76,7 +76,7 @@ import {
   windowMesh,
   type FengShuiView,
 } from "../scene3d";
-import { BLEED, useSidePanelBleed } from "./sidePanelBleed";
+import { PAD, useSidePanelBleed } from "./sidePanelBleed";
 import { ViewBusy } from "./ViewBusy";
 import type { Heat } from "../analysis";
 
@@ -103,7 +103,14 @@ function centreIn(
   h: number,
   right: number,
 ) {
-  camera.setViewOffset(w, h, (right - BLEED) / 2, 0, w, h);
+  camera.setViewOffset(
+    w,
+    h,
+    (right - PAD.left) / 2,
+    (PAD.bottom - PAD.top) / 2,
+    w,
+    h,
+  );
   camera.updateProjectionMatrix();
 }
 
@@ -1613,7 +1620,7 @@ export default function View3D({
       <div
         ref={host}
         // Runs past the view's box to the screen's edges, under the floating panel.
-        className={`absolute -inset-4 right-[calc(var(--side-panel-inset,0px)*-1)] ${placing || placingSocket || placingLight ? "cursor-crosshair" : ""}`}
+        className={`absolute -top-22 -bottom-20 -left-4 right-[calc(var(--side-panel-inset,0px)*-1)] ${placing || placingSocket || placingLight ? "cursor-crosshair" : ""}`}
       />
       {!ready && <ViewBusy cover label="Building your home in 3D…" />}
     </>

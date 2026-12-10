@@ -16,13 +16,8 @@ import { Button } from "@/lib/ui/button";
 import { Card, CardContent } from "@/lib/ui/card";
 import { resetJourney, updateJourney, useJourney } from "@/lib/journey";
 import { isAdvanced, useAdvanced } from "@/lib/mode";
-import { JourneyNav } from "@/lib/ui/journey-nav";
-import {
-  STEP_BAR_SPACE,
-  StepNav,
-  type NextAction,
-  type StepIssue,
-} from "@/lib/ui/step-nav";
+import { JourneyNav, NAV_SPACE } from "@/lib/ui/journey-nav";
+import { StepNav, type NextAction, type StepIssue } from "@/lib/ui/step-nav";
 import { PageLoading } from "@/lib/ui/page-loading";
 import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
@@ -1869,26 +1864,16 @@ export function Editor2D() {
 
   return (
     <TooltipProvider>
-      {/* The foot is kept clear for the Back and Next bar. */}
+      {/* The header and the Back and Next bar float over the page. */}
       <div
         className={cn(
-          "flex h-dvh flex-col bg-background",
+          "relative flex h-dvh flex-col bg-background",
           !onPlan && "bg-muted",
-          STEP_BAR_SPACE,
         )}
-        // A faint dot grid behind the plan, across the whole page.
-        style={
-          onPlan
-            ? undefined
-            : {
-                backgroundImage:
-                  "radial-gradient(circle, var(--border) 1px, transparent 1.5px)",
-                backgroundSize: "20px 20px",
-              }
-        }
       >
         {inAnalyse ? (
           <JourneyNav
+            overlay
             current="analyse"
             onSave={saveNow}
             extra={navExtra}
@@ -1907,6 +1892,7 @@ export function Editor2D() {
           />
         ) : (
           <JourneyNav
+            overlay
             current="editor"
             parts={editorParts}
             extra={navExtra}
@@ -1933,7 +1919,12 @@ export function Editor2D() {
 
         {/* The plan runs full width under the floating side panel; its box
             holds the controls laid over it. */}
-        <div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-hidden p-4 md:flex-row">
+        <div
+          className={cn(
+            "relative flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-4 pb-20 md:flex-row",
+            NAV_SPACE,
+          )}
+        >
           <main className="@container relative min-h-80 min-w-0 flex-1">
             <EditorCanvas
               key={state.loadId}

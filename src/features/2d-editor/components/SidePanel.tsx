@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { cn } from "@/lib/utils";
-import { BLEED, publishBleed } from "./sidePanelBleed";
+import { PAD, publishBleed } from "./sidePanelBleed";
 
 const KEY = "ospace:panel-width";
 const MIN = 300;
@@ -52,7 +52,8 @@ export function SidePanel({
   const [width, setWidth] = useState(storedWidth);
   useEffect(() => {
     const beside = matchMedia(ROW_QUERY[rowAt]);
-    const update = () => publishBleed(beside.matches ? width + 2 * BLEED : 0);
+    const update = () =>
+      publishBleed(beside.matches ? width + 2 * PAD.left : 0);
     update();
     beside.addEventListener("change", update);
     return () => {
