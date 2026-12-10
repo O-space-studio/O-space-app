@@ -68,6 +68,54 @@ assert.ok(
   faces.filter((f) => f.includes(" 600 ")).every((f) => f.endsWith(look.main)),
 );
 
+// A door in an O.space wall takes the main finish; one in the flat's wall doesn't.
+const withDoors = applyLook(
+  {
+    ...drawn,
+    nodes: [
+      ...drawn.nodes,
+      { id: "g", x: 0, y: 8000 },
+      { id: "h", x: 3000, y: 8000 },
+    ],
+    walls: [
+      ...drawn.walls,
+      { id: "flat", from: "g", to: "h", thickness: 100, origin: "imported" },
+    ],
+    openings: [
+      {
+        id: "d1",
+        wallId: "w0",
+        type: "door",
+        offset: 1000,
+        width: 900,
+        origin: "user",
+      },
+      {
+        id: "d2",
+        wallId: "flat",
+        type: "door",
+        offset: 1000,
+        width: 900,
+        origin: "imported",
+      },
+      {
+        id: "win",
+        wallId: "w0",
+        type: "window",
+        offset: 2500,
+        width: 900,
+        origin: "user",
+      },
+    ],
+  },
+  look,
+);
+assert.ok(withDoors.ok);
+assert.deepEqual(
+  withDoors.doc.openings.map((o) => o.finish),
+  [look.main, undefined, undefined],
+);
+
 // The flat's own walls (from a sample or the reader) don't take a look.
 const imported = doc({ a: [0, 0], b: [4000, 0] }, [["a", "b", "imported"]]);
 const refused = applyLook(imported, look);
