@@ -1055,7 +1055,13 @@ export default function View3D({
               ? "misplaced"
               : null;
         w.walls.add(
-          ...furnitureMesh(f, at, isPicked("furniture", f.id), state),
+          ...furnitureMesh(
+            f,
+            at,
+            isPicked("furniture", f.id),
+            state,
+            built.windows,
+          ),
         );
       }
     }

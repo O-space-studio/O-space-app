@@ -1,7 +1,7 @@
 import type { Furniture, FurnitureType } from "@/lib/schema";
 import type { Vec } from "./geometry";
 import type { Doc } from "./types";
-import { buildScene, toFloor } from "./walls3d";
+import { buildScene, toFloor, type Window } from "./walls3d";
 
 /**
  * The furniture the 3D view can place: a size, a starting colour, and a model
@@ -222,6 +222,8 @@ export function furnitureParts(
   type: FurnitureType,
   c: string,
   size: { w: number; d: number } = FURNITURE[type],
+  /** Its back is against a window: a kitchen counter leaves out its wall cabinets. */
+  underWindow = false,
 ): Part[] {
   const { w, d } = size;
   const hw = w / 2;
@@ -487,9 +489,14 @@ export function furnitureParts(
         b(0.5, 0.02, 0.38, -w / 4, 0.93, 0.02, "#b8bcc0"),
         b(0.03, 0.25, 0.03, -w / 4, 0.94, -hd + 0.08, "#c0c4c8"),
         b(0.03, 0.03, 0.15, -w / 4, 1.16, -hd + 0.15, "#c0c4c8"),
-        // Upper cabinets on the wall.
-        b(w, 0.7, 0.35, 0, 1.45, -hd + 0.175, c),
-        b(0.01, 0.65, 0.01, 0, 1.47, -hd + 0.355, shade(c, 0.7)),
+        // Upper cabinets on the wall, unless the window is there.
+        // shortcut: the whole run drops them, when real kitchens keep the ones beside the window; split them if it looks bare.
+        ...(underWindow
+          ? []
+          : [
+              b(w, 0.7, 0.35, 0, 1.45, -hd + 0.175, c),
+              b(0.01, 0.65, 0.01, 0, 1.47, -hd + 0.355, shade(c, 0.7)),
+            ]),
       ]);
     }
     case "stove": {
@@ -619,6 +626,34 @@ export function overlaps(a: Vec[], b: Vec[]) {
     }
   }
   return a.some((p) => inside(p, b)) || b.some((p) => inside(p, a));
+}
+
+/**
+ * Whether a piece at `at` (3D floor, metres) has its back against a window
+ * or glass panel: its back edge lies along the pane, overlapping it.
+ */
+export function backOnWindow(
+  f: Pick<Furniture, "type" | "turnDeg" | "w" | "d">,
+  at: Vec,
+  windows: readonly Window[],
+) {
+  const { w, d } = sizeOf(f);
+  const ends = [-w / 2, w / 2].map((x) => {
+    const p = turned(f.turnDeg, x, -d / 2);
+    return { x: at.x + p.x, y: at.y + p.y };
+  });
+  return windows.some(({ centre: [cx, , cz], along, normal, width, depth }) => {
+    const s = ends.map((e) => (e.x - cx) * along[0] + (e.y - cz) * along[2]);
+    const off = ends.map((e) =>
+      Math.abs((e.x - cx) * normal[0] + (e.y - cz) * normal[2]),
+    );
+    // Touching a pane's end by a few cm doesn't count.
+    return (
+      Math.max(...off) < depth + 0.1 &&
+      Math.min(...s) < width / 2 - 0.05 &&
+      Math.max(...s) > -width / 2 + 0.05
+    );
+  });
 }
 
 /** Wall outlines on the 3D floor that furniture can't go into. */

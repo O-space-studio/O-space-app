@@ -281,16 +281,23 @@ export function fit(
           // (or, for a free-standing piece, the space's edge).
           let back = 0;
           let solid = 0;
+          // A tall piece mustn't stand across a window or door, even in part.
+          let blocksOpening = false;
           for (let s = 0; s < (fi === 0 ? w : h); s++) {
             const i = fi === 0 ? i0 + s : fi > 0 ? i0 - 1 : i0 + w;
             const j = fi === 0 ? (fj > 0 ? j0 - 1 : j0 + h) : j0 + s;
             if (!inside(i, j)) continue;
             const k = j * g.nx + i;
             if (!seeThrough(g, k) || (piece.low && g.gate[k] >= 0)) solid++;
+            if (!piece.low && g.gate[k] >= 0) blocksOpening = true;
             if (!space[k]) back++;
           }
           const length = fi === 0 ? w : h;
-          if (piece.wall ? solid < 0.8 * length : back < 0.8 * length) {
+          if (
+            piece.wall
+              ? solid < 0.8 * length || blocksOpening
+              : back < 0.8 * length
+          ) {
             continue;
           }
           // The clear zone in front: inside the space, off other boxes.

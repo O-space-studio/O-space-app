@@ -6,7 +6,13 @@ import { blowDir, type AirField } from "./airflow";
 import { heatLevel, type Heat } from "./analysis";
 import { facingVector, type SurfaceGeo } from "./faces";
 import { starInfo, type Chart } from "./fengshui";
-import { body, furnitureParts, resizable, sizeOf } from "./furniture3d";
+import {
+  backOnWindow,
+  body,
+  furnitureParts,
+  resizable,
+  sizeOf,
+} from "./furniture3d";
 import { pointOnWall } from "./geometry";
 import { LIGHTINGS, type Lighting } from "./lighting";
 import { TONES } from "./lights";
@@ -974,6 +980,8 @@ export function furnitureMesh(
    * see-through over red until it's moved clear.
    */
   moving: "ok" | "bad" | "misplaced" | null = null,
+  /** The scene's windows, so a counter under one leaves out its wall cabinets. */
+  windows: readonly Window[] = [],
 ) {
   // See-through while it's moved, and while it's left somewhere it can't stay.
   const seeThrough = moving !== null;
@@ -983,7 +991,12 @@ export function furnitureMesh(
   group.position.set(at.x, 0, at.y);
   group.rotation.y = (-f.turnDeg * Math.PI) / 180; // clockwise from above
   const size = sizeOf(f);
-  let parts = furnitureParts(f.type, f.color, size);
+  let parts = furnitureParts(
+    f.type,
+    f.color,
+    size,
+    f.type === "kitchen-counter" && backOnWindow(f, at, windows),
+  );
   const models = seeThrough ? undefined : layout(f.type, size, parts);
   if (models?.places.every((p) => modelFor(p.id))) {
     for (const p of models.places) group.add(placeMesh(p, f.color, tag));

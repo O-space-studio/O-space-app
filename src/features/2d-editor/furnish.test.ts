@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import type { Furniture, FurnitureType } from "@/lib/schema";
 import { furnish, local, passable, turnFor, type Wanted } from "./furnish";
-import { FURNITURE, footprint } from "./furniture3d";
+import { FURNITURE, backOnWindow, footprint } from "./furniture3d";
 import { Layout } from "@/lib/schema";
 import { describeFound, detectRooms, nameRooms, roomAtPoint } from "./rooms";
 import type { RoomDivider, RoomTag } from "./roomTypes";
@@ -11,7 +11,7 @@ import { initialState, reducer } from "./state";
 import twoRoom from "./templates/default-2room.json";
 import fourRoom from "./templates/default-4room.json";
 import { emptyDoc, type Doc, type EditorOpening } from "./types";
-import { toFloor } from "./walls3d";
+import { buildScene, toFloor } from "./walls3d";
 
 /** An 8 m by 4 m flat split into two rooms (1 unit = 1 mm), with furniture. */
 function flat(furniture: Furniture[] = [], split = 4000): Doc {
@@ -595,6 +595,36 @@ function passThrough(kw: number, extra: EditorOpening[] = []): Doc {
   const fridge = added.find((f) => f.type === "fridge");
   assert.ok(counter && fridge, "counter and fridge placed");
   assert.ok(fridge.y > 1000, "the fridge isn't under the north window");
+}
+
+// Tall pieces (a wardrobe, a filing cabinet, a dresser's mirror) never stand
+// across a window, even in part.
+{
+  const window = (id: string, wallId: string): EditorOpening => ({
+    id,
+    wallId,
+    type: "window",
+    offset: 700,
+    width: 2600,
+    origin: "imported",
+  });
+  const doc = {
+    ...flat(),
+    openings: [window("north", "w0"), window("west", "w5")],
+  };
+  const { added } = setUp(
+    doc,
+    [{ ...left, type: "bedroom" }],
+    [[left, ["wardrobe", "filing-cabinet", "dresser"]]],
+  );
+  assert.ok(added.length > 0, "something placed");
+  const panes = buildScene(doc)!.windows;
+  for (const f of added) {
+    assert.ok(
+      !backOnWindow(f, toFloor(doc, f)!, panes),
+      `${f.type} on a window`,
+    );
+  }
 }
 
 // Pieces touch, as a kitchen run does, or leave a walk between them: never
