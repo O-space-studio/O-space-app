@@ -423,6 +423,8 @@ export default function View3D({
     const make = (reversed: boolean) =>
       new THREE.WebGLRenderer({
         antialias: true,
+        // See-through, so the page's gradient shows behind the daytime sky.
+        alpha: true,
         reversedDepthBuffer: reversed,
         logarithmicDepthBuffer: !reversed,
       });
@@ -1003,7 +1005,8 @@ export default function View3D({
     const built = buildScene(shellDoc, lowPlan);
     if (!built) return;
     const preset = LIGHTINGS[lighting];
-    w.scene.background = new THREE.Color(preset.sky);
+    w.scene.background =
+      lighting === "day" ? null : new THREE.Color(preset.sky);
     w.scene.environmentIntensity = preset.reflections;
     addLights(w.lights, built, lighting);
     WALL.paint.color.set(shellDoc.wallPaint ?? WHITE_PAINT);

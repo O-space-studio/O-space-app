@@ -16,6 +16,7 @@ import { Button } from "@/lib/ui/button";
 import { Card, CardContent } from "@/lib/ui/card";
 import { resetJourney, updateJourney, useJourney } from "@/lib/journey";
 import { isAdvanced, useAdvanced } from "@/lib/mode";
+import { useFlatCanvas } from "./useFlatCanvas";
 import { JourneyNav, NAV_SPACE } from "@/lib/ui/journey-nav";
 import { StepNav, type NextAction, type StepIssue } from "@/lib/ui/step-nav";
 import { PageLoading } from "@/lib/ui/page-loading";
@@ -191,6 +192,7 @@ function toolHint(
 }
 
 export function Editor2D() {
+  useFlatCanvas();
   const [state, dispatch] = useReducer(reducer, initialState);
   // How far the project has got, kept for this browser tab.
   const journey = useJourney();
@@ -1867,8 +1869,8 @@ export function Editor2D() {
       {/* The header and the Back and Next bar float over the page. */}
       <div
         className={cn(
-          "relative flex h-dvh flex-col bg-background",
-          !onPlan && "bg-muted",
+          "relative flex h-dvh flex-col",
+          onPlan ? "bg-background" : "[background:var(--canvas-bg-2d)]",
         )}
       >
         {inAnalyse ? (

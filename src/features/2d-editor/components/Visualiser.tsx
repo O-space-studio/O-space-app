@@ -19,6 +19,7 @@ import { Toggle } from "@/lib/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { JourneyNav, NAV_SPACE } from "@/lib/ui/journey-nav";
 import { StepNav } from "@/lib/ui/step-nav";
+import { useFlatCanvas } from "./useFlatCanvas";
 import { cn } from "@/lib/utils";
 import { openness, placed, type Wind } from "../airflow";
 import type { Ideas } from "../ideas";
@@ -114,6 +115,7 @@ export function Visualiser({
   // a part of it, so the tabs can be used in any order.
   const [tab, setTab] = useState<Tab>("Ideas");
   const [picked, setPicked] = useState<Picked>(null);
+  useFlatCanvas();
   const [lowPlan, setLowPlan] = useState(false);
   /** Walking through the home at eye height. */
   const [walking, setWalking] = useState(false);
@@ -361,10 +363,18 @@ export function Visualiser({
     // padding keeps its content clear of them. Stacked on smaller screens,
     // the page grows with its content.
     <div
-      className={cn("relative flex min-h-dvh flex-col bg-background lg:h-dvh")}
-      // The sky's colour across the whole page, so the 3D view runs full
-      // width under the floating side panel.
-      style={{ backgroundColor: LIGHTINGS[lighting].sky }}
+      className={cn(
+        "relative flex min-h-dvh flex-col lg:h-dvh",
+        // By day the 3D view is see-through, so this shows behind it.
+        lighting === "day"
+          ? "[background:var(--canvas-bg-3d)]"
+          : "bg-background",
+      )}
+      style={
+        lighting === "day"
+          ? undefined
+          : { backgroundColor: LIGHTINGS[lighting].sky }
+      }
     >
       <JourneyNav
         overlay

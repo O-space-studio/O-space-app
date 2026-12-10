@@ -117,6 +117,24 @@
   ); /* #242525 neutral/900 */
   --sidebar-border: oklch(0.807 0.041 69.6); /* #D2BCA4 sand */
   --sidebar-ring: oklch(0.556 0.059 116.4); /* #717850 olive/500 */
+  /* Canvas backgrounds: edit here, or in DevTools. Add ?bg=flat to the page's
+     URL to see the flat page colour instead, for comparing. */
+  --canvas-bg-flat: var(--background);
+  --canvas-bg-2d: radial-gradient(
+    circle at 50% 45%,
+    var(--background) 55%,
+    var(--muted) 100%
+  );
+  --canvas-bg-3d: linear-gradient(
+    135deg,
+    var(--background) 25%,
+    var(--muted) 100%
+  );
+}
+
+:root[data-bg-flat] {
+  --canvas-bg-2d: var(--canvas-bg-flat);
+  --canvas-bg-3d: var(--canvas-bg-flat);
 }
 
 /*
