@@ -2,11 +2,18 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState, useTransition, type Dispatch } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type Dispatch,
+} from "react";
 import { updateJourney, useJourney } from "@/lib/journey";
 import { LOOKS, type Look } from "@/lib/looks";
 import { rank } from "@/lib/rank";
 import { Button } from "@/lib/ui/button";
+import { Spinner } from "@/lib/ui/link-pending";
 import { cn } from "@/lib/utils";
 import { furnish } from "../furnish";
 import { applyLook } from "../ops";
@@ -84,8 +91,9 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /**
  * AI suggestions: the quiz's three looks, each styled for the whole home by
  * the AI (finishes on the O.space walls by room, paint, floors, furniture and
- * colours). Applying one swaps out the one before; "Finishes only" puts just
- * the look on the O.space walls, without the AI.
+ * colours). Applying any look styles all three at once, so the others then
+ * apply straight away; applying one swaps out the one before. "Finishes
+ * only" puts just the look on the O.space walls, without the AI.
  */
 export function IdeasTab({
   dispatch,
@@ -93,6 +101,7 @@ export function IdeasTab({
   found,
   of,
   analysis,
+  onBusy,
 }: {
   dispatch: Dispatch<Action>;
   doc: Doc;
@@ -100,6 +109,8 @@ export function IdeasTab({
   found: Rooms | null;
   of: readonly (RoomInfo | null)[];
   analysis: AnalysisRooms | null;
+  /** While the AI is styling, so the 3D view can say so. */
+  onBusy: (busy: boolean) => void;
 }) {
   const journey = useJourney();
   const [ideas, setIdeas] = useState<Ideas | null>(null);
@@ -108,6 +119,17 @@ export function IdeasTab({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  /** The look being styled, whose button shows the wait. */
+  const [styling, setStyling] = useState<string | null>(null);
+  // The plan as it is now, for when the AI answers: it may have changed.
+  const latest = useRef({ doc, found });
+  useEffect(() => {
+    latest.current = { doc, found };
+  });
+  useEffect(() => {
+    onBusy(pending);
+    return () => onBusy(false);
+  }, [pending, onBusy]);
 
   if (!LOOKS.some((l) => l.id === journey.look)) {
     return (
@@ -131,7 +153,10 @@ export function IdeasTab({
   // Ideas are for the rooms they were made for; changed walls need new ones.
   const current = ideas?.found === found ? ideas : null;
 
-  const generate = () =>
+  /** Style all three looks for the rooms as they are, then apply `look`. */
+  const generate = (look: Look) => {
+    // Outside the transition, so the button says so straight away.
+    setStyling(look.id);
     start(async () => {
       setError(null);
       setOutcome(null);
@@ -143,15 +168,24 @@ export function IdeasTab({
           .filter((id) => LOOKS.some((l) => l.id === id))
           .slice(0, 3),
       } as const;
-      const results = await Promise.all(
-        picks.map((look) => {
-          const req: StyleRequest = {
-            quiz: { lookId: look.id, ...quiz },
-            rooms,
-          };
-          return generateStyle(req);
-        }),
-      );
+      let results: Awaited<ReturnType<typeof generateStyle>>[];
+      try {
+        results = await Promise.all(
+          picks.map((pick) => {
+            const req: StyleRequest = {
+              quiz: { lookId: pick.id, ...quiz },
+              rooms,
+            };
+            return generateStyle(req);
+          }),
+        );
+      } catch {
+        // Offline, or the server didn't answer: let them try again.
+        setError(
+          "Couldn't reach the stylist. Check your connection and try again.",
+        );
+        return;
+      }
       const byLook: Record<string, Idea> = {};
       results.forEach((r, i) => {
         if (r.ok) {
@@ -169,13 +203,23 @@ export function IdeasTab({
         return;
       }
       setIdeas({ found, rooms, byLook });
+      // Walls changed while it was styling: these rooms aren't the plan's now.
+      if (latest.current.found !== found) {
+        setError("Your rooms changed while styling. Apply again.");
+        return;
+      }
+      const idea = byLook[look.id];
+      if (idea) apply(look, idea, rooms);
+      else setError(`${look.name} couldn't be styled. Try again.`);
     });
+  };
 
   const choose = (look: Look) =>
     updateJourney((j) => ({ ...j, look: look.id }));
 
   const apply = (look: Look, idea: Idea, rooms: RoomBrief[]) => {
     const { style } = idea;
+    const { doc, found } = latest.current;
     // Only the last idea's pieces still where it put them: any the user has
     // moved are theirs now, and an id reused after an undo isn't the idea's.
     const replaces = added
@@ -248,16 +292,10 @@ export function IdeasTab({
         <p className="mb-2.5 text-sm text-muted-foreground">
           Your three looks from the quiz, each styled for your whole home:
           finishes on your O.space walls to suit each room, wall paint, floors,
-          and the furniture each room is missing. Your own pieces stay.
+          and the furniture each room is missing. Your own pieces stay. Apply
+          one to see it; the first takes a moment while all three are styled.
         </p>
-        <Button type="button" onClick={generate} disabled={pending}>
-          {pending
-            ? "Styling your home…"
-            : current
-              ? "Style again"
-              : "Style my home"}
-        </Button>
-        {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
+        {error && <p className="text-sm text-destructive">{error}</p>}
       </div>
 
       <ul aria-label="Your looks" className="flex flex-col gap-2">
@@ -309,16 +347,24 @@ export function IdeasTab({
                   </>
                 )}
                 <div className="mt-2 flex flex-wrap gap-1.5">
-                  {idea && current && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={pending}
-                      onClick={() => apply(look, idea, current.rooms)}
-                    >
-                      Apply
-                    </Button>
-                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={pending}
+                    onClick={() =>
+                      idea && current
+                        ? apply(look, idea, current.rooms)
+                        : generate(look)
+                    }
+                  >
+                    {pending && styling === look.id ? (
+                      <>
+                        Styling your home… <Spinner />
+                      </>
+                    ) : (
+                      "Apply"
+                    )}
+                  </Button>
                   <Button
                     type="button"
                     size="sm"

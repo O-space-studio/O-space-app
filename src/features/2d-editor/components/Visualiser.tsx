@@ -104,6 +104,8 @@ export function Visualiser({
   /** Walking through the home at eye height. */
   const [walking, setWalking] = useState(false);
   const [walkPaused, setWalkPaused] = useState(true);
+  // The Ideas tab's AI styling, which takes a while.
+  const [styling, setStyling] = useState(false);
   const [lighting, setLighting] = useState<Lighting>("day");
   // Which of Airflow and Temperature is on, if either, and Temperature's reading.
   const [lens, setLens] = useState<"speed" | "temp" | null>(
@@ -418,6 +420,7 @@ export function Visualiser({
             )}
             {/* The worker's first frame takes a moment; the scene stays usable meanwhile. */}
             {airOn && !airflow && <ViewBusy label="Working out the airflow…" />}
+            {styling && <ViewBusy label="Styling your home…" />}
             {/* Down the right: the view's buttons, then the legend, with any
                 pop-up dropping over it. Clear of the zoom buttons. */}
             <div className="pointer-events-none absolute top-3 right-3 bottom-16 left-3 z-10 flex flex-col items-end gap-2">
@@ -623,6 +626,7 @@ export function Visualiser({
                 found={found}
                 of={described?.of ?? NO_ROOM_INFO}
                 analysis={described?.analysis ?? null}
+                onBusy={setStyling}
               />
             )}
             {tab === "Furniture" && (
