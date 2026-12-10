@@ -483,6 +483,10 @@ export function Editor2D() {
   // Only "Line of sight" looks from the eye; the other lenses pan.
   const eyeOn = inAnalyse && overlay === "seen";
   const air = airflow?.current ?? null;
+  // Verdicts, room cards and fan spots go by the air over every wind (it
+  // settles before fans are suggested, so they don't jump about), so
+  // flipping the wind on show changes only the map.
+  const allAir = airflow?.all ?? null;
   // `analysed` is the plan the analysis was worked out on (it lags a drag);
   // grid cells and room anchors pair with it, not with the live plan.
   const {
@@ -495,7 +499,7 @@ export function Editor2D() {
     day,
     goals,
     fixes,
-  } = useAnalysis(airDoc, roomsOn, eye, dividers, tags, visibility, air, {
+  } = useAnalysis(airDoc, roomsOn, eye, dividers, tags, visibility, allAir, {
     eye: eyeOn,
     day: dayOn,
     walks: inAnalyse,
@@ -511,8 +515,10 @@ export function Editor2D() {
   // Each room's air, for its card on the Temperature lens.
   const comfortByRoom = useMemo(
     () =>
-      inAnalyse && hasCool && air && roomMap ? roomComfort(air, roomMap) : null,
-    [inAnalyse, hasCool, air, roomMap],
+      inAnalyse && hasCool && allAir && roomMap
+        ? roomComfort(allAir, roomMap)
+        : null,
+    [inAnalyse, hasCool, allAir, roomMap],
   );
   // Wall faces an aircon can hang on, for placing or dragging one.
   const airconSurfaces = useMemo(
@@ -523,8 +529,6 @@ export function Editor2D() {
   // to-fix button was clicked, aircons while one is being added.
   const [ignored, setIgnored] = useState<string[]>([]);
   const [fanRoom, setFanRoom] = useState<number | null>(null);
-  // Fans need a settled airflow, so they don't jump about while it moves.
-  const settledAir = airflow && !airflow.settling ? airflow.current : null;
   // "Too warm" with no aircon there: those items offer one.
   const airconFixes = useMemo(() => {
     if (!grid || !roomMap) return new Set<string>();
@@ -546,7 +550,7 @@ export function Editor2D() {
       airconSurfaces,
       roomMap,
       wantsFor(infos, placing, fanRoom),
-      settledAir,
+      allAir,
     );
   }, [
     inAnalyse,
@@ -557,14 +561,14 @@ export function Editor2D() {
     infos,
     placing,
     fanRoom,
-    settledAir,
+    allAir,
   ]);
   const shownSuggestions = suggested.filter((s) => !ignored.includes(s.id));
   // Said on the map while an asked-for fan has nothing to show.
   const fanHint =
     fanRoom === null || placing
       ? ""
-      : !settledAir
+      : !allAir
         ? "Working out the airflow…"
         : !suggested.length
           ? "No good spot to suggest there. Add a fan yourself instead."
@@ -778,7 +782,7 @@ export function Editor2D() {
       tags,
       dividers: withDividers,
       thickness: partitionThickness,
-      baseAir: airflow && !airflow.settling ? airflow.current : null,
+      baseAir: allAir,
     });
   };
   const applyIdea = (_idea: Idea, variant: Variant) => {
