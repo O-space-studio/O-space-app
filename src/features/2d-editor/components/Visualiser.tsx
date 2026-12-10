@@ -1,6 +1,6 @@
 "use client";
 
-import { Footprints } from "lucide-react";
+import { Camera, Footprints } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
   useEffect,
@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Appliance, Light, Socket } from "@/lib/schema";
+import { Button } from "@/lib/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
 import { Toggle } from "@/lib/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
@@ -40,6 +41,7 @@ import { hasHeat, type CoolMode, type Heat } from "../analysis";
 import { WallLegend } from "./WallLegend";
 import { STAGE_BAR } from "./check/ViewSwitcher";
 import { ViewBusy } from "./ViewBusy";
+import { WalkPhotoCard } from "./WalkPhotoCard";
 import { ZoomControl } from "./ZoomControl";
 import { WallsTab } from "./WallsTab";
 
@@ -104,6 +106,10 @@ export function Visualiser({
   /** Walking through the home at eye height. */
   const [walking, setWalking] = useState(false);
   const [walkPaused, setWalkPaused] = useState(true);
+  /** A photo taken while walking, as a JPEG data URL. */
+  const [photo, setPhoto] = useState<string | null>(null);
+  /** Takes a photo of the walk-through, while walking. */
+  const snap = useRef<(() => void) | null>(null);
   // The Ideas tab's AI styling, which takes a while.
   const [styling, setStyling] = useState(false);
   const [lighting, setLighting] = useState<Lighting>("day");
@@ -405,18 +411,48 @@ export function Visualiser({
               airflow={blank ? null : (airflow?.current ?? null)}
               heat={heat ?? "speed"}
               walking={walking}
-              onStopWalking={() => setWalking(false)}
+              onStopWalking={() => {
+                setWalking(false);
+                setPhoto(null);
+              }}
               onWalkPaused={setWalkPaused}
+              onPhoto={setPhoto}
+              snapRef={snap}
             />
             {walking && (
-              <p
-                role="status"
-                className="pointer-events-none absolute inset-x-3 bottom-16 z-10 mx-auto w-fit max-w-full rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs"
-              >
-                {walkPaused
-                  ? "Click the view to walk · Esc to stop"
-                  : "Mouse to look around · WASD or arrows to walk · Shift to run · Esc to pause"}
-              </p>
+              <div className="pointer-events-none absolute inset-x-3 bottom-16 z-10 mx-auto flex w-fit max-w-full items-center gap-2">
+                <p
+                  role="status"
+                  className="rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs"
+                >
+                  {walkPaused
+                    ? "Click the view to walk · P to take a photo · Esc to stop"
+                    : "Mouse to look around · WASD or arrows to walk · Shift to run · P to take a photo · Esc to pause"}
+                </p>
+                {/* With the mouse free, a button too; while looking, only P works. */}
+                {walkPaused && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="pointer-events-auto rounded-full shadow-xs"
+                    onClick={() => snap.current?.()}
+                  >
+                    <Camera />
+                    Take photo
+                  </Button>
+                )}
+              </div>
+            )}
+            {walking && photo && (
+              <div className="absolute top-3 left-3 z-20 max-w-[calc(100%-1.5rem)]">
+                <WalkPhotoCard
+                  key={photo}
+                  shot={photo}
+                  doc={doc}
+                  lighting={lighting}
+                  onClose={() => setPhoto(null)}
+                />
+              </div>
             )}
             {/* The worker's first frame takes a moment; the scene stays usable meanwhile. */}
             {airOn && !airflow && <ViewBusy label="Working out the airflow…" />}
@@ -478,6 +514,7 @@ export function Visualiser({
                     pressed={walking}
                     onPressedChange={(on) => {
                       setWalking(on);
+                      setPhoto(null);
                       setPicked(null);
                       setPlacing(null);
                       setPlacingSocket(null);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js";
@@ -130,6 +130,8 @@ const CEILING = plasterOn(
   }),
 );
 
+/** A walk-through photo's width at most, px: about 300 KB as a JPEG, under the server's 1 MB limit. */
+const PHOTO_WIDTH = 1024;
 /** Eye height when walking through, m. */
 const EYE_M = 1.6;
 /** A wider view when walking, as the eye sees indoors, degrees. */
@@ -196,6 +198,8 @@ export default function View3D({
   walking = false,
   onStopWalking,
   onWalkPaused,
+  onPhoto,
+  snapRef,
 }: {
   doc: Doc;
   /** The feng shui grid on the floor, when shown. */
@@ -261,6 +265,10 @@ export default function View3D({
   onStopWalking?: () => void;
   /** Walking with the mouse free (true: at the start, and after Esc) or held to look (false). */
   onWalkPaused?: (paused: boolean) => void;
+  /** A photo taken while walking (P, or `snapRef`): a JPEG data URL. */
+  onPhoto?: (shot: string) => void;
+  /** Set while walking: takes a photo, for a button outside the view. */
+  snapRef?: RefObject<(() => void) | null>;
 }) {
   const host = useRef<HTMLDivElement>(null);
   // The piece being dragged, and whether it can be put down where it is.
@@ -338,6 +346,8 @@ export default function View3D({
     onMoveSocket,
     onStopWalking,
     onWalkPaused,
+    onPhoto,
+    snapRef,
   });
   useEffect(() => {
     latest.current = {
@@ -356,6 +366,8 @@ export default function View3D({
       onMoveSocket,
       onStopWalking,
       onWalkPaused,
+      onPhoto,
+      snapRef,
     };
     // Any render may have changed the scene: draw the next frame.
     dirty.current = true;
@@ -1153,11 +1165,30 @@ export default function View3D({
       (t.tagName === "INPUT" ||
         t.tagName === "TEXTAREA" ||
         t.isContentEditable);
+    // A photo of the view as it is: drawn now and read straight off (the
+    // canvas keeps no frame), small enough to send to the AI. Then the mouse
+    // is freed for the photo's buttons.
+    const snap = () => {
+      post.render();
+      const scale = Math.min(1, PHOTO_WIDTH / canvas.width);
+      const out = document.createElement("canvas");
+      out.width = Math.round(canvas.width * scale);
+      out.height = Math.round(canvas.height * scale);
+      out.getContext("2d")?.drawImage(canvas, 0, 0, out.width, out.height);
+      look.unlock();
+      latest.current.onPhoto?.(out.toDataURL("image/jpeg", 0.85));
+    };
+    const snapRef = latest.current.snapRef;
+    if (snapRef) snapRef.current = snap;
     // The browser's Esc frees the mouse, pausing the walk to use the page;
     // Esc again ends it. Some browsers pass the first Esc on too: not that.
     let freed = 0;
     const onKeyDown = (e: KeyboardEvent) => {
       if (typing(e.target)) return;
+      if (e.code === "KeyP" && !e.repeat) {
+        snap();
+        return;
+      }
       if (e.code === "Escape" && !look.isLocked && Date.now() - freed > 300) {
         latest.current.onStopWalking?.();
       }
@@ -1298,6 +1329,7 @@ export default function View3D({
     };
     dirty.current = true;
     return () => {
+      if (snapRef) snapRef.current = null;
       w.walk = null;
       w.post = null;
       post.dispose();
