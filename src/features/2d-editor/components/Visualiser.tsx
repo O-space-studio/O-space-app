@@ -680,7 +680,11 @@ export function Visualiser({
         <SidePanel
           rowAt="lg"
           label="Finish your design"
-          className="md:max-lg:max-h-[55vh]"
+          className={cn(
+            "md:max-lg:max-h-[55vh]",
+            // Nearly solid against the dark sky, so the text stays readable.
+            lighting !== "day" && "[--panel-opacity:94%]",
+          )}
         >
           {/* Stays in view while the panel scrolls. The negative margins let
               its background cover the panel's padding. */}
@@ -688,7 +692,7 @@ export function Visualiser({
             ref={tabBar}
             value={tab}
             onValueChange={(v) => choose(v as Tab)}
-            className="sticky -top-5 z-10 -my-5 bg-background/40 py-5 backdrop-blur-md"
+            className="sticky -top-5 z-10 -my-5 py-5 backdrop-blur-md"
           >
             {/* On a narrow panel the tabs wrap onto a second row. */}
             <TabsList
