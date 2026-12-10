@@ -4,9 +4,12 @@ import { Check } from "lucide-react";
 import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
 import { updateJourney, useJourney, type Journey } from "@/lib/journey";
+import { setAdvanced, useAdvanced } from "@/lib/mode";
 import { cn } from "@/lib/utils";
 import { FieldRequirement } from "./field";
+import { Label } from "./label";
 import { Logo } from "./logo";
+import { Switch } from "./switch";
 
 export type JourneyStep = "editor" | "analyse" | "quiz" | "3d" | "buy";
 
@@ -24,6 +27,8 @@ const STEPS: {
   href?: string;
   /** Said to be optional beside its name while it's the current step. */
   optional?: boolean;
+  /** Shown only in Advanced mode. */
+  advanced?: boolean;
   locked: (j: Journey) => string | null;
 }[] = [
   { id: "editor", label: "Editor", href: "/editor", locked: () => null },
@@ -33,6 +38,7 @@ const STEPS: {
     label: "Check & improve",
     href: "/editor?view=analyse",
     optional: true,
+    advanced: true,
     locked: (j) => (j.planReady ? null : EDITOR_FIRST),
   },
   {
@@ -192,6 +198,7 @@ export function JourneyNav({
   extra?: ReactNode;
 }) {
   const journey = useJourney();
+  const advanced = useAdvanced();
   const at = STEPS.findIndex((s) => s.id === current);
   // Opening a step explores it, and every step before it.
   useEffect(() => {
@@ -212,6 +219,8 @@ export function JourneyNav({
         <ol className="flex items-start gap-2 sm:gap-3">
           {STEPS.map((step, i) => {
             const now = i === at;
+            // Hidden, not removed: `stepReached` counts every step.
+            if (step.advanced && !advanced && !now) return null;
             const locked = now ? null : step.locked(journey);
             const label = (
               <span
@@ -321,6 +330,21 @@ export function JourneyNav({
             </span>
           )}
           {extra}
+          <span className="flex items-center gap-1.5">
+            <Switch
+              id="advanced-mode"
+              size="sm"
+              checked={advanced}
+              onCheckedChange={setAdvanced}
+            />
+            <Label
+              htmlFor="advanced-mode"
+              title="Show the analysis tools: Check & improve, airflow and temperature maps, and finding spots for new spaces"
+              className="text-xs font-normal text-muted-foreground"
+            >
+              Advanced
+            </Label>
+          </span>
           {/* Hidden for now: auto-save keeps the plan on this device after
               every change, so a Save button isn't needed. */}
           {/* {onSave && (
