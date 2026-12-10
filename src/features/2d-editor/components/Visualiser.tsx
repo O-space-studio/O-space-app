@@ -46,7 +46,12 @@ import { ViewBusy } from "./ViewBusy";
 import { PhotoViewer } from "./PhotoViewer";
 import { PhotosTab } from "./PhotosTab";
 import { useTryLooks } from "./useTryLooks";
-import { pickVersion, useWalkPhotos, versionMaking } from "./useWalkPhotos";
+import {
+  compareWith,
+  pickVersion,
+  useWalkPhotos,
+  versionMaking,
+} from "./useWalkPhotos";
 import { ZoomControl } from "./ZoomControl";
 import { WallsTab } from "./WallsTab";
 
@@ -122,9 +127,12 @@ export function Visualiser({
   const viewingPhoto = walkPhotos.photos.find((p) => p.id === viewing);
   /** Which version of that photo: "3d", "real" or a look's id. */
   const [shown, setShown] = useState("real");
+  /** The version compared with it on a slider, or null for none. */
+  const [against, setAgainst] = useState<string | null>(null);
   const view = (id: number) => {
     setViewing(id);
     setShown("real");
+    setAgainst(null);
   };
   /** A copy of the home in another look, shown while its photo is taken. */
   const [preview, setPreview] = useState<Doc | null>(null);
@@ -596,6 +604,13 @@ export function Visualiser({
             {viewingPhoto && (
               <PhotoViewer
                 version={pickVersion(viewingPhoto, shown)}
+                against={
+                  compareWith(
+                    viewingPhoto,
+                    pickVersion(viewingPhoto, shown),
+                    against,
+                  ) ?? undefined
+                }
                 making={versionMaking(viewingPhoto, shown)}
                 n={walkPhotos.photos.indexOf(viewingPhoto) + 1}
                 of={walkPhotos.photos.length}
@@ -723,8 +738,10 @@ export function Visualiser({
                 photos={walkPhotos.photos}
                 viewing={viewing}
                 shown={shown}
+                against={against}
                 onView={view}
                 onShow={setShown}
+                onAgainst={setAgainst}
                 onMakeReal={walkPhotos.makeReal}
                 onTryLooks={tryLooks}
                 canTry={walking && !preview}

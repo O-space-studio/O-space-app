@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, Sparkles } from "lucide-react";
+import { ChevronsLeftRight, Download, Sparkles } from "lucide-react";
 import Image from "next/image";
 import { Button, buttonVariants } from "@/lib/ui/button";
 import { Spinner } from "@/lib/ui/link-pending";
@@ -8,6 +8,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import {
   downloadAll,
+  compareWith,
   pickVersion,
   realFiles,
   versionFile,
@@ -40,8 +41,10 @@ export function PhotosTab({
   photos,
   viewing,
   shown,
+  against,
   onView,
   onShow,
+  onAgainst,
   onMakeReal,
   onTryLooks,
   canTry,
@@ -50,8 +53,11 @@ export function PhotosTab({
   /** The photo shown large, if any, and which version of it. */
   viewing: number | null;
   shown: string;
+  /** The version it's compared with, or null for none. */
+  against: string | null;
   onView: (id: number) => void;
   onShow: (key: string) => void;
+  onAgainst: (key: string | null) => void;
   onMakeReal: (photo: WalkPhoto, which: Which, render: Render) => void;
   onTryLooks: (photo: WalkPhoto) => void;
   /** Looks can be tried only while walking: they're taken from the photo's spot. */
@@ -62,6 +68,8 @@ export function PhotosTab({
   const versions = photo ? versionsOf(photo) : [];
   const version = photo && pickVersion(photo, shown);
   const reals = realFiles(photos);
+  const compared =
+    photo && version ? compareWith(photo, version, against) : null;
   const busy = !!photo?.trying || !!photo?.looks?.some((l) => l.making);
 
   return (
@@ -116,7 +124,7 @@ export function PhotosTab({
               <ToggleGroup
                 value={[version.key]}
                 onValueChange={(v) => v[0] && onShow(v[0])}
-                aria-label="Version to show"
+                aria-label={compared ? "Left of the slider" : "Version to show"}
                 variant="outline"
                 size="sm"
                 className="flex-wrap"
@@ -127,6 +135,45 @@ export function PhotosTab({
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
+            )}
+            {compared && (
+              <>
+                <p className="text-muted-foreground">Compare with</p>
+                <ToggleGroup
+                  value={[compared.key]}
+                  onValueChange={(v) => v[0] && onAgainst(v[0])}
+                  aria-label="Right of the slider"
+                  variant="outline"
+                  size="sm"
+                  className="flex-wrap"
+                >
+                  {versions
+                    .filter((v) => v.key !== version.key)
+                    .map((v) => (
+                      <ToggleGroupItem key={v.key} value={v.key}>
+                        {v.label}
+                      </ToggleGroupItem>
+                    ))}
+                </ToggleGroup>
+              </>
+            )}
+            {versions.length > 1 && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="self-start"
+                aria-pressed={!!compared}
+                onClick={() =>
+                  onAgainst(
+                    compared
+                      ? null
+                      : versions.find((v) => v.key !== version.key)!.key,
+                  )
+                }
+              >
+                <ChevronsLeftRight />
+                {compared ? "Stop comparing" : "Compare with a slider"}
+              </Button>
             )}
             {version.key !== "3d" && (
               <p className="text-muted-foreground">

@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import Image from "next/image";
 import { useEffect } from "react";
 import { Button } from "@/lib/ui/button";
+import { CompareSlider } from "./CompareSlider";
 import { ViewBusy } from "./ViewBusy";
 import type { Version } from "./useWalkPhotos";
 
@@ -13,6 +14,7 @@ import type { Version } from "./useWalkPhotos";
  */
 export function PhotoViewer({
   version,
+  against,
   making,
   n,
   of,
@@ -20,6 +22,8 @@ export function PhotoViewer({
 }: {
   /** The version of the photo to show. */
   version: Version;
+  /** Another version to compare it with, side by side with a slider. */
+  against?: Version;
   /** The AI is making it realistic. */
   making: boolean;
   /** Its number, and how many photos there are. */
@@ -48,20 +52,25 @@ export function PhotoViewer({
       aria-label={`Photo ${n} of ${of}`}
       className="absolute inset-0 z-30 flex flex-col bg-card"
     >
-      {/* Data URLs, made in the browser or by the AI: nothing to optimise. */}
-      <Image
-        src={version.url}
-        alt={`Photo ${n}: ${version.label}`}
-        fill
-        unoptimized
-        className="object-contain"
-      />
+      {against ? (
+        <CompareSlider left={version} right={against} />
+      ) : (
+        // Data URLs, made in the browser or by the AI: nothing to optimise.
+        <Image
+          src={version.url}
+          alt={`Photo ${n}: ${version.label}`}
+          fill
+          unoptimized
+          className="object-contain"
+        />
+      )}
       {making && <ViewBusy label="Making it realistic…" />}
       <div className="absolute top-3 right-3 left-3 flex items-center gap-2">
         <p className="rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground shadow-xs">
           Photo {n} of {of}
           {" · "}
           {version.label}
+          {against && ` and ${against.label}`}
         </p>
         <Button
           className="ml-auto shadow-xs"

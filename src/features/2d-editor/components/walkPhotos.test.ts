@@ -2,6 +2,7 @@
 // npm test -- walkPhotos
 import assert from "node:assert/strict";
 import {
+  compareWith,
   pickVersion,
   realFiles,
   versionFile,
@@ -67,5 +68,12 @@ assert.deepEqual(
   realFiles([{ ...photo, real: jpeg("R") }]).map((f) => f.name),
   ["o-space-photo-1-realistic.jpg", "o-space-photo-1-warm-oak.jpg"],
 );
+
+// Comparing: with another version that's there; not with itself or a gone one.
+const [shot3d] = versionsOf(photo);
+assert.equal(compareWith(photo, shot3d, "sage")?.key, "sage");
+assert.equal(compareWith(photo, shot3d, "3d"), null);
+assert.equal(compareWith(photo, shot3d, "gone"), null);
+assert.equal(compareWith(photo, shot3d, null), null);
 
 console.log("walkPhotos: all checks passed");

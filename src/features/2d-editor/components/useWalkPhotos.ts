@@ -141,6 +141,19 @@ export function pickVersion(photo: WalkPhoto, key: string): Version {
   );
 }
 
+/**
+ * The version `key` to compare `shown` with, or null when not comparing, or
+ * when it's the one shown or not there (any more).
+ */
+export function compareWith(
+  photo: WalkPhoto,
+  shown: Version,
+  key: string | null,
+): Version | null {
+  if (key === null || key === shown.key) return null;
+  return versionsOf(photo).find((v) => v.key === key) ?? null;
+}
+
 /** Whether the AI is still making the render a version shows. */
 export function versionMaking(photo: WalkPhoto, key: string) {
   if (key === "3d" || key === "real") return !!photo.making;
