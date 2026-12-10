@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, Footprints, Images } from "lucide-react";
+import { Camera, Footprints } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
   useEffect,
@@ -13,7 +13,6 @@ import {
 } from "react";
 import type { Appliance, Light, Socket } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
-import { Spinner } from "@/lib/ui/link-pending";
 import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
 import { Toggle } from "@/lib/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
@@ -43,6 +42,7 @@ import { WallLegend } from "./WallLegend";
 import { STAGE_BAR } from "./check/ViewSwitcher";
 import { ViewBusy } from "./ViewBusy";
 import { PhotoViewer } from "./PhotoViewer";
+import { PhotosTab } from "./PhotosTab";
 import { useWalkPhotos } from "./useWalkPhotos";
 import { ZoomControl } from "./ZoomControl";
 import { WallsTab } from "./WallsTab";
@@ -63,6 +63,7 @@ const TABS = [
   "Plugs",
   "Furniture",
   "Lights",
+  "Photos",
 ] as const;
 type Tab = (typeof TABS)[number];
 
@@ -110,8 +111,9 @@ export function Visualiser({
   const [walkPaused, setWalkPaused] = useState(true);
   /** Photos taken while walking, kept for this visit. */
   const walkPhotos = useWalkPhotos();
-  /** The photo shown full size, or null while the viewer is closed. */
+  /** The photo shown over the 3D view, or null for the view itself. */
   const [viewing, setViewing] = useState<number | null>(null);
+  const viewingPhoto = walkPhotos.photos.find((p) => p.id === viewing);
   /** Takes a photo of the walk-through, while walking. */
   const snap = useRef<(() => void) | null>(null);
   // The Ideas tab's AI styling, which takes a while.
@@ -273,6 +275,8 @@ export function Visualiser({
 
   const choose = (next: Tab) => {
     setTab(next);
+    // A photo shows only while its tab is open.
+    if (next !== "Photos") setViewing(null);
     setPicked(null);
     setPlacing(null);
     setPlacingSocket(null);
@@ -417,9 +421,10 @@ export function Visualiser({
               walking={walking}
               onStopWalking={() => setWalking(false)}
               onWalkPaused={setWalkPaused}
-              onPhoto={(shot) =>
-                setViewing(walkPhotos.add(shot, doc, lighting))
-              }
+              onPhoto={(shot) => {
+                choose("Photos");
+                setViewing(walkPhotos.add(shot, doc, lighting));
+              }}
               snapRef={snap}
             />
             {walking && (
@@ -520,20 +525,6 @@ export function Visualiser({
                     <Footprints />
                     Walk through
                   </Toggle>
-                  {walkPhotos.photos.length > 0 && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setViewing(walkPhotos.photos.at(-1)!.id)}
-                    >
-                      {walkPhotos.photos.some((p) => p.making) ? (
-                        <Spinner />
-                      ) : (
-                        <Images />
-                      )}
-                      Photos ({walkPhotos.photos.length})
-                    </Button>
-                  )}
                 </div>
               </div>
               <div className="relative min-h-0 w-72 max-w-full flex-1">
@@ -570,12 +561,11 @@ export function Visualiser({
                 )}
               </div>
             </div>
-            {viewing !== null && (
+            {viewingPhoto && (
               <PhotoViewer
-                photos={walkPhotos.photos}
-                current={viewing}
-                onCurrent={setViewing}
-                onMakeReal={walkPhotos.makeReal}
+                photo={viewingPhoto}
+                n={walkPhotos.photos.indexOf(viewingPhoto) + 1}
+                of={walkPhotos.photos.length}
                 onClose={() => setViewing(null)}
               />
             )}
@@ -689,6 +679,14 @@ export function Visualiser({
                 picked={picked}
                 onPick={setPicked}
                 dispatch={dispatch}
+              />
+            )}
+            {tab === "Photos" && (
+              <PhotosTab
+                photos={walkPhotos.photos}
+                viewing={viewing}
+                onView={setViewing}
+                onMakeReal={walkPhotos.makeReal}
               />
             )}
             {tab === "Lights" && (
