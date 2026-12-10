@@ -49,7 +49,7 @@ export function OpeningCard({
   const auto = opening.open === undefined;
 
   return (
-    <Card size="sm" className="shadow-md">
+    <Card size="sm" className="border shadow-xs ring-0">
       <CardHeader>
         <CardTitle>{what}</CardTitle>
         <CardAction>
