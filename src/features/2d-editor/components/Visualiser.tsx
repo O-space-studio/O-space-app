@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, Footprints } from "lucide-react";
+import { Camera, Footprints, Images } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
   useEffect,
@@ -13,6 +13,7 @@ import {
 } from "react";
 import type { Appliance, Light, Socket } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
+import { Spinner } from "@/lib/ui/link-pending";
 import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
 import { Toggle } from "@/lib/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
@@ -41,7 +42,8 @@ import { hasHeat, type CoolMode, type Heat } from "../analysis";
 import { WallLegend } from "./WallLegend";
 import { STAGE_BAR } from "./check/ViewSwitcher";
 import { ViewBusy } from "./ViewBusy";
-import { WalkPhotoCard } from "./WalkPhotoCard";
+import { PhotoViewer } from "./PhotoViewer";
+import { useWalkPhotos } from "./useWalkPhotos";
 import { ZoomControl } from "./ZoomControl";
 import { WallsTab } from "./WallsTab";
 
@@ -106,8 +108,10 @@ export function Visualiser({
   /** Walking through the home at eye height. */
   const [walking, setWalking] = useState(false);
   const [walkPaused, setWalkPaused] = useState(true);
-  /** A photo taken while walking, as a JPEG data URL. */
-  const [photo, setPhoto] = useState<string | null>(null);
+  /** Photos taken while walking, kept for this visit. */
+  const walkPhotos = useWalkPhotos();
+  /** The photo shown full size, or null while the viewer is closed. */
+  const [viewing, setViewing] = useState<number | null>(null);
   /** Takes a photo of the walk-through, while walking. */
   const snap = useRef<(() => void) | null>(null);
   // The Ideas tab's AI styling, which takes a while.
@@ -411,12 +415,11 @@ export function Visualiser({
               airflow={blank ? null : (airflow?.current ?? null)}
               heat={heat ?? "speed"}
               walking={walking}
-              onStopWalking={() => {
-                setWalking(false);
-                setPhoto(null);
-              }}
+              onStopWalking={() => setWalking(false)}
               onWalkPaused={setWalkPaused}
-              onPhoto={setPhoto}
+              onPhoto={(shot) =>
+                setViewing(walkPhotos.add(shot, doc, lighting))
+              }
               snapRef={snap}
             />
             {walking && (
@@ -441,17 +444,6 @@ export function Visualiser({
                     Take photo
                   </Button>
                 )}
-              </div>
-            )}
-            {walking && photo && (
-              <div className="absolute top-3 left-3 z-20 max-w-[calc(100%-1.5rem)]">
-                <WalkPhotoCard
-                  key={photo}
-                  shot={photo}
-                  doc={doc}
-                  lighting={lighting}
-                  onClose={() => setPhoto(null)}
-                />
               </div>
             )}
             {/* The worker's first frame takes a moment; the scene stays usable meanwhile. */}
@@ -514,7 +506,6 @@ export function Visualiser({
                     pressed={walking}
                     onPressedChange={(on) => {
                       setWalking(on);
-                      setPhoto(null);
                       setPicked(null);
                       setPlacing(null);
                       setPlacingSocket(null);
@@ -529,6 +520,20 @@ export function Visualiser({
                     <Footprints />
                     Walk through
                   </Toggle>
+                  {walkPhotos.photos.length > 0 && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setViewing(walkPhotos.photos.at(-1)!.id)}
+                    >
+                      {walkPhotos.photos.some((p) => p.making) ? (
+                        <Spinner />
+                      ) : (
+                        <Images />
+                      )}
+                      Photos ({walkPhotos.photos.length})
+                    </Button>
+                  )}
                 </div>
               </div>
               <div className="relative min-h-0 w-72 max-w-full flex-1">
@@ -565,6 +570,15 @@ export function Visualiser({
                 )}
               </div>
             </div>
+            {viewing !== null && (
+              <PhotoViewer
+                photos={walkPhotos.photos}
+                current={viewing}
+                onCurrent={setViewing}
+                onMakeReal={walkPhotos.makeReal}
+                onClose={() => setViewing(null)}
+              />
+            )}
             {/* No zooming while walking. */}
             {!walking && (
               <div className="absolute right-3 bottom-3 z-10">
