@@ -66,6 +66,8 @@ export async function generateImage(opts: {
   prompt: string;
   image?: LlmImage;
   aspectRatio?: "1:1" | "3:4" | "4:3" | "16:9" | "9:16";
+  /** The output's size; the model's own default (1K) when left out. Bigger costs more. */
+  imageSize?: "1K" | "2K" | "4K";
 }): Promise<LlmImage> {
   const interaction = await getClient().interactions.create(
     {
@@ -86,6 +88,7 @@ export async function generateImage(opts: {
         type: "image",
         mime_type: "image/jpeg",
         ...(opts.aspectRatio && { aspect_ratio: opts.aspectRatio }),
+        ...(opts.imageSize && { image_size: opts.imageSize }),
       },
     },
     // Images take far longer than text: tens of seconds.
