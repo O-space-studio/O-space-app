@@ -207,7 +207,7 @@ export function JourneyNav({
   const explored = Math.max(at, journey.stepReached);
 
   return (
-    <header className="grid grid-cols-[auto_1fr] items-start gap-x-4 border-b border-border/70 bg-background px-4 pt-3 pb-2.5 sm:grid-cols-[1fr_minmax(0,56rem)_1fr] sm:gap-x-8 sm:px-6">
+    <header className="grid grid-cols-[auto_1fr] items-start gap-x-4 border-b border-[rgba(40,35,30,0.08)] bg-[rgba(255,253,250,0.95)] px-4 pt-3 pb-2.5 sm:grid-cols-[1fr_minmax(0,56rem)_1fr] sm:gap-x-8 sm:px-6">
       <Link
         href="/"
         aria-label="O.space home"

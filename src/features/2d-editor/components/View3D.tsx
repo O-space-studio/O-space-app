@@ -76,6 +76,7 @@ import {
   windowMesh,
   type FengShuiView,
 } from "../scene3d";
+import { BLEED, useSidePanelBleed } from "./sidePanelBleed";
 import { ViewBusy } from "./ViewBusy";
 import type { Heat } from "../analysis";
 
@@ -92,6 +93,20 @@ const reach = (radius: number, fov: number) =>
  * picks it; while `placing`, a click on the floor (fans) or a wall (aircon)
  * places one instead.
  */
+/**
+ * Shifts the picture so the home sits in the space between the view's left
+ * bleed and the floating side panel on its right, not the full width.
+ */
+function centreIn(
+  camera: THREE.PerspectiveCamera,
+  w: number,
+  h: number,
+  right: number,
+) {
+  camera.setViewOffset(w, h, (right - BLEED) / 2, 0, w, h);
+  camera.updateProjectionMatrix();
+}
+
 /** Each sky photo and light, loaded once and kept for the next walk. */
 const skies = new Map<string, Promise<THREE.Texture>>();
 function skyPhoto(url: string) {
@@ -331,6 +346,17 @@ export default function View3D({
   } | null>(null);
   /** Set when the scene changed, so the render loop draws the next frame. */
   const dirty = useRef(true);
+  // How far the view runs on under the floating side panel.
+  const bleed = useSidePanelBleed();
+  const bleedRef = useRef(bleed);
+  useEffect(() => {
+    bleedRef.current = bleed;
+    const el = host.current;
+    const camera = world.current?.camera;
+    if (!el || !camera) return;
+    centreIn(camera, el.clientWidth, el.clientHeight, bleed);
+    dirty.current = true;
+  }, [bleed]);
   const zoomListener = useRef(onZoomLevel);
   useEffect(() => {
     zoomListener.current = onZoomLevel;
@@ -475,7 +501,7 @@ export default function View3D({
       const { clientWidth: w, clientHeight: h } = el;
       renderer.setSize(w, h);
       camera.aspect = w / Math.max(h, 1);
-      camera.updateProjectionMatrix();
+      centreIn(camera, w, h, bleedRef.current);
       world.current?.post?.setSize(w, h);
       dirty.current = true;
     };
@@ -561,10 +587,12 @@ export default function View3D({
       | null = null;
     const rayAt = (e: PointerEvent) => {
       const rect = renderer.domElement.getBoundingClientRect();
+      // Nothing is picked or dropped on the part under the side panel.
+      const x = Math.min(e.clientX, rect.right - bleedRef.current);
       const ray = new THREE.Raycaster();
       ray.setFromCamera(
         new THREE.Vector2(
-          ((e.clientX - rect.left) / rect.width) * 2 - 1,
+          ((x - rect.left) / rect.width) * 2 - 1,
           -((e.clientY - rect.top) / rect.height) * 2 + 1,
         ),
         camera,
@@ -1584,7 +1612,8 @@ export default function View3D({
     <>
       <div
         ref={host}
-        className={`absolute inset-0 ${placing || placingSocket || placingLight ? "cursor-crosshair" : ""}`}
+        // Runs past the view's box to the screen's edges, under the floating panel.
+        className={`absolute -inset-4 right-[calc(var(--side-panel-inset,0px)*-1)] ${placing || placingSocket || placingLight ? "cursor-crosshair" : ""}`}
       />
       {!ready && <ViewBusy cover label="Building your home in 3D…" />}
     </>

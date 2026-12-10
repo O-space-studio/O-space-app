@@ -365,6 +365,9 @@ export function Visualiser({
         "flex min-h-dvh flex-col bg-background lg:h-dvh",
         STEP_BAR_SPACE,
       )}
+      // The sky's colour across the whole page, so the 3D view runs full
+      // width under the floating side panel.
+      style={{ backgroundColor: LIGHTINGS[lighting].sky }}
     >
       <JourneyNav
         current="3d"
@@ -373,13 +376,10 @@ export function Visualiser({
         saved={saved}
         extra={extra}
       />
-      <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 lg:flex-row">
+      <div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-hidden p-4 lg:flex-row">
         <section className="flex min-h-96 min-w-0 flex-1 flex-col">
           {/* No heading or looks above: the 3D view runs the full height, level with the panel. */}
-          <div
-            id="view-3d"
-            className="relative min-h-80 flex-1 overflow-hidden rounded-xl border bg-card"
-          >
+          <div id="view-3d" className="relative min-h-80 flex-1">
             <View3D
               doc={preview ?? doc}
               open={opened}
@@ -665,6 +665,7 @@ export function Visualiser({
         {/* Under the 3D view on mid-sized screens, it keeps to part of the
             height and scrolls, rather than running on down the page. */}
         <SidePanel
+          rowAt="lg"
           label="Finish your design"
           className="md:max-lg:max-h-[55vh]"
         >

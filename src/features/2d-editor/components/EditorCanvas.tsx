@@ -134,6 +134,7 @@ import {
   SurfaceDimensions,
   WallShape,
 } from "./CanvasLayers";
+import { BLEED } from "./sidePanelBleed";
 import { fitView, useCanvasView, type View } from "./useCanvasView";
 import { ZoomControl } from "./ZoomControl";
 
@@ -2061,14 +2062,15 @@ export function EditorCanvas({
     picked && !movingAppliance ? applianceBadge(picked, k).c : null;
 
   // 100% is the whole plan fitted to the canvas.
-  const fitK = fitView(boundingBox(doc), nav.size).k;
+  const fitK = fitView(boundingBox(doc), nav.size, BLEED, nav.right).k;
   const zoomLevel = k / fitK;
 
   return (
     <div className="relative size-full">
       <svg
         ref={svgRef}
-        className={`size-full touch-none select-none ${cursor}`}
+        // Runs past the plan's box to the screen's edges, under the floating panel.
+        className={`absolute -top-4 -left-4 h-[calc(100%+2rem)] w-[calc(100%+1rem+var(--side-panel-inset,0px))] touch-none select-none ${cursor}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}

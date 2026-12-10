@@ -1870,7 +1870,23 @@ export function Editor2D() {
   return (
     <TooltipProvider>
       {/* The foot is kept clear for the Back and Next bar. */}
-      <div className={cn("flex h-dvh flex-col bg-background", STEP_BAR_SPACE)}>
+      <div
+        className={cn(
+          "flex h-dvh flex-col bg-background",
+          !onPlan && "bg-muted",
+          STEP_BAR_SPACE,
+        )}
+        // A faint dot grid behind the plan, across the whole page.
+        style={
+          onPlan
+            ? undefined
+            : {
+                backgroundImage:
+                  "radial-gradient(circle, var(--border) 1px, transparent 1.5px)",
+                backgroundSize: "20px 20px",
+              }
+        }
+      >
         {inAnalyse ? (
           <JourneyNav
             current="analyse"
@@ -1915,19 +1931,10 @@ export function Editor2D() {
           />
         )}
 
-        <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 md:flex-row">
-          <main
-            className={cn(
-              "@container relative min-h-80 min-w-0 flex-1 overflow-hidden rounded-xl border bg-muted",
-              onPlan && "border-transparent bg-background",
-            )}
-            // A faint dot grid behind the plan.
-            style={{
-              backgroundImage:
-                "radial-gradient(circle, var(--border) 1px, transparent 1.5px)",
-              backgroundSize: "20px 20px",
-            }}
-          >
+        {/* The plan runs full width under the floating side panel; its box
+            holds the controls laid over it. */}
+        <div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-hidden p-4 md:flex-row">
+          <main className="@container relative min-h-80 min-w-0 flex-1">
             <EditorCanvas
               key={state.loadId}
               ref={canvas}
