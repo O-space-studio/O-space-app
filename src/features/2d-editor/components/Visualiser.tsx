@@ -19,6 +19,7 @@ import { Toggle } from "@/lib/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { JourneyNav, NAV_SPACE } from "@/lib/ui/journey-nav";
 import { StepNav } from "@/lib/ui/step-nav";
+import { CanvasBgTuner } from "./CanvasBgTuner";
 import { useFlatCanvas } from "./useFlatCanvas";
 import { cn } from "@/lib/utils";
 import { openness, placed, type Wind } from "../airflow";
@@ -376,6 +377,7 @@ export function Visualiser({
           : { backgroundColor: LIGHTINGS[lighting].sky }
       }
     >
+      <CanvasBgTuner kind="3d" />
       <JourneyNav
         overlay
         current="3d"
