@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import type { Lighting } from "../lighting";
+import type { CameraPose } from "../photo";
 import { makePhotoReal } from "../server/photo";
 import type { Doc } from "../types";
 
@@ -10,6 +11,8 @@ export interface WalkPhoto {
   id: number;
   /** The view as taken: a JPEG data URL. */
   shot: string;
+  /** Where the camera was, to take it again in another look. */
+  pose: CameraPose;
   /** The O.space finishes on the walls and the time of day, as when taken. */
   finishes: string[];
   lighting: Lighting;
@@ -30,12 +33,17 @@ export function useWalkPhotos() {
     setPhotos((all) => all.map((p) => (p.id === id ? { ...p, ...change } : p)));
 
   /** Keeps a new photo; returns its id. */
-  const add = (shot: string, doc: Doc, lighting: Lighting) => {
+  const add = (
+    shot: string,
+    pose: CameraPose,
+    doc: Doc,
+    lighting: Lighting,
+  ) => {
     const id = nextId.current++;
     const finishes = doc.surfaces.flatMap((s) =>
       s.finishes.map((f) => f.material),
     );
-    setPhotos((all) => [...all, { id, shot, finishes, lighting }]);
+    setPhotos((all) => [...all, { id, shot, pose, finishes, lighting }]);
     return id;
   };
 

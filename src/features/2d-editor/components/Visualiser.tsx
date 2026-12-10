@@ -41,6 +41,7 @@ import { useAirflow } from "./useAirflow";
 import { hasHeat, type CoolMode, type Heat } from "../analysis";
 import { WallLegend } from "./WallLegend";
 import { STAGE_BAR } from "./check/ViewSwitcher";
+import type { PhotoCamera } from "./View3D";
 import { ViewBusy } from "./ViewBusy";
 import { PhotoViewer } from "./PhotoViewer";
 import { PhotosTab } from "./PhotosTab";
@@ -119,7 +120,7 @@ export function Visualiser({
   const [viewing, setViewing] = useState<number | null>(null);
   const viewingPhoto = walkPhotos.photos.find((p) => p.id === viewing);
   /** Takes a photo of the walk-through, while walking. */
-  const snap = useRef<(() => void) | null>(null);
+  const camera = useRef<PhotoCamera | null>(null);
   // The Ideas tab's AI styling, which takes a while.
   const [styling, setStyling] = useState(false);
   const [lighting, setLighting] = useState<Lighting>("day");
@@ -425,11 +426,11 @@ export function Visualiser({
               walking={walking}
               onStopWalking={() => setWalking(false)}
               onWalkPaused={setWalkPaused}
-              onPhoto={(shot) => {
+              onPhoto={(shot, pose) => {
                 choose("Photos");
-                setViewing(walkPhotos.add(shot, doc, lighting));
+                setViewing(walkPhotos.add(shot, pose, doc, lighting));
               }}
-              snapRef={snap}
+              cameraRef={camera}
             />
             {walking && (
               <div className="pointer-events-none absolute inset-x-3 bottom-16 z-10 mx-auto flex w-fit max-w-full items-center gap-2">
@@ -447,7 +448,7 @@ export function Visualiser({
                     size="sm"
                     variant="outline"
                     className="pointer-events-auto rounded-full shadow-xs"
-                    onClick={() => snap.current?.()}
+                    onClick={() => camera.current?.snap()}
                   >
                     <Camera />
                     Take photo

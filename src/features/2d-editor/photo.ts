@@ -3,6 +3,12 @@ import { LIGHTINGS, type Lighting } from "./lighting";
 import { materialById } from "./schema";
 import { textureWord } from "./style";
 
+/** Where the camera stood and looked for a walk-through photo, to take it again. */
+export interface CameraPose {
+  position: [number, number, number];
+  quaternion: [number, number, number, number];
+}
+
 /** The largest photo the server takes, as base64: under the 1 MB request limit. */
 export const MAX_PHOTO_CHARS = 900_000;
 
