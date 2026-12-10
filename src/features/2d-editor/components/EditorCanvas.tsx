@@ -2422,9 +2422,7 @@ export function EditorCanvas({
               tint={IDEA_TINT}
             />
           )}
-          {analysis?.arrows && (
-            <FlowArrows doc={doc} field={analysis.arrows} k={k} />
-          )}
+          {analysis?.arrows && <FlowArrows doc={doc} field={analysis.arrows} />}
           {analysis?.preview && (
             <SuggestionPreview
               add={analysis.preview.add}

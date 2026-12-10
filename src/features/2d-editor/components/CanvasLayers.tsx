@@ -1,11 +1,11 @@
 import { AirVent, Fan, PersonStanding } from "lucide-react";
-import { memo, useId, useMemo, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef } from "react";
 import { cn } from "cn";
 // Wall, opening, node and dimension layers are memo()ed: panning and hovering
 // re-render the canvas but leave their props unchanged.
 import type { Appliance } from "@/lib/schema";
 import { blowDir, type AirField } from "../airflow";
-import type { CellField } from "../analysis";
+import { heatLevel, type CellField } from "../analysis";
 import {
   faceLength,
   facingVector,
@@ -1708,108 +1708,143 @@ export function SuggestionPreview({
   );
 }
 
-/** Air this fast or more draws a full-length arrow, as in the 3D view. */
-const FAST_MS = 1.5;
-/** Slower than this is still air: no arrow. */
-const STILL_ARROW_MS = 0.05;
-/** One arrow per this many metres. */
-const ARROW_SPACING_M = 0.5;
-
-const reducedMotion = () =>
+const STREAKS = 1500;
+/** Opacity steps: one path each, so a frame sets a few attributes, not 1500 elements. */
+const LEVELS = 6;
+const REDUCED_MOTION =
   typeof window !== "undefined" &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
- * Wind arrows over the plan: one every half metre, pointing the way the air
- * moves, longer and brighter where it's faster, none where it's still.
- * Outdoors they're fainter, showing the wind arriving. They drift a little
- * along the flow, like the 3D view's streaks, unless the user prefers less
- * motion.
+ * White streaks drifting along the flow at its real speed, brighter and longer
+ * where it's faster, as in the 3D view (`addAirflow`). They live outside React:
+ * a new frame of the field swaps in under them, so they carry on rather than
+ * starting over, and each animation frame only rewrites a few path strings.
  */
-export function FlowArrows({
-  doc,
-  field,
-  k,
-}: {
-  doc: Doc;
-  field: AirField;
-  k: number;
-}) {
-  // The drift is an SVG animation, so React doesn't re-render every arrow each frame.
-  const [still] = useState(reducedMotion);
+export function FlowArrows({ doc, field }: { doc: Doc; field: AirField }) {
+  const paths = useRef<(SVGPathElement | null)[]>([]);
+  const live = useRef(field);
+  const indoor = useRef<number[]>([]);
+  const draw = useRef<() => void>(() => {});
 
-  const arrows = useMemo(() => {
-    const step = Math.max(1, Math.round(ARROW_SPACING_M / field.cell));
-    const out: { at: Vec; dir: Vec; t: number; inside: boolean }[] = [];
-    for (let j = Math.floor(step / 2); j < field.nz; j += step) {
-      for (let i = Math.floor(step / 2); i < field.nx; i += step) {
-        const c = j * field.nx + i;
-        const speed = field.speed[c] || Math.hypot(field.vx[c], field.vz[c]);
-        if (speed < STILL_ARROW_MS) continue;
-        const at = fromFloor(doc, {
-          x: field.x0 + (i + 0.5) * field.cell,
-          y: field.z0 + (j + 0.5) * field.cell,
-        });
-        if (!at) continue;
-        out.push({
-          at,
-          dir: { x: field.vx[c] / speed, y: field.vz[c] / speed },
-          t: Math.sqrt(Math.min(1, speed / FAST_MS)),
-          inside: !!field.inside[c],
-        });
-      }
+  useEffect(() => {
+    live.current = field;
+    const list: number[] = [];
+    for (let k = 0; k < field.inside.length; k++)
+      if (field.inside[k]) list.push(k);
+    indoor.current = list;
+    draw.current();
+  }, [field]);
+
+  useEffect(() => {
+    // Each streak: floor position (x, z) in metres, age and lifetime in seconds.
+    const at = new Float32Array(STREAKS * 2);
+    const age = new Float32Array(STREAKS);
+    const life = new Float32Array(STREAKS);
+    const cellAt = (x: number, z: number) => {
+      const f = live.current;
+      const i = Math.floor((x - f.x0) / f.cell);
+      const j = Math.floor((z - f.z0) / f.cell);
+      const k = j * f.nx + i;
+      return i >= 0 && i < f.nx && j >= 0 && j < f.nz && f.inside[k] ? k : -1;
+    };
+    const spawn = (n: number) => {
+      const f = live.current;
+      const list = indoor.current;
+      age[n] = 0;
+      life[n] = 1.5 + Math.random() * 2.5;
+      if (!list.length) return;
+      const k = list[Math.floor(Math.random() * list.length)];
+      const i = k % f.nx;
+      at[n * 2] = f.x0 + (i + Math.random()) * f.cell;
+      at[n * 2 + 1] = f.z0 + ((k - i) / f.nx + Math.random()) * f.cell;
+    };
+    for (let n = 0; n < STREAKS; n++) {
+      spawn(n);
+      age[n] = Math.random() * life[n]; // so they don't all fade in together
     }
-    return out;
-  }, [doc, field]);
 
+    const d: string[] = new Array(LEVELS);
+    const line = (
+      alpha: number,
+      ax: number,
+      az: number,
+      bx: number,
+      bz: number,
+    ) => {
+      const b = Math.ceil(alpha * LEVELS) - 1;
+      if (b >= 0)
+        d[b] +=
+          `M${ax.toFixed(3)} ${az.toFixed(3)}L${bx.toFixed(3)} ${bz.toFixed(3)}`;
+    };
+    draw.current = () => {
+      const f = live.current;
+      d.fill("");
+      for (let n = 0; n < STREAKS; n++) {
+        const [x, z] = [at[n * 2], at[n * 2 + 1]];
+        const k = cellAt(x, z);
+        if (k < 0) continue;
+        const l = heatLevel(f, k, "speed");
+        const s = f.speed[k] || 1;
+        const len = 0.08 + 0.35 * l;
+        const mx = x - ((f.vx[k] / s) * len) / 2;
+        const mz = z - ((f.vz[k] / s) * len) / 2;
+        const fade = Math.min(1, age[n] / 0.4, (life[n] - age[n]) / 0.4);
+        const alpha = Math.max(0, fade) * (0.2 + 0.8 * l);
+        // Head bright, tail faint: the 3D streak's fade, in two steps.
+        line(alpha, mx, mz, x, z);
+        line(alpha * 0.35, mx * 2 - x, mz * 2 - z, mx, mz);
+      }
+      paths.current.forEach((p, b) => p?.setAttribute("d", d[b] || "M0 0"));
+    };
+    draw.current();
+    if (REDUCED_MOTION) return;
+
+    let frame = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      const f = live.current;
+      for (let n = 0; n < STREAKS; n++) {
+        const k = cellAt(at[n * 2], at[n * 2 + 1]);
+        age[n] += dt;
+        if (k < 0 || age[n] > life[n]) {
+          spawn(n);
+          continue;
+        }
+        at[n * 2] += f.vx[k] * dt;
+        at[n * 2 + 1] += f.vz[k] * dt;
+      }
+      draw.current();
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  // Floor metres to drawing units, the same straight map as `fromFloor`.
+  const centre = fromFloor(doc, { x: 0, y: 0 });
+  if (!centre || !doc.scale) return null;
   return (
-    <g pointerEvents="none">
-      {arrows.map(({ at, dir, t, inside }, n) => {
-        const len = (8 + 14 * t) / k;
-        const tail = at;
-        const tip = { x: tail.x + dir.x * len, y: tail.y + dir.y * len };
-        const side = { x: -dir.y, y: dir.x };
-        const head = 4 / k;
-        const barbs = [1, -1].map((s) => ({
-          x: tip.x - dir.x * head + side.x * head * 0.6 * s,
-          y: tip.y - dir.y * head + side.y * head * 0.6 * s,
-        }));
-        const d = `M${tail.x},${tail.y} L${tip.x},${tip.y} M${barbs[0].x},${barbs[0].y} L${tip.x},${tip.y} L${barbs[1].x},${barbs[1].y}`;
-        const opacity = (inside ? 0.45 + 0.55 * t : 0.35) * 1;
-        // Each arrow drifts its own length along the flow, then starts again.
-        const half = { x: (dir.x * len) / 2, y: (dir.y * len) / 2 };
-        return (
-          <g key={n} opacity={opacity}>
-            {!still && (
-              <animateTransform
-                attributeName="transform"
-                type="translate"
-                from={`${-half.x} ${-half.y}`}
-                to={`${half.x} ${half.y}`}
-                dur="1s"
-                begin={`${-(n % 7) / 7}s`}
-                repeatCount="indefinite"
-              />
-            )}
-            <path
-              d={d}
-              strokeWidth={3 / k}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              fill="none"
-              className="stroke-black/50"
-            />
-            <path
-              d={d}
-              strokeWidth={1.4 / k}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              fill="none"
-              className="stroke-white"
-            />
-          </g>
-        );
-      })}
+    <g
+      pointerEvents="none"
+      transform={`translate(${centre.x} ${centre.y}) scale(${1 / doc.scale.metresPerUnit})`}
+    >
+      {Array.from({ length: LEVELS }, (_, b) => (
+        <path
+          key={b}
+          ref={(el) => {
+            paths.current[b] = el;
+          }}
+          opacity={(b + 1) / LEVELS}
+          strokeWidth={1.5}
+          vectorEffect="non-scaling-stroke"
+          strokeLinecap="round"
+          fill="none"
+          className="stroke-white"
+        />
+      ))}
     </g>
   );
 }
