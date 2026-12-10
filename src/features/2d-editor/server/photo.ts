@@ -17,6 +17,8 @@ export async function makePhotoReal(input: unknown): Promise<PhotoResult> {
   try {
     const image = await generateImage({
       prompt: photoPrompt(req),
+      // 2K: the photo is shown large, and 1K looks soft there.
+      imageSize: "2K",
       image: {
         mimeType: "image/jpeg",
         data: req.shot.slice(req.shot.indexOf(",") + 1),

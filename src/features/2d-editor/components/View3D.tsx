@@ -11,6 +11,7 @@ import { N8AOPass } from "n8ao";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { packTracks } from "@/lib/power-track";
+import { MAX_PHOTO_CHARS } from "../photo";
 import type { Appliance, Furniture, Socket } from "@/lib/schema";
 import type { AirField } from "../airflow";
 import { matchSurface, type SurfaceGeo } from "../faces";
@@ -130,8 +131,8 @@ const CEILING = plasterOn(
   }),
 );
 
-/** A walk-through photo's width at most, px: about 300 KB as a JPEG, under the server's 1 MB limit. */
-const PHOTO_WIDTH = 1024;
+/** A walk-through photo's width at most, px: detail for the AI, small enough to send. */
+const PHOTO_WIDTH = 1536;
 /** Eye height when walking through, m. */
 const EYE_M = 1.6;
 /** A wider view when walking, as the eye sees indoors, degrees. */
@@ -1169,6 +1170,10 @@ export default function View3D({
     // canvas keeps no frame), small enough to send to the AI. Then the mouse
     // is freed for the photo's buttons.
     const snap = () => {
+      // At full sharpness: on the move the view is drawn coarser to keep up.
+      // The next step sets it back.
+      setRatio(sharpest);
+      sharp = true;
       post.render();
       const scale = Math.min(1, PHOTO_WIDTH / canvas.width);
       const out = document.createElement("canvas");
@@ -1176,7 +1181,13 @@ export default function View3D({
       out.height = Math.round(canvas.height * scale);
       out.getContext("2d")?.drawImage(canvas, 0, 0, out.width, out.height);
       look.unlock();
-      latest.current.onPhoto?.(out.toDataURL("image/jpeg", 0.85));
+      // The best quality that fits the server's limit.
+      let shot = "";
+      for (const quality of [0.92, 0.85, 0.75, 0.6]) {
+        shot = out.toDataURL("image/jpeg", quality);
+        if (shot.length <= MAX_PHOTO_CHARS) break;
+      }
+      latest.current.onPhoto?.(shot);
     };
     const snapRef = latest.current.snapRef;
     if (snapRef) snapRef.current = snap;
