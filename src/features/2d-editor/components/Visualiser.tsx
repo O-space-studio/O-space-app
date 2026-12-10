@@ -45,7 +45,8 @@ import type { PhotoCamera } from "./View3D";
 import { ViewBusy } from "./ViewBusy";
 import { PhotoViewer } from "./PhotoViewer";
 import { PhotosTab } from "./PhotosTab";
-import { useWalkPhotos } from "./useWalkPhotos";
+import { useTryLooks } from "./useTryLooks";
+import { pickVersion, useWalkPhotos, versionMaking } from "./useWalkPhotos";
 import { ZoomControl } from "./ZoomControl";
 import { WallsTab } from "./WallsTab";
 
@@ -119,6 +120,14 @@ export function Visualiser({
   /** The photo shown over the 3D view, or null for the view itself. */
   const [viewing, setViewing] = useState<number | null>(null);
   const viewingPhoto = walkPhotos.photos.find((p) => p.id === viewing);
+  /** Which version of that photo: "3d", "real" or a look's id. */
+  const [shown, setShown] = useState("real");
+  const view = (id: number) => {
+    setViewing(id);
+    setShown("real");
+  };
+  /** A copy of the home in another look, shown while its photo is taken. */
+  const [preview, setPreview] = useState<Doc | null>(null);
   /** Takes a photo of the walk-through, while walking. */
   const camera = useRef<PhotoCamera | null>(null);
   // The Ideas tab's AI styling, which takes a while.
@@ -177,6 +186,18 @@ export function Visualiser({
     [unnamed, described],
   );
   const opened = useMemo(() => openness(geometry), [geometry]);
+  const tryLooks = useTryLooks({
+    camera,
+    doc,
+    found,
+    of: described?.of ?? NO_ROOM_INFO,
+    analysis: described?.analysis ?? null,
+    ideas,
+    onIdeas: setIdeas,
+    ideaPieces,
+    walkPhotos,
+    onPreview: setPreview,
+  });
   const airOn = heat !== null;
   const airflow = useAirflow(geometry, wind, airOn);
   // With nothing to colour by, the floor stays plain.
@@ -342,7 +363,7 @@ export function Visualiser({
           {/* No heading or looks above: the 3D view runs the full height, level with the panel. */}
           <div className="relative min-h-80 flex-1 overflow-hidden rounded-xl border bg-card">
             <View3D
-              doc={doc}
+              doc={preview ?? doc}
               open={opened}
               picked={picked}
               onPick={(p) => {
@@ -428,7 +449,7 @@ export function Visualiser({
               onWalkPaused={setWalkPaused}
               onPhoto={(shot, pose) => {
                 choose("Photos");
-                setViewing(walkPhotos.add(shot, pose, doc, lighting));
+                view(walkPhotos.add(shot, pose, doc, lighting));
               }}
               cameraRef={camera}
             />
@@ -566,9 +587,16 @@ export function Visualiser({
                 )}
               </div>
             </div>
+            {preview && (
+              // Hides the other look while its photo is taken.
+              <div className="absolute inset-0 z-40">
+                <ViewBusy cover label="Setting up your looks…" />
+              </div>
+            )}
             {viewingPhoto && (
               <PhotoViewer
-                photo={viewingPhoto}
+                version={pickVersion(viewingPhoto, shown)}
+                making={versionMaking(viewingPhoto, shown)}
                 n={walkPhotos.photos.indexOf(viewingPhoto) + 1}
                 of={walkPhotos.photos.length}
                 onClose={() => setViewing(null)}
@@ -694,8 +722,12 @@ export function Visualiser({
               <PhotosTab
                 photos={walkPhotos.photos}
                 viewing={viewing}
-                onView={setViewing}
+                shown={shown}
+                onView={view}
+                onShow={setShown}
                 onMakeReal={walkPhotos.makeReal}
+                onTryLooks={tryLooks}
+                canTry={walking && !preview}
               />
             )}
             {tab === "Lights" && (

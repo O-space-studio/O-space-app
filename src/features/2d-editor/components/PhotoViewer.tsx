@@ -5,19 +5,23 @@ import Image from "next/image";
 import { useEffect } from "react";
 import { Button } from "@/lib/ui/button";
 import { ViewBusy } from "./ViewBusy";
-import type { WalkPhoto } from "./useWalkPhotos";
+import type { Version } from "./useWalkPhotos";
 
 /**
  * A walk-through photo shown large, in place of the 3D view. Its buttons are
  * in the Photos tab beside it. Esc or the X goes back to the view.
  */
 export function PhotoViewer({
-  photo,
+  version,
+  making,
   n,
   of,
   onClose,
 }: {
-  photo: WalkPhoto;
+  /** The version of the photo to show. */
+  version: Version;
+  /** The AI is making it realistic. */
+  making: boolean;
   /** Its number, and how many photos there are. */
   n: number;
   of: number;
@@ -46,17 +50,18 @@ export function PhotoViewer({
     >
       {/* Data URLs, made in the browser or by the AI: nothing to optimise. */}
       <Image
-        src={photo.real ?? photo.shot}
-        alt={photo.real ? `Realistic photo ${n}` : `Photo ${n} of the 3D view`}
+        src={version.url}
+        alt={`Photo ${n}: ${version.label}`}
         fill
         unoptimized
         className="object-contain"
       />
-      {photo.making && <ViewBusy label="Making it realistic…" />}
+      {making && <ViewBusy label="Making it realistic…" />}
       <div className="absolute top-3 right-3 left-3 flex items-center gap-2">
         <p className="rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground shadow-xs">
           Photo {n} of {of}
-          {photo.real && " · Realistic"}
+          {" · "}
+          {version.label}
         </p>
         <Button
           className="ml-auto shadow-xs"

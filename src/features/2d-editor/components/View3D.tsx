@@ -1218,6 +1218,10 @@ export default function View3D({
      * back where they were.
      */
     const shoot = async (pose: CameraPose, shown: Doc) => {
+      // The walk can end while it waits: then there's no view to draw.
+      const walkOn = () => {
+        if (stopped) throw new Error("The walk ended");
+      };
       if (drawn.current.doc !== shown) {
         await new Promise<void>((go) =>
           drawn.current.waiting.push({ doc: shown, go }),
@@ -1227,6 +1231,7 @@ export default function View3D({
       while (texturesLoaded < texturesRequested && performance.now() < until) {
         await nextFrame();
       }
+      walkOn();
       const before = {
         position: camera.position.clone(),
         quaternion: camera.quaternion.clone(),
@@ -1237,12 +1242,14 @@ export default function View3D({
       // Two frames: the lights near the walker follow, and shadows redraw.
       await nextFrame();
       await nextFrame();
+      walkOn();
       const shot = capture();
       camera.position.copy(before.position);
       camera.quaternion.copy(before.quaternion);
       dirty.current = true;
       return shot;
     };
+    let stopped = false;
     const cameraRef = latest.current.cameraRef;
     if (cameraRef) cameraRef.current = { snap, shoot };
     // The browser's Esc frees the mouse, pausing the walk to use the page;
@@ -1394,6 +1401,7 @@ export default function View3D({
     };
     dirty.current = true;
     return () => {
+      stopped = true;
       if (cameraRef) cameraRef.current = null;
       w.walk = null;
       w.post = null;
