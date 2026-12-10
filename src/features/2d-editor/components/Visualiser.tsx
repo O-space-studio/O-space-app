@@ -675,7 +675,7 @@ export function Visualiser({
             ref={tabBar}
             value={tab}
             onValueChange={(v) => choose(v as Tab)}
-            className="sticky -top-5 z-10 -my-5 bg-card py-5"
+            className="sticky -top-5 z-10 -my-5 bg-background/40 py-5 backdrop-blur-md"
           >
             {/* On a narrow panel the tabs wrap onto a second row. */}
             <TabsList

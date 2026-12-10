@@ -115,7 +115,7 @@ export function SidePanel({
       </div>
       <aside
         aria-label={label}
-        className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[rgba(40,35,30,0.08)] bg-[rgba(255,253,250,0.94)] shadow-[0_12px_32px_rgba(35,30,25,0.08)] backdrop-blur-sm"
+        className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/70 bg-background/80 shadow-[inset_0_1px_0_color-mix(in_oklab,var(--card)_80%,transparent),0_12px_32px_color-mix(in_oklab,var(--foreground)_8%,transparent)] backdrop-blur-[20px]"
       >
         {/* Sections keep their full height and the panel scrolls; without
             `shrink-0` they'd be squashed to fit and their ends cut off. */}
