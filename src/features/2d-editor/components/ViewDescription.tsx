@@ -108,7 +108,7 @@ export function ViewDescription({
             <div
               className={
                 view === "speed"
-                  ? "h-2.5 rounded-full bg-linear-to-r from-blue-200 via-blue-500 to-blue-950"
+                  ? "h-2.5 rounded-full bg-linear-to-r from-blue-200 via-blue-500 to-blue-950 opacity-80"
                   : "h-2.5 rounded-full bg-linear-to-r from-blue-600 via-green-500 to-red-600 opacity-80"
               }
             />

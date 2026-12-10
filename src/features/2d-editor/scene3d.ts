@@ -1317,7 +1317,7 @@ export function addAirflow(group: THREE.Group, first: AirField, heat: Heat) {
             colour.r * 255,
             colour.g * 255,
             colour.b * 255,
-            heat === "speed" ? 255 : 170,
+            heat === "speed" ? 204 : 170,
           ],
           px,
         );
