@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js";
@@ -11,6 +11,7 @@ import { N8AOPass } from "n8ao";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { packTracks } from "@/lib/power-track";
+import { MAX_PHOTO_CHARS, type CameraPose } from "../photo";
 import type { Appliance, Furniture, Socket } from "@/lib/schema";
 import type { AirField } from "../airflow";
 import { matchSurface, type SurfaceGeo } from "../faces";
@@ -130,6 +131,18 @@ const CEILING = plasterOn(
   }),
 );
 
+/** How long a re-shot photo waits for textures to load at most, ms. */
+const TEXTURE_WAIT_MS = 10_000;
+const nextFrame = () => new Promise<number>((go) => requestAnimationFrame(go));
+
+/** Takes walk-through photos: of the view now, or again from a pose. */
+export interface PhotoCamera {
+  snap: () => void;
+  shoot: (pose: CameraPose, shown: Doc) => Promise<string>;
+}
+
+/** A walk-through photo's width at most, px: detail for the AI, small enough to send. */
+const PHOTO_WIDTH = 1536;
 /** Eye height when walking through, m. */
 const EYE_M = 1.6;
 /** A wider view when walking, as the eye sees indoors, degrees. */
@@ -196,6 +209,8 @@ export default function View3D({
   walking = false,
   onStopWalking,
   onWalkPaused,
+  onPhoto,
+  cameraRef,
 }: {
   doc: Doc;
   /** The feng shui grid on the floor, when shown. */
@@ -261,8 +276,17 @@ export default function View3D({
   onStopWalking?: () => void;
   /** Walking with the mouse free (true: at the start, and after Esc) or held to look (false). */
   onWalkPaused?: (paused: boolean) => void;
+  /** A photo taken while walking (P, or `cameraRef`): a JPEG data URL, and where the camera was. */
+  onPhoto?: (shot: string, pose: CameraPose) => void;
+  /** Set while walking: the camera, for a button or the looks outside the view. */
+  cameraRef?: RefObject<PhotoCamera | null>;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  /** The doc last drawn, and re-shots waiting for theirs. */
+  const drawn = useRef<{
+    doc: Doc | null;
+    waiting: { doc: Doc; go: () => void }[];
+  }>({ doc: null, waiting: [] });
   // The piece being dragged, and whether it can be put down where it is.
   // Covered until the first frame is drawn with its textures in.
   const [ready, setReady] = useState(false);
@@ -338,6 +362,8 @@ export default function View3D({
     onMoveSocket,
     onStopWalking,
     onWalkPaused,
+    onPhoto,
+    cameraRef,
   });
   useEffect(() => {
     latest.current = {
@@ -356,6 +382,8 @@ export default function View3D({
       onMoveSocket,
       onStopWalking,
       onWalkPaused,
+      onPhoto,
+      cameraRef,
     };
     // Any render may have changed the scene: draw the next frame.
     dirty.current = true;
@@ -1153,11 +1181,86 @@ export default function View3D({
       (t.tagName === "INPUT" ||
         t.tagName === "TEXTAREA" ||
         t.isContentEditable);
+    // The view as it is: drawn now and read straight off (the canvas keeps
+    // no frame), small enough to send to the AI.
+    const capture = () => {
+      // At full sharpness: on the move the view is drawn coarser to keep up.
+      // The next step sets it back.
+      setRatio(sharpest);
+      sharp = true;
+      post.render();
+      const scale = Math.min(1, PHOTO_WIDTH / canvas.width);
+      const out = document.createElement("canvas");
+      out.width = Math.round(canvas.width * scale);
+      out.height = Math.round(canvas.height * scale);
+      out.getContext("2d")?.drawImage(canvas, 0, 0, out.width, out.height);
+      // The best quality that fits the server's limit.
+      let shot = "";
+      for (const quality of [0.92, 0.85, 0.75, 0.6]) {
+        shot = out.toDataURL("image/jpeg", quality);
+        if (shot.length <= MAX_PHOTO_CHARS) break;
+      }
+      return shot;
+    };
+    /** A photo, then the mouse freed for the photo's buttons. */
+    const snap = () => {
+      const pose: CameraPose = {
+        position: camera.position.toArray(),
+        quaternion: camera.quaternion.toArray() as CameraPose["quaternion"],
+      };
+      const shot = capture();
+      look.unlock();
+      latest.current.onPhoto?.(shot, pose);
+    };
+    /**
+     * The same photo again, of `shown` (passed to the view as its doc): once
+     * it's drawn and its textures are in, from `pose`. The walker is put
+     * back where they were.
+     */
+    const shoot = async (pose: CameraPose, shown: Doc) => {
+      // The walk can end while it waits: then there's no view to draw.
+      const walkOn = () => {
+        if (stopped) throw new Error("The walk ended");
+      };
+      if (drawn.current.doc !== shown) {
+        await new Promise<void>((go) =>
+          drawn.current.waiting.push({ doc: shown, go }),
+        );
+      }
+      const until = performance.now() + TEXTURE_WAIT_MS;
+      while (texturesLoaded < texturesRequested && performance.now() < until) {
+        await nextFrame();
+      }
+      walkOn();
+      const before = {
+        position: camera.position.clone(),
+        quaternion: camera.quaternion.clone(),
+      };
+      camera.position.fromArray(pose.position);
+      camera.quaternion.fromArray(pose.quaternion);
+      dirty.current = true;
+      // Two frames: the lights near the walker follow, and shadows redraw.
+      await nextFrame();
+      await nextFrame();
+      walkOn();
+      const shot = capture();
+      camera.position.copy(before.position);
+      camera.quaternion.copy(before.quaternion);
+      dirty.current = true;
+      return shot;
+    };
+    let stopped = false;
+    const cameraRef = latest.current.cameraRef;
+    if (cameraRef) cameraRef.current = { snap, shoot };
     // The browser's Esc frees the mouse, pausing the walk to use the page;
     // Esc again ends it. Some browsers pass the first Esc on too: not that.
     let freed = 0;
     const onKeyDown = (e: KeyboardEvent) => {
       if (typing(e.target)) return;
+      if (e.code === "KeyP" && !e.repeat) {
+        snap();
+        return;
+      }
       if (e.code === "Escape" && !look.isLocked && Date.now() - freed > 300) {
         latest.current.onStopWalking?.();
       }
@@ -1298,6 +1401,8 @@ export default function View3D({
     };
     dirty.current = true;
     return () => {
+      stopped = true;
+      if (cameraRef) cameraRef.current = null;
       w.walk = null;
       w.post = null;
       post.dispose();
@@ -1471,6 +1576,14 @@ export default function View3D({
     const arrow = aim && aimArrow(doc, aim);
     if (arrow) w.lens.add(arrow);
   }, [doc, fengShui, aim]);
+
+  // Last of the effects: every one above has drawn this doc by now.
+  useEffect(() => {
+    drawn.current.doc = doc;
+    const ready = drawn.current.waiting.filter((w) => w.doc === doc);
+    drawn.current.waiting = drawn.current.waiting.filter((w) => w.doc !== doc);
+    for (const w of ready) w.go();
+  }, [doc]);
 
   return (
     <>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Footprints } from "lucide-react";
+import { Camera, Footprints } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
   useEffect,
@@ -11,7 +11,8 @@ import {
   type Dispatch,
   type ReactNode,
 } from "react";
-import type { Appliance, Light, Socket } from "@/lib/schema";
+import type { Appliance, Furniture, Light, Socket } from "@/lib/schema";
+import { Button } from "@/lib/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
 import { Toggle } from "@/lib/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
@@ -19,6 +20,7 @@ import { JourneyNav } from "@/lib/ui/journey-nav";
 import { STEP_BAR_SPACE, StepNav } from "@/lib/ui/step-nav";
 import { cn } from "@/lib/utils";
 import { openness, placed, type Wind } from "../airflow";
+import type { Ideas } from "../ideas";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { describeFound, detectRooms, nameRooms } from "../rooms";
 import type { RoomDivider, RoomInfo, RoomTag } from "../roomTypes";
@@ -39,7 +41,17 @@ import { useAirflow } from "./useAirflow";
 import { hasHeat, type CoolMode, type Heat } from "../analysis";
 import { WallLegend } from "./WallLegend";
 import { STAGE_BAR } from "./check/ViewSwitcher";
+import type { PhotoCamera } from "./View3D";
 import { ViewBusy } from "./ViewBusy";
+import { PhotoViewer } from "./PhotoViewer";
+import { PhotosTab } from "./PhotosTab";
+import { useTryLooks } from "./useTryLooks";
+import {
+  compareWith,
+  pickVersion,
+  useWalkPhotos,
+  versionMaking,
+} from "./useWalkPhotos";
 import { ZoomControl } from "./ZoomControl";
 import { WallsTab } from "./WallsTab";
 
@@ -59,6 +71,7 @@ const TABS = [
   "Plugs",
   "Furniture",
   "Lights",
+  "Photos",
 ] as const;
 type Tab = (typeof TABS)[number];
 
@@ -104,6 +117,27 @@ export function Visualiser({
   /** Walking through the home at eye height. */
   const [walking, setWalking] = useState(false);
   const [walkPaused, setWalkPaused] = useState(true);
+  /** The Ideas tab's AI styles, and the pieces the last applied one added. */
+  const [ideas, setIdeas] = useState<Ideas | null>(null);
+  const [ideaPieces, setIdeaPieces] = useState<Furniture[]>([]);
+  /** Photos taken while walking, kept for this visit. */
+  const walkPhotos = useWalkPhotos();
+  /** The photo shown over the 3D view, or null for the view itself. */
+  const [viewing, setViewing] = useState<number | null>(null);
+  const viewingPhoto = walkPhotos.photos.find((p) => p.id === viewing);
+  /** Which version of that photo: "3d", "real" or a look's id. */
+  const [shown, setShown] = useState("real");
+  /** The version compared with it on a slider, or null for none. */
+  const [against, setAgainst] = useState<string | null>(null);
+  const view = (id: number) => {
+    setViewing(id);
+    setShown("real");
+    setAgainst(null);
+  };
+  /** A copy of the home in another look, shown while its photo is taken. */
+  const [preview, setPreview] = useState<Doc | null>(null);
+  /** Takes a photo of the walk-through, while walking. */
+  const camera = useRef<PhotoCamera | null>(null);
   // The Ideas tab's AI styling, which takes a while.
   const [styling, setStyling] = useState(false);
   const [lighting, setLighting] = useState<Lighting>("day");
@@ -160,6 +194,18 @@ export function Visualiser({
     [unnamed, described],
   );
   const opened = useMemo(() => openness(geometry), [geometry]);
+  const tryLooks = useTryLooks({
+    camera,
+    doc,
+    found,
+    of: described?.of ?? NO_ROOM_INFO,
+    analysis: described?.analysis ?? null,
+    ideas,
+    onIdeas: setIdeas,
+    ideaPieces,
+    walkPhotos,
+    onPreview: setPreview,
+  });
   const airOn = heat !== null;
   const airflow = useAirflow(geometry, wind, airOn);
   // With nothing to colour by, the floor stays plain.
@@ -263,6 +309,8 @@ export function Visualiser({
 
   const choose = (next: Tab) => {
     setTab(next);
+    // A photo shows only while its tab is open.
+    if (next !== "Photos") setViewing(null);
     setPicked(null);
     setPlacing(null);
     setPlacingSocket(null);
@@ -323,7 +371,7 @@ export function Visualiser({
           {/* No heading or looks above: the 3D view runs the full height, level with the panel. */}
           <div className="relative min-h-80 flex-1 overflow-hidden rounded-xl border bg-card">
             <View3D
-              doc={doc}
+              doc={preview ?? doc}
               open={opened}
               picked={picked}
               onPick={(p) => {
@@ -407,16 +455,35 @@ export function Visualiser({
               walking={walking}
               onStopWalking={() => setWalking(false)}
               onWalkPaused={setWalkPaused}
+              onPhoto={(shot, pose) => {
+                choose("Photos");
+                view(walkPhotos.add(shot, pose, doc, lighting));
+              }}
+              cameraRef={camera}
             />
             {walking && (
-              <p
-                role="status"
-                className="pointer-events-none absolute inset-x-3 bottom-16 z-10 mx-auto w-fit max-w-full rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs"
-              >
-                {walkPaused
-                  ? "Click the view to walk · Esc to stop"
-                  : "Mouse to look around · WASD or arrows to walk · Shift to run · Esc to pause"}
-              </p>
+              <div className="pointer-events-none absolute inset-x-3 bottom-16 z-10 mx-auto flex w-fit max-w-full items-center gap-2">
+                <p
+                  role="status"
+                  className="rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs"
+                >
+                  {walkPaused
+                    ? "Click the view to walk · P to take a photo · Esc to stop"
+                    : "Mouse to look around · WASD or arrows to walk · Shift to run · P to take a photo · Esc to pause"}
+                </p>
+                {/* With the mouse free, a button too; while looking, only P works. */}
+                {walkPaused && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="pointer-events-auto rounded-full shadow-xs"
+                    onClick={() => camera.current?.snap()}
+                  >
+                    <Camera />
+                    Take photo
+                  </Button>
+                )}
+              </div>
             )}
             {/* The worker's first frame takes a moment; the scene stays usable meanwhile. */}
             {airOn && !airflow && <ViewBusy label="Working out the airflow…" />}
@@ -528,6 +595,28 @@ export function Visualiser({
                 )}
               </div>
             </div>
+            {preview && (
+              // Hides the other look while its photo is taken.
+              <div className="absolute inset-0 z-40">
+                <ViewBusy cover label="Setting up your looks…" />
+              </div>
+            )}
+            {viewingPhoto && (
+              <PhotoViewer
+                version={pickVersion(viewingPhoto, shown)}
+                against={
+                  compareWith(
+                    viewingPhoto,
+                    pickVersion(viewingPhoto, shown),
+                    against,
+                  ) ?? undefined
+                }
+                making={versionMaking(viewingPhoto, shown)}
+                n={walkPhotos.photos.indexOf(viewingPhoto) + 1}
+                of={walkPhotos.photos.length}
+                onClose={() => setViewing(null)}
+              />
+            )}
             {/* No zooming while walking. */}
             {!walking && (
               <div className="absolute right-3 bottom-3 z-10">
@@ -626,6 +715,10 @@ export function Visualiser({
                 found={found}
                 of={described?.of ?? NO_ROOM_INFO}
                 analysis={described?.analysis ?? null}
+                ideas={ideas}
+                onIdeas={setIdeas}
+                added={ideaPieces}
+                onAdded={setIdeaPieces}
                 onBusy={setStyling}
               />
             )}
@@ -638,6 +731,20 @@ export function Visualiser({
                 picked={picked}
                 onPick={setPicked}
                 dispatch={dispatch}
+              />
+            )}
+            {tab === "Photos" && (
+              <PhotosTab
+                photos={walkPhotos.photos}
+                viewing={viewing}
+                shown={shown}
+                against={against}
+                onView={view}
+                onShow={setShown}
+                onAgainst={setAgainst}
+                onMakeReal={walkPhotos.makeReal}
+                onTryLooks={tryLooks}
+                canTry={walking && !preview}
               />
             )}
             {tab === "Lights" && (

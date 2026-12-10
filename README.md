@@ -109,6 +109,8 @@ Since every feature depends on it, changes need a tech lead's review.
 - reads the key from `LLM_API_KEY` (set in `.env.local`, never committed);
 - runs `schema.parse()` on the model's answer, so malformed output never reaches your feature.
 
+For images it also exports `generateImage({ prompt, image })`, which edits `image` (or makes a new one) and returns a JPEG or PNG as base64, or throws. Its model is `LLM_IMAGE_MODEL`, by default `gemini-nano-banana-3`.
+
 The actual provider call is a `TODO` until we pick a provider, so for now it always throws "LLM provider not wired up yet". Features can still be written against it today.
 
 `src/lib/db/` is an empty placeholder until we choose a database.
