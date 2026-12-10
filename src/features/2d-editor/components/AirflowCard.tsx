@@ -42,7 +42,7 @@ export function AirflowCard({
   const speed = heat === "speed";
   const hint = !airflow ? "Simulating…" : placingHint(placing);
   return (
-    <Card size="sm" className="shadow-md">
+    <Card size="sm" className="border shadow-xs ring-0">
       <CardContent className="flex flex-col gap-3 text-sm">
         {speed && (
           <div className="flex items-center justify-between gap-2">
