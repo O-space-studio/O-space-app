@@ -3,6 +3,7 @@
 import { Check, ChevronDown, Layers } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { GLASS } from "@/lib/ui/glass";
 import { CollapsibleLegend } from "@/lib/ui/collapsible-legend";
 import { Popover, PopoverContent, PopoverTrigger } from "@/lib/ui/popover";
 import { Label } from "@/lib/ui/label";
@@ -10,8 +11,7 @@ import { Separator } from "@/lib/ui/separator";
 import { Slider } from "@/lib/ui/slider";
 import { Switch } from "@/lib/ui/switch";
 
-const CHIP =
-  "inline-flex h-9 shrink-0 items-center gap-2 rounded-full border bg-card px-3.5 text-xs whitespace-nowrap shadow-xs transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4";
+const CHIP = `inline-flex h-9 shrink-0 items-center gap-2 rounded-full px-3.5 text-xs whitespace-nowrap transition-colors ${GLASS} outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4`;
 
 /** The legend card's look, shared with the 3D view's. */
 export const LEGEND =

@@ -18,8 +18,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
 import { Toggle } from "@/lib/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { JourneyNav, NAV_SPACE } from "@/lib/ui/journey-nav";
+import { GLASS } from "@/lib/ui/glass";
 import { StepNav } from "@/lib/ui/step-nav";
-import { CanvasBgTuner } from "./CanvasBgTuner";
 import { useFlatCanvas } from "./useFlatCanvas";
 import { cn } from "@/lib/utils";
 import { openness, placed, type Wind } from "../airflow";
@@ -366,10 +366,11 @@ export function Visualiser({
     <div
       className={cn(
         "relative flex min-h-dvh flex-col lg:h-dvh",
-        // By day the 3D view is see-through, so this shows behind it.
+        // By day the 3D view is see-through, so this shows behind it. Glass
+        // is nearly solid against the dark sky, so its text stays readable.
         lighting === "day"
           ? "[background:var(--canvas-bg-3d)]"
-          : "bg-background",
+          : "bg-background [--panel-opacity:94%]",
       )}
       style={
         lighting === "day"
@@ -377,7 +378,6 @@ export function Visualiser({
           : { backgroundColor: LIGHTINGS[lighting].sky }
       }
     >
-      <CanvasBgTuner kind="3d" />
       <JourneyNav
         overlay
         current="3d"
@@ -491,7 +491,10 @@ export function Visualiser({
               <div className="pointer-events-none absolute inset-x-3 bottom-16 z-10 mx-auto flex w-fit max-w-full items-center gap-2">
                 <p
                   role="status"
-                  className="rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs"
+                  className={cn(
+                    "rounded-full px-3.5 py-1.5 text-center text-xs text-muted-foreground",
+                    GLASS,
+                  )}
                 >
                   {walkPaused
                     ? "Click the view to walk · P to take a photo · Esc to stop"
@@ -682,11 +685,7 @@ export function Visualiser({
         <SidePanel
           rowAt="lg"
           label="Finish your design"
-          className={cn(
-            "md:max-lg:max-h-[55vh]",
-            // Nearly solid against the dark sky, so the text stays readable.
-            lighting !== "day" && "[--panel-opacity:94%]",
-          )}
+          className={cn("md:max-lg:max-h-[55vh]")}
         >
           {/* Stays in view while the panel scrolls. The negative margins let
               its background cover the panel's padding. */}
@@ -699,7 +698,7 @@ export function Visualiser({
             {/* On a narrow panel the tabs wrap onto a second row. */}
             <TabsList
               aria-label="Customise"
-              className="w-full flex-wrap group-data-horizontal/tabs:h-auto"
+              className="w-full flex-wrap bg-transparent group-data-horizontal/tabs:h-auto"
             >
               {TABS.map((t) => (
                 <TabsTrigger key={t} value={t} className="h-7 flex-auto">

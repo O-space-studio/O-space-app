@@ -12,6 +12,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { Fragment, type ReactElement, type ReactNode } from "react";
+import { GLASS } from "@/lib/ui/glass";
 import { cn } from "@/lib/utils";
 import { Kbd } from "@/lib/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/lib/ui/tooltip";
@@ -125,7 +126,10 @@ export function ToolPalette({
     <div
       role="toolbar"
       aria-label="Editing tools"
-      className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border bg-card p-1.5 shadow-md"
+      className={cn(
+        "flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl p-1.5",
+        GLASS,
+      )}
     >
       {TOOLS.map(({ tool: t, owall: kind, label, key, icon, tip, more }) => {
         const needsScale = onlyScale || (t === "measure" && !scaleKnown);
