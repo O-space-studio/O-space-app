@@ -1,7 +1,7 @@
 import type { Furniture, FurnitureType } from "@/lib/schema";
 import type { Vec } from "./geometry";
 import type { Doc } from "./types";
-import { buildScene, toFloor, type Window } from "./walls3d";
+import { buildScene, fromFloor, toFloor, type Window } from "./walls3d";
 
 /**
  * The furniture the 3D view can place: a size, a starting colour, and a model
@@ -676,6 +676,69 @@ export function hitsWall(
   if (!at) return false;
   const corners = outline(f).map((c) => ({ x: at.x + c.x, y: at.y + c.y }));
   return walls.some((wall) => overlaps(corners, wall));
+}
+
+/** How far a piece's back may be from a wall for it to snap to it, metres. */
+export const SNAP_REACH_M = 0.3;
+
+/**
+ * Where a piece (drawing units) goes when snapped to the nearest wall face
+ * within `reachM` of where its back would be: turned to face away from the
+ * wall, slid straight back until its back touches the face, and kept where it
+ * was along the wall. Only a face the piece's middle is in front of counts,
+ * and not a wall's end or a doorway's side (no longer than the thickest
+ * wall). Faces it doesn't fit against (an alcove too narrow, a corner) are
+ * passed over for the next nearest. Null if none is in reach. Pass `walls`
+ * from `floorWalls`, so doorways and glass are never snapped to.
+ */
+export function snapToWall(
+  doc: Doc,
+  f: Pick<Furniture, "type" | "turnDeg" | "x" | "y" | "w" | "d">,
+  walls: Vec[][] = floorWalls(doc),
+  reachM = SNAP_REACH_M,
+): { x: number; y: number; turnDeg: number } | null {
+  const at = toFloor(doc, f);
+  const m = doc.scale?.metresPerUnit;
+  if (!at || !m) return null;
+  const endM = Math.max(0, ...doc.walls.map((w) => w.thickness)) * m + 0.01;
+  // Middle to back, whichever way it's turned: the back is the model's -z.
+  const back = -body(f).z0;
+  const faces: { n: Vec; gap: number }[] = [];
+  for (const wall of walls) {
+    // The ring's winding (signed area) says which side of each edge is outside.
+    let area = 0;
+    wall.forEach(
+      (p, i) => (area += cross(wall[0], p, wall[(i + 1) % wall.length])),
+    );
+    const out = area > 0 ? 1 : -1;
+    wall.forEach((p, i) => {
+      const q = wall[(i + 1) % wall.length];
+      const len = Math.hypot(q.x - p.x, q.y - p.y);
+      if (len <= endM) return;
+      const n = { x: (out * (q.y - p.y)) / len, y: (out * (p.x - q.x)) / len };
+      // How far out from the face the middle is, and how far along it.
+      const gap = (at.x - p.x) * n.x + (at.y - p.y) * n.y;
+      const along =
+        ((at.x - p.x) * (q.x - p.x) + (at.y - p.y) * (q.y - p.y)) / len;
+      if (along >= 0 && along <= len && gap > 0 && gap <= back + reachM) {
+        faces.push({ n, gap });
+      }
+    });
+  }
+  faces.sort((a, b) => a.gap - b.gap);
+  for (const { n, gap } of faces) {
+    // Its front (+z) turned t° points along (-sin t, cos t): see `turned`.
+    const deg = (Math.atan2(-n.x, n.y) * 180) / Math.PI;
+    const turnDeg = (((Math.round(deg * 100) / 100) % 360) + 360) % 360;
+    const spot = fromFloor(doc, {
+      x: at.x + n.x * (back - gap),
+      y: at.y + n.y * (back - gap),
+    });
+    if (spot && !hitsWall(doc, { ...f, ...spot, turnDeg }, walls)) {
+      return { ...spot, turnDeg };
+    }
+  }
+  return null;
 }
 
 /** Angles a piece is tried at to see if it has room to turn where it stands. */

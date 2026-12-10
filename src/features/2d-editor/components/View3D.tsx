@@ -21,6 +21,7 @@ import {
   hitsWall,
   resizeFrom,
   sizeOf,
+  snapToWall,
   turnToward,
   turned,
 } from "../furniture3d";
@@ -198,6 +199,7 @@ export default function View3D({
   zoom,
   onZoomLevel,
   lowPlan,
+  snapToWalls,
   socketPads,
   dividers,
   lighting,
@@ -264,6 +266,8 @@ export default function View3D({
   /** Told the zoom level (1 shows the whole home) as the camera moves. */
   onZoomLevel?: (level: number) => void;
   lowPlan: boolean;
+  /** Dragged furniture snaps its back to a wall it comes near. */
+  snapToWalls: boolean;
   /** Draw the grab pad behind each socket. */
   socketPads: boolean;
   /** The user's room boundaries: drawn on the floor, and rooms split along them. */
@@ -364,6 +368,7 @@ export default function View3D({
     onWalkPaused,
     onPhoto,
     cameraRef,
+    snapToWalls,
   });
   useEffect(() => {
     latest.current = {
@@ -384,6 +389,7 @@ export default function View3D({
       onWalkPaused,
       onPhoto,
       cameraRef,
+      snapToWalls,
     };
     // Any render may have changed the scene: draw the next frame.
     dirty.current = true;
@@ -539,7 +545,8 @@ export default function View3D({
           walls: Vec[][];
           /** Where it was picked up from, to go back to if let go somewhere it can't stay. */
           from: { x: number; y: number };
-          to: { x: number; y: number } | null;
+          /** Where it's going, and its turn when snapping to a wall turned it. */
+          to: { x: number; y: number; turnDeg?: number } | null;
         }
       | {
           kind: "socket";
@@ -767,12 +774,24 @@ export default function View3D({
         y: snap(ground.y + drag.grab.y, w.size[1] / 2),
       });
       if (!want || !piece) return;
+      // Near a wall, with snapping on, its back goes flush to it.
+      const to =
+        (latest.current.snapToWalls &&
+          snapToWall(doc, { ...piece, ...want }, drag.walls)) ||
+        want;
+      const moved = { ...piece, ...to };
       // It follows the pointer anywhere, over walls too, see-through and
       // over green where it can be put down or red where it can't.
-      if (want.x === piece.x && want.y === piece.y) return;
-      drag.to = want;
-      setMoving({ id, ok: placeable({ ...piece, ...want }, drag.walls) });
-      latest.current.onMoveFurniture(id, want, false);
+      if (
+        moved.x === piece.x &&
+        moved.y === piece.y &&
+        moved.turnDeg === piece.turnDeg
+      ) {
+        return;
+      }
+      drag.to = to;
+      setMoving({ id, ok: placeable(moved, drag.walls) });
+      latest.current.onMoveFurniture(id, to, false);
     };
     /** End a drag. Says whether there was one that moved something. */
     const finishDrag = () => {

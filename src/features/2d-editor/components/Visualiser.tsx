@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, Footprints } from "lucide-react";
+import { Camera, Footprints, Magnet } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
   useEffect,
@@ -140,6 +140,7 @@ export function Visualiser({
   const camera = useRef<PhotoCamera | null>(null);
   // The Ideas tab's AI styling, which takes a while.
   const [styling, setStyling] = useState(false);
+  const [snapWalls, setSnapWalls] = useState(false);
   const [lighting, setLighting] = useState<Lighting>("day");
   // Which of Airflow and Temperature is on, if either, and Temperature's reading.
   const [lens, setLens] = useState<"speed" | "temp" | null>(
@@ -447,6 +448,7 @@ export function Visualiser({
               zoom={zoom}
               onZoomLevel={setZoomLevel}
               lowPlan={lowPlan}
+              snapToWalls={snapWalls}
               socketPads={tab === "Plugs"}
               dividers={dividers}
               lighting={lighting}
@@ -558,6 +560,16 @@ export function Visualiser({
                   >
                     <Footprints />
                     Walk through
+                  </Toggle>
+                </div>
+                <div className={STAGE_BAR}>
+                  <Toggle
+                    size="sm"
+                    pressed={snapWalls}
+                    onPressedChange={setSnapWalls}
+                  >
+                    <Magnet aria-hidden />
+                    Snap to walls
                   </Toggle>
                 </div>
               </div>
