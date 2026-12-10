@@ -882,6 +882,7 @@ export function Editor2D() {
             ? [0, 1.5]
             : undefined,
       scale: overlay === "airflow" ? "sqrt" : "linear",
+      blues: overlay === "airflow",
       arrows: overlay === "airflow" && arrows ? air : null,
       eye: eyeOn ? viewer : null,
       isovist: eyeOn ? eyeView : null,

@@ -105,7 +105,13 @@ export function ViewDescription({
           <div className="flex flex-col gap-1">
             <p className="font-medium text-foreground">{shown.title}</p>
             {/* The heatmap's colours, so the same in light and dark mode. */}
-            <div className="h-2.5 rounded-full bg-linear-to-r from-blue-600 via-green-500 to-red-600 opacity-80" />
+            <div
+              className={
+                view === "speed"
+                  ? "h-2.5 rounded-full bg-linear-to-r from-blue-100 via-blue-500 to-blue-950 opacity-80"
+                  : "h-2.5 rounded-full bg-linear-to-r from-blue-600 via-green-500 to-red-600 opacity-80"
+              }
+            />
             <div className="flex justify-between gap-2 text-foreground">
               <span>{shown.ends[0]}</span>
               <span>{shown.ends[1]}</span>

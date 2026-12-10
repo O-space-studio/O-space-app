@@ -5,7 +5,7 @@ import { cn } from "cn";
 // re-render the canvas but leave their props unchanged.
 import type { Appliance } from "@/lib/schema";
 import { blowDir, type AirField } from "../airflow";
-import { heatLevel, type CellField } from "../analysis";
+import { heatLevel, speedColour, type CellField } from "../analysis";
 import {
   faceLength,
   facingVector,
@@ -1031,6 +1031,7 @@ export function FieldOverlay({
   lo = field.min,
   hi = field.max,
   scale = "linear",
+  blues = false,
   tint,
 }: {
   doc: Doc;
@@ -1039,6 +1040,8 @@ export function FieldOverlay({
   hi?: number;
   /** "sqrt" lifts low values, so gentle air still shows next to a strong draught. */
   scale?: "linear" | "sqrt";
+  /** Air speed: pale to deep blue (see `speedColour`) rather than blue to red. */
+  blues?: boolean;
   /** One colour and opacity for every cell, instead of the blue-to-red scale: for a highlight. */
   tint?: [number, number, number, number];
 }) {
@@ -1063,12 +1066,12 @@ export function FieldOverlay({
         continue;
       }
       const t = scale === "sqrt" ? Math.sqrt(linear) : linear;
-      const [r, g, b] = hsl(0.66 * (1 - t), 0.85, 0.5);
+      const [r, g, b] = blues ? speedColour(t) : hsl(0.66 * (1 - t), 0.85, 0.5);
       image.data.set([r, g, b, 150], k * 4);
     }
     ctx.putImageData(image, 0, 0);
     return canvas.toDataURL();
-  }, [field, lo, hi, scale, tint]);
+  }, [field, lo, hi, scale, blues, tint]);
   // The grid's rows run north to south, like the drawing's y.
   const corner = fromFloor(doc, { x: field.x0, y: field.z0 });
   const m = doc.scale?.metresPerUnit;
