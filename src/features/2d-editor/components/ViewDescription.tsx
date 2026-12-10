@@ -143,7 +143,7 @@ export function ViewDescription({
   );
 }
 
-/** How the walls the user drew change the airflow. */
+/** How the walls the user drew change the airflow, over wind from every side. */
 function AirReadings({
   airflow,
   mode,
@@ -151,29 +151,39 @@ function AirReadings({
   airflow: Airflow;
   mode: OpeningsMode;
 }) {
-  const { ach, breezeMs, stillShare } = airflow.current;
-  const { baseAch } = airflow;
+  const { all, baseAch } = airflow;
+  if (!all) {
+    return (
+      <p className="text-muted-foreground">Trying wind from every side…</p>
+    );
+  }
+  const { ach, breezeMs, stillShare } = all;
   // The original plan is worked out with everything open, so closing doors and
   // windows would look like the walls' doing: no percentage then.
   const comparable = mode === "auto" || mode === "open";
   const change = comparable && baseAch ? (ach / baseAch - 1) * 100 : null;
   return (
-    <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
-      <Row name="Fresh air" value={`${ach.toFixed(0)} changes / h`} />
-      <Row
-        name="Original plan"
-        value={
-          baseAch == null
-            ? "…"
-            : `${baseAch.toFixed(0)} / h${change == null ? "" : ` (${change >= 0 ? "+" : "−"}${Math.abs(change).toFixed(0)} %)`}`
-        }
-      />
-      <Row name="Average breeze" value={`${breezeMs.toFixed(2)} m/s`} />
-      <Row
-        name={`Still air (under ${STILL_MS} m/s)`}
-        value={`${Math.round(stillShare * 100)} % of floor`}
-      />
-    </dl>
+    <div className="flex flex-col gap-1">
+      <p className="text-muted-foreground">
+        Averaged over wind from every side.
+      </p>
+      <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
+        <Row name="Fresh air" value={`${ach.toFixed(0)} changes / h`} />
+        <Row
+          name="Original plan"
+          value={
+            baseAch == null
+              ? "…"
+              : `${baseAch.toFixed(0)} / h${change == null ? "" : ` (${change >= 0 ? "+" : "−"}${Math.abs(change).toFixed(0)} %)`}`
+          }
+        />
+        <Row name="Average breeze" value={`${breezeMs.toFixed(2)} m/s`} />
+        <Row
+          name={`Still air (under ${STILL_MS} m/s)`}
+          value={`${Math.round(stillShare * 100)} % of floor`}
+        />
+      </dl>
+    </div>
   );
 }
 
