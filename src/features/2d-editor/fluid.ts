@@ -159,6 +159,22 @@ export function combineWinds([first, ...rest]: AirField[]): AirField {
   };
 }
 
+/**
+ * `doc`'s air under each wind, in `WINDS` order, after `steps` steps (or
+ * settled sooner); each starts from `from`'s air for the same wind if given.
+ */
+export function settleWinds(
+  doc: Doc,
+  steps: number,
+  from?: AirField[] | null,
+): AirField[] {
+  return (Object.keys(WINDS) as Wind[]).map((wind, i) => {
+    const sim = new AirSim(doc, wind);
+    if (from) sim.warmFrom(from[i]);
+    return sim.settle(steps);
+  });
+}
+
 interface Push {
   cells: Int32Array;
   /** Target velocity per cell. */

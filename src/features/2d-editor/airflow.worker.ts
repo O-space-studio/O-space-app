@@ -52,13 +52,18 @@ function post() {
     self.postMessage(null);
     return;
   }
-  const others = ALL.filter((w) => w !== shown).map((w) => current[w].sim!);
+  const settled = sims(current).every((s) => s.flowSettled);
+  const winds = settled ? ALL.map((w) => current[w].sim!.field()) : null;
   const frame: Airflow = {
     current: sim.field(),
-    // Fresh fields, not `current`'s: each buffer can be transferred only once.
-    all: others.every((s) => s.flowSettled)
-      ? combineWinds([sim, ...others].map((s) => s.field()))
+    // The wind on show first: the combined air keeps its arrows and temperature.
+    all: winds
+      ? combineWinds([
+          winds[ALL.indexOf(shown)],
+          ...winds.filter((_, i) => ALL[i] !== shown),
+        ])
       : null,
+    winds,
     baseAch:
       baseAchs.size === ALL.length
         ? [...baseAchs.values()].reduce((a, b) => a + b) / ALL.length
@@ -66,14 +71,18 @@ function post() {
     // The air itself; an aircon's room can keep cooling after (see `elapsedMin`).
     settling: !sim.flowSettled,
   };
-  const buffers = [frame.current, frame.all].flatMap((f) =>
-    f
-      ? [f.inside, f.vx, f.vz, f.speed, f.temp, f.airconRoom].flatMap((a) =>
-          a ? [a.buffer] : [],
-        )
-      : [],
+  // A Set: `all` shares most of its arrays with its wind's field, and a
+  // buffer can be listed for transfer only once.
+  const buffers = new Set(
+    [frame.current, ...(winds ?? []), frame.all].flatMap((f) =>
+      f
+        ? [f.inside, f.vx, f.vz, f.speed, f.temp, f.airconRoom].flatMap((a) =>
+            a ? [a.buffer] : [],
+          )
+        : [],
+    ),
   );
-  self.postMessage(frame, { transfer: buffers });
+  self.postMessage(frame, { transfer: [...buffers] });
   lastFrame = performance.now();
 }
 

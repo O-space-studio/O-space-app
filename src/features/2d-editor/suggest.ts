@@ -1,4 +1,4 @@
-import { gridFor, type AirField, type Grid, type Wind } from "./airflow";
+import { gridFor, type AirField, type Grid } from "./airflow";
 import {
   dividerCells,
   doorsShut,
@@ -16,7 +16,7 @@ import {
   routeDistance,
   type Circulation,
 } from "./circulation";
-import { AirSim } from "./fluid";
+import { combineWinds, settleWinds } from "./fluid";
 import { AXIS_EPS, EPS, dist, fromMetres, nodeMap, type Vec } from "./geometry";
 import { GOALS, type GoalId, type GoalPreset } from "./goalPresets";
 import {
@@ -71,7 +71,6 @@ import { fromFloor, toFloor } from "./walls3d";
 
 export interface SuggestRequest {
   doc: Doc;
-  wind: Wind;
   goalId: GoalId;
   /** A point in the room to work on, drawing units; null to search every room that fits. */
   target: Vec | null;
@@ -81,8 +80,11 @@ export interface SuggestRequest {
   dividers: RoomDivider[];
   /** Thickness for new walls, drawing units. */
   thickness: number;
-  /** The current plan's settled air, when the page already has it; saves simulating it again. */
-  baseAir?: AirField | null;
+  /**
+   * The current plan's settled air under each wind, in `WINDS` order, when
+   * the page already has it (`Airflow.winds`); saves simulating it again.
+   */
+  baseAir?: AirField[] | null;
   /** Several spaces to fit together (see `planSearch.ts`). */
   spaces?: Space[];
   /** Whether non-structural walls may be knocked down to make room (see `planSearch.ts`). */
@@ -358,11 +360,9 @@ export function* suggest(
       (n, x) => n + (x.met === false ? (x.room === e.newRoom ? 2 : 1) : 0),
       0,
     ) + scoreOf(e, baseAch);
-  const simulate = (d: Doc, from?: AirField) => {
-    const sim = new AirSim(d, req.wind);
-    if (from) sim.warmFrom(from);
-    return sim.settle(from ? AIR_STEPS : BASE_AIR_STEPS);
-  };
+  /** Each wind's air in `d`; ideas are judged over every wind, as the page's verdicts are. */
+  const simulate = (d: Doc, from?: AirField[]) =>
+    settleWinds(d, from ? AIR_STEPS : BASE_AIR_STEPS, from);
 
   // ------------------------------------------------------ rooms to work on
   const base0 = evaluate(doc, req.tags, req.dividers, null, null)!;
@@ -879,11 +879,12 @@ export function* suggest(
 
   // ------------------------------------------------------- stage 2: air
   const given = req.baseAir;
-  const baseField = req.skipAir
+  const baseWinds = req.skipAir
     ? null
-    : given && given.nx === g0.nx && given.nz === g0.nz
+    : given?.every((f) => f.nx === g0.nx && f.nz === g0.nz)
       ? given
       : simulate(doc);
+  const baseField = baseWinds && combineWinds(baseWinds);
   const baseAch = baseField?.ach ?? null;
   // Every style is compared with the plan as it is, with its air.
   const plan = evaluate(doc, req.tags, req.dividers, baseField, null)!;
@@ -904,7 +905,9 @@ export function* suggest(
       const dividers = [...req.dividers, ...c.dividers];
       // Marking a room builds nothing, so its air is the plan's own.
       const air =
-        style === "mark" || !baseField ? baseField : simulate(c.doc, baseField);
+        style === "mark" || !baseWinds
+          ? baseField
+          : combineWinds(simulate(c.doc, baseWinds));
       const e = evaluate(c.doc, tags, dividers, air, c.tag)!;
       evaluated.set(style, e);
       const parts = {

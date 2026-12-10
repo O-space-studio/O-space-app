@@ -92,7 +92,6 @@ const request = (
   target: { x: number; y: number } | null,
 ): SuggestRequest => ({
   doc,
-  wind: "N",
   goalId,
   target,
   tags: [],

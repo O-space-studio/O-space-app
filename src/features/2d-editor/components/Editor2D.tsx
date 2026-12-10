@@ -775,14 +775,13 @@ export function Editor2D() {
     setIdeaStyle(null);
     suggestions.run({
       doc: airDoc,
-      wind,
       goalId,
       target,
       hack: knockDown,
       tags,
       dividers: withDividers,
       thickness: partitionThickness,
-      baseAir: allAir,
+      baseAir: airflow?.winds ?? null,
     });
   };
   const applyIdea = (_idea: Idea, variant: Variant) => {

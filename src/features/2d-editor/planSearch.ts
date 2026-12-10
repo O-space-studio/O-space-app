@@ -1,7 +1,7 @@
-import { gridFor, type AirField, type Grid } from "./airflow";
+import { gridFor, type Grid } from "./airflow";
 import { dividerCells, rooms, type Rooms } from "./analysis";
 import { circulation, walkDistance } from "./circulation";
-import { AirSim } from "./fluid";
+import { combineWinds, settleWinds } from "./fluid";
 import { EPS, dist, nodeMap, projectOnSegment, type Vec } from "./geometry";
 import { canHack, isLocked } from "./homeRules";
 import { addOpening, addWall, deleteWall } from "./ops";
@@ -509,20 +509,17 @@ function* withAir(
   const g0 = gridFor(req.doc);
   if (!g0 || !ideas.length) return ideas;
   const given = req.baseAir;
-  let base: AirField;
-  if (given && given.nx === g0.nx && given.nz === g0.nz) base = given;
-  else {
-    base = new AirSim(req.doc, req.wind).settle(BASE_AIR_STEPS);
-  }
+  const base = given?.every((f) => f.nx === g0.nx && f.nz === g0.nz)
+    ? given
+    : settleWinds(req.doc, BASE_AIR_STEPS);
+  const baseAch = combineWinds(base).ach;
   const out: Idea[] = [];
   for (const [n, idea] of ideas.entries()) {
     const v = shown(idea);
-    const sim = new AirSim(v.doc, req.wind);
-    sim.warmFrom(base);
-    const air = sim.settle(AIR_STEPS);
+    const air = combineWinds(settleWinds(v.doc, AIR_STEPS, base));
     out.push({
       ...idea,
-      airChange: base.ach > 0 ? air.ach / base.ach - 1 : 0,
+      airChange: baseAch > 0 ? air.ach / baseAch - 1 : 0,
     });
     yield from + ((1 - from) * (n + 1)) / ideas.length;
   }

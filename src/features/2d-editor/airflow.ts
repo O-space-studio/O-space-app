@@ -74,6 +74,8 @@ export interface Airflow {
    * Null until every wind has settled.
    */
   all: AirField | null;
+  /** Each wind's own settled air, in `WINDS` order, for ideas to start from; null with `all`. */
+  winds: AirField[] | null;
   /** The original plan's air changes over every wind; null until it has settled. */
   baseAch: number | null;
   /** The wind on show is still changing after the last edit. */
