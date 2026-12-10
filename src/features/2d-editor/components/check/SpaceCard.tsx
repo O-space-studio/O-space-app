@@ -1,5 +1,6 @@
 "use client";
 
+import { LoaderCircle } from "lucide-react";
 import { Button } from "@/lib/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { cn } from "@/lib/utils";
@@ -166,9 +167,12 @@ export function SpaceCard({
 
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={busy} onClick={onFind}>
-          {others.length
-            ? `Find spots for all ${others.length + 1}`
-            : "Find spots"}
+          {busy && <LoaderCircle className="animate-spin" />}
+          {busy
+            ? "Finding spots…"
+            : others.length
+              ? `Find spots for all ${others.length + 1}`
+              : "Find spots"}
         </Button>
         <Button
           size="sm"

@@ -2032,6 +2032,29 @@ export function Editor2D() {
               </div>
             )}
 
+            {roomsOn && suggestions.state.status === "running" && (
+              // The search runs in a worker, so the plan stays usable; this
+              // says it's going where the user is looking.
+              <div
+                role="status"
+                aria-live="polite"
+                className="pointer-events-none absolute inset-x-3 top-3 z-20 flex justify-center"
+              >
+                <div className="pointer-events-auto flex items-center gap-2 rounded-xl bg-background/95 py-1 pr-1 pl-3 text-sm shadow-sm ring-1 ring-foreground/10">
+                  <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
+                  Trying layouts… {Math.round(suggestions.state.progress * 100)}
+                  %
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => suggestions.clear()}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
+
             {inAnalyse &&
               (overlay === "airflow" || overlay === "coolness") &&
               !air && (
