@@ -45,3 +45,60 @@ export async function generateStructured<T extends z.ZodTypeAny>(opts: {
   if (!text) throw new Error("LLM returned no text");
   return opts.schema.parse(JSON.parse(text)); // never return unvalidated model output
 }
+
+/**
+ * Google's current pick for new projects; set LLM_IMAGE_MODEL to use another
+ * Gemini image model, such as the cheaper gemini-3.1-flash-lite-image.
+ */
+const DEFAULT_IMAGE_MODEL = "gemini-nano-banana-3";
+
+/** An image as base64, the way the model takes and gives it. */
+export interface LlmImage {
+  mimeType: "image/jpeg" | "image/png";
+  data: string;
+}
+
+/**
+ * The ONLY way features should make an image with an LLM: an edit of `image`
+ * as `prompt` asks, or a new one without it. Throws if no image comes back.
+ */
+export async function generateImage(opts: {
+  prompt: string;
+  image?: LlmImage;
+  aspectRatio?: "1:1" | "3:4" | "4:3" | "16:9" | "9:16";
+}): Promise<LlmImage> {
+  const interaction = await getClient().interactions.create(
+    {
+      model: process.env.LLM_IMAGE_MODEL || DEFAULT_IMAGE_MODEL,
+      input: [
+        { type: "text", text: opts.prompt },
+        ...(opts.image
+          ? [
+              {
+                type: "image" as const,
+                mime_type: opts.image.mimeType,
+                data: opts.image.data,
+              },
+            ]
+          : []),
+      ],
+      response_format: {
+        type: "image",
+        mime_type: "image/jpeg",
+        ...(opts.aspectRatio && { aspect_ratio: opts.aspectRatio }),
+      },
+    },
+    // Images take far longer than text: tens of seconds.
+    { timeout: 90_000 },
+  );
+
+  const out = interaction.output_image;
+  // Never pass on anything but a JPEG or PNG.
+  const mimeType = (["image/jpeg", "image/png"] as const).find(
+    (t) => t === out?.mime_type,
+  );
+  if (!out?.data || !mimeType) {
+    throw new Error("LLM returned no image");
+  }
+  return { mimeType, data: out.data };
+}
