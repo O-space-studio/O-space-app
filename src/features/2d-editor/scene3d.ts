@@ -724,13 +724,21 @@ export function roomFloorMesh(
   // cell between two rooms goes to the lower-numbered one, so floors never overlap.
   const owner = (k: number) => {
     if (!solid[k]) return label[k];
-    let best = -1;
-    for (let s = 0; s < 4; s++) {
-      const m = nb[k * 4 + s];
-      const r = m >= 0 && !solid[m] ? label[m] : -1;
-      if (r >= 0 && (best < 0 || r < best)) best = r;
-    }
-    return best;
+    const lowest = (cells: number[]) => {
+      let best = -1;
+      for (const m of cells) {
+        const r = m >= 0 && !solid[m] ? label[m] : -1;
+        if (r >= 0 && (best < 0 || r < best)) best = r;
+      }
+      return best;
+    };
+    const side = [0, 1, 2, 3].map((s) => nb[k * 4 + s]);
+    // Inside corners: the corner cell touches the room only diagonally.
+    const diag = [side[0], side[1]].flatMap((m) =>
+      m < 0 ? [] : [nb[m * 4 + 2], nb[m * 4 + 3]],
+    );
+    const edge = lowest(side);
+    return edge >= 0 ? edge : lowest(diag);
   };
   const cells: number[] = [];
   for (let k = 0; k < label.length; k++) if (owner(k) === room) cells.push(k);
