@@ -1259,5 +1259,16 @@ export function applyLook(
     if (!op.ok) return op;
     next = op.doc;
   }
-  return ok(next);
+  // Doors in the O.space walls match the main walls; the flat's own doors stay as they are.
+  const oSpace = new Set(
+    doc.walls.filter((w) => w.origin === "user").map((w) => w.id),
+  );
+  return ok({
+    ...next,
+    openings: next.openings.map((o) =>
+      o.type === "door" && oSpace.has(o.wallId)
+        ? { ...o, finish: look.main }
+        : o,
+    ),
+  });
 }
