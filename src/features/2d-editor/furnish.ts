@@ -33,14 +33,16 @@ const COMPANIONS: readonly FurnitureType[] = [
 type Fitted = Exclude<FurnitureType, Companion>;
 const isFitted = (t: FurnitureType): t is Fitted => !COMPANIONS.includes(t);
 
-/** Pieces low enough to stand under a window, as counters and desks often do. */
+/**
+ * Pieces low enough to stand under a window (sill 0.9 m), as counters and
+ * desks often do. Not the dresser (mirror), TV console (TV) or filing
+ * cabinet (1 m): they'd cover the glass.
+ */
 const LOW: readonly FurnitureType[] = [
   "kitchen-counter",
-  "tv-console",
   "sideboard",
   "desk",
-  "dresser",
-  "filing-cabinet",
+  "toilet",
   "bathtub",
   "double-bed",
   "single-bed",

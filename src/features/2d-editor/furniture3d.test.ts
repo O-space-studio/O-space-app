@@ -32,6 +32,16 @@ for (const type of FURNITURE_TYPES) {
   }
 }
 
+// Under a window, a kitchen counter leaves out its wall cabinets.
+const tallest = (underWindow: boolean) =>
+  Math.max(
+    ...furnitureParts("kitchen-counter", "#8a9a6a", undefined, underWindow).map(
+      (p) => (p.shape === "box" ? p.at[1] + p.size[1] / 2 : p.at[1]),
+    ),
+  );
+assert.ok(tallest(false) > 1.5);
+assert.ok(tallest(true) < 1.5);
+
 // Turning a quarter swaps width and depth; four quarters is where it began.
 const turned = footprint({ type: "sofa", turnDeg: 90 });
 const xs = turned.map((p) => p.x);
