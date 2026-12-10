@@ -121,14 +121,14 @@
      URL to see the flat page colour instead, for comparing. */
   --canvas-bg-flat: var(--background);
   --canvas-bg-2d: radial-gradient(
-    ellipse at 50% 45%,
-    var(--background) 35%,
-    color-mix(in oklab, var(--background), var(--border) 35%) 100%
+    circle at 70% 73%,
+    var(--background) 73%,
+    color-mix(in oklab, var(--background), var(--border) 100%) 100%
   );
   --canvas-bg-3d: linear-gradient(
     135deg,
-    var(--background) 20%,
-    color-mix(in oklab, var(--background), var(--border) 35%) 100%
+    var(--background) 73%,
+    color-mix(in oklab, var(--background), var(--border) 100%) 100%
   );
   /* How solid the floating side panel is (the 3D view raises it at night). */
   --panel-opacity: 80%;

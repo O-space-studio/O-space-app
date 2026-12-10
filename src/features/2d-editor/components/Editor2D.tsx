@@ -16,7 +16,6 @@ import { Button } from "@/lib/ui/button";
 import { Card, CardContent } from "@/lib/ui/card";
 import { resetJourney, updateJourney, useJourney } from "@/lib/journey";
 import { isAdvanced, useAdvanced } from "@/lib/mode";
-import { CanvasBgTuner } from "./CanvasBgTuner";
 import { useFlatCanvas } from "./useFlatCanvas";
 import { JourneyNav, NAV_SPACE } from "@/lib/ui/journey-nav";
 import { StepNav, type NextAction, type StepIssue } from "@/lib/ui/step-nav";
@@ -1874,7 +1873,6 @@ export function Editor2D() {
           onPlan ? "bg-background" : "[background:var(--canvas-bg-2d)]",
         )}
       >
-        <CanvasBgTuner kind="2d" />
         {inAnalyse ? (
           <JourneyNav
             overlay
