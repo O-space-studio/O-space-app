@@ -128,6 +128,37 @@ function sample(f: Float32Array, nx: number, nz: number, x: number, y: number) {
   );
 }
 
+/**
+ * The same plan's air under several winds, as one: each cell's speed and
+ * each number is their mean. Velocity and temperature are the first field's
+ * (only arrows draw velocity, and wind hardly moves an aircon's temperature).
+ */
+export function combineWinds([first, ...rest]: AirField[]): AirField {
+  const fields = [first, ...rest];
+  const mean = (get: (f: AirField) => number) =>
+    fields.reduce((sum, f) => sum + get(f), 0) / fields.length;
+  const speed = new Float32Array(first.speed.length);
+  for (const f of fields) {
+    for (let k = 0; k < speed.length; k++) speed[k] += f.speed[k];
+  }
+  let indoor = 0;
+  let still = 0;
+  for (let k = 0; k < speed.length; k++) {
+    speed[k] /= fields.length;
+    if (!first.inside[k]) continue;
+    indoor++;
+    if (speed[k] < STILL_MS) still++;
+  }
+  return {
+    ...first,
+    speed,
+    ach: mean((f) => f.ach),
+    breezeMs: mean((f) => f.breezeMs),
+    // From the mean speed, as the room verdicts count it.
+    stillShare: indoor ? still / indoor : 1,
+  };
+}
+
 interface Push {
   cells: Int32Array;
   /** Target velocity per cell. */
