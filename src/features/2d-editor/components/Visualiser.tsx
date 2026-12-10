@@ -11,7 +11,7 @@ import {
   type Dispatch,
   type ReactNode,
 } from "react";
-import type { Appliance, Light, Socket } from "@/lib/schema";
+import type { Appliance, Furniture, Light, Socket } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
 import { Toggle } from "@/lib/ui/toggle";
@@ -20,6 +20,7 @@ import { JourneyNav } from "@/lib/ui/journey-nav";
 import { STEP_BAR_SPACE, StepNav } from "@/lib/ui/step-nav";
 import { cn } from "@/lib/utils";
 import { openness, placed, type Wind } from "../airflow";
+import type { Ideas } from "../ideas";
 import { LIGHTINGS, type Lighting } from "../lighting";
 import { describeFound, detectRooms, nameRooms } from "../rooms";
 import type { RoomDivider, RoomInfo, RoomTag } from "../roomTypes";
@@ -109,6 +110,9 @@ export function Visualiser({
   /** Walking through the home at eye height. */
   const [walking, setWalking] = useState(false);
   const [walkPaused, setWalkPaused] = useState(true);
+  /** The Ideas tab's AI styles, and the pieces the last applied one added. */
+  const [ideas, setIdeas] = useState<Ideas | null>(null);
+  const [ideaPieces, setIdeaPieces] = useState<Furniture[]>([]);
   /** Photos taken while walking, kept for this visit. */
   const walkPhotos = useWalkPhotos();
   /** The photo shown over the 3D view, or null for the view itself. */
@@ -667,6 +671,10 @@ export function Visualiser({
                 found={found}
                 of={described?.of ?? NO_ROOM_INFO}
                 analysis={described?.analysis ?? null}
+                ideas={ideas}
+                onIdeas={setIdeas}
+                added={ideaPieces}
+                onAdded={setIdeaPieces}
                 onBusy={setStyling}
               />
             )}

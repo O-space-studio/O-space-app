@@ -15,37 +15,21 @@ import { rank } from "@/lib/rank";
 import { Button } from "@/lib/ui/button";
 import { Spinner } from "@/lib/ui/link-pending";
 import { cn } from "@/lib/utils";
-import { furnish } from "../furnish";
+import {
+  makeIdeas,
+  styleAction,
+  type AnalysisRooms,
+  type Idea,
+  type Ideas,
+} from "../ideas";
 import { applyLook } from "../ops";
-import { roomSeed, type describeFound, type Rooms } from "../rooms";
+import type { Rooms } from "../rooms";
 import type { RoomInfo } from "../roomTypes";
 import { materialById } from "../schema";
-import { generateStyle } from "../server/style";
 import type { Action } from "../state";
-import {
-  faceRoles,
-  roomBrief,
-  type RoomBrief,
-  type Style,
-  type StyleRequest,
-} from "../style";
+import type { RoomBrief } from "../style";
 import type { Doc } from "../types";
 import type { Furniture } from "@/lib/schema";
-
-type AnalysisRooms = ReturnType<typeof describeFound>["analysis"];
-
-/** One look styled by the AI, for the rooms it was asked about. */
-interface Idea {
-  style: Style;
-  fallback: boolean;
-}
-
-/** Ideas for the three looks, made for one set of rooms. */
-interface Ideas {
-  found: Rooms | null;
-  rooms: RoomBrief[];
-  byLook: Record<string, Idea>;
-}
 
 interface Outcome {
   name: string;
@@ -101,6 +85,10 @@ export function IdeasTab({
   found,
   of,
   analysis,
+  ideas,
+  onIdeas,
+  added,
+  onAdded,
   onBusy,
 }: {
   dispatch: Dispatch<Action>;
@@ -109,13 +97,16 @@ export function IdeasTab({
   found: Rooms | null;
   of: readonly (RoomInfo | null)[];
   analysis: AnalysisRooms | null;
+  /** The looks styled so far, kept while other tabs are open. */
+  ideas: Ideas | null;
+  onIdeas: (ideas: Ideas) => void;
+  /** The pieces the last applied idea added, to swap out for the next one. */
+  added: Furniture[];
+  onAdded: (added: Furniture[]) => void;
   /** While the AI is styling, so the 3D view can say so. */
   onBusy: (busy: boolean) => void;
 }) {
   const journey = useJourney();
-  const [ideas, setIdeas] = useState<Ideas | null>(null);
-  /** The pieces the last applied idea added, to swap out for the next one. */
-  const [added, setAdded] = useState<Furniture[]>([]);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -160,25 +151,9 @@ export function IdeasTab({
     start(async () => {
       setError(null);
       setOutcome(null);
-      const rooms = roomBrief(doc, found, of);
-      const quiz = {
-        floor: journey.quiz.floor ?? "none",
-        sofa: journey.quiz.sofa ?? "none",
-        liked: journey.quiz.liked
-          .filter((id) => LOOKS.some((l) => l.id === id))
-          .slice(0, 3),
-      } as const;
-      let results: Awaited<ReturnType<typeof generateStyle>>[];
+      let made: Awaited<ReturnType<typeof makeIdeas>>;
       try {
-        results = await Promise.all(
-          picks.map((pick) => {
-            const req: StyleRequest = {
-              quiz: { lookId: pick.id, ...quiz },
-              rooms,
-            };
-            return generateStyle(req);
-          }),
-        );
+        made = await makeIdeas(doc, found, of, journey.quiz, picks);
       } catch {
         // Offline, or the server didn't answer: let them try again.
         setError(
@@ -186,30 +161,18 @@ export function IdeasTab({
         );
         return;
       }
-      const byLook: Record<string, Idea> = {};
-      results.forEach((r, i) => {
-        if (r.ok) {
-          byLook[picks[i].id] = {
-            style: r.style,
-            fallback: r.source === "fallback",
-          };
-        }
-      });
-      if (Object.keys(byLook).length === 0) {
-        setError(
-          results.find((r) => !r.ok)?.error ??
-            "Something went wrong. Try again.",
-        );
+      if ("error" in made) {
+        setError(made.error);
         return;
       }
-      setIdeas({ found, rooms, byLook });
+      onIdeas(made);
       // Walls changed while it was styling: these rooms aren't the plan's now.
       if (latest.current.found !== found) {
         setError("Your rooms changed while styling. Apply again.");
         return;
       }
-      const idea = byLook[look.id];
-      if (idea) apply(look, idea, rooms);
+      const idea = made.byLook[look.id];
+      if (idea) apply(look, idea, made.rooms);
       else setError(`${look.name} couldn't be styled. Try again.`);
     });
   };
@@ -220,56 +183,18 @@ export function IdeasTab({
   const apply = (look: Look, idea: Idea, rooms: RoomBrief[]) => {
     const { style } = idea;
     const { doc, found } = latest.current;
-    // Only the last idea's pieces still where it put them: any the user has
-    // moved are theirs now, and an id reused after an undo isn't the idea's.
-    const replaces = added
-      .filter((a) =>
-        (doc.furniture ?? []).some(
-          (f) =>
-            f.id === a.id && f.type === a.type && f.x === a.x && f.y === a.y,
-        ),
-      )
-      .map((a) => a.id);
-    const base = {
-      ...doc,
-      furniture: (doc.furniture ?? []).filter((f) => !replaces.includes(f.id)),
-    };
-    // Rooms are by position in the brief; the layout code needs the 3D
-    // view's room index.
-    const placed = furnish(
-      base,
+    const { action, placed } = styleAction(
+      idea,
+      rooms,
+      doc,
       found,
       of,
       analysis,
-      style.add.flatMap((p) => {
-        const i = rooms[p.room]?.room ?? -1;
-        return i >= 0 ? [{ ...p, room: i }] : [];
-      }),
+      added,
     );
-    const seed = (room: number) => {
-      const i = rooms[room]?.room ?? -1;
-      return found && i >= 0 ? roomSeed(doc, found, i) : null;
-    };
-    dispatch({
-      type: "apply-style",
-      lookId: style.lookId,
-      wallPaint: style.wallPaint,
-      floor: style.floor,
-      roomFloors: style.roomFloors.flatMap(({ room, floor }) => {
-        const point = seed(room);
-        return point ? [{ point, floor }] : [];
-      }),
-      faceRoles: faceRoles(doc, found, rooms, style),
-      roomPaints: style.roomPaints.flatMap(({ room, color }) => {
-        const point = seed(room);
-        return point ? [{ point, color }] : [];
-      }),
-      add: placed.added,
-      pieces: style.pieces,
-      replaces,
-    });
+    dispatch(action);
     choose(look);
-    setAdded(placed.added);
+    onAdded(placed.added);
     setOutcome({
       name: style.name,
       why: style.why,
