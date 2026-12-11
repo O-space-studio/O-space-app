@@ -43,10 +43,13 @@ const NO_PRIVACY = ["living", "storage", "corridor"];
 export function RoomCard({
   info,
   onChange,
+  onNext,
   onClose,
 }: {
   info: RoomInfo;
   onChange: (change: RoomChange) => void;
+  /** After a guess is confirmed: open the next room to check. */
+  onNext: () => void;
   onClose: () => void;
 }) {
   const card = useRef<HTMLDivElement>(null);
@@ -140,7 +143,13 @@ export function RoomCard({
       {!info.tagged && (
         <div className="flex flex-col gap-1.5 rounded-md bg-muted px-2.5 py-2">
           <p>We guessed this. Is it right?</p>
-          <Button size="sm" onClick={() => onChange({ type: info.type })}>
+          <Button
+            size="sm"
+            onClick={() => {
+              onChange({ type: info.type });
+              onNext();
+            }}
+          >
             Yes, that&rsquo;s right
           </Button>
         </div>
