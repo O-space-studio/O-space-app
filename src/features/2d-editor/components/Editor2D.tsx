@@ -2015,10 +2015,15 @@ export function Editor2D() {
             )}
 
             {(phase === "empty" || overPlan) && (
+              // Frosted glass over the whole screen, so the plan running
+              // under the bars blurs away too; the header and bars stay above.
               <div
-                // Plain, covering the canvas, so the start page is all there is.
-                className="absolute inset-0 z-10 flex items-center justify-center bg-background p-6"
-              >
+                aria-hidden="true"
+                className="fixed inset-0 z-10 bg-background/80 backdrop-blur-xl"
+              />
+            )}
+            {(phase === "empty" || overPlan) && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center p-6">
                 <StartPage
                   reading={reading}
                   onBrowse={uploadPlan}
