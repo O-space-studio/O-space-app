@@ -4,6 +4,7 @@ import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { cancelCover, coverNavigation } from "@/lib/ui/loading-cover";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -53,6 +54,7 @@ export function StartPlanningLink({ className }: { className?: string }) {
         onClick={(e) => {
           if (hasMouse() && hasBigScreen()) return;
           e.preventDefault();
+          cancelCover();
           setOpen(true);
         }}
         className={className}
@@ -74,7 +76,12 @@ export function StartPlanningLink({ className }: { className?: string }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Stay here</AlertDialogCancel>
-            <AlertDialogAction onClick={() => router.push(EDITOR)}>
+            <AlertDialogAction
+              onClick={() => {
+                coverNavigation();
+                router.push(EDITOR);
+              }}
+            >
               Continue anyway
             </AlertDialogAction>
           </AlertDialogFooter>

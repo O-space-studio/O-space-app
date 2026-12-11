@@ -3,7 +3,6 @@
 import { useLayoutEffect, useState } from "react";
 import { BuyPage } from "@/features/buy/components/BuyPage";
 import type { PriceInput } from "@/lib/pricing/pricing";
-import { PageLoading } from "@/lib/ui/page-loading";
 import { readPriceInput } from "../readPriceInput";
 
 /** What the saved plan needs, or null when there's nothing to price. */
@@ -20,6 +19,7 @@ export function BuyFlow() {
   // A layout effect, so the page paints with the plan rather than blank first.
   useLayoutEffect(() => setInput(readPlan()), []);
   /* eslint-enable react-hooks/set-state-in-effect */
-  if (input === undefined) return <PageLoading />;
+  // Never painted: the layout effect reads the plan first.
+  if (input === undefined) return null;
   return <BuyPage input={input} />;
 }

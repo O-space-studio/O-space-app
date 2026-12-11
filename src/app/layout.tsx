@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Cormorant_Garamond, Figtree } from "next/font/google";
+import { LoadingCover } from "@/lib/ui/loading-cover";
 import { ThemeProvider } from "@/lib/ui/theme-provider";
 import "./globals.css";
 
@@ -45,6 +46,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           disableTransitionOnChange
         >
           {children}
+          <LoadingCover />
         </ThemeProvider>
       </body>
     </html>

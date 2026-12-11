@@ -16,6 +16,7 @@ import type { Appliance, Furniture, Light, Socket } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
 import { Toggle } from "@/lib/ui/toggle";
+import { withCover } from "@/lib/ui/loading-cover";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { JourneyNav, NAV_SPACE } from "@/lib/ui/journey-nav";
 import { GLASS } from "@/lib/ui/glass";
@@ -573,12 +574,14 @@ export function Visualiser({
                   <Toggle
                     size="sm"
                     pressed={walking}
-                    onPressedChange={(on) => {
-                      setWalking(on);
-                      setPicked(null);
-                      setPlacing(null);
-                      setPlacingSocket(null);
-                    }}
+                    onPressedChange={(on) =>
+                      withCover(() => {
+                        setWalking(on);
+                        setPicked(null);
+                        setPlacing(null);
+                        setPlacingSocket(null);
+                      })
+                    }
                     disabled={!doc.scale}
                     title={
                       doc.scale

@@ -19,7 +19,11 @@ import { isAdvanced, useAdvanced } from "@/lib/mode";
 import { useFlatCanvas } from "./useFlatCanvas";
 import { JourneyNav, NAV_SPACE } from "@/lib/ui/journey-nav";
 import { StepNav, type NextAction, type StepIssue } from "@/lib/ui/step-nav";
-import { PageLoading } from "@/lib/ui/page-loading";
+import {
+  coverNavigation,
+  useLoadingCover,
+  withCover,
+} from "@/lib/ui/loading-cover";
 import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { AIRCON_C, OUTDOOR_C, type Wind } from "../airflow";
@@ -1271,6 +1275,7 @@ export function Editor2D() {
   // effect, so the restored plan (or 3D) is what first paints, not an empty
   // editor; `arrived` keeps the editor hidden until then.
   const [arrived, setArrived] = useState(false);
+  useLoadingCover(!arrived);
   /* eslint-disable react-hooks/set-state-in-effect */
   useLayoutEffect(() => {
     setArrived(true);
@@ -1332,24 +1337,36 @@ export function Editor2D() {
   }, [partAt, state.loadId]);
   const startOver = () => updateJourney((j) => ({ ...j, editorReached: 0 }));
 
+  /** Go to another page, behind the loading cover. */
+  const goTo = (href: string) => {
+    coverNavigation();
+    router.push(href);
+  };
+
   // The way on to the quiz, from the nav bar or the Inspector: straight there
   // with a partition, or asking first without one.
   const confirmQuiz = hasPartitions ? undefined : () => setAskQuiz(true);
 
-  const switchView = (next: View) => {
+  const showView = (next: View) => {
     setView(next);
     setAnalysing(false);
     setSelection(null);
     setRuler(null);
     setDrawFrom(null);
   };
+  // Switching views re-renders the whole stage, so it runs behind the cover.
+  const switchView = (next: View) => withCover(() => showView(next));
 
-  const startAnalyse = () => {
-    switchView("2d");
-    setTool("select");
-    setFanRoom(null);
-    setAnalysing(true);
-  };
+  const startAnalyse = () =>
+    withCover(() => {
+      setView("2d");
+      setSelection(null);
+      setRuler(null);
+      setDrawFrom(null);
+      setTool("select");
+      setFanRoom(null);
+      setAnalysing(true);
+    });
 
   /** Run something that replaces the plan, asking first if it has partitions. */
   /**
@@ -1551,7 +1568,7 @@ export function Editor2D() {
   });
 
   // Before the saved plan is read: a loading screen, not an empty editor.
-  if (!arrived) return <PageLoading />;
+  if (!arrived) return null;
 
   /** Shows a part's tour again, from the nav bar. */
   const tourButton = (id: TourId) => (
@@ -1738,7 +1755,7 @@ export function Editor2D() {
             back: { onClick: () => setAnalysing(false) },
             next: {
               label: "Next: Quiz",
-              onClick: confirmQuiz ?? (() => router.push("/quiz")),
+              onClick: confirmQuiz ?? (() => goTo("/quiz")),
             },
           }
         : editorParts.at === 1
@@ -1765,9 +1782,7 @@ export function Editor2D() {
                     }
                   : {
                       label: "Next: Quiz",
-                      onClick: leaveFor(
-                        confirmQuiz ?? (() => router.push("/quiz")),
-                      ),
+                      onClick: leaveFor(confirmQuiz ?? (() => goTo("/quiz"))),
                     },
               ),
             };
@@ -1921,9 +1936,9 @@ export function Editor2D() {
             }
             actions={{
               analyse: leaveFor(startAnalyse),
-              quiz: leaveFor(confirmQuiz ?? (() => router.push("/quiz"))),
-              "3d": leaveFor(() => switchView("3d")),
-              buy: leaveFor(() => router.push("/buy")),
+              quiz: leaveFor(confirmQuiz ?? (() => goTo("/quiz"))),
+              "3d": () => withCover(leaveFor(() => showView("3d"))),
+              buy: leaveFor(() => goTo("/buy")),
             }}
           />
         )}
@@ -2230,7 +2245,7 @@ export function Editor2D() {
           }}
           onContinue={() => {
             setAskQuiz(false);
-            router.push("/quiz");
+            goTo("/quiz");
           }}
         />
         {tourId && (
