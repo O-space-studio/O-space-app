@@ -11,6 +11,8 @@ import { PageLoading } from "./page-loading";
  * browser from painting, so the cover is painted first, then the work runs.
  */
 let visible = false;
+/** Pages and views still loading, from `useLoadingCover`. */
+let holds = 0;
 let failsafe: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 
@@ -22,6 +24,21 @@ function setVisible(on: boolean) {
   // after 10s; replace with real error handling if that ever happens.
   if (on) failsafe = setTimeout(() => setVisible(false), 10_000);
   for (const listener of listeners) listener();
+}
+
+const isOn = () => visible || holds > 0;
+
+/** Keep the cover up while `active`: for a page or view still loading. */
+export function useLoadingCover(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    holds++;
+    for (const listener of listeners) listener();
+    return () => {
+      holds--;
+      for (const listener of listeners) listener();
+    };
+  }, [active]);
 }
 
 function subscribe(listener: () => void) {
@@ -59,11 +76,7 @@ export function withCover(fn: () => void) {
 
 /** The cover itself, once in the root layout. */
 export function LoadingCover() {
-  const on = useSyncExternalStore(
-    subscribe,
-    () => visible,
-    () => false,
-  );
+  const on = useSyncExternalStore(subscribe, isOn, () => false);
   const pathname = usePathname();
 
   // Clicking a link to another page covers the screen until it renders.
@@ -85,5 +98,5 @@ export function LoadingCover() {
   // The new page has rendered.
   useEffect(() => setVisible(false), [pathname]);
 
-  return on ? <PageLoading /> : null;
+  return <PageLoading show={on} />;
 }

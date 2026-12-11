@@ -19,8 +19,11 @@ import { isAdvanced, useAdvanced } from "@/lib/mode";
 import { useFlatCanvas } from "./useFlatCanvas";
 import { JourneyNav, NAV_SPACE } from "@/lib/ui/journey-nav";
 import { StepNav, type NextAction, type StepIssue } from "@/lib/ui/step-nav";
-import { PageLoading } from "@/lib/ui/page-loading";
-import { coverNavigation, withCover } from "@/lib/ui/loading-cover";
+import {
+  coverNavigation,
+  useLoadingCover,
+  withCover,
+} from "@/lib/ui/loading-cover";
 import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { AIRCON_C, OUTDOOR_C, type Wind } from "../airflow";
@@ -1263,6 +1266,7 @@ export function Editor2D() {
   // effect, so the restored plan (or 3D) is what first paints, not an empty
   // editor; `arrived` keeps the editor hidden until then.
   const [arrived, setArrived] = useState(false);
+  useLoadingCover(!arrived);
   /* eslint-disable react-hooks/set-state-in-effect */
   useLayoutEffect(() => {
     setArrived(true);
@@ -1555,7 +1559,7 @@ export function Editor2D() {
   });
 
   // Before the saved plan is read: a loading screen, not an empty editor.
-  if (!arrived) return <PageLoading />;
+  if (!arrived) return null;
 
   /** Shows a part's tour again, from the nav bar. */
   const tourButton = (id: TourId) => (

@@ -1,23 +1,35 @@
-import { LoaderCircle } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 /**
- * A full-screen cover shown while a page loads (the app's `loading.tsx`,
- * and pages reading the saved plan). The cover is instant so nothing
- * half-loaded shows through; the spinner fades in after a moment, so a
- * quick page shows only a blank flash.
+ * The loading overlay: dims the whole screen and plays the spinner. Always
+ * mounted, so it fades out as well as in. It waits a moment before fading
+ * in, so quick work shows nothing. Shown by `LoadingCover`.
  */
-export function PageLoading() {
+export function PageLoading({ show }: { show: boolean }) {
   return (
     <div
       role="status"
       aria-live="polite"
-      // Above every layer, including the tour (z-70).
-      className="fixed inset-0 z-100 flex items-center justify-center bg-background"
+      aria-hidden={!show}
+      className={cn(
+        // Dark in both modes on purpose, like the dialog overlay.
+        "fixed inset-0 z-100 flex flex-col items-center justify-center gap-3 bg-black/50 transition-opacity duration-300 supports-backdrop-filter:backdrop-blur-xs motion-reduce:transition-none",
+        show ? "opacity-100 delay-300" : "pointer-events-none opacity-0",
+      )}
     >
-      <div className="flex items-center gap-2 text-sm text-muted-foreground animate-in fill-mode-backwards delay-300 duration-300 fade-in">
-        <LoaderCircle className="size-4 motion-safe:animate-spin" />
-        Loading…
-      </div>
+      <video
+        src="/loading/spinner.webm"
+        autoPlay
+        loop
+        muted
+        playsInline
+        aria-hidden="true"
+        // Recolours the animation to Olive/100 (#E4E6D6, `accent`): CSS
+        // can't tint a video with a theme variable. Filters run off the
+        // main thread, so it keeps playing while the page is busy.
+        className="size-24 [filter:brightness(0)_invert(1)_sepia(1)_brightness(0.9)]"
+      />
+      <span className="text-sm text-accent">Loading…</span>
     </div>
   );
 }
