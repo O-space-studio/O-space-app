@@ -1,21 +1,22 @@
 "use client";
 
-import { DoorOpen, SquareDashed, Trash2, X } from "lucide-react";
+import { Columns3, SquareSplitHorizontal, Trash2, X } from "lucide-react";
 import { Button } from "@/lib/ui/button";
 
 /**
- * A placed set of furniture picked on the plan: it moves as one, and can be
- * made a space of its own, marked out or walled in with a door.
+ * A placed set of furniture picked on the plan: it moves as one, and its
+ * dashed outline shows the floor it needs, to draw a zone divider or walls
+ * along.
  */
 export function SetCard({
   name,
-  onOpen,
+  onBoundary,
   onWalls,
   onRemove,
   onClose,
 }: {
   name: string;
-  onOpen: () => void;
+  onBoundary: () => void;
   onWalls: () => void;
   onRemove: () => void;
   onClose: () => void;
@@ -38,24 +39,24 @@ export function SetCard({
         </Button>
       </div>
       <p className="text-muted-foreground">
-        Drag it to move it, any time. Move single pieces in 3D.
+        Drag it to move it, any time. Move single pieces in 3D. The dashed
+        outline is the floor it needs, with room in front to use it.
       </p>
       <div className="flex flex-col gap-1.5">
         <span className="font-medium">Make it a space of its own</span>
+        <p className="text-xs text-muted-foreground">
+          Draw a zone divider or ö.Walls along the outline.
+        </p>
         <div className="flex flex-wrap gap-1.5">
-          <Button variant="outline" size="sm" onClick={onOpen}>
-            <SquareDashed />
-            Open space
+          <Button variant="outline" size="sm" onClick={onBoundary}>
+            <SquareSplitHorizontal />
+            Draw a zone divider
           </Button>
           <Button variant="outline" size="sm" onClick={onWalls}>
-            <DoorOpen />
-            With walls + door
+            <Columns3 />
+            Draw ö.Walls
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Push it into a corner or against a wall first: only the open sides are
-          marked.
-        </p>
       </div>
       <Button
         variant="ghost"

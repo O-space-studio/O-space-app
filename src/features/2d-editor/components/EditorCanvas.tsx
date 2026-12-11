@@ -252,6 +252,7 @@ export interface AnalysisLayer {
     tone?: PieceTone;
     id?: string;
     at?: Vec;
+    labelAt?: Vec;
   }[];
   /** Picking the home's pieces, and dragging one (`onDrop` once it's let go). */
   pieces?: {
@@ -338,7 +339,12 @@ export interface AnalysisLayer {
 
 /** A ready-made layout following the cursor; a click puts it there. */
 export interface LayoutDraft {
-  pieces: { label: string; corners: Vec[]; tone: PieceTone }[];
+  pieces: {
+    label: string;
+    corners: Vec[];
+    tone: PieceTone;
+    labelAt?: Vec;
+  }[];
   onMove: (at: Vec) => void;
   onPlace: (at: Vec) => void;
 }
