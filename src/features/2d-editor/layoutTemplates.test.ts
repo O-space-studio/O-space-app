@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import sample from "@/lib/schema/samples/layout-2room-flexi.json";
 import { Layout } from "@/lib/schema";
 import { pieceCorners } from "./furniture3d";
-import { LAYOUTS, layoutPieces } from "./layoutTemplates";
+import { LAYOUTS, layoutPieces, screenRect } from "./layoutTemplates";
 import { wallEnds } from "./geometry";
 import { initialState, reducer } from "./state";
 import { toFloor } from "./walls3d";
@@ -56,5 +56,15 @@ s = reducer(start, {
 });
 assert.equal(s.doc.furniture?.length ?? 0, 0);
 assert.ok(s.error);
+
+// The screen runs the layout's width along its front, panel-thin; turned a
+// quarter, it runs the other way.
+const m = doc.scale!.metresPerUnit;
+const flat = screenRect(doc, desk, away, 0)!;
+assert.ok(Math.abs((flat.x1 - flat.x0) * m - desk.w) < 1e-6);
+assert.ok(Math.abs((flat.y1 - flat.y0) * m - 0.075) < 1e-6);
+assert.ok(Math.abs(flat.y0 * m - (away.y * m + desk.d / 2)) < 1e-6);
+const side = screenRect(doc, desk, away, 90)!;
+assert.ok(Math.abs((side.y1 - side.y0) * m - desk.w) < 1e-6);
 
 console.log("layout templates ok");

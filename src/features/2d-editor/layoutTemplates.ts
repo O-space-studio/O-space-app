@@ -2,6 +2,8 @@ import type { Furniture, FurnitureType } from "@/lib/schema";
 import { FURNITURE, turned } from "./furniture3d";
 import type { Vec } from "./geometry";
 import { nextId } from "./ops";
+import type { Rect } from "./outline";
+import { OWALL_THICKNESS_MM } from "./panels";
 import type { RoomType } from "./roomTypes";
 import type { Doc } from "./types";
 import { fromFloor, toFloor } from "./walls3d";
@@ -121,4 +123,34 @@ export function layoutPieces(
     pieces.push({ id, type: s.type, ...p, turnDeg, color });
   }
   return pieces;
+}
+
+/**
+ * An O.space panel along a layout's open front, as a wall to draw (drawing
+ * units). Layouts turn in quarter turns, so it always runs along an axis.
+ */
+export function screenRect(
+  doc: Doc,
+  layout: LayoutTemplate,
+  centre: Vec,
+  turnDeg: number,
+): Rect | null {
+  const c = toFloor(doc, centre);
+  if (!c) return null;
+  const t = OWALL_THICKNESS_MM / 1000;
+  const ends = [
+    [-layout.w / 2, layout.d / 2],
+    [layout.w / 2, layout.d / 2 + t],
+  ].map(([x, z]) => {
+    const o = turned(turnDeg, x, z);
+    return fromFloor(doc, { x: c.x + o.x, y: c.y + o.y });
+  });
+  const [a, b] = ends;
+  if (!a || !b) return null;
+  return {
+    x0: Math.min(a.x, b.x),
+    y0: Math.min(a.y, b.y),
+    x1: Math.max(a.x, b.x),
+    y1: Math.max(a.y, b.y),
+  };
 }
