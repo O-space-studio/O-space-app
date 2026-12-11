@@ -16,7 +16,6 @@ import {
 import { pointOnWall } from "./geometry";
 import { LIGHTINGS, type Lighting } from "./lighting";
 import { TONES } from "./lights";
-import { layout, modelFor, type Model, type Place } from "./models3d";
 import { wallPieces } from "./panels";
 import { roomAtFloor, type Rooms } from "./rooms";
 import { CATALOGUE, materialById } from "./schema";
@@ -938,46 +937,6 @@ function ghostMaterial(color: string) {
   return m;
 }
 
-/** Copies of a model's main material, in the colours pieces were given. */
-const tintedMaterials = new Map<string, THREE.Material>();
-function tinted(m: THREE.MeshStandardMaterial, model: Model, color: string) {
-  const key = `${m.uuid} ${color}`;
-  let t = tintedMaterials.get(key);
-  if (!t) {
-    const copy = m.clone();
-    const c = new THREE.Color(color);
-    const { r, g, b } = model.base;
-    copy.color.setRGB(c.r / r, c.g / g, c.b / b);
-    tintedMaterials.set(key, (t = copy));
-  }
-  return t;
-}
-
-/** One loaded model of a piece, placed, turned and sized as `layout` says. */
-function placeMesh(p: Place, color: string, tag: Record<string, unknown>) {
-  const model = modelFor(p.id)!;
-  const copy = model.scene.clone(true);
-  copy.position.set(p.at[0], 0, p.at[1]);
-  if (p.back) copy.rotation.y = Math.PI;
-  if (p.fit) {
-    copy.scale.set(
-      p.fit.w / model.size.x,
-      p.fit.h / model.size.y,
-      p.fit.d / model.size.z,
-    );
-  }
-  copy.traverse((o) => {
-    // shared: clear() leaves the geometry, which every copy of the model uses.
-    o.userData = { ...tag, shared: true };
-    if (!(o instanceof THREE.Mesh)) return;
-    o.castShadow = true;
-    o.receiveShadow = true;
-    const m = o.material as THREE.MeshStandardMaterial;
-    if (p.tint && m.name === model.tint) o.material = tinted(m, model, color);
-  });
-  return copy;
-}
-
 export function furnitureMesh(
   f: Furniture,
   at: { x: number; y: number },
@@ -999,17 +958,12 @@ export function furnitureMesh(
   group.position.set(at.x, 0, at.y);
   group.rotation.y = (-f.turnDeg * Math.PI) / 180; // clockwise from above
   const size = sizeOf(f);
-  let parts = furnitureParts(
+  const parts = furnitureParts(
     f.type,
     f.color,
     size,
     f.type === "kitchen-counter" && backOnWindow(f, at, windows),
   );
-  const models = seeThrough ? undefined : layout(f.type, size, parts);
-  if (models?.places.every((p) => modelFor(p.id))) {
-    for (const p of models.places) group.add(placeMesh(p, f.color, tag));
-    parts = models.keep.map((i) => parts[i]);
-  }
   for (const p of parts) {
     if (p.shape === "box") {
       const mesh = box(p.size, p.at, material(p.color), group, tag);
