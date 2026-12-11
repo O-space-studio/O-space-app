@@ -1519,7 +1519,7 @@ export function DividerDelete({
     <g
       role="button"
       tabIndex={0}
-      aria-label="Delete boundary"
+      aria-label="Delete zone divider"
       className="group cursor-pointer outline-none"
       onPointerDown={(e) => {
         e.stopPropagation();

@@ -1070,6 +1070,10 @@ export function Editor2D() {
     activeDivider,
     onDividerSelect: setActiveDivider,
     onDividerDelete: removeDivider,
+    onDividersChange: (moved) =>
+      changeDividers(
+        dividers.map((d, i) => ({ ...d, a: moved[i].a, b: moved[i].b })),
+      ),
   };
 
   /**
