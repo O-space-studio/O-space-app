@@ -1549,8 +1549,19 @@ export function DividerDelete({
   );
 }
 
-/** How a piece on the plan is drawn: an idea's, one already in the home, one being placed, or one that hits a wall. */
-export type PieceTone = "idea" | "placed" | "picked" | "draft" | "blocked";
+/**
+ * How a piece on the plan is drawn: an idea's, one already in the home, one
+ * being placed, or one that hits a wall; or the dashed outline of the floor a
+ * set needs.
+ */
+export type PieceTone =
+  | "idea"
+  | "placed"
+  | "picked"
+  | "draft"
+  | "blocked"
+  | "outline"
+  | "outline-picked";
 
 const PIECE_TONE: Record<PieceTone, { shape: string; text: string }> = {
   idea: {
@@ -1567,29 +1578,41 @@ const PIECE_TONE: Record<PieceTone, { shape: string; text: string }> = {
     shape: "fill-destructive/15 stroke-destructive",
     text: "fill-destructive",
   },
+  outline: {
+    shape: "fill-secondary/20 stroke-primary/50",
+    text: "fill-muted-foreground",
+  },
+  "outline-picked": {
+    shape: "fill-secondary/40 stroke-primary",
+    text: "fill-primary",
+  },
 };
 
-/** A piece of furniture on the plan: a box with its name. */
+/** A piece of furniture on the plan: a box with its name (at `labelAt`, or its middle). */
 export function FurniturePiece({
   label,
   corners,
   k,
   tone = "idea",
+  labelAt,
 }: {
   label: string;
   corners: Vec[];
   k: number;
   tone?: PieceTone;
+  labelAt?: Vec;
 }) {
   const xs = corners.map((c) => c.x);
   const ys = corners.map((c) => c.y);
-  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const cx = labelAt?.x ?? (Math.min(...xs) + Math.max(...xs)) / 2;
+  const cy = labelAt?.y ?? (Math.min(...ys) + Math.max(...ys)) / 2;
+  const dashed = tone === "outline" || tone === "outline-picked";
   return (
     <g pointerEvents="none">
       <polygon
         points={corners.map((c) => `${c.x},${c.y}`).join(" ")}
         strokeWidth={1.5 / k}
+        strokeDasharray={dashed ? `${6 / k} ${4 / k}` : undefined}
         className={PIECE_TONE[tone].shape}
       />
       <text
