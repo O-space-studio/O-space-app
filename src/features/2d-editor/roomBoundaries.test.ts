@@ -2,7 +2,15 @@
 // JITI_ALIAS="{\"@/\":\"$PWD/src/\"}" node_modules/.bin/jiti src/features/2d-editor/roomBoundaries.test.ts
 import assert from "node:assert/strict";
 import { describeFound, detectRooms, nameRooms, roomSeed } from "./rooms";
-import { dividerEnd, retag, untag, type RoomDivider } from "./roomTypes";
+import {
+  closeGap,
+  dividerEnd,
+  moveDivider,
+  retag,
+  stretchDivider,
+  untag,
+  type RoomDivider,
+} from "./roomTypes";
 import { docToLayout, initialState, reducer } from "./state";
 import { emptyDoc, type Doc } from "./types";
 
@@ -56,6 +64,48 @@ assert.deepEqual(dividerEnd({ x: 0, y: 0 }, { x: 20, y: 100 }), {
   x: 0,
   y: 100,
 });
+
+// An L of dividers: down the left, then along the bottom.
+const L: RoomDivider[] = [
+  { id: "1", a: { x: 0, y: 0 }, b: { x: 0, y: 100 } },
+  { id: "2", a: { x: 0, y: 100 }, b: { x: 200, y: 100 } },
+];
+// Sliding the left one across takes the bottom one's end along.
+assert.deepEqual(
+  moveDivider(L, 0, 10).map((d) => [d.a, d.b]),
+  [
+    [
+      { x: 10, y: 0 },
+      { x: 10, y: 100 },
+    ],
+    [
+      { x: 10, y: 100 },
+      { x: 200, y: 100 },
+    ],
+  ],
+);
+// A free end just stretches its own line.
+assert.deepEqual(stretchDivider(L, 1, "b", { x: 250, y: 140 })[1].b, {
+  x: 250,
+  y: 100,
+});
+// The corner end slides the crossing divider instead, keeping it square.
+const cornered = stretchDivider(L, 1, "a", { x: -20, y: 100 });
+assert.deepEqual(cornered[0].a, { x: -20, y: 0 });
+assert.deepEqual(cornered[1].a, { x: -20, y: 100 });
+
+// Closing a gap: from the bottom one's free end up to a dot a little off.
+const shut = closeGap(L, { x: 200, y: 100 }, { x: 205, y: 0 })!;
+// The bottom one stretches to line up, and the line goes up straight.
+assert.deepEqual(shut.from, { x: 205, y: 100 });
+assert.deepEqual(shut.to, { x: 205, y: 0 });
+assert.deepEqual(shut.dividers[1].b, { x: 205, y: 100 });
+// From a wall instead, the dot's own divider moves to meet the line.
+const met = closeGap(L, { x: 5, y: 300 }, { x: 0, y: 100 })!;
+assert.deepEqual(met.to, { x: 5, y: 100 });
+assert.deepEqual(met.dividers[0].b, { x: 5, y: 100 });
+// Neither divider runs across the way: nothing to adjust.
+assert.equal(closeGap(L, { x: 500, y: 500 }, { x: 500, y: 600 }), null);
 
 // Names come from Check & improve: a guess first, then the user's tag.
 let d = describeFound(doc, halves, [], cut);

@@ -1036,8 +1036,9 @@ export function Editor2D() {
       across?: Vec,
       join?: DividerJoin,
       closes = false,
+      gap?: { dividers: { a: Vec; b: Vec }[]; from: Vec },
     ) => {
-      const from = dividerFrom ?? (across ? at : null);
+      const from = gap?.from ?? dividerFrom ?? (across ? at : null);
       const to = dividerFrom ? at : across;
       if (!from || !to) {
         setDividerFrom(at);
@@ -1053,7 +1054,11 @@ export function Editor2D() {
       setDividerFrom(dividerFrom && !closes && !drawThen ? to : null);
       // The boundary this one meets moves its end onto it.
       const joined = dividers.map((d, i) =>
-        join && i === join.index ? { ...d, [join.end]: join.to } : d,
+        gap
+          ? { ...d, a: gap.dividers[i].a, b: gap.dividers[i].b }
+          : join && i === join.index
+            ? { ...d, [join.end]: join.to }
+            : d,
       );
       const next = [...joined, { id: nextDividerId(dividers), a: from, b: to }];
       changeDividers(next);
@@ -1067,6 +1072,10 @@ export function Editor2D() {
     activeDivider,
     onDividerSelect: setActiveDivider,
     onDividerDelete: removeDivider,
+    onDividersChange: (moved) =>
+      changeDividers(
+        dividers.map((d, i) => ({ ...d, a: moved[i].a, b: moved[i].b })),
+      ),
   };
 
   /**
@@ -1862,7 +1871,7 @@ export function Editor2D() {
     ? toolHint(tool, drawStep, !!doc.scale, owall)
     : drawThen
       ? `Draw a line between ${drawThen.room} and the living room. Esc stops.`
-      : "Click each corner, or just once by a wall end. Esc stops.";
+      : "Start at a wall, then click where the divider ends. It runs straight. Esc stops.";
 
   return (
     <TooltipProvider>

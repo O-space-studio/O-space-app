@@ -130,6 +130,109 @@ export const dividerEnd = (from: Vec, to: Vec): Vec =>
     ? { x: to.x, y: from.y }
     : { x: from.x, y: to.y };
 
+type Axis = "x" | "y";
+const other = (axis: Axis): Axis => (axis === "x" ? "y" : "x");
+/** A divider's line: its two ends. */
+type Line = { a: Vec; b: Vec };
+/** The way a divider runs. */
+export const runsAlong = (d: Line): Axis =>
+  Math.abs(d.a.y - d.b.y) <= Math.abs(d.a.x - d.b.x) ? "x" : "y";
+const same = (p: Vec, q: Vec) =>
+  Math.abs(p.x - q.x) < 1e-6 && Math.abs(p.y - q.y) < 1e-6;
+
+/**
+ * Slide divider `i` sideways by `by`. Dividers crossing it at one of its
+ * ends take that end along, so they stretch and stay straight.
+ */
+export function moveDivider<D extends Line>(
+  list: D[],
+  i: number,
+  by: number,
+): D[] {
+  const d = list[i];
+  const cross = other(runsAlong(d));
+  const shift = (p: Vec): Vec => ({ ...p, [cross]: p[cross] + by });
+  return list.map((e, j) => {
+    if (j === i) return { ...e, a: shift(e.a), b: shift(e.b) };
+    if (runsAlong(e) !== cross) return e;
+    const on = (p: Vec) => same(p, d.a) || same(p, d.b);
+    return {
+      ...e,
+      a: on(e.a) ? shift(e.a) : e.a,
+      b: on(e.b) ? shift(e.b) : e.b,
+    };
+  });
+}
+
+/**
+ * Move one end of divider `i` along its own line, as far as `to`. An end
+ * shared with a crossing divider is a corner: that divider slides instead,
+ * so the corner stays square.
+ */
+export function stretchDivider<D extends Line>(
+  list: D[],
+  i: number,
+  end: "a" | "b",
+  to: Vec,
+): D[] {
+  const d = list[i];
+  const axis = runsAlong(d);
+  const corner = list.findIndex(
+    (e, j) =>
+      j !== i &&
+      runsAlong(e) !== axis &&
+      (same(e.a, d[end]) || same(e.b, d[end])),
+  );
+  if (corner >= 0) return moveDivider(list, corner, to[axis] - d[end][axis]);
+  return list.map((e, j) =>
+    j === i ? { ...e, [end]: { ...d[end], [axis]: to[axis] } } : e,
+  );
+}
+
+/**
+ * A line from `from` meeting a divider's end `dot` a little off straight:
+ * the dividers adjusted so it runs straight from one to the other. The
+ * divider ending at `from` stretches to line up with `dot`; failing that,
+ * the one ending at `dot` does. Null when neither can.
+ */
+export function closeGap<D extends Line>(
+  list: D[],
+  from: Vec,
+  dot: Vec,
+): { dividers: D[]; from: Vec; to: Vec } | null {
+  const axis: Axis =
+    Math.abs(dot.x - from.x) >= Math.abs(dot.y - from.y) ? "x" : "y";
+  const cross = other(axis);
+  /** The divider ending at `p` that runs across the new line, and which end. */
+  const endingAt = (p: Vec) => {
+    const i = list.findIndex(
+      (e) => runsAlong(e) === cross && (same(e.a, p) || same(e.b, p)),
+    );
+    if (i < 0) return null;
+    const end: "a" | "b" = same(list[i].a, p) ? "a" : "b";
+    return { i, end };
+  };
+  const prev = endingAt(from);
+  if (prev) {
+    const start = { ...from, [cross]: dot[cross] };
+    return {
+      dividers: stretchDivider(list, prev.i, prev.end, start),
+      from: start,
+      to: dot,
+    };
+  }
+  const met = endingAt(dot);
+  if (met) {
+    const end = { ...dot, [cross]: from[cross] };
+    return {
+      dividers: stretchDivider(list, met.i, met.end, end),
+      from,
+      to: end,
+    };
+  }
+  return null;
+}
+
 /** A room as the analysis sees it: what it's for, and what's wanted of it. */
 export interface RoomInfo {
   room: number;
