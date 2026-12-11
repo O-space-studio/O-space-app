@@ -24,6 +24,7 @@ import {
   useLoadingCover,
   withCover,
 } from "@/lib/ui/loading-cover";
+import { Separator } from "@/lib/ui/separator";
 import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { AIRCON_C, OUTDOOR_C, type Wind } from "../airflow";
@@ -92,13 +93,16 @@ import {
 } from "../types";
 import type { JointSpot } from "../outlineDoc";
 import { CanvasChips, Legend } from "./CanvasChips";
-import { FURNITURE, pieceCorners } from "../furniture3d";
+import { FURNITURE, floorWalls, hitsWall, pieceCorners } from "../furniture3d";
+import { LAYOUTS, layoutPieces, screenRect } from "../layoutTemplates";
+import { LayoutPicker } from "./LayoutPicker";
 import { fromFloor, toFloor } from "../walls3d";
 import {
   type DividerJoin,
   EditorCanvas,
   type AnalysisLayer,
   type CanvasHandle,
+  type LayoutDraft,
 } from "./EditorCanvas";
 import { CheckPanel } from "./check/CheckPanel";
 import { RoomCoolCard } from "./check/RoomCoolCard";
@@ -667,6 +671,74 @@ export function Editor2D() {
     ],
     [homeFurniture, currentIdea, airDoc],
   );
+
+  // A ready-made layout being put on the plan: its middle (null until the
+  // cursor comes over the plan), a quarter-turn, and whether to add a screen.
+  const [draft, setDraft] = useState<{
+    id: string;
+    at: Vec | null;
+    turn: number;
+    following: boolean;
+    screen: boolean;
+  } | null>(null);
+  const draftTemplate = draft && LAYOUTS.find((l) => l.id === draft.id);
+  const draftPieces = useMemo(
+    () =>
+      draftTemplate && draft?.at
+        ? layoutPieces(doc, draftTemplate, draft.at, draft.turn)
+        : null,
+    [doc, draftTemplate, draft],
+  );
+  const draftHits = useMemo(() => {
+    const walls = floorWalls(doc);
+    return draftPieces?.map((p) => hitsWall(doc, p, walls)) ?? [];
+  }, [doc, draftPieces]);
+  const draftBlocked = draftHits.some(Boolean);
+  const turnDraft = () =>
+    setDraft((d) => d && { ...d, turn: (d.turn + 90) % 360 });
+  const placeDraft = () => {
+    if (!draft?.at || !draftTemplate || !draftPieces || draftBlocked) return;
+    dispatch({ type: "add-furnitures", add: draftPieces });
+    const rect =
+      draft.screen && screenRect(doc, draftTemplate, draft.at, draft.turn);
+    // shortcut: the screen is a second undo step after the furniture; fold
+    // them into one action if people undo half a layout by surprise.
+    if (rect) dispatch({ type: "draw-wall", origin: "user", rect });
+    setDraft(null);
+  };
+  // R turns the layout being placed, Esc puts it away.
+  useEffect(() => {
+    if (!draft) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el.closest("input, textarea, select, [contenteditable]")) return;
+      if (e.key === "r" || e.key === "R") turnDraft();
+      if (e.key === "Escape") setDraft(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [draft]);
+  const layoutDraft = useMemo((): LayoutDraft | null => {
+    if (!draft || !designing) return null;
+    return {
+      at: draft.at,
+      following: draft.following,
+      pieces: (draftPieces ?? []).flatMap((p, i) => {
+        const corners = pieceCorners(doc, p);
+        return corners
+          ? [
+              {
+                label: FURNITURE[p.type].name,
+                corners,
+                tone: draftHits[i] ? ("blocked" as const) : ("draft" as const),
+              },
+            ]
+          : [];
+      }),
+      onMove: (at) => setDraft((d) => d && { ...d, at }),
+      onDrop: () => setDraft((d) => d && { ...d, following: false }),
+    };
+  }, [draft, designing, draftPieces, draftHits, doc]);
 
   /**
    * Work out ideas for a goal, in the room at `target` (or the whole plan),
@@ -1878,6 +1950,36 @@ export function Editor2D() {
                 unchecked={infos.filter((i) => !i.tagged).length}
                 onCheckNext={() => checkNext()}
               />
+              {advanced && (
+                <>
+                  <Separator />
+                  <LayoutPicker
+                    draft={
+                      draft && {
+                        id: draft.id,
+                        following: draft.following,
+                        screen: draft.screen,
+                        blocked: draftBlocked,
+                      }
+                    }
+                    onPick={(id) =>
+                      setDraft((d) => ({
+                        id,
+                        at: d?.at ?? null,
+                        turn: d?.turn ?? 0,
+                        following: !d?.at,
+                        screen: d?.screen ?? false,
+                      }))
+                    }
+                    onTurn={turnDraft}
+                    onScreen={(screen) =>
+                      setDraft((d) => d && { ...d, screen })
+                    }
+                    onPlace={placeDraft}
+                    onCancel={() => setDraft(null)}
+                  />
+                </>
+              )}
             </>
           )
         )}
@@ -1980,6 +2082,7 @@ export function Editor2D() {
               onDragEnd={saveNow}
               onDragging={holdAnalysis}
               analysis={canvasAnalysis}
+              layout={layoutDraft}
               toolbar={
                 // Check & improve adds aircons and fans from its panel.
                 !inAnalyse &&

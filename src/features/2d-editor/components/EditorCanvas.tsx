@@ -324,6 +324,33 @@ export interface AnalysisLayer {
   } | null;
 }
 
+/** A ready-made layout being put on the plan, before it's placed. */
+export interface LayoutDraft {
+  pieces: { label: string; corners: Vec[]; tone: PieceTone }[];
+  /** Its middle, drawing units: null until the cursor first comes over the plan. */
+  at: Vec | null;
+  /** Not dropped yet: it follows the cursor, and a click drops it. */
+  following: boolean;
+  onMove: (at: Vec) => void;
+  onDrop: () => void;
+}
+
+/** Whether `p` is inside the polygon `poly`. */
+function inside(p: Vec, poly: Vec[]) {
+  let hit = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if (
+      a.y > p.y !== b.y > p.y &&
+      p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x
+    ) {
+      hit = !hit;
+    }
+  }
+  return hit;
+}
+
 /** Where a click on an ö.Wall starts: a joint, or (`cap`) an end cap. */
 type StartSpot = JointSpot & { cap?: boolean };
 
@@ -346,6 +373,8 @@ type Drag =
   | { kind: "eye" }
   /** Dragging an aircon or fan; `x`, `y` are where the press began, on screen. */
   | { kind: "appliance"; id: string; started: boolean; x: number; y: number }
+  /** Dragging a layout being placed; `grab` is the press from its middle. */
+  | { kind: "layout"; grab: Vec }
   | { kind: "opening"; id: string; started: boolean }
   /**
    * Dragging a boundary: by one end (`end`), stretching it, or by its line,
@@ -422,6 +451,8 @@ interface Props {
   /** A wall face, door or window is being dragged (true), or let go. */
   onDragging?: (on: boolean) => void;
   analysis?: AnalysisLayer;
+  /** A ready-made layout being dropped and dragged into place. */
+  layout?: LayoutDraft | null;
   /** The editing tools, shown centred along the bottom, beside the zoom controls. */
   toolbar?: ReactNode;
   /**
@@ -517,6 +548,7 @@ export function EditorCanvas({
   onDragEnd,
   onDragging,
   analysis,
+  layout,
   toolbar,
   partitions = false,
   ref,
@@ -1536,6 +1568,21 @@ export function EditorCanvas({
     const world = nav.toWorld(e.clientX, e.clientY);
     onNotice(null);
 
+    // A layout being placed: a click drops it, a press on it drags it.
+    if (layout?.following) {
+      layout.onMove(world);
+      layout.onDrop();
+      return;
+    }
+    if (layout?.at && layout.pieces.some((p) => inside(world, p.corners))) {
+      drag.current = {
+        kind: "layout",
+        grab: { x: world.x - layout.at.x, y: world.y - layout.at.y },
+      };
+      setDragKind("layout");
+      return;
+    }
+
     if (analysis?.pickRoom) {
       analysis.pickRoom(world);
       return;
@@ -1701,10 +1748,13 @@ export function EditorCanvas({
     setHover(world);
     if (e.altKey !== alt) setAlt(e.altKey);
     analysis?.onHover?.(world);
+    if (layout?.following) layout.onMove(world);
     const d = drag.current;
     if (!d) return;
 
-    if (d.kind === "pan") {
+    if (d.kind === "layout") {
+      layout?.onMove({ x: world.x - d.grab.x, y: world.y - d.grab.y });
+    } else if (d.kind === "pan") {
       nav.setView({
         k: d.view.k,
         tx: d.view.tx + e.clientX - d.x,
@@ -2154,17 +2204,28 @@ export function EditorCanvas({
     analysis?.onDividerSelect
       ? dividerAt(hover)
       : -1;
+  const overLayout =
+    !!layout?.at &&
+    !!hover &&
+    layout.pieces.some((p) => inside(hover, p.corners));
   const cursor =
-    dragKind === "pan" || dragKind === "appliance" || dragKind === "divider"
+    dragKind === "pan" ||
+    dragKind === "appliance" ||
+    dragKind === "divider" ||
+    dragKind === "layout"
       ? "cursor-grabbing"
-      : overDivider >= 0
-        ? "cursor-move"
-        : tool === "select" &&
-            !analysis?.divider &&
-            !analysis?.pickRoom &&
-            !analysis?.placing
-          ? "cursor-default"
-          : "cursor-crosshair";
+      : layout?.following
+        ? "cursor-copy"
+        : overLayout
+          ? "cursor-grab"
+          : overDivider >= 0
+            ? "cursor-move"
+            : tool === "select" &&
+                !analysis?.divider &&
+                !analysis?.pickRoom &&
+                !analysis?.placing
+              ? "cursor-default"
+              : "cursor-crosshair";
 
   // Room labels: hidden while placing an aircon or fan, so any spot can be
   // clicked, and moved off any aircon or fan they'd cover.
@@ -2325,6 +2386,9 @@ export function EditorCanvas({
           )}
           {analysis?.furniture.map((f, i) => (
             <FurniturePiece key={`f${i}`} {...f} k={k} />
+          ))}
+          {layout?.pieces.map((f, i) => (
+            <FurniturePiece key={`l${i}`} {...f} k={k} />
           ))}
           {analysis?.rejected.map((d, i) => (
             <RejectedLine
