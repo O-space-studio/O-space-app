@@ -1,10 +1,28 @@
 "use client";
 
-import { RotateCw } from "lucide-react";
+import { BedDouble, Laptop, RotateCw, Sofa } from "lucide-react";
+import type { CSSProperties } from "react";
 import { Button } from "@/lib/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { cn } from "@/lib/utils";
-import { FURNITURE } from "../furniture3d";
-import { LAYOUTS, USES, type LayoutTemplate } from "../layoutTemplates";
+import {
+  GROUPS,
+  LAYOUTS,
+  SIZES,
+  outlineOf,
+  sizable,
+  slotsFor,
+  type LayoutGroup,
+  type LayoutSize,
+  type Slot,
+} from "../layoutTemplates";
+import { FURNITURE_ICON } from "./icons";
+
+const GROUP_ICON = {
+  work: Laptop,
+  sleep: BedDouble,
+  relax: Sofa,
+} satisfies Record<LayoutGroup, unknown>;
 
 /** A layout being placed, as the panel shows it. */
 export interface DraftState {
@@ -14,31 +32,46 @@ export interface DraftState {
   blocked: boolean;
 }
 
-/** A layout from above: its pieces as boxes. */
-function Thumb({ layout }: { layout: LayoutTemplate }) {
+/** A layout from above: each piece a box with its icon. */
+function Thumb({ slots }: { slots: Slot[] }) {
+  const box = outlineOf(slots);
+  const pc = (v: number, of: number) => `${(v / of) * 100}%`;
   return (
-    <svg
-      viewBox={`-0.1 -0.1 ${layout.w + 0.2} ${layout.d + 0.2}`}
-      className="h-12 w-full"
-      aria-hidden="true"
-    >
-      {layout.slots.map((s, i) => (
-        <rect
-          key={i}
-          x={s.left}
-          y={s.back}
-          width={FURNITURE[s.type].w}
-          height={FURNITURE[s.type].d}
-          rx={0.05}
-          strokeWidth={0.03}
-          className={
-            s.type === "rug"
-              ? "fill-muted stroke-border"
-              : "fill-secondary stroke-primary/60"
-          }
-        />
-      ))}
-    </svg>
+    <div className="flex h-16 items-center justify-center" aria-hidden="true">
+      <div
+        className={cn(
+          "relative aspect-(--ratio) max-h-full max-w-full",
+          // Wide layouts fill the width, deep ones the height.
+          box.w / box.d > 2.5 ? "w-full" : "h-full",
+        )}
+        style={{ "--ratio": `${box.w} / ${box.d}` } as CSSProperties}
+      >
+        {slots.map((s, i) => {
+          const Icon = FURNITURE_ICON[s.type];
+          return (
+            <span
+              key={i}
+              className={cn(
+                "absolute top-(--top) left-(--left) flex h-(--h) w-(--w) items-center justify-center rounded-sm border",
+                s.type === "rug"
+                  ? "border-border bg-muted"
+                  : "border-primary/40 bg-secondary/70 text-primary",
+              )}
+              style={
+                {
+                  "--left": pc(s.left, box.w),
+                  "--top": pc(s.back, box.d),
+                  "--w": pc(s.w, box.w),
+                  "--h": pc(s.d, box.d),
+                } as CSSProperties
+              }
+            >
+              {s.type !== "rug" && <Icon className="size-3.5 shrink-0" />}
+            </span>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -48,12 +81,16 @@ function Thumb({ layout }: { layout: LayoutTemplate }) {
  */
 export function LayoutPicker({
   draft,
+  size,
+  onSize,
   onPick,
   onTurn,
   onPlace,
   onCancel,
 }: {
   draft: DraftState | null;
+  size: LayoutSize;
+  onSize: (size: LayoutSize) => void;
   onPick: (id: string) => void;
   onTurn: () => void;
   onPlace: () => void;
@@ -66,6 +103,21 @@ export function LayoutPicker({
         <p className="text-sm text-muted-foreground">
           Pick a layout, then click the plan to drop it.
         </p>
+      </div>
+
+      <div className="flex items-center gap-2 text-sm">
+        <span className="text-muted-foreground">Size</span>
+        <ToggleGroup
+          value={[size]}
+          onValueChange={(v) => v[0] && onSize(v[0] as LayoutSize)}
+          aria-label="Layout size"
+        >
+          {SIZES.map((s) => (
+            <ToggleGroupItem key={s} value={s} size="sm" className="w-9">
+              {s}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
       </div>
 
       {draft && (
@@ -97,33 +149,40 @@ export function LayoutPicker({
         </div>
       )}
 
-      {USES.map((use) => (
-        <div key={use.id} className="flex flex-col gap-1.5">
-          <h4 className="text-xs font-medium text-muted-foreground">
-            {use.name}
-          </h4>
-          <div className="grid grid-cols-2 gap-2">
-            {LAYOUTS.filter((l) => l.use === use.id).map((l) => (
-              <button
-                key={l.id}
-                type="button"
-                aria-pressed={draft?.id === l.id}
-                onClick={() => onPick(l.id)}
-                className={cn(
-                  "flex flex-col gap-1 rounded-xl border border-transparent bg-card p-2 text-left text-xs outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
-                  draft?.id === l.id && "border-primary bg-muted",
-                )}
-              >
-                <Thumb layout={l} />
-                <span className="font-medium">{l.name}</span>
-                <span className="text-muted-foreground">
-                  {l.w.toFixed(1)} × {l.d.toFixed(1)} m
-                </span>
-              </button>
-            ))}
+      {GROUPS.map((group) => {
+        const GroupIcon = GROUP_ICON[group.id];
+        return (
+          <div key={group.id} className="flex flex-col gap-1.5">
+            <h4 className="flex items-center gap-1.5 text-sm font-medium">
+              <GroupIcon className="size-4 text-muted-foreground" />
+              {group.name}
+            </h4>
+            <div className="grid grid-cols-2 gap-2">
+              {LAYOUTS.filter((l) => l.group === group.id).map((l) => {
+                const slots = slotsFor(l, sizable(l) ? size : "M");
+                return (
+                  <button
+                    key={l.id}
+                    type="button"
+                    aria-pressed={draft?.id === l.id}
+                    onClick={() => onPick(l.id)}
+                    className={cn(
+                      "flex flex-col gap-1 rounded-xl border border-transparent bg-card p-2 text-left text-xs outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
+                      draft?.id === l.id && "border-primary bg-muted",
+                    )}
+                  >
+                    <Thumb slots={slots} />
+                    <span className="font-medium">{l.name}</span>
+                    <span className="text-muted-foreground">
+                      Needs {outlineOf(slots).w.toFixed(1)} m of wall
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </section>
   );
 }
