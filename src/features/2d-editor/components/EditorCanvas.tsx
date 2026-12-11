@@ -134,7 +134,7 @@ import {
   SurfaceDimensions,
   WallShape,
 } from "./CanvasLayers";
-import { fitView, useCanvasView, type View } from "./useCanvasView";
+import { fitView, padFor, useCanvasView, type View } from "./useCanvasView";
 import { ZoomControl } from "./ZoomControl";
 
 /** A layout idea's room in blue; the floor kept clear (walking routes, in front of doors) in grey. */
@@ -2061,14 +2061,15 @@ export function EditorCanvas({
     picked && !movingAppliance ? applianceBadge(picked, k).c : null;
 
   // 100% is the whole plan fitted to the canvas.
-  const fitK = fitView(boundingBox(doc), nav.size).k;
+  const fitK = fitView(boundingBox(doc), nav.size, padFor(nav.right)).k;
   const zoomLevel = k / fitK;
 
   return (
     <div className="relative size-full">
       <svg
         ref={svgRef}
-        className={`size-full touch-none select-none ${cursor}`}
+        // Runs past the plan's box to the screen's edges, under the floating panel.
+        className={`absolute -top-22 -left-4 h-[calc(100%+10.5rem)] w-[calc(100%+1rem+var(--side-panel-inset,0px))] touch-none select-none ${cursor}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}

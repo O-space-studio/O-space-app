@@ -178,9 +178,11 @@ export function StepNav({
   return createPortal(
     <nav
       aria-label="Back and next"
-      className="fixed inset-x-0 bottom-0 z-40 flex h-16 items-center gap-4 border-t bg-background px-4 sm:px-6"
+      // Runs the full width, fading out toward the page above it. Only its
+      // own controls take clicks.
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex h-16 items-center gap-4 bg-linear-to-t from-background from-35% to-background/0 px-4 sm:px-6"
     >
-      <div className="ml-auto flex min-w-0 items-center gap-3">
+      <div className="pointer-events-auto ml-auto flex min-w-0 items-center gap-3">
         {first ? (
           // What to fix, by name: click it to be taken there again.
           <p

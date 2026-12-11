@@ -1,7 +1,9 @@
 "use client";
 
 import { Maximize, Minus, Plus } from "lucide-react";
+import { GLASS } from "@/lib/ui/glass";
 import { Slider } from "@/lib/ui/slider";
+import { cn } from "@/lib/utils";
 
 /** Zoom levels the slider spans, as a share of "the whole plan in view". */
 export const ZOOM_MIN = 0.25;
@@ -36,7 +38,10 @@ export function ZoomControl({
     <div
       role="group"
       aria-label="Zoom"
-      className="pointer-events-auto flex w-9 flex-col items-center rounded-full border bg-card shadow-xs"
+      className={cn(
+        "pointer-events-auto flex w-9 flex-col items-center rounded-full",
+        GLASS,
+      )}
     >
       <button
         type="button"

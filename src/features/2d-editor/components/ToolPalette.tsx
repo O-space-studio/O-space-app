@@ -12,6 +12,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { Fragment, type ReactElement, type ReactNode } from "react";
+import { GLASS } from "@/lib/ui/glass";
 import { cn } from "@/lib/utils";
 import { Kbd } from "@/lib/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/lib/ui/tooltip";
@@ -73,7 +74,7 @@ const TOOLS: {
 ];
 
 export const BUTTON =
-  "flex h-14 min-w-14 shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-2 whitespace-nowrap text-xs text-foreground transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-muted aria-pressed:font-medium disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-5";
+  "flex h-14 min-w-14 shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-2 whitespace-nowrap text-xs text-foreground transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-secondary aria-pressed:font-medium aria-pressed:text-secondary-foreground disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-5";
 
 function WithTip({
   tip,
@@ -125,7 +126,10 @@ export function ToolPalette({
     <div
       role="toolbar"
       aria-label="Editing tools"
-      className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border bg-card p-1.5 shadow-md"
+      className={cn(
+        "flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl p-1.5",
+        GLASS,
+      )}
     >
       {TOOLS.map(({ tool: t, owall: kind, label, key, icon, tip, more }) => {
         const needsScale = onlyScale || (t === "measure" && !scaleKnown);

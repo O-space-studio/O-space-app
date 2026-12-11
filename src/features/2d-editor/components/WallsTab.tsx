@@ -65,7 +65,7 @@ function Finish({
       disabled={disabled}
       onClick={() => onPick(id)}
       className={cn(
-        "relative flex overflow-hidden rounded-xl border border-transparent bg-muted/50 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60",
+        "relative flex overflow-hidden rounded-xl border border-transparent bg-card text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60",
         role ? "items-center gap-2.5 p-1.5 pr-9" : "flex-col pb-2",
         on ? "border-primary ring-1 ring-primary" : "enabled:hover:bg-muted",
       )}

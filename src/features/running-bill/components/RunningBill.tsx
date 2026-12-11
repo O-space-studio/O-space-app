@@ -3,6 +3,7 @@
 import { Info } from "lucide-react";
 import { formatSgd, type GroupId, type Quote } from "@/lib/pricing/pricing";
 import { Button } from "@/lib/ui/button";
+import { GLASS } from "@/lib/ui/glass";
 import {
   Collapsible,
   CollapsibleContent,
@@ -14,8 +15,7 @@ import type { BillLine, RoomBill } from "../split";
 /** What the bill has to show: a quote, or why there isn't one yet. */
 export type Bill = { quote: Quote; rooms: RoomBill[] } | { note: string };
 
-const BOX =
-  "fixed bottom-18 left-2 z-50 rounded-lg border bg-card text-sm text-card-foreground sm:bottom-2.5 sm:left-6";
+const BOX = `fixed bottom-18 left-2 z-50 rounded-lg text-sm text-card-foreground sm:bottom-2.5 sm:left-6 ${GLASS}`;
 
 const HEADINGS: { title: string; groups: GroupId[] }[] = [
   { title: "Walls", groups: ["wallcore", "cladding"] },

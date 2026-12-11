@@ -167,6 +167,9 @@ function Segments({ parts }: { parts: StepParts }) {
   );
 }
 
+/** The top of a page whose `JourneyNav` is an `overlay`: clear of the header. */
+export const NAV_SPACE = "pt-22";
+
 /**
  * The one bar along the top of the journey pages: the logo, then one section
  * per step, centred on the page, each named above its bar. The current step
@@ -180,6 +183,7 @@ export function JourneyNav({
   actions,
   saved = true,
   extra,
+  overlay = false,
 }: {
   current: JourneyStep;
   parts?: StepParts;
@@ -196,6 +200,11 @@ export function JourneyNav({
   cantSave?: string | null;
   /** More buttons for the page, beside the saved status (like Export). */
   extra?: ReactNode;
+  /**
+   * Floats over the page (which clears `NAV_SPACE` at its top), fading into
+   * what's behind it. Only its own controls take clicks.
+   */
+  overlay?: boolean;
 }) {
   const journey = useJourney();
   const advanced = useAdvanced();
@@ -207,7 +216,15 @@ export function JourneyNav({
   const explored = Math.max(at, journey.stepReached);
 
   return (
-    <header className="grid grid-cols-[auto_1fr] items-start gap-x-4 border-b border-border/70 bg-background px-4 pt-3 pb-2.5 sm:grid-cols-[1fr_minmax(0,56rem)_1fr] sm:gap-x-8 sm:px-6">
+    <header
+      className={cn(
+        // Solid behind the steps, then fading out toward the page below.
+        "grid grid-cols-[auto_1fr] items-start gap-x-4 bg-linear-to-b from-background from-75% to-background/0 px-4 pt-3 pb-2.5 sm:grid-cols-[1fr_minmax(0,56rem)_1fr] sm:gap-x-8 sm:px-6",
+        overlay &&
+          // Taller than NAV_SPACE: solid past the step names, then a fade.
+          "pointer-events-none absolute inset-x-0 top-0 z-30 h-26 *:pointer-events-auto",
+      )}
+    >
       <Link
         href="/"
         aria-label="O.space home"

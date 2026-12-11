@@ -1,12 +1,21 @@
 "use client";
 
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import { GLASS } from "@/lib/ui/glass";
 import { cn } from "@/lib/utils";
+import { PAD, publishBleed } from "./sidePanelBleed";
 
 const KEY = "ospace:panel-width";
 const MIN = 300;
 const MAX = 600;
 const DEFAULT = 352;
+const ROW_QUERY = { md: "(min-width: 768px)", lg: "(min-width: 1024px)" };
 
 const clamp = (w: number) => Math.min(MAX, Math.max(MIN, Math.round(w)));
 
@@ -25,20 +34,34 @@ function storedWidth() {
  * Check & improve and the 3D visualiser: a card whose body scrolls, with an
  * optional `footer` pinned below it. Its left edge can be dragged (or moved
  * with the arrow keys) to make it wider or narrower; the width is kept for
- * next time.
+ * next time. The view beside it runs on underneath, so the card floats.
+ * `rowAt` is the width from which the page puts it beside the view.
  */
 export function SidePanel({
   label,
   children,
   footer,
   className,
+  rowAt = "md",
 }: {
   label: string;
   children: ReactNode;
   footer?: ReactNode;
   className?: string;
+  rowAt?: "md" | "lg";
 }) {
   const [width, setWidth] = useState(storedWidth);
+  useEffect(() => {
+    const beside = matchMedia(ROW_QUERY[rowAt]);
+    const update = () =>
+      publishBleed(beside.matches ? width + 2 * PAD.left : 0);
+    update();
+    beside.addEventListener("change", update);
+    return () => {
+      beside.removeEventListener("change", update);
+      publishBleed(0);
+    };
+  }, [width, rowAt]);
   const drag = useRef<{ x: number; width: number } | null>(null);
   const keep = (w: number) => {
     try {
@@ -51,7 +74,7 @@ export function SidePanel({
     <div
       style={{ "--panel-w": `${width}px` } as CSSProperties}
       className={cn(
-        "relative flex max-h-[55vh] w-full shrink-0 md:max-h-none md:w-(--panel-w)",
+        "relative z-30 flex max-h-[55vh] w-full shrink-0 md:max-h-none md:w-(--panel-w)",
         className,
       )}
     >
@@ -94,11 +117,14 @@ export function SidePanel({
       </div>
       <aside
         aria-label={label}
-        className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card"
+        className={cn(
+          "flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl",
+          GLASS,
+        )}
       >
         {/* Sections keep their full height and the panel scrolls; without
             `shrink-0` they'd be squashed to fit and their ends cut off. */}
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5 *:shrink-0">
+        <div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto p-5 *:shrink-0">
           {children}
         </div>
         {footer && <footer className="shrink-0 border-t">{footer}</footer>}

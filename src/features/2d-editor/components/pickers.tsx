@@ -92,7 +92,7 @@ export function Swatch({
       className={cn(
         size,
         "rounded-full ring-1 ring-foreground/15 outline-none hover:ring-2 hover:ring-foreground/40 focus-visible:ring-2 focus-visible:ring-ring",
-        on && "ring-[3px] ring-ring ring-offset-2 ring-offset-card",
+        on && "ring-[3px] ring-primary ring-offset-2 ring-offset-card",
       )}
       style={{ backgroundColor: color }}
     />

@@ -16,13 +16,9 @@ import { Button } from "@/lib/ui/button";
 import { Card, CardContent } from "@/lib/ui/card";
 import { resetJourney, updateJourney, useJourney } from "@/lib/journey";
 import { isAdvanced, useAdvanced } from "@/lib/mode";
-import { JourneyNav } from "@/lib/ui/journey-nav";
-import {
-  STEP_BAR_SPACE,
-  StepNav,
-  type NextAction,
-  type StepIssue,
-} from "@/lib/ui/step-nav";
+import { useFlatCanvas } from "./useFlatCanvas";
+import { JourneyNav, NAV_SPACE } from "@/lib/ui/journey-nav";
+import { StepNav, type NextAction, type StepIssue } from "@/lib/ui/step-nav";
 import { PageLoading } from "@/lib/ui/page-loading";
 import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
@@ -196,6 +192,7 @@ function toolHint(
 }
 
 export function Editor2D() {
+  useFlatCanvas();
   const [state, dispatch] = useReducer(reducer, initialState);
   // How far the project has got, kept for this browser tab.
   const journey = useJourney();
@@ -1869,10 +1866,16 @@ export function Editor2D() {
 
   return (
     <TooltipProvider>
-      {/* The foot is kept clear for the Back and Next bar. */}
-      <div className={cn("flex h-dvh flex-col bg-background", STEP_BAR_SPACE)}>
+      {/* The header and the Back and Next bar float over the page. */}
+      <div
+        className={cn(
+          "relative flex h-dvh flex-col",
+          onPlan ? "bg-background" : "[background:var(--canvas-bg-2d)]",
+        )}
+      >
         {inAnalyse ? (
           <JourneyNav
+            overlay
             current="analyse"
             onSave={saveNow}
             extra={navExtra}
@@ -1891,6 +1894,7 @@ export function Editor2D() {
           />
         ) : (
           <JourneyNav
+            overlay
             current="editor"
             parts={editorParts}
             extra={navExtra}
@@ -1915,19 +1919,15 @@ export function Editor2D() {
           />
         )}
 
-        <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 md:flex-row">
-          <main
-            className={cn(
-              "@container relative min-h-80 min-w-0 flex-1 overflow-hidden rounded-xl border bg-muted",
-              onPlan && "border-transparent bg-background",
-            )}
-            // A faint dot grid behind the plan.
-            style={{
-              backgroundImage:
-                "radial-gradient(circle, var(--border) 1px, transparent 1.5px)",
-              backgroundSize: "20px 20px",
-            }}
-          >
+        {/* The plan runs full width under the floating side panel; its box
+            holds the controls laid over it. */}
+        <div
+          className={cn(
+            "relative flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-4 pb-20 md:flex-row",
+            NAV_SPACE,
+          )}
+        >
+          <main className="@container relative min-h-80 min-w-0 flex-1">
             <EditorCanvas
               key={state.loadId}
               ref={canvas}
@@ -2015,10 +2015,15 @@ export function Editor2D() {
             )}
 
             {(phase === "empty" || overPlan) && (
+              // Frosted glass over the whole screen, so the plan running
+              // under the bars blurs away too; the header and bars stay above.
               <div
-                // Plain, covering the canvas, so the start page is all there is.
-                className="absolute inset-0 z-10 flex items-center justify-center bg-background p-6"
-              >
+                aria-hidden="true"
+                className="fixed inset-0 z-10 bg-background/80 backdrop-blur-xl"
+              />
+            )}
+            {(phase === "empty" || overPlan) && (
+              <div className="absolute inset-0 z-10 flex items-center justify-center p-6">
                 <StartPage
                   reading={reading}
                   onBrowse={uploadPlan}

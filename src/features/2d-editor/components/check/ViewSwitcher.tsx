@@ -1,5 +1,6 @@
 "use client";
 
+import { GLASS } from "@/lib/ui/glass";
 import { Label } from "@/lib/ui/label";
 import { Switch } from "@/lib/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
@@ -29,7 +30,8 @@ const WIND_NAME: Record<Wind, string> = {
 
 /** The slim floating pill the 3D view's and the plan's view buttons sit in. */
 export const STAGE_BAR =
-  "rounded-xl bg-background/95 p-1 shadow-sm ring-1 ring-foreground/10 backdrop-blur";
+  // The chosen button stands out in the olive of the primary buttons.
+  `rounded-xl p-1 ${GLASS} [&_[aria-pressed=true]]:bg-secondary [&_[aria-pressed=true]]:text-secondary-foreground`;
 
 /** What to show on the plan, as one pill of buttons. */
 export function ViewButtons({

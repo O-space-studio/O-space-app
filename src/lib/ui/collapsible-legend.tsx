@@ -7,6 +7,7 @@ import {
   CollapsibleTrigger,
 } from "@/lib/ui/collapsible";
 import { cn } from "@/lib/utils";
+import { GLASS } from "./glass";
 
 /**
  * A card explaining what the marks on a drawing mean. Clicking its title
@@ -28,7 +29,7 @@ function CollapsibleLegend({
       data-slot="collapsible-legend"
       defaultOpen={defaultOpen}
       render={<section aria-label={title} />}
-      className={cn("rounded-xl border bg-card text-xs shadow-xs", className)}
+      className={cn("rounded-xl text-xs", GLASS, className)}
     >
       <h2 className="text-h4">
         <CollapsibleTrigger className="justify-between rounded-xl p-3 data-panel-open:pb-2">

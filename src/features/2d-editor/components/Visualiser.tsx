@@ -17,8 +17,10 @@ import { Button } from "@/lib/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
 import { Toggle } from "@/lib/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
-import { JourneyNav } from "@/lib/ui/journey-nav";
-import { STEP_BAR_SPACE, StepNav } from "@/lib/ui/step-nav";
+import { JourneyNav, NAV_SPACE } from "@/lib/ui/journey-nav";
+import { GLASS } from "@/lib/ui/glass";
+import { StepNav } from "@/lib/ui/step-nav";
+import { useFlatCanvas } from "./useFlatCanvas";
 import { cn } from "@/lib/utils";
 import { openness, placed, type Wind } from "../airflow";
 import type { Ideas } from "../ideas";
@@ -114,6 +116,7 @@ export function Visualiser({
   // a part of it, so the tabs can be used in any order.
   const [tab, setTab] = useState<Tab>("Ideas");
   const [picked, setPicked] = useState<Picked>(null);
+  useFlatCanvas();
   const [lowPlan, setLowPlan] = useState(false);
   /** Walking through the home at eye height. */
   const [walking, setWalking] = useState(false);
@@ -357,29 +360,41 @@ export function Visualiser({
   }, [dispatch]);
 
   return (
-    // The foot is kept clear for the Back and Next bar. Stacked on smaller
-    // screens, the page grows with its content so none of it ends up under
-    // that bar.
+    // The header and the Back and Next bar float over the page; the page's
+    // padding keeps its content clear of them. Stacked on smaller screens,
+    // the page grows with its content.
     <div
       className={cn(
-        "flex min-h-dvh flex-col bg-background lg:h-dvh",
-        STEP_BAR_SPACE,
+        "relative flex min-h-dvh flex-col lg:h-dvh",
+        // By day the 3D view is see-through, so this shows behind it. Glass
+        // is nearly solid against the dark sky, so its text stays readable.
+        lighting === "day"
+          ? "[background:var(--canvas-bg-3d)]"
+          : "bg-background [--panel-opacity:94%]",
       )}
+      style={
+        lighting === "day"
+          ? undefined
+          : { backgroundColor: LIGHTINGS[lighting].sky }
+      }
     >
       <JourneyNav
+        overlay
         current="3d"
         actions={{ editor: onBack, analyse: onAnalyse }}
         onSave={onSave}
         saved={saved}
         extra={extra}
       />
-      <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 lg:flex-row">
+      <div
+        className={cn(
+          "relative flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-4 pb-20 lg:flex-row",
+          NAV_SPACE,
+        )}
+      >
         <section className="flex min-h-96 min-w-0 flex-1 flex-col">
           {/* No heading or looks above: the 3D view runs the full height, level with the panel. */}
-          <div
-            id="view-3d"
-            className="relative min-h-80 flex-1 overflow-hidden rounded-xl border bg-card"
-          >
+          <div id="view-3d" className="relative min-h-80 flex-1">
             <View3D
               doc={preview ?? doc}
               open={opened}
@@ -476,7 +491,10 @@ export function Visualiser({
               <div className="pointer-events-none absolute inset-x-3 bottom-16 z-10 mx-auto flex w-fit max-w-full items-center gap-2">
                 <p
                   role="status"
-                  className="rounded-full border bg-card px-3.5 py-1.5 text-center text-xs text-muted-foreground shadow-xs"
+                  className={cn(
+                    "rounded-full px-3.5 py-1.5 text-center text-xs text-muted-foreground",
+                    GLASS,
+                  )}
                 >
                   {walkPaused
                     ? "Click the view to walk · P to take a photo · Esc to stop"
@@ -665,8 +683,9 @@ export function Visualiser({
         {/* Under the 3D view on mid-sized screens, it keeps to part of the
             height and scrolls, rather than running on down the page. */}
         <SidePanel
+          rowAt="lg"
           label="Finish your design"
-          className="md:max-lg:max-h-[55vh]"
+          className={cn("md:max-lg:max-h-[55vh]")}
         >
           {/* Stays in view while the panel scrolls. The negative margins let
               its background cover the panel's padding. */}
@@ -674,12 +693,13 @@ export function Visualiser({
             ref={tabBar}
             value={tab}
             onValueChange={(v) => choose(v as Tab)}
-            className="sticky -top-5 z-10 -my-5 bg-card py-5"
+            // A box that hugs the tabs and stays in view while the panel scrolls.
+            className="sticky top-2 z-10 rounded-xl bg-muted p-1 shadow-xs"
           >
             {/* On a narrow panel the tabs wrap onto a second row. */}
             <TabsList
               aria-label="Customise"
-              className="w-full flex-wrap group-data-horizontal/tabs:h-auto"
+              className="w-full flex-wrap bg-transparent group-data-horizontal/tabs:h-auto"
             >
               {TABS.map((t) => (
                 <TabsTrigger key={t} value={t} className="h-7 flex-auto">

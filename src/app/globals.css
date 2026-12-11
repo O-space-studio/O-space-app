@@ -92,7 +92,8 @@
   --secondary-foreground: oklch(0.326 0.044 34.7); /* #482C25 brown */
   --muted: oklch(0.941 0.012 84.6); /* #EFEBE3 neutral/100 */
   --muted-foreground: oklch(0.47 0.011 72.5); /* #5F5A54 neutral/600 */
-  --accent: oklch(0.919 0.021 112.6); /* #E4E6D6 olive/100 */
+  /* Hover and menu tints: warm grey, so green is kept for the main action. */
+  --accent: oklch(0.941 0.012 84.6); /* #EFEBE3 neutral/100 */
   --accent-foreground: oklch(0.263 0.0015 197.1); /* #242525 neutral/900 */
   /* The main action, such as Next: olive/700 on olive/100, about 5.8:1. */
   --accent-strong: oklch(0.453 0.0495 117.1); /* #545A3A olive/700 */
@@ -117,6 +118,26 @@
   ); /* #242525 neutral/900 */
   --sidebar-border: oklch(0.807 0.041 69.6); /* #D2BCA4 sand */
   --sidebar-ring: oklch(0.556 0.059 116.4); /* #717850 olive/500 */
+  /* Canvas backgrounds: edit here, or in DevTools. Add ?bg=flat to the page's
+     URL to see the flat page colour instead, for comparing. */
+  --canvas-bg-flat: var(--background);
+  --canvas-bg-2d: radial-gradient(
+    circle at 70% 73%,
+    var(--background) 73%,
+    color-mix(in oklab, var(--background), var(--border) 100%) 100%
+  );
+  --canvas-bg-3d: linear-gradient(
+    135deg,
+    var(--background) 73%,
+    color-mix(in oklab, var(--background), var(--border) 100%) 100%
+  );
+  /* How solid the floating side panel is (the 3D view raises it at night). */
+  --panel-opacity: 80%;
+}
+
+:root[data-bg-flat] {
+  --canvas-bg-2d: var(--canvas-bg-flat);
+  --canvas-bg-3d: var(--canvas-bg-flat);
 }
 
 /*
