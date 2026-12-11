@@ -896,6 +896,12 @@ export function Editor2D() {
     changeRoom(room, name ? { ...change, name } : change);
   };
 
+  /** Opens the next room whose type we only guessed, or none when all are checked. */
+  const checkNext = (skip?: number) =>
+    setPickedRoom(
+      infos.find((i) => !i.tagged && i.room !== skip)?.room ?? null,
+    );
+
   /** Change the boundaries, remembering the old ones for undo. */
   const changeDividers = (next: RoomDivider[]) => {
     setDividerLog((log) => [
@@ -951,6 +957,7 @@ export function Editor2D() {
         key={pickedInfo.room}
         info={pickedInfo}
         onChange={(change) => nameRoom(pickedInfo.room, change)}
+        onNext={() => checkNext(pickedInfo.room)}
         onClose={() => setPickedRoom(null)}
       />
     ) : null,
@@ -1853,6 +1860,7 @@ export function Editor2D() {
                 dividers={dividers.length}
                 drawing={splitting}
                 unchecked={infos.filter((i) => !i.tagged).length}
+                onCheckNext={() => checkNext()}
               />
             </>
           )

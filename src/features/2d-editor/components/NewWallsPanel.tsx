@@ -1,6 +1,7 @@
 "use client";
 
 import { useAdvanced } from "@/lib/mode";
+import { Button } from "@/lib/ui/button";
 import { Progress } from "@/lib/ui/progress";
 import { Separator } from "@/lib/ui/separator";
 import type { GoalId } from "../goalPresets";
@@ -30,6 +31,7 @@ export function NewWallsPanel({
   dividers,
   drawing,
   unchecked,
+  onCheckNext,
 }: {
   /** How many layout ideas are on the plan right now. */
   ideasShown: number;
@@ -53,6 +55,7 @@ export function NewWallsPanel({
   drawing: boolean;
   /** Rooms whose type we only guessed. */
   unchecked: number;
+  onCheckNext: () => void;
 }) {
   const advanced = useAdvanced();
   const running = state.status === "running";
@@ -60,7 +63,11 @@ export function NewWallsPanel({
 
   return (
     <div className="flex flex-col gap-4 text-sm">
-      <section className="flex flex-col gap-1.5" aria-label="Rooms">
+      <section
+        id="rooms-panel"
+        className="flex flex-col gap-1.5"
+        aria-label="Rooms"
+      >
         <h3 className="text-h4">Rooms</h3>
         {drawing && <DividerExplainer />}
         <p className="text-sm text-muted-foreground">
@@ -68,6 +75,16 @@ export function NewWallsPanel({
             ? `${unchecked} ${unchecked === 1 ? "room" : "rooms"} to check. We guessed what ${unchecked === 1 ? "it is" : "they are"}: click each one marked ? to confirm it.`
             : "Click a room on the plan to change what it is."}
         </p>
+        {unchecked > 0 && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="self-start"
+            onClick={onCheckNext}
+          >
+            Check next room
+          </Button>
+        )}
         {dividers > 0 && !drawing && (
           <p className="text-sm text-muted-foreground">
             Click a zone divider on the plan to delete it.

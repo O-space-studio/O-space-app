@@ -69,6 +69,11 @@ export const TOURS: Record<TourId, TourStep[]> = {
       title: "Set each room's type",
       body: "Click a room's name to set its type, like bedroom or kitchen. Check & improve uses it.",
     },
+    {
+      target: "#rooms-panel",
+      title: "? means we guessed",
+      body: "A dashed ? label is our guess at a room. Click it to confirm, and the ? goes.",
+    },
   ],
   analyse: [
     {
