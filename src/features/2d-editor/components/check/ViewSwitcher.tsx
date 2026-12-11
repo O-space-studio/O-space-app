@@ -31,7 +31,7 @@ const WIND_NAME: Record<Wind, string> = {
 /** The slim floating pill the 3D view's and the plan's view buttons sit in. */
 export const STAGE_BAR =
   // The chosen button stands out in the olive of the primary buttons.
-  `rounded-xl p-1 ${GLASS} [&_[aria-pressed=true]]:bg-accent-strong [&_[aria-pressed=true]]:text-accent-strong-foreground`;
+  `rounded-xl p-1 ${GLASS} [&_[aria-pressed=true]]:bg-secondary [&_[aria-pressed=true]]:text-secondary-foreground`;
 
 /** What to show on the plan, as one pill of buttons. */
 export function ViewButtons({

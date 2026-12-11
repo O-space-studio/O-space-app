@@ -206,7 +206,7 @@ export function CanvasChips({
         onClick={() => onShowLengths(!lengthsOn)}
         className={cn(
           CHIP,
-          "aria-pressed:bg-accent-strong aria-pressed:text-accent-strong-foreground",
+          "aria-pressed:bg-secondary aria-pressed:text-secondary-foreground",
         )}
       >
         <span
