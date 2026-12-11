@@ -137,6 +137,14 @@ export function RoomCard({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {!info.tagged && (
+        <div className="flex flex-col gap-1.5 rounded-md bg-muted px-2.5 py-2">
+          <p>We guessed this. Is it right?</p>
+          <Button size="sm" onClick={() => onChange({ type: info.type })}>
+            Yes, that&rsquo;s right
+          </Button>
+        </div>
+      )}
       {info.type === "other" && (
         <label className="flex flex-col gap-1">
           <span className="font-medium">Name it</span>
