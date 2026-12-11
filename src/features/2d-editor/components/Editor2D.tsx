@@ -20,7 +20,7 @@ import { useFlatCanvas } from "./useFlatCanvas";
 import { JourneyNav, NAV_SPACE } from "@/lib/ui/journey-nav";
 import { StepNav, type NextAction, type StepIssue } from "@/lib/ui/step-nav";
 import { PageLoading } from "@/lib/ui/page-loading";
-import { coverNavigation } from "@/lib/ui/loading-cover";
+import { coverNavigation, withCover } from "@/lib/ui/loading-cover";
 import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { AIRCON_C, OUTDOOR_C, type Wind } from "../airflow";
@@ -1334,20 +1334,26 @@ export function Editor2D() {
   // with a partition, or asking first without one.
   const confirmQuiz = hasPartitions ? undefined : () => setAskQuiz(true);
 
-  const switchView = (next: View) => {
-    setView(next);
-    setAnalysing(false);
-    setSelection(null);
-    setRuler(null);
-    setDrawFrom(null);
-  };
+  // Switching views re-renders the whole stage, so it runs behind the cover.
+  const switchView = (next: View) =>
+    withCover(() => {
+      setView(next);
+      setAnalysing(false);
+      setSelection(null);
+      setRuler(null);
+      setDrawFrom(null);
+    });
 
-  const startAnalyse = () => {
-    switchView("2d");
-    setTool("select");
-    setFanRoom(null);
-    setAnalysing(true);
-  };
+  const startAnalyse = () =>
+    withCover(() => {
+      setView("2d");
+      setSelection(null);
+      setRuler(null);
+      setDrawFrom(null);
+      setTool("select");
+      setFanRoom(null);
+      setAnalysing(true);
+    });
 
   /** Run something that replaces the plan, asking first if it has partitions. */
   /**
