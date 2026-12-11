@@ -20,6 +20,7 @@ import { useFlatCanvas } from "./useFlatCanvas";
 import { JourneyNav, NAV_SPACE } from "@/lib/ui/journey-nav";
 import { StepNav, type NextAction, type StepIssue } from "@/lib/ui/step-nav";
 import { PageLoading } from "@/lib/ui/page-loading";
+import { coverNavigation } from "@/lib/ui/loading-cover";
 import type { BackTarget } from "@/lib/ui/back-button";
 import { TooltipProvider } from "@/lib/ui/tooltip";
 import { AIRCON_C, OUTDOOR_C, type Wind } from "../airflow";
@@ -1323,6 +1324,12 @@ export function Editor2D() {
   }, [partAt, state.loadId]);
   const startOver = () => updateJourney((j) => ({ ...j, editorReached: 0 }));
 
+  /** Go to another page, behind the loading cover. */
+  const goTo = (href: string) => {
+    coverNavigation();
+    router.push(href);
+  };
+
   // The way on to the quiz, from the nav bar or the Inspector: straight there
   // with a partition, or asking first without one.
   const confirmQuiz = hasPartitions ? undefined : () => setAskQuiz(true);
@@ -1729,7 +1736,7 @@ export function Editor2D() {
             back: { onClick: () => setAnalysing(false) },
             next: {
               label: "Next: Quiz",
-              onClick: confirmQuiz ?? (() => router.push("/quiz")),
+              onClick: confirmQuiz ?? (() => goTo("/quiz")),
             },
           }
         : editorParts.at === 1
@@ -1756,9 +1763,7 @@ export function Editor2D() {
                     }
                   : {
                       label: "Next: Quiz",
-                      onClick: leaveFor(
-                        confirmQuiz ?? (() => router.push("/quiz")),
-                      ),
+                      onClick: leaveFor(confirmQuiz ?? (() => goTo("/quiz"))),
                     },
               ),
             };
@@ -1912,9 +1917,9 @@ export function Editor2D() {
             }
             actions={{
               analyse: leaveFor(startAnalyse),
-              quiz: leaveFor(confirmQuiz ?? (() => router.push("/quiz"))),
+              quiz: leaveFor(confirmQuiz ?? (() => goTo("/quiz"))),
               "3d": leaveFor(() => switchView("3d")),
-              buy: leaveFor(() => router.push("/buy")),
+              buy: leaveFor(() => goTo("/buy")),
             }}
           />
         )}
@@ -2221,7 +2226,7 @@ export function Editor2D() {
           }}
           onContinue={() => {
             setAskQuiz(false);
-            router.push("/quiz");
+            goTo("/quiz");
           }}
         />
         {tourId && (
