@@ -104,10 +104,12 @@ const RoomTagList = z.array(
 export const SavedRooms = z.object({
   tags: RoomTagList.catch([]),
   dividers: z.array(z.object({ id: z.string(), a: Point, b: Point })).catch([]),
+  /** Ids of furniture put in together from a layout, which moves as one. */
+  sets: z.array(z.array(z.string())).catch([]),
 });
 export type SavedRooms = z.infer<typeof SavedRooms>;
 
-const NO_ROOMS: SavedRooms = { tags: [], dividers: [] };
+const NO_ROOMS: SavedRooms = { tags: [], dividers: [], sets: [] };
 
 export function saveRooms(rooms: SavedRooms) {
   try {
@@ -127,7 +129,7 @@ export function loadRooms(): SavedRooms {
     if (!text) return NO_ROOMS;
     const data: unknown = JSON.parse(text);
     return Array.isArray(data)
-      ? { tags: RoomTagList.parse(data), dividers: [] }
+      ? { tags: RoomTagList.parse(data), dividers: [], sets: [] }
       : SavedRooms.parse(data);
   } catch {
     return NO_ROOMS;

@@ -281,6 +281,7 @@ export type Action =
   /** Several pieces as one undo step; none go in if any hits a wall. */
   | { type: "add-furnitures"; add: Furniture[] }
   | { type: "delete-furniture"; id: string }
+  | { type: "delete-furnitures"; ids: string[] }
   | { type: "clear-furniture" }
   | { type: "set-north"; northDeg: number }
   | { type: "set-underlay"; underlay: Underlay | undefined }
@@ -1144,6 +1145,14 @@ function step(state: EditorState, action: Action): EditorState {
         doc: {
           ...doc,
           furniture: doc.furniture?.filter((f) => f.id !== action.id),
+        },
+      });
+    case "delete-furnitures":
+      return commit(state, {
+        ok: true,
+        doc: {
+          ...doc,
+          furniture: doc.furniture?.filter((f) => !action.ids.includes(f.id)),
         },
       });
     case "clear-furniture":

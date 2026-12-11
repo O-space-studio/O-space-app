@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Appliance } from "@/lib/schema";
+import type { Appliance, Furniture } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { Card, CardContent } from "@/lib/ui/card";
 import { resetJourney, updateJourney, useJourney } from "@/lib/journey";
@@ -97,14 +97,12 @@ import { CanvasChips, Legend } from "./CanvasChips";
 import { FURNITURE, floorWalls, hitsWall, pieceCorners } from "../furniture3d";
 import { furnish } from "../furnish";
 import {
-  AREAS,
-  AREA_SIZES,
+  AREA_SIDE,
   LAYOUTS,
   ROOMS,
   areaBox,
   layoutPieces,
   slotsFor,
-  type LayoutSize,
 } from "../layoutTemplates";
 import { describeFound, detectRooms } from "../rooms";
 import { LayoutPicker } from "./LayoutPicker";
@@ -277,6 +275,8 @@ export function Editor2D() {
   const [dividers, setDividers] = useState<RoomDivider[]>(
     () => loadRooms().dividers,
   );
+  // Ids of the pieces put in together from a layout: they move as one.
+  const [sets, setSets] = useState<string[][]>(() => loadRooms().sets);
   const [splittingOn, setSplitting] = useState(false);
   const [dividerFrom, setDividerFrom] = useState<Vec | null>(null);
   // Boundaries added or removed, so undo can take them back in order with walls.
@@ -613,15 +613,21 @@ export function Editor2D() {
       at: room.labelAt,
     };
   }, [currentIdea]);
-  // The home's furniture, faint (the picked piece stronger), then the pieces
-  // proving the idea's space works, in drawing units.
+  // The pieces put in as sets, faint (the picked set stronger), then the
+  // pieces proving the idea's space works, in drawing units. Other furniture
+  // is the 3D view's.
   const homeFurniture = doc.furniture;
   const [pickedPiece, setPickedPiece] = useState<string | null>(null);
+  const pickedSet = pickedPiece
+    ? sets.find((set) => set.includes(pickedPiece))
+    : undefined;
   const pieceDrag = useRef(false);
   const furniture = useMemo(
     () => [
       ...(homeFurniture ?? []).flatMap((f) => {
-        const corners = pieceCorners(airDoc, f);
+        const corners = sets.some((set) => set.includes(f.id))
+          ? pieceCorners(airDoc, f)
+          : null;
         return corners
           ? [
               {
@@ -629,10 +635,9 @@ export function Editor2D() {
                 at: { x: f.x, y: f.y },
                 label: FURNITURE[f.type].name,
                 corners,
-                tone:
-                  f.id === pickedPiece
-                    ? ("picked" as const)
-                    : ("placed" as const),
+                tone: pickedSet?.includes(f.id)
+                  ? ("picked" as const)
+                  : ("placed" as const),
               },
             ]
           : [];
@@ -646,66 +651,66 @@ export function Editor2D() {
           : [];
       }),
     ],
-    [homeFurniture, pickedPiece, currentIdea, airDoc],
+    [homeFurniture, sets, pickedSet, currentIdea, airDoc],
   );
+  /** Remember pieces put in together, so they move as one. */
+  const addSet = (pieces: Furniture[]) => {
+    const ids = pieces.map((p) => p.id);
+    // An id freed by undo can come back: it now belongs to this set only.
+    setSets((all) => [
+      ...all.map((set) => set.filter((id) => !ids.includes(id))),
+      ids,
+    ]);
+  };
 
-  // A ready-made layout being put on the plan: its middle (null until the
-  // cursor comes over the plan) and a quarter-turn.
+  // A ready-made layout following the cursor ("area" for a marked-out
+  // space): its middle (null until the cursor comes over the plan) and a
+  // quarter-turn.
   const [draft, setDraft] = useState<{
     id: string;
     at: Vec | null;
     turn: number;
-    following: boolean;
   } | null>(null);
-  const [layoutSize, setLayoutSize] = useState<LayoutSize>("M");
-  const draftTemplate = draft && LAYOUTS.find((l) => l.id === draft.id);
-  // Or an area being marked out ("area:<index>"): one box, no furniture.
-  const draftArea = draft?.id.startsWith("area:")
-    ? AREAS[Number(draft.id.slice(5))]
-    : null;
-  const draftPieces = useMemo(
-    () =>
-      draftTemplate && draft?.at
-        ? layoutPieces(doc, draftTemplate, layoutSize, draft.at, draft.turn)
-        : null,
-    [doc, draftTemplate, layoutSize, draft],
-  );
-  const draftBoxes = useMemo(
-    () =>
-      draftPieces ??
-      (draftArea && draft?.at
-        ? [areaBox(draft.at, layoutSize, draft.turn)]
-        : []),
-    [draftPieces, draftArea, draft, layoutSize],
-  );
-  const draftHits = useMemo(() => {
-    const walls = floorWalls(doc);
-    return draftBoxes.map((p) => hitsWall(doc, p, walls));
-  }, [doc, draftBoxes]);
-  const draftBlocked = draftHits.some(Boolean);
+  /** The draft's pieces with its middle at `at`, or the area's one box. */
+  const draftAt = (at: Vec, turn: number) => {
+    const template = LAYOUTS.find((l) => l.id === draft?.id);
+    if (template) return layoutPieces(doc, template, at, turn) ?? [];
+    return draft?.id === "area" ? [areaBox(at, turn)] : [];
+  };
+  const draftBoxes = draft?.at ? draftAt(draft.at, draft.turn) : [];
   const turnDraft = () =>
     setDraft((d) => d && { ...d, turn: (d.turn + 90) % 360 });
-  const placeDraft = () => {
-    if (!draft?.at || draftBlocked) return;
-    if (draftPieces) dispatch({ type: "add-furnitures", add: draftPieces });
-    const corners =
-      draftArea && pieceCorners(doc, areaBox(draft.at, layoutSize, draft.turn));
-    if (draftArea && corners) {
-      // Boundaries round the box make it a room; its tag names it. Undo takes
-      // both back, so the name doesn't land on the room around it.
-      let next = dividers;
-      corners.forEach((a, i) => {
-        const b = corners[(i + 1) % corners.length];
-        next = [...next, { id: nextDividerId(next), a, b }];
-      });
-      setDividerLog((log) => [
-        ...log,
-        { before: dividers, at: state.past.length, tags },
-      ]);
-      setDividers(next);
-      setTags((t) => [{ ...draft.at!, type: "other", name: draftArea }, ...t]);
+  const placeDraft = (at: Vec) => {
+    if (!draft) return;
+    const boxes = draftAt(at, draft.turn);
+    const walls = floorWalls(doc);
+    if (!boxes.length || boxes.some((p) => hitsWall(doc, p, walls))) {
+      notify("There's no room for it there.");
+      return;
     }
     setDraft(null);
+    const corners = draft.id === "area" && pieceCorners(doc, boxes[0]);
+    if (!corners) {
+      const pieces = boxes as Furniture[];
+      dispatch({ type: "add-furnitures", add: pieces });
+      addSet(pieces);
+      return;
+    }
+    // Boundaries round the box make it a room; its tag names it. Undo takes
+    // both back, so the name doesn't land on the room around it.
+    let next = dividers;
+    corners.forEach((a, i) => {
+      const b = corners[(i + 1) % corners.length];
+      next = [...next, { id: nextDividerId(next), a, b }];
+    });
+    setDividerLog((log) => [
+      ...log,
+      { before: dividers, at: state.past.length, tags },
+    ]);
+    setDividers(next);
+    setTags((t) => [{ ...at, type: "other", name: "New space" }, ...t]);
+    // Its edges are boundaries: the tool's on to change them or draw more.
+    if (!splitting) toggleBoundary();
   };
   // R turns the layout being placed, Esc puts it away.
   useEffect(() => {
@@ -719,30 +724,31 @@ export function Editor2D() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [draft]);
-  const layoutDraft = useMemo((): LayoutDraft | null => {
-    if (!draft || !designing) return null;
-    return {
-      at: draft.at,
-      following: draft.following,
-      pieces: draftBoxes.flatMap((p, i) => {
-        const corners = pieceCorners(doc, p);
-        const [w, d] = AREA_SIZES[layoutSize];
-        return corners
-          ? [
-              {
-                label: draftArea
-                  ? `${draftArea} · ${w} × ${d} m`
-                  : FURNITURE[p.type].name,
-                corners,
-                tone: draftHits[i] ? ("blocked" as const) : ("draft" as const),
-              },
-            ]
-          : [];
-      }),
-      onMove: (at) => setDraft((d) => d && { ...d, at }),
-      onDrop: () => setDraft((d) => d && { ...d, following: false }),
-    };
-  }, [draft, designing, draftBoxes, draftArea, draftHits, layoutSize, doc]);
+  const draftWalls = draftBoxes.length ? floorWalls(doc) : undefined;
+  const layoutDraft: LayoutDraft | null =
+    draft && designing
+      ? {
+          pieces: draftBoxes.flatMap((p) => {
+            const corners = pieceCorners(doc, p);
+            return corners
+              ? [
+                  {
+                    label:
+                      draft.id === "area"
+                        ? `New space · ${AREA_SIDE} × ${AREA_SIDE} m`
+                        : FURNITURE[p.type].name,
+                    corners,
+                    tone: hitsWall(doc, p, draftWalls)
+                      ? ("blocked" as const)
+                      : ("draft" as const),
+                  },
+                ]
+              : [];
+          }),
+          onMove: (at) => setDraft((d) => d && { ...d, at }),
+          onPlace: placeDraft,
+        }
+      : null;
   // Where people walk and step up to doors, which layout ideas keep clear:
   // shown while looking at a room, marking one, or looking at an idea.
   const showClear = selectedRoom !== null || splitting || !!currentIdea;
@@ -994,7 +1000,7 @@ export function Editor2D() {
     const i = found && k >= 0 ? found.label[k] : -1;
     if (!found || i < 0) return;
     const { of, analysis } = describeFound(doc, found, tags, dividers);
-    const types = slotsFor(layout, "M").map((s) => s.type);
+    const types = slotsFor(layout).map((s) => s.type);
     const { added } = furnish(
       doc,
       found,
@@ -1002,7 +1008,10 @@ export function Editor2D() {
       analysis,
       types.map((type) => ({ room: i, type, color: FURNITURE[type].color })),
     );
-    if (added.length) dispatch({ type: "add-furnitures", add: added });
+    if (added.length) {
+      dispatch({ type: "add-furnitures", add: added });
+      addSet(added);
+    }
     if (added.length < types.length) {
       notify(`Not all of the ${made.name.toLowerCase()} fits in ${info.name}.`);
     }
@@ -1055,27 +1064,43 @@ export function Editor2D() {
   }, [billRoom]);
   const canvasAnalysis: AnalysisLayer | undefined = analysis && {
     ...analysis,
-    // The home's furniture is picked and dragged on the plan as in 3D: one
-    // undo step a drag, and back where it was if it ends up in a wall.
+    // A set is picked and dragged as one: one undo step a drag, and back
+    // where it was if any of it ends up in a wall. Single pieces move in 3D.
     pieces: {
-      onPick: setPickedPiece,
+      onPick: (id) => {
+        setPickedPiece(id);
+        if (id) {
+          notify("Drag to move this set, any time. Move single pieces in 3D.");
+        }
+      },
       onMove: (id, at) => {
+        const grabbed = doc.furniture?.find((p) => p.id === id);
+        const set = sets.find((ids) => ids.includes(id));
+        if (!grabbed || !set) return;
         if (!pieceDrag.current) {
           dispatch({ type: "checkpoint" });
           pieceDrag.current = true;
         }
-        dispatch({
-          type: "set-furniture",
-          id,
-          change: at,
-          live: true,
-          free: true,
-        });
+        for (const p of doc.furniture ?? []) {
+          if (!set.includes(p.id)) continue;
+          dispatch({
+            type: "set-furniture",
+            id: p.id,
+            change: { x: p.x + at.x - grabbed.x, y: p.y + at.y - grabbed.y },
+            live: true,
+            free: true,
+          });
+        }
       },
       onDrop: (id) => {
         pieceDrag.current = false;
-        const f = doc.furniture?.find((p) => p.id === id);
-        if (f && hitsWall(doc, f)) {
+        const set = sets.find((ids) => ids.includes(id)) ?? [];
+        const walls = floorWalls(doc);
+        if (
+          doc.furniture?.some(
+            (p) => set.includes(p.id) && hitsWall(doc, p, walls),
+          )
+        ) {
           dispatch({ type: "undo" });
           notify("There's no room for it there.");
         }
@@ -1379,6 +1404,7 @@ export function Editor2D() {
     setChoosing(false);
     setTags([]);
     setDividers([]);
+    setSets([]);
     setDividerLog([]);
     setSplitting(false);
     setDividerFrom(null);
@@ -1443,7 +1469,7 @@ export function Editor2D() {
     saving,
     state.past.length,
   );
-  useEffect(() => saveRooms({ tags, dividers }), [tags, dividers]);
+  useEffect(() => saveRooms({ tags, dividers, sets }), [tags, dividers, sets]);
 
   // Open the quiz in the nav bar once the plan is ready for it: sized, with
   // straight walls, so leaving confirms it. Not tied to the phase, which is
@@ -1524,7 +1550,7 @@ export function Editor2D() {
       notify("Your plan can't be exported yet. Check its walls first.");
       return;
     }
-    const text = writeProjectFile(layout, { tags, dividers }, journey);
+    const text = writeProjectFile(layout, { tags, dividers, sets }, journey);
     const url = URL.createObjectURL(
       new Blob([text], { type: "application/json" }),
     );
@@ -1562,6 +1588,7 @@ export function Editor2D() {
       open({ kind: "layout", layout: project.plan });
       setTags(project.rooms.tags);
       setDividers(project.rooms.dividers);
+      setSets(project.rooms.sets);
       // Last, as opening a plan starts the journey over.
       updateJourney(() => project.journey);
     });
@@ -1572,6 +1599,7 @@ export function Editor2D() {
     setChoosing(false);
     setTags([]);
     setDividers([]);
+    setSets([]);
     setDividerLog([]);
     setSplitting(false);
     setDividerFrom(null);
@@ -1672,8 +1700,8 @@ export function Editor2D() {
       ) {
         dispatch({ type: "delete-appliance", id: pickedAppliance });
         setPickedAppliance(null);
-      } else if ((key === "delete" || key === "backspace") && pickedPiece) {
-        dispatch({ type: "delete-furniture", id: pickedPiece });
+      } else if ((key === "delete" || key === "backspace") && pickedSet) {
+        dispatch({ type: "delete-furnitures", ids: pickedSet });
         setPickedPiece(null);
       } else if (key === "delete" || key === "backspace") {
         deleteSelected();
@@ -1988,26 +2016,15 @@ export function Editor2D() {
                 <>
                   <Separator />
                   <LayoutPicker
-                    draft={
-                      draft && {
-                        id: draft.id,
-                        following: draft.following,
-                        blocked: draftBlocked,
-                      }
-                    }
+                    picked={draft?.id ?? null}
                     onPick={(id) =>
                       setDraft((d) => ({
                         id,
                         at: d?.at ?? null,
                         turn: d?.turn ?? 0,
-                        following: !d?.at,
                       }))
                     }
-                    size={layoutSize}
-                    onSize={setLayoutSize}
                     onTurn={turnDraft}
-                    onPlace={placeDraft}
-                    onCancel={() => setDraft(null)}
                   />
                 </>
               )}
