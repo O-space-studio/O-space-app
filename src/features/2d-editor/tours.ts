@@ -6,7 +6,7 @@ export interface TourStep {
   body: string;
 }
 
-export type TourId = "plan" | "scale" | "walls" | "analyse" | "3d";
+export type TourId = "plan" | "scale" | "walls" | "rooms" | "analyse" | "3d";
 
 /**
  * A short tour for each part of the editor, shown the first time it opens.
@@ -58,6 +58,15 @@ export const TOURS: Record<TourId, TourStep[]> = {
       target: '[aria-label="Selection properties"]',
       title: "Details",
       body: "What you select shows its settings here.",
+    },
+  ],
+  // Shown on Walls once the plan has rooms, after the walls tour: a room's
+  // type is only set from its label, which nothing else points to.
+  rooms: [
+    {
+      target: 'g[aria-label^="Room: "]',
+      title: "Set each room's type",
+      body: "Click a room's name to set its type, like bedroom or kitchen. Check & improve uses it.",
     },
   ],
   analyse: [

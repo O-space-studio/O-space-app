@@ -2257,6 +2257,11 @@ export function Editor2D() {
             onClose={() => setTourReplay(null)}
           />
         )}
+        {/* Once the plan has rooms: where a room's type is set. It waits
+            for the walls tour, and steps aside while that's replayed. */}
+        {tourId === "walls" && designing && infos.length > 0 && !tourReplay && (
+          <Tour id="rooms" replay={false} onClose={() => {}} />
+        )}
         <ReplaceDialog
           open={!!pending}
           onCancel={() => setPending(null)}
