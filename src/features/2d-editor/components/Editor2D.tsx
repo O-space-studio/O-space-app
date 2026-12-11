@@ -1933,35 +1933,33 @@ export function Editor2D() {
           !selection && (
             <>
               <NewWallsPanel dividers={dividers.length} drawing={splitting} />
-              {advanced && (
-                <>
-                  <Separator />
-                  {pickedSpaceInfo && (
-                    <SpaceCard
-                      name={spaceName(pickedSpaceInfo.layout)}
-                      onBoundary={() => {
-                        if (!splitting) toggleBoundary();
-                      }}
-                      onWalls={() => selectTool("wall", true)}
-                      onRotate={() => turnSpace(pickedSpaceInfo.id)}
-                      onRemove={() => removeSpace(pickedSpaceInfo.id)}
-                      onClose={() => setPickedSpace(null)}
-                    />
-                  )}
-                  <LayoutPicker
-                    picked={draft?.id ?? null}
-                    onPick={(id) => {
-                      setPickedSpace(null);
-                      setDraft((d) => ({
-                        id,
-                        at: d?.at ?? null,
-                        turn: d?.turn ?? 0,
-                      }));
+              <>
+                <Separator />
+                {pickedSpaceInfo && (
+                  <SpaceCard
+                    name={spaceName(pickedSpaceInfo.layout)}
+                    onBoundary={() => {
+                      if (!splitting) toggleBoundary();
                     }}
-                    onTurn={turnDraft}
+                    onWalls={() => selectTool("wall", true)}
+                    onRotate={() => turnSpace(pickedSpaceInfo.id)}
+                    onRemove={() => removeSpace(pickedSpaceInfo.id)}
+                    onClose={() => setPickedSpace(null)}
                   />
-                </>
-              )}
+                )}
+                <LayoutPicker
+                  picked={draft?.id ?? null}
+                  onPick={(id) => {
+                    setPickedSpace(null);
+                    setDraft((d) => ({
+                      id,
+                      at: d?.at ?? null,
+                      turn: d?.turn ?? 0,
+                    }));
+                  }}
+                  onTurn={turnDraft}
+                />
+              </>
             </>
           )
         )}
