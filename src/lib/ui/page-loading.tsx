@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { cn } from "@/lib/utils";
 
 /**
@@ -17,17 +18,16 @@ export function PageLoading({ show }: { show: boolean }) {
         show ? "opacity-100 delay-300" : "pointer-events-none opacity-0",
       )}
     >
-      <video
-        src="/loading/spinner.webm"
-        autoPlay
-        loop
-        muted
-        playsInline
-        aria-hidden="true"
-        // Recolours the animation to Olive/100 (#E4E6D6, `accent`): CSS
-        // can't tint a video with a theme variable. Filters run off the
-        // main thread, so it keeps playing while the page is busy.
-        className="size-24 [filter:brightness(0)_invert(1)_sepia(1)_brightness(0.9)]"
+      {/* Unoptimized: the optimiser would flatten the animation. Its colour,
+          Olive/100 (#E4E6D6, `accent`), is baked in: an image can't take a
+          theme colour. */}
+      <Image
+        src="/loading/spinner.svg"
+        alt=""
+        width={96}
+        height={96}
+        unoptimized
+        className="size-24"
       />
       <span className="text-sm text-accent">Loading…</span>
     </div>
