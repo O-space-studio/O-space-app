@@ -98,7 +98,6 @@ import {
   LAYOUTS,
   USES,
   layoutPieces,
-  screenRect,
   type LayoutUse,
 } from "../layoutTemplates";
 import { describeFound, detectRooms } from "../rooms";
@@ -636,13 +635,12 @@ export function Editor2D() {
   );
 
   // A ready-made layout being put on the plan: its middle (null until the
-  // cursor comes over the plan), a quarter-turn, and whether to add a screen.
+  // cursor comes over the plan) and a quarter-turn.
   const [draft, setDraft] = useState<{
     id: string;
     at: Vec | null;
     turn: number;
     following: boolean;
-    screen: boolean;
   } | null>(null);
   const draftTemplate = draft && LAYOUTS.find((l) => l.id === draft.id);
   const draftPieces = useMemo(
@@ -662,11 +660,6 @@ export function Editor2D() {
   const placeDraft = () => {
     if (!draft?.at || !draftTemplate || !draftPieces || draftBlocked) return;
     dispatch({ type: "add-furnitures", add: draftPieces });
-    const rect =
-      draft.screen && screenRect(doc, draftTemplate, draft.at, draft.turn);
-    // shortcut: the screen is a second undo step after the furniture; fold
-    // them into one action if people undo half a layout by surprise.
-    if (rect) dispatch({ type: "draw-wall", origin: "user", rect });
     setDraft(null);
   };
   // R turns the layout being placed, Esc puts it away.
@@ -1913,7 +1906,6 @@ export function Editor2D() {
                       draft && {
                         id: draft.id,
                         following: draft.following,
-                        screen: draft.screen,
                         blocked: draftBlocked,
                       }
                     }
@@ -1923,13 +1915,9 @@ export function Editor2D() {
                         at: d?.at ?? null,
                         turn: d?.turn ?? 0,
                         following: !d?.at,
-                        screen: d?.screen ?? false,
                       }))
                     }
                     onTurn={turnDraft}
-                    onScreen={(screen) =>
-                      setDraft((d) => d && { ...d, screen })
-                    }
                     onPlace={placeDraft}
                     onCancel={() => setDraft(null)}
                   />

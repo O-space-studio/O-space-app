@@ -2,8 +2,6 @@
 
 import { RotateCw } from "lucide-react";
 import { Button } from "@/lib/ui/button";
-import { Label } from "@/lib/ui/label";
-import { Switch } from "@/lib/ui/switch";
 import { cn } from "@/lib/utils";
 import { FURNITURE } from "../furniture3d";
 import { LAYOUTS, USES, type LayoutTemplate } from "../layoutTemplates";
@@ -12,7 +10,6 @@ import { LAYOUTS, USES, type LayoutTemplate } from "../layoutTemplates";
 export interface DraftState {
   id: string;
   following: boolean;
-  screen: boolean;
   /** Some piece crosses a wall, so it can't go there. */
   blocked: boolean;
 }
@@ -53,14 +50,12 @@ export function LayoutPicker({
   draft,
   onPick,
   onTurn,
-  onScreen,
   onPlace,
   onCancel,
 }: {
   draft: DraftState | null;
   onPick: (id: string) => void;
   onTurn: () => void;
-  onScreen: (on: boolean) => void;
   onPlace: () => void;
   onCancel: () => void;
 }) {
@@ -82,17 +77,6 @@ export function LayoutPicker({
                 ? "It runs into a wall. Drag it clear."
                 : "Drag it to move it."}
           </p>
-          <div className="flex items-center gap-2">
-            <Switch
-              id="layout-screen"
-              size="sm"
-              checked={draft.screen}
-              onCheckedChange={onScreen}
-            />
-            <Label htmlFor="layout-screen" className="font-normal">
-              Add a screen in front
-            </Label>
-          </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={onTurn}>
               <RotateCw />
