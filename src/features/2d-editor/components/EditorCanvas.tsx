@@ -336,15 +336,11 @@ export interface AnalysisLayer {
   } | null;
 }
 
-/** A ready-made layout being put on the plan, before it's placed. */
+/** A ready-made layout following the cursor; a click puts it there. */
 export interface LayoutDraft {
   pieces: { label: string; corners: Vec[]; tone: PieceTone }[];
-  /** Its middle, drawing units: null until the cursor first comes over the plan. */
-  at: Vec | null;
-  /** Not dropped yet: it follows the cursor, and a click drops it. */
-  following: boolean;
   onMove: (at: Vec) => void;
-  onDrop: () => void;
+  onPlace: (at: Vec) => void;
 }
 
 /** Whether `p` is inside the polygon `poly`. */
@@ -385,8 +381,6 @@ type Drag =
   | { kind: "eye" }
   /** Dragging an aircon or fan; `x`, `y` are where the press began, on screen. */
   | { kind: "appliance"; id: string; started: boolean; x: number; y: number }
-  /** Dragging a layout being placed; `grab` is the press from its middle. */
-  | { kind: "layout"; grab: Vec }
   /** Dragging a piece of the home's furniture; `x`, `y` are where the press began, on screen. */
   | {
       kind: "piece";
@@ -472,7 +466,7 @@ interface Props {
   /** A wall face, door or window is being dragged (true), or let go. */
   onDragging?: (on: boolean) => void;
   analysis?: AnalysisLayer;
-  /** A ready-made layout being dropped and dragged into place. */
+  /** A ready-made layout being put on the plan. */
   layout?: LayoutDraft | null;
   /** The editing tools, shown centred along the bottom, beside the zoom controls. */
   toolbar?: ReactNode;
@@ -1595,18 +1589,9 @@ export function EditorCanvas({
     const world = nav.toWorld(e.clientX, e.clientY);
     onNotice(null);
 
-    // A layout being placed: a click drops it, a press on it drags it.
-    if (layout?.following) {
-      layout.onMove(world);
-      layout.onDrop();
-      return;
-    }
-    if (layout?.at && layout.pieces.some((p) => inside(world, p.corners))) {
-      drag.current = {
-        kind: "layout",
-        grab: { x: world.x - layout.at.x, y: world.y - layout.at.y },
-      };
-      setDragKind("layout");
+    // A layout being placed goes where the plan is clicked.
+    if (layout) {
+      layout.onPlace(world);
       return;
     }
     // With Select, a press on a piece of furniture picks it, to drag or delete.
@@ -1791,13 +1776,11 @@ export function EditorCanvas({
     setHover(world);
     if (e.altKey !== alt) setAlt(e.altKey);
     analysis?.onHover?.(world);
-    if (layout?.following) layout.onMove(world);
+    layout?.onMove(world);
     const d = drag.current;
     if (!d) return;
 
-    if (d.kind === "layout") {
-      layout?.onMove({ x: world.x - d.grab.x, y: world.y - d.grab.y });
-    } else if (d.kind === "piece") {
+    if (d.kind === "piece") {
       if (
         !d.started &&
         Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_PX
@@ -2260,22 +2243,17 @@ export function EditorCanvas({
     analysis?.onDividerSelect
       ? dividerAt(hover)
       : -1;
-  const overLayout =
-    !!layout?.at &&
-    !!hover &&
-    layout.pieces.some((p) => inside(hover, p.corners));
   const overPiece =
     tool === "select" && !!hover && dragKind === null && !!pieceAt(hover);
   const cursor =
     dragKind === "pan" ||
     dragKind === "appliance" ||
     dragKind === "divider" ||
-    dragKind === "layout" ||
     dragKind === "piece"
       ? "cursor-grabbing"
-      : layout?.following
+      : layout
         ? "cursor-copy"
-        : overLayout || overPiece
+        : overPiece
           ? "cursor-grab"
           : overDivider >= 0
             ? "cursor-move"

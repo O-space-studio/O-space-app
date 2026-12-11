@@ -8,22 +8,12 @@ import { fromFloor, toFloor } from "./walls3d";
 
 /** What a layout is for. */
 export type LayoutGroup = "work" | "sleep" | "relax";
-export type LayoutSize = "S" | "M" | "L";
 
 export const GROUPS: { id: LayoutGroup; name: string }[] = [
   { id: "work", name: "Work" },
   { id: "sleep", name: "Sleep" },
   { id: "relax", name: "Relax" },
 ];
-
-export const SIZES: LayoutSize[] = ["S", "M", "L"];
-
-/** How wide a piece is at each size, metres; other pieces keep their usual size. */
-const SIZED: Partial<Record<FurnitureType, Record<LayoutSize, number>>> = {
-  desk: { S: 1.2, M: 1.6, L: 2.0 },
-  bookshelf: { S: 0.8, M: 1.0, L: 1.4 },
-  wardrobe: { S: 1.0, M: 1.5, L: 2.0 },
-};
 
 /** The gap between pieces along a wall, metres. */
 const GAP = 0.1;
@@ -41,7 +31,7 @@ export interface LayoutTemplate {
   id: string;
   group: LayoutGroup;
   name: string;
-  /** Pieces side by side along the back wall, sized by S/M/L; or a fixed arrangement. */
+  /** Pieces side by side along the back wall, or a fixed arrangement. */
   pieces: FurnitureType[] | Omit<Slot, "w" | "d">[];
 }
 
@@ -90,25 +80,21 @@ export const LAYOUTS: LayoutTemplate[] = [
   },
 ];
 
-/** Whether S/M/L changes a layout. */
-export const sizable = (layout: LayoutTemplate) =>
-  typeof layout.pieces[0] === "string";
-
-/** A layout's pieces at a size, from its back-left corner. */
-export function slotsFor(layout: LayoutTemplate, size: LayoutSize): Slot[] {
+/** A layout's pieces, from its back-left corner. */
+export function slotsFor(layout: LayoutTemplate): Slot[] {
   let left = 0;
   return layout.pieces.map((p) => {
     if (typeof p !== "string") {
       return { ...p, w: FURNITURE[p.type].w, d: FURNITURE[p.type].d };
     }
-    const w = SIZED[p]?.[size] ?? FURNITURE[p].w;
+    const w = FURNITURE[p].w;
     const slot = { type: p, left, back: 0, w, d: FURNITURE[p].d };
     left += w + GAP;
     return slot;
   });
 }
 
-/** A layout's outline at a size: across and deep, metres. */
+/** A layout's outline: across and deep, metres. */
 export function outlineOf(slots: Slot[]) {
   return {
     w: Math.max(...slots.map((s) => s.left + s.w)),
@@ -116,28 +102,21 @@ export function outlineOf(slots: Slot[]) {
   };
 }
 
-/** Spaces marked out with just a box, no furniture: it becomes a room of its own. */
-export const AREAS = [
-  "Play corner",
-  "Reading nook",
-  "Exercise space",
-  "Work corner",
-];
-
-/** An area's size, across and deep, metres. */
-export const AREA_SIZES: Record<LayoutSize, [number, number]> = {
-  S: [1.5, 1.5],
-  M: [2, 2],
-  L: [2.5, 3],
-};
+/** A marked-out area's side, metres: it becomes a room of its own. */
+export const AREA_SIDE = 2;
 
 /**
- * An area as a flat box the size it's marked at, with its middle at `centre`
- * (drawing units): checked against walls and drawn like a rug.
+ * An area as a flat box with its middle at `centre` (drawing units):
+ * checked against walls and drawn like a rug.
  */
-export function areaBox(centre: Vec, size: LayoutSize, turnDeg: number) {
-  const [w, d] = AREA_SIZES[size];
-  return { type: "rug" as const, ...centre, turnDeg, w, d };
+export function areaBox(centre: Vec, turnDeg: number) {
+  return {
+    type: "rug" as const,
+    ...centre,
+    turnDeg,
+    w: AREA_SIDE,
+    d: AREA_SIDE,
+  };
 }
 
 /** Rooms a whole room can be made into, each laid out like one layout. */
@@ -148,19 +127,18 @@ export const ROOMS: { name: string; type: RoomType; layout: string }[] = [
 ];
 
 /**
- * A layout's pieces at `size` with its middle at `centre` (drawing units),
+ * A layout's pieces with its middle at `centre` (drawing units),
  * turned by `turnDeg`, as furniture with fresh ids. Null without a scale.
  */
 export function layoutPieces(
   doc: Doc,
   layout: LayoutTemplate,
-  size: LayoutSize,
   centre: Vec,
   turnDeg: number,
 ): Furniture[] | null {
   const c = toFloor(doc, centre);
   if (!c) return null;
-  const slots = slotsFor(layout, size);
+  const slots = slotsFor(layout);
   const box = outlineOf(slots);
   const ids = (doc.furniture ?? []).map((f) => f.id);
   const pieces: Furniture[] = [];
@@ -181,8 +159,6 @@ export function layoutPieces(
       ...p,
       turnDeg,
       color: FURNITURE[s.type].color,
-      // Only a size that isn't the type's usual one is stored.
-      ...(s.w !== FURNITURE[s.type].w && { w: s.w }),
     });
   }
   return pieces;

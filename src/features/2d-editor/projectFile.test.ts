@@ -12,6 +12,7 @@ const layout = Layout.parse({
 const rooms = {
   tags: [{ x: 1, y: 2, type: "bedroom" as const, name: "Kid's room" }],
   dividers: [{ id: "d1", a: { x: 0, y: 0 }, b: { x: 5, y: 0 } }],
+  sets: [["f1", "f2"]],
 };
 const journey = parseJourney({
   planReady: true,
