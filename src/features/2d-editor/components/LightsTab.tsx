@@ -38,8 +38,9 @@ function ToneButtons({
           title={`${TONES[t].label}, ${TONES[t].kelvin}K`}
           onClick={() => onTone(t)}
           className={cn(
-            "flex items-center gap-1.5 rounded-lg border border-transparent bg-muted px-2 py-1 text-xs hover:bg-secondary/50",
-            tone === t && "border-primary ring-1 ring-primary",
+            // The room chips' look; a border so it also shows inside a white room box.
+            "flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm hover:bg-muted",
+            tone === t && "border-primary bg-muted",
           )}
         >
           <span

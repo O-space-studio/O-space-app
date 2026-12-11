@@ -337,10 +337,9 @@ export function FurnitureTab({
                     onRoom(i);
                   }}
                   className={cn(
-                    "rounded-full border border-transparent px-2.5 py-1 text-sm",
-                    i === target
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "bg-card hover:bg-muted",
+                    // The same chip as the Floors tab's rooms.
+                    "rounded-full border border-transparent bg-card px-3 py-1.5 text-sm hover:bg-muted",
+                    i === target && "border-primary bg-muted",
                   )}
                 >
                   {r.name}
