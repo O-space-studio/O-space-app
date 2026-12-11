@@ -131,6 +131,7 @@ import {
   OpeningShape,
   PartitionGhost,
   PieceOutline,
+  type PieceTone,
   WallOutlines,
   RectGhost,
   RejectedLine,
@@ -244,8 +245,8 @@ export interface AnalysisLayer {
   arrows: AirField | null;
   /** The room a layout idea proposes, shaded, with its name. */
   ideaRoom: { field: CellField; name: string; at: Vec } | null;
-  /** Furniture placed in the idea's space, drawing units. */
-  furniture: { label: string; corners: Vec[] }[];
+  /** Furniture on the plan (the home's, an idea's), drawing units. */
+  furniture: { label: string; corners: Vec[]; tone?: PieceTone }[];
   eye: Vec | null;
   isovist: Isovist | null;
   /** A click or drag on open floor moves the eye there. */

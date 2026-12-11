@@ -1564,15 +1564,36 @@ export function DividerDelete({
   );
 }
 
-/** A piece of furniture in an idea's space: a box with its name. */
+/** How a piece on the plan is drawn: an idea's, one already in the home, one being placed, or one that hits a wall. */
+export type PieceTone = "idea" | "placed" | "draft" | "blocked";
+
+const PIECE_TONE: Record<PieceTone, { shape: string; text: string }> = {
+  idea: {
+    shape: "fill-violet-400/40 stroke-violet-700",
+    text: "fill-violet-950",
+  },
+  placed: {
+    shape: "fill-muted/80 stroke-muted-foreground/60",
+    text: "fill-muted-foreground",
+  },
+  draft: { shape: "fill-secondary/70 stroke-primary", text: "fill-primary" },
+  blocked: {
+    shape: "fill-destructive/15 stroke-destructive",
+    text: "fill-destructive",
+  },
+};
+
+/** A piece of furniture on the plan: a box with its name. */
 export function FurniturePiece({
   label,
   corners,
   k,
+  tone = "idea",
 }: {
   label: string;
   corners: Vec[];
   k: number;
+  tone?: PieceTone;
 }) {
   const xs = corners.map((c) => c.x);
   const ys = corners.map((c) => c.y);
@@ -1583,7 +1604,7 @@ export function FurniturePiece({
       <polygon
         points={corners.map((c) => `${c.x},${c.y}`).join(" ")}
         strokeWidth={1.5 / k}
-        className="fill-violet-400/40 stroke-violet-700"
+        className={PIECE_TONE[tone].shape}
       />
       <text
         x={cx}
@@ -1591,7 +1612,7 @@ export function FurniturePiece({
         fontSize={10 / k}
         textAnchor="middle"
         dominantBaseline="central"
-        className="fill-violet-950"
+        className={PIECE_TONE[tone].text}
       >
         {label}
       </text>

@@ -92,6 +92,7 @@ import {
 } from "../types";
 import type { JointSpot } from "../outlineDoc";
 import { CanvasChips, Legend } from "./CanvasChips";
+import { FURNITURE, pieceCorners } from "../furniture3d";
 import { fromFloor, toFloor } from "../walls3d";
 import {
   type DividerJoin,
@@ -638,10 +639,24 @@ export function Editor2D() {
       at: room.labelAt,
     };
   }, [currentIdea]);
-  // The furniture proving the idea's space works, in drawing units.
+  // The home's furniture, faint, then the pieces proving the idea's space
+  // works, in drawing units.
+  const homeFurniture = doc.furniture;
   const furniture = useMemo(
-    () =>
-      (currentIdea?.furniture ?? []).flatMap((p) => {
+    () => [
+      ...(homeFurniture ?? []).flatMap((f) => {
+        const corners = pieceCorners(airDoc, f);
+        return corners
+          ? [
+              {
+                label: FURNITURE[f.type].name,
+                corners,
+                tone: "placed" as const,
+              },
+            ]
+          : [];
+      }),
+      ...(currentIdea?.furniture ?? []).flatMap((p) => {
         const corners = p.corners.map((c) =>
           fromFloor(airDoc, { x: c.x, y: c.z }),
         );
@@ -649,7 +664,8 @@ export function Editor2D() {
           ? [{ label: p.piece.label, corners: corners as Vec[] }]
           : [];
       }),
-    [currentIdea, airDoc],
+    ],
+    [homeFurniture, currentIdea, airDoc],
   );
 
   /**
