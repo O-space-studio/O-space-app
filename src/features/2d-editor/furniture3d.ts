@@ -146,6 +146,29 @@ export function turned(turnDeg: number, x: number, z: number): Vec {
   };
 }
 
+/** A piece's four corners in drawing units, as the 2D plan draws it. */
+export function pieceCorners(
+  doc: Doc,
+  f: Pick<Furniture, "type" | "x" | "y" | "turnDeg" | "w" | "d">,
+): Vec[] | null {
+  const c = toFloor(doc, f);
+  if (!c) return null;
+  const { w, d } = sizeOf(f);
+  const corners: Vec[] = [];
+  for (const [sx, sz] of [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ]) {
+    const o = turned(f.turnDeg, (sx * w) / 2, (sz * d) / 2);
+    const p = fromFloor(doc, { x: c.x + o.x, y: c.y + o.y });
+    if (!p) return null;
+    corners.push(p);
+  }
+  return corners;
+}
+
 /**
  * The turn that points a piece's front (+z) from `centre` toward `pointer`,
  * both on the 3D floor, in 5° steps from 0 to 355, as the Direction slider.
