@@ -97,8 +97,11 @@ import { CanvasChips, Legend } from "./CanvasChips";
 import { FURNITURE, floorWalls, hitsWall, pieceCorners } from "../furniture3d";
 import { furnish } from "../furnish";
 import {
+  AREAS,
+  AREA_SIZES,
   LAYOUTS,
   ROOMS,
+  areaBox,
   layoutPieces,
   slotsFor,
   type LayoutSize,
@@ -277,8 +280,9 @@ export function Editor2D() {
   const [splittingOn, setSplitting] = useState(false);
   const [dividerFrom, setDividerFrom] = useState<Vec | null>(null);
   // Boundaries added or removed, so undo can take them back in order with walls.
+  // A marked-out area also names its room, so `tags` is what they were before.
   const [dividerLog, setDividerLog] = useState<
-    { before: RoomDivider[]; at: number }[]
+    { before: RoomDivider[]; at: number; tags?: RoomTag[] }[]
   >([]);
   // The boundary picked on the plan or pointed at in the panel.
   const [activeDivider, setActiveDivider] = useState<number | null>(null);
@@ -648,6 +652,10 @@ export function Editor2D() {
   } | null>(null);
   const [layoutSize, setLayoutSize] = useState<LayoutSize>("M");
   const draftTemplate = draft && LAYOUTS.find((l) => l.id === draft.id);
+  // Or an area being marked out ("area:<index>"): one box, no furniture.
+  const draftArea = draft?.id.startsWith("area:")
+    ? AREAS[Number(draft.id.slice(5))]
+    : null;
   const draftPieces = useMemo(
     () =>
       draftTemplate && draft?.at
@@ -655,16 +663,41 @@ export function Editor2D() {
         : null,
     [doc, draftTemplate, layoutSize, draft],
   );
+  const draftBoxes = useMemo(
+    () =>
+      draftPieces ??
+      (draftArea && draft?.at
+        ? [areaBox(draft.at, layoutSize, draft.turn)]
+        : []),
+    [draftPieces, draftArea, draft, layoutSize],
+  );
   const draftHits = useMemo(() => {
     const walls = floorWalls(doc);
-    return draftPieces?.map((p) => hitsWall(doc, p, walls)) ?? [];
-  }, [doc, draftPieces]);
+    return draftBoxes.map((p) => hitsWall(doc, p, walls));
+  }, [doc, draftBoxes]);
   const draftBlocked = draftHits.some(Boolean);
   const turnDraft = () =>
     setDraft((d) => d && { ...d, turn: (d.turn + 90) % 360 });
   const placeDraft = () => {
-    if (!draft?.at || !draftTemplate || !draftPieces || draftBlocked) return;
-    dispatch({ type: "add-furnitures", add: draftPieces });
+    if (!draft?.at || draftBlocked) return;
+    if (draftPieces) dispatch({ type: "add-furnitures", add: draftPieces });
+    const corners =
+      draftArea && pieceCorners(doc, areaBox(draft.at, layoutSize, draft.turn));
+    if (draftArea && corners) {
+      // Boundaries round the box make it a room; its tag names it. Undo takes
+      // both back, so the name doesn't land on the room around it.
+      let next = dividers;
+      corners.forEach((a, i) => {
+        const b = corners[(i + 1) % corners.length];
+        next = [...next, { id: nextDividerId(next), a, b }];
+      });
+      setDividerLog((log) => [
+        ...log,
+        { before: dividers, at: state.past.length, tags },
+      ]);
+      setDividers(next);
+      setTags((t) => [{ ...draft.at!, type: "other", name: draftArea }, ...t]);
+    }
     setDraft(null);
   };
   // R turns the layout being placed, Esc puts it away.
@@ -684,12 +717,15 @@ export function Editor2D() {
     return {
       at: draft.at,
       following: draft.following,
-      pieces: (draftPieces ?? []).flatMap((p, i) => {
+      pieces: draftBoxes.flatMap((p, i) => {
         const corners = pieceCorners(doc, p);
+        const [w, d] = AREA_SIZES[layoutSize];
         return corners
           ? [
               {
-                label: FURNITURE[p.type].name,
+                label: draftArea
+                  ? `${draftArea} · ${w} × ${d} m`
+                  : FURNITURE[p.type].name,
                 corners,
                 tone: draftHits[i] ? ("blocked" as const) : ("draft" as const),
               },
@@ -699,7 +735,7 @@ export function Editor2D() {
       onMove: (at) => setDraft((d) => d && { ...d, at }),
       onDrop: () => setDraft((d) => d && { ...d, following: false }),
     };
-  }, [draft, designing, draftPieces, draftHits, doc]);
+  }, [draft, designing, draftBoxes, draftArea, draftHits, layoutSize, doc]);
   // Where people walk and step up to doors, which layout ideas keep clear:
   // shown while looking at a room, marking one, or looking at an idea.
   const showClear = selectedRoom !== null || splitting || !!currentIdea;
@@ -1148,6 +1184,7 @@ export function Editor2D() {
     const last = dividerLog[dividerLog.length - 1];
     if (last && last.at === state.past.length) {
       setDividers(last.before);
+      if (last.tags) setTags(last.tags);
       setDividerLog((log) => log.slice(0, -1));
       setActiveDivider(null);
       setToast(null);

@@ -116,6 +116,30 @@ export function outlineOf(slots: Slot[]) {
   };
 }
 
+/** Spaces marked out with just a box, no furniture: it becomes a room of its own. */
+export const AREAS = [
+  "Play corner",
+  "Reading nook",
+  "Exercise space",
+  "Work corner",
+];
+
+/** An area's size, across and deep, metres. */
+export const AREA_SIZES: Record<LayoutSize, [number, number]> = {
+  S: [1.5, 1.5],
+  M: [2, 2],
+  L: [2.5, 3],
+};
+
+/**
+ * An area as a flat box the size it's marked at, with its middle at `centre`
+ * (drawing units): checked against walls and drawn like a rug.
+ */
+export function areaBox(centre: Vec, size: LayoutSize, turnDeg: number) {
+  const [w, d] = AREA_SIZES[size];
+  return { type: "rug" as const, ...centre, turnDeg, w, d };
+}
+
 /** Rooms a whole room can be made into, each laid out like one layout. */
 export const ROOMS: { name: string; type: RoomType; layout: string }[] = [
   { name: "Study", type: "study", layout: "desk-shelf" },
