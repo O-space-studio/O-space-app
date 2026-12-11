@@ -248,8 +248,20 @@ export interface AnalysisLayer {
   clear: CellField | null;
   /** The room a layout idea proposes, shaded, with its name. */
   ideaRoom: { field: CellField; name: string; at: Vec } | null;
-  /** Furniture on the plan (the home's, an idea's), drawing units. */
-  furniture: { label: string; corners: Vec[]; tone?: PieceTone }[];
+  /** Furniture on the plan (the home's, with its `id` and middle; an idea's), drawing units. */
+  furniture: {
+    label: string;
+    corners: Vec[];
+    tone?: PieceTone;
+    id?: string;
+    at?: Vec;
+  }[];
+  /** Picking the home's pieces, and dragging one (`onDrop` once it's let go). */
+  pieces?: {
+    onPick: (id: string | null) => void;
+    onMove: (id: string, at: Vec) => void;
+    onDrop: (id: string) => void;
+  };
   eye: Vec | null;
   isovist: Isovist | null;
   /** A click or drag on open floor moves the eye there. */
@@ -378,6 +390,15 @@ type Drag =
   | { kind: "appliance"; id: string; started: boolean; x: number; y: number }
   /** Dragging a layout being placed; `grab` is the press from its middle. */
   | { kind: "layout"; grab: Vec }
+  /** Dragging a piece of the home's furniture; `x`, `y` are where the press began, on screen. */
+  | {
+      kind: "piece";
+      id: string;
+      grab: Vec;
+      started: boolean;
+      x: number;
+      y: number;
+    }
   | { kind: "opening"; id: string; started: boolean }
   /**
    * Dragging a boundary: by one end (`end`), stretching it, or by its line,
@@ -1558,6 +1579,12 @@ export function EditorCanvas({
       (d) => projectOnSegment(world, d.a, d.b).distance <= 6 / view.k,
     );
 
+  /** The home's piece of furniture under a point, topmost first. */
+  const pieceAt = (p: Vec) =>
+    analysis?.pieces
+      ? analysis.furniture.findLast((f) => f.id && inside(p, f.corners))
+      : undefined;
+
   // The wall or opening under a point; none while the walls are hidden.
   const pick = (p: Vec) =>
     settings.showWalls ? hitTest(doc, p, view.k, { nodes: false }) : null;
@@ -1585,6 +1612,22 @@ export function EditorCanvas({
       setDragKind("layout");
       return;
     }
+    // With Select, a press on a piece of furniture picks it, to drag or delete.
+    const piece = tool === "select" ? pieceAt(world) : undefined;
+    if (piece?.id && piece.at && analysis?.pieces) {
+      analysis.pieces.onPick(piece.id);
+      drag.current = {
+        kind: "piece",
+        id: piece.id,
+        grab: { x: world.x - piece.at.x, y: world.y - piece.at.y },
+        started: false,
+        x: e.clientX,
+        y: e.clientY,
+      };
+      setDragKind("piece");
+      return;
+    }
+    analysis?.pieces?.onPick(null);
 
     if (analysis?.pickRoom) {
       analysis.pickRoom(world);
@@ -1757,6 +1800,18 @@ export function EditorCanvas({
 
     if (d.kind === "layout") {
       layout?.onMove({ x: world.x - d.grab.x, y: world.y - d.grab.y });
+    } else if (d.kind === "piece") {
+      if (
+        !d.started &&
+        Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_PX
+      ) {
+        return;
+      }
+      d.started = true;
+      analysis?.pieces?.onMove(d.id, {
+        x: world.x - d.grab.x,
+        y: world.y - d.grab.y,
+      });
     } else if (d.kind === "pan") {
       nav.setView({
         k: d.view.k,
@@ -1834,6 +1889,7 @@ export function EditorCanvas({
       }
       setMovingDividers(null);
     }
+    if (d?.kind === "piece" && d.started) analysis?.pieces?.onDrop(d.id);
     if (d?.kind === "appliance") {
       if (d.started && e.type === "pointerup" && movingAppliance?.id === d.id) {
         analysis?.appliances?.onMove(d.id, movingAppliance.spot);
@@ -2211,15 +2267,18 @@ export function EditorCanvas({
     !!layout?.at &&
     !!hover &&
     layout.pieces.some((p) => inside(hover, p.corners));
+  const overPiece =
+    tool === "select" && !!hover && dragKind === null && !!pieceAt(hover);
   const cursor =
     dragKind === "pan" ||
     dragKind === "appliance" ||
     dragKind === "divider" ||
-    dragKind === "layout"
+    dragKind === "layout" ||
+    dragKind === "piece"
       ? "cursor-grabbing"
       : layout?.following
         ? "cursor-copy"
-        : overLayout
+        : overLayout || overPiece
           ? "cursor-grab"
           : overDivider >= 0
             ? "cursor-move"
