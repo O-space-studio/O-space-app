@@ -13,6 +13,7 @@ import {
 } from "@/lib/ui/dropdown-menu";
 import { Input } from "@/lib/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
+import { USES, type LayoutUse } from "../layoutTemplates";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/lib/ui/tooltip";
 import {
   ROOM_LABEL,
@@ -45,12 +46,15 @@ export function RoomCard({
   onChange,
   onNext,
   onClose,
+  onMake,
 }: {
   info: RoomInfo;
   onChange: (change: RoomChange) => void;
   /** After a guess is confirmed: open the next room to check. */
   onNext: () => void;
   onClose: () => void;
+  /** Turn the whole room into a study, guest room and so on (Advanced mode). */
+  onMake?: (use: LayoutUse) => void;
 }) {
   const card = useRef<HTMLDivElement>(null);
   const advanced = useAdvanced();
@@ -192,6 +196,26 @@ export function RoomCard({
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
+        </div>
+      )}
+      {onMake && (
+        <div className="flex flex-col gap-1">
+          <span className="font-medium">Make this a…</span>
+          <div className="flex flex-wrap gap-1.5">
+            {USES.map((u) => (
+              <Button
+                key={u.id}
+                variant="outline"
+                size="sm"
+                onClick={() => onMake(u.id)}
+              >
+                {u.room}
+              </Button>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Renames it and lays out the furniture.
+          </p>
         </div>
       )}
       {info.planMerged && info.alsoMarked && (
