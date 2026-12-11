@@ -6,7 +6,8 @@ export interface TourStep {
   body: string;
 }
 
-export type TourId = "plan" | "scale" | "walls" | "rooms" | "analyse" | "3d";
+export type TourId =
+  "plan" | "scale" | "walls" | "rooms" | "analyse" | "3d" | "furniture";
 
 /**
  * A short tour for each part of the editor, shown the first time it opens.
