@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, LoaderCircle } from "lucide-react";
+import { CircleHelp, Download, LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   useCallback,
@@ -121,6 +121,8 @@ import { NothingSelected, SelectionCard } from "./SelectionCard";
 import { StartPage } from "./StartPage";
 import { Toast, type ToastMessage } from "./Toast";
 import { ToolPalette } from "./ToolPalette";
+import { Tour } from "./Tour";
+import type { TourId } from "../tours";
 import { useUndoKeys } from "./useIsMac";
 import { useAirflow } from "./useAirflow";
 import { useAnalysis } from "./useAnalysis";
@@ -235,6 +237,8 @@ export function Editor2D() {
   const [pending, setPending] = useState<(() => void) | null>(null);
   // Asking whether to go on to the style quiz without a partition wall.
   const [askQuiz, setAskQuiz] = useState(false);
+  // The tour asked for again from the nav bar, until it closes.
+  const [tourReplay, setTourReplay] = useState<TourId | null>(null);
   const router = useRouter();
   // The Analyse step: the 2D plan with isovists and airflow over it.
   const [analysing, setAnalysing] = useState(false);
@@ -1534,25 +1538,46 @@ export function Editor2D() {
   // Before the saved plan is read: a loading screen, not an empty editor.
   if (!arrived) return <PageLoading />;
 
+  /** Shows a part's tour again, from the nav bar. */
+  const tourButton = (id: TourId) => (
+    <Button variant="ghost" size="sm" onClick={() => setTourReplay(id)}>
+      <CircleHelp aria-hidden="true" />
+      Tour
+    </Button>
+  );
+
   if (in3d) {
     return (
-      <Visualiser
-        doc={doc}
-        dispatch={dispatch}
-        onBack={() => switchView("2d")}
-        onAnalyse={startAnalyse}
-        onSave={saveNow}
-        saved={
-          saveFailed
-            ? { warn: "Not saved: your browser's storage is full or blocked" }
-            : savingNow || savedDoc !== doc
-              ? "Saving…"
-              : true
-        }
-        tags={tags}
-        dividers={dividers}
-        extra={exportButton}
-      />
+      <>
+        <Visualiser
+          doc={doc}
+          dispatch={dispatch}
+          onBack={() => switchView("2d")}
+          onAnalyse={startAnalyse}
+          onSave={saveNow}
+          saved={
+            saveFailed
+              ? { warn: "Not saved: your browser's storage is full or blocked" }
+              : savingNow || savedDoc !== doc
+                ? "Saving…"
+                : true
+          }
+          tags={tags}
+          dividers={dividers}
+          extra={
+            <>
+              {tourButton("3d")}
+              {exportButton}
+            </>
+          }
+        />
+        <Tour
+          key="3d"
+          id="3d"
+          replay={tourReplay === "3d"}
+          onClose={() => setTourReplay(null)}
+        />
+      </>
     );
   }
 
@@ -1725,6 +1750,25 @@ export function Editor2D() {
 
   // The Plan part: picking or changing the plan, with nothing else around.
   const onPlan = phase === "empty" || overPlan;
+  // The open part's tour; none while a plan is read or a dialog asks.
+  const tourId: TourId | null =
+    reading || pending || askQuiz
+      ? null
+      : onPlan
+        ? "plan"
+        : inAnalyse
+          ? "analyse"
+          : editorParts.at === 1
+            ? "scale"
+            : editorParts.at === 2
+              ? "walls"
+              : null;
+  const navExtra = (
+    <>
+      {tourId && tourButton(tourId)}
+      {exportButton}
+    </>
+  );
   // The card at the top of the panel for the open part.
   const stepCard =
     editorParts.at === 1 ? (
@@ -1813,7 +1857,7 @@ export function Editor2D() {
           <JourneyNav
             current="analyse"
             onSave={saveNow}
-            extra={exportButton}
+            extra={navExtra}
             saved={
               saveFailed
                 ? {
@@ -1831,7 +1875,7 @@ export function Editor2D() {
           <JourneyNav
             current="editor"
             parts={editorParts}
-            extra={exportButton}
+            extra={navExtra}
             onSave={phase === "empty" ? undefined : saveNow}
             saved={
               phase === "empty"
@@ -2157,6 +2201,15 @@ export function Editor2D() {
             router.push("/quiz");
           }}
         />
+        {tourId && (
+          <Tour
+            // A fresh tour for each part.
+            key={tourId}
+            id={tourId}
+            replay={tourReplay === tourId}
+            onClose={() => setTourReplay(null)}
+          />
+        )}
         <ReplaceDialog
           open={!!pending}
           onCancel={() => setPending(null)}

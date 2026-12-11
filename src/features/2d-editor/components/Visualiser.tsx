@@ -370,7 +370,10 @@ export function Visualiser({
       <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 lg:flex-row">
         <section className="flex min-h-96 min-w-0 flex-1 flex-col">
           {/* No heading or looks above: the 3D view runs the full height, level with the panel. */}
-          <div className="relative min-h-80 flex-1 overflow-hidden rounded-xl border bg-card">
+          <div
+            id="view-3d"
+            className="relative min-h-80 flex-1 overflow-hidden rounded-xl border bg-card"
+          >
             <View3D
               doc={preview ?? doc}
               open={opened}
