@@ -219,9 +219,10 @@ export function JourneyNav({
     <header
       className={cn(
         // Solid behind the steps, then fading out toward the page below.
-        "grid grid-cols-[auto_1fr] items-start gap-x-4 bg-linear-to-b from-background from-65% to-background/0 px-4 pt-3 pb-2.5 sm:grid-cols-[1fr_minmax(0,56rem)_1fr] sm:gap-x-8 sm:px-6",
+        "grid grid-cols-[auto_1fr] items-start gap-x-4 bg-linear-to-b from-background from-75% to-background/0 px-4 pt-3 pb-2.5 sm:grid-cols-[1fr_minmax(0,56rem)_1fr] sm:gap-x-8 sm:px-6",
         overlay &&
-          "pointer-events-none absolute inset-x-0 top-0 z-30 h-22 *:pointer-events-auto",
+          // Taller than NAV_SPACE: solid past the step names, then a fade.
+          "pointer-events-none absolute inset-x-0 top-0 z-30 h-26 *:pointer-events-auto",
       )}
     >
       <Link
