@@ -65,6 +65,7 @@ import {
   loadPlan,
   loadRooms,
   saveRooms,
+  type SavedRooms,
   takeArrival,
 } from "../persist";
 import type { EditorFile } from "../schema";
@@ -276,7 +277,9 @@ export function Editor2D() {
     () => loadRooms().dividers,
   );
   // Ids of the pieces put in together from a layout: they move as one.
-  const [sets, setSets] = useState<string[][]>(() => loadRooms().sets);
+  const [sets, setSets] = useState<SavedRooms["sets"]>(() => loadRooms().sets);
+  /** The set a piece of furniture was put in with. */
+  const setOf = (id: string) => sets.find((set) => set.pieces.includes(id));
   const [splittingOn, setSplitting] = useState(false);
   const [dividerFrom, setDividerFrom] = useState<Vec | null>(null);
   // Boundaries added or removed, so undo can take them back in order with walls.
@@ -618,14 +621,12 @@ export function Editor2D() {
   // is the 3D view's.
   const homeFurniture = doc.furniture;
   const [pickedPiece, setPickedPiece] = useState<string | null>(null);
-  const pickedSet = pickedPiece
-    ? sets.find((set) => set.includes(pickedPiece))
-    : undefined;
+  const pickedSet = pickedPiece ? setOf(pickedPiece) : undefined;
   const pieceDrag = useRef(false);
   const furniture = useMemo(
     () => [
       ...(homeFurniture ?? []).flatMap((f) => {
-        const corners = sets.some((set) => set.includes(f.id))
+        const corners = sets.some((set) => set.pieces.includes(f.id))
           ? pieceCorners(airDoc, f)
           : null;
         return corners
@@ -635,7 +636,7 @@ export function Editor2D() {
                 at: { x: f.x, y: f.y },
                 label: FURNITURE[f.type].name,
                 corners,
-                tone: pickedSet?.includes(f.id)
+                tone: pickedSet?.pieces.includes(f.id)
                   ? ("picked" as const)
                   : ("placed" as const),
               },
@@ -654,12 +655,15 @@ export function Editor2D() {
     [homeFurniture, sets, pickedSet, currentIdea, airDoc],
   );
   /** Remember pieces put in together, so they move as one. */
-  const addSet = (pieces: Furniture[]) => {
+  const addSet = (layout: string, pieces: Furniture[]) => {
     const ids = pieces.map((p) => p.id);
     // An id freed by undo can come back: it now belongs to this set only.
     setSets((all) => [
-      ...all.map((set) => set.filter((id) => !ids.includes(id))),
-      ids,
+      ...all.map((set) => ({
+        ...set,
+        pieces: set.pieces.filter((id) => !ids.includes(id)),
+      })),
+      { layout, pieces: ids },
     ]);
   };
 
@@ -693,7 +697,7 @@ export function Editor2D() {
     if (!corners) {
       const pieces = boxes as Furniture[];
       dispatch({ type: "add-furnitures", add: pieces });
-      addSet(pieces);
+      addSet(draft.id, pieces);
       return;
     }
     // Boundaries round the box make it a room; its tag names it. Undo takes
@@ -1010,7 +1014,7 @@ export function Editor2D() {
     );
     if (added.length) {
       dispatch({ type: "add-furnitures", add: added });
-      addSet(added);
+      addSet(made.layout, added);
     }
     if (added.length < types.length) {
       notify(`Not all of the ${made.name.toLowerCase()} fits in ${info.name}.`);
@@ -1075,7 +1079,7 @@ export function Editor2D() {
       },
       onMove: (id, at) => {
         const grabbed = doc.furniture?.find((p) => p.id === id);
-        const set = sets.find((ids) => ids.includes(id));
+        const set = setOf(id)?.pieces;
         if (!grabbed || !set) return;
         if (!pieceDrag.current) {
           dispatch({ type: "checkpoint" });
@@ -1094,7 +1098,7 @@ export function Editor2D() {
       },
       onDrop: (id) => {
         pieceDrag.current = false;
-        const set = sets.find((ids) => ids.includes(id)) ?? [];
+        const set = setOf(id)?.pieces ?? [];
         const walls = floorWalls(doc);
         if (
           doc.furniture?.some(
@@ -1701,7 +1705,7 @@ export function Editor2D() {
         dispatch({ type: "delete-appliance", id: pickedAppliance });
         setPickedAppliance(null);
       } else if ((key === "delete" || key === "backspace") && pickedSet) {
-        dispatch({ type: "delete-furnitures", ids: pickedSet });
+        dispatch({ type: "delete-furnitures", ids: pickedSet.pieces });
         setPickedPiece(null);
       } else if (key === "delete" || key === "backspace") {
         deleteSelected();
