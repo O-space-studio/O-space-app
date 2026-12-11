@@ -103,6 +103,14 @@ export const TOURS: Record<TourId, TourStep[]> = {
       body: "Stand inside your home and take photos as you go.",
     },
   ],
+  // Shown the first time a piece of furniture is clicked in 3D.
+  furniture: [
+    {
+      target: "#snap-walls",
+      title: "Snap to walls",
+      body: "Turn it on, then drag a piece near a wall: its back sits flush against it.",
+    },
+  ],
 };
 
 const KEY = "ospace:tours-seen";
