@@ -6,7 +6,8 @@ export interface TourStep {
   body: string;
 }
 
-export type TourId = "plan" | "scale" | "walls" | "analyse" | "3d";
+export type TourId =
+  "plan" | "scale" | "walls" | "analyse" | "3d" | "furniture";
 
 /**
  * A short tour for each part of the editor, shown the first time it opens.
@@ -92,6 +93,14 @@ export const TOURS: Record<TourId, TourStep[]> = {
       target: '[aria-label="Walk through"]',
       title: "Walk through",
       body: "Stand inside your home and take photos as you go.",
+    },
+  ],
+  // Shown the first time a piece of furniture is clicked in 3D.
+  furniture: [
+    {
+      target: "#snap-walls",
+      title: "Snap to walls",
+      body: "Turn it on, then drag a piece near a wall: its back sits flush against it.",
     },
   ],
 };
