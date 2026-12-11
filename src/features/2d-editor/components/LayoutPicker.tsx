@@ -10,9 +10,12 @@ import {
   GROUPS,
   LAYOUTS,
   fits,
+  slotsFor,
   spaceSize,
   type LayoutGroup,
+  type LayoutTemplate,
 } from "../layoutTemplates";
+import { FURNITURE_ICON } from "./icons";
 
 const GROUP_ICON = {
   work: Laptop,
@@ -23,18 +26,53 @@ const GROUP_ICON = {
 const CARD =
   "flex flex-col gap-1 rounded-xl border border-transparent bg-card p-2 text-left text-xs outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50";
 
-/** A space from above: a dashed box in its shape. */
-function Thumb({ w, d }: { w: number; d: number }) {
+/** A space from above: a dashed box in its shape, with what it fits as icons. */
+function Thumb({
+  w,
+  d,
+  layout,
+}: {
+  w: number;
+  d: number;
+  layout?: LayoutTemplate;
+}) {
+  const pc = (v: number, of: number) => `${(v / of) * 100}%`;
   return (
     <div className="flex h-16 items-center justify-center" aria-hidden="true">
       <span
         className={cn(
-          "aspect-(--ratio) max-h-full max-w-full rounded-sm border-2 border-dashed border-primary/50 bg-secondary/30",
+          "relative aspect-(--ratio) max-h-full max-w-full rounded-sm border-2 border-dashed border-primary/50 bg-secondary/30",
           // Wide spaces fill the width, deep ones the height.
           w / d > 2.5 ? "w-full" : "h-full",
         )}
         style={{ "--ratio": `${w} / ${d}` } as CSSProperties}
-      />
+      >
+        {layout &&
+          slotsFor(layout).map((s, i) => {
+            const Icon = FURNITURE_ICON[s.type];
+            return (
+              <span
+                key={i}
+                className={cn(
+                  "absolute top-(--top) left-(--left) flex h-(--h) w-(--w) items-center justify-center rounded-sm border",
+                  s.type === "rug"
+                    ? "border-border bg-muted"
+                    : "border-muted-foreground/40 bg-muted/80 text-muted-foreground",
+                )}
+                style={
+                  {
+                    "--left": pc(s.left, w),
+                    "--top": pc(s.back, d),
+                    "--w": pc(s.w, w),
+                    "--h": pc(s.d, d),
+                  } as CSSProperties
+                }
+              >
+                {s.type !== "rug" && <Icon className="size-3.5 shrink-0" />}
+              </span>
+            );
+          })}
+      </span>
     </div>
   );
 }
@@ -95,13 +133,13 @@ export function LayoutPicker({
                       picked === l.id && "border-primary bg-muted",
                     )}
                   >
-                    <Thumb w={w} d={d} />
+                    <Thumb w={w} d={d} layout={l} />
                     <span className="font-medium">{l.name}</span>
                     <span className="text-muted-foreground">
                       {w.toFixed(1)} × {d.toFixed(1)} m
                     </span>
                     <span className="text-muted-foreground">
-                      Fits {fits(l)}
+                      Suggests {fits(l)}
                     </span>
                   </button>
                 );

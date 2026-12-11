@@ -1,5 +1,7 @@
 import type { FurnitureType } from "@/lib/schema";
-import { FURNITURE } from "./furniture3d";
+import { FURNITURE, turned } from "./furniture3d";
+import type { Doc } from "./types";
+import { fromFloor, toFloor } from "./walls3d";
 
 /** What a layout is for. */
 export type LayoutGroup = "work" | "sleep" | "relax";
@@ -167,4 +169,32 @@ export function spaceBox({
   turn,
 }: Pick<Space, "layout" | "x" | "y" | "turn">) {
   return { type: "rug" as const, x, y, turnDeg: turn, ...spaceSize(layout) };
+}
+
+/**
+ * The furniture a layout suggests inside its space, as boxes on the plan
+ * (drawing units, never added to the plan): backs to the space's back edge,
+ * turned with it. Null for an area or without a scale.
+ */
+export function spacePieces(
+  doc: Doc,
+  space: Pick<Space, "layout" | "x" | "y" | "turn">,
+) {
+  const layout = LAYOUTS.find((l) => l.id === space.layout);
+  const c = toFloor(doc, space);
+  if (!layout || !c) return null;
+  const { w, d } = spaceSize(layout.id);
+  const pieces = [];
+  for (const s of slotsFor(layout)) {
+    // The piece's middle from the space's middle, in the space's frame.
+    const o = turned(
+      space.turn,
+      s.left + s.w / 2 - w / 2,
+      s.back + s.d / 2 - d / 2,
+    );
+    const p = fromFloor(doc, { x: c.x + o.x, y: c.y + o.y });
+    if (!p) return null;
+    pieces.push({ type: s.type, ...p, turnDeg: space.turn, w: s.w, d: s.d });
+  }
+  return pieces;
 }

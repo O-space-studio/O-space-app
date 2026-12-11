@@ -1568,7 +1568,7 @@ export function DividerDelete({
  * How a piece on the plan is drawn: an idea's, or the dashed outline of a
  * space a layout suggests (picked is stronger).
  */
-export type PieceTone = "idea" | "outline" | "outline-picked";
+export type PieceTone = "idea" | "outline" | "outline-picked" | "suggestion";
 
 const PIECE_TONE: Record<PieceTone, { shape: string; text: string }> = {
   idea: {
@@ -1577,6 +1577,10 @@ const PIECE_TONE: Record<PieceTone, { shape: string; text: string }> = {
   },
   outline: {
     shape: "fill-secondary/20 stroke-primary/50",
+    text: "fill-muted-foreground",
+  },
+  suggestion: {
+    shape: "fill-muted/70 stroke-muted-foreground/50",
     text: "fill-muted-foreground",
   },
   "outline-picked": {

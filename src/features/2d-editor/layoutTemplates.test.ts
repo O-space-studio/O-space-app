@@ -14,6 +14,7 @@ import {
   slotsFor,
   spaceBox,
   spaceLabel,
+  spacePieces,
   spaceSize,
 } from "./layoutTemplates";
 import { initialState, reducer } from "./state";
@@ -47,6 +48,28 @@ for (const turn of [0, 90]) {
   const [sx, sy] = turn === 0 ? [w, d] : [d, w];
   assert.ok(Math.abs(span("x") - sx) < 1e-6 && Math.abs(span("y") - sy) < 1e-6);
 }
+
+// Suggested pieces stay inside their space, however it's turned, and an
+// area suggests none.
+for (const turn of [0, 90, 180, 270]) {
+  for (const layout of LAYOUTS) {
+    const space = { layout: layout.id, ...at, turn };
+    const inner = pieceCorners(doc, spaceBox(space))!.map((q) =>
+      toFloor(doc, q)!,
+    );
+    const lo = (k: "x" | "y") => Math.min(...inner.map((c) => c[k])) - 1e-6;
+    const hi = (k: "x" | "y") => Math.max(...inner.map((c) => c[k])) + 1e-6;
+    for (const p of spacePieces(doc, space)!) {
+      for (const q of pieceCorners(doc, p)!) {
+        const f = toFloor(doc, q)!;
+        assert.ok(
+          f.x >= lo("x") && f.x <= hi("x") && f.y >= lo("y") && f.y <= hi("y"),
+        );
+      }
+    }
+  }
+}
+assert.equal(spacePieces(doc, { layout: AREA_ID, ...at, turn: 0 }), null);
 
 // Names, sizes and what each fits read plainly.
 assert.equal(spaceLabel("desk-shelf"), "Work area · 2.7 × 1.5 m");
