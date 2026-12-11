@@ -41,6 +41,9 @@ export function NewWallsPanel({
           Check next room
         </Button>
       )}
+      <p className="text-sm text-muted-foreground">
+        Drag furniture to move it. Delete removes it.
+      </p>
       {dividers > 0 && !drawing && (
         <p className="text-sm text-muted-foreground">
           Click a zone divider on the plan to delete it.

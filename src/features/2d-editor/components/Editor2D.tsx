@@ -610,9 +610,11 @@ export function Editor2D() {
       at: room.labelAt,
     };
   }, [currentIdea]);
-  // The home's furniture, faint, then the pieces proving the idea's space
-  // works, in drawing units.
+  // The home's furniture, faint (the picked piece stronger), then the pieces
+  // proving the idea's space works, in drawing units.
   const homeFurniture = doc.furniture;
+  const [pickedPiece, setPickedPiece] = useState<string | null>(null);
+  const pieceDrag = useRef(false);
   const furniture = useMemo(
     () => [
       ...(homeFurniture ?? []).flatMap((f) => {
@@ -620,9 +622,14 @@ export function Editor2D() {
         return corners
           ? [
               {
+                id: f.id,
+                at: { x: f.x, y: f.y },
                 label: FURNITURE[f.type].name,
                 corners,
-                tone: "placed" as const,
+                tone:
+                  f.id === pickedPiece
+                    ? ("picked" as const)
+                    : ("placed" as const),
               },
             ]
           : [];
@@ -636,7 +643,7 @@ export function Editor2D() {
           : [];
       }),
     ],
-    [homeFurniture, currentIdea, airDoc],
+    [homeFurniture, pickedPiece, currentIdea, airDoc],
   );
 
   // A ready-made layout being put on the plan: its middle (null until the
@@ -1032,6 +1039,32 @@ export function Editor2D() {
   }, [billRoom]);
   const canvasAnalysis: AnalysisLayer | undefined = analysis && {
     ...analysis,
+    // The home's furniture is picked and dragged on the plan as in 3D: one
+    // undo step a drag, and back where it was if it ends up in a wall.
+    pieces: {
+      onPick: setPickedPiece,
+      onMove: (id, at) => {
+        if (!pieceDrag.current) {
+          dispatch({ type: "checkpoint" });
+          pieceDrag.current = true;
+        }
+        dispatch({
+          type: "set-furniture",
+          id,
+          change: at,
+          live: true,
+          free: true,
+        });
+      },
+      onDrop: (id) => {
+        pieceDrag.current = false;
+        const f = doc.furniture?.find((p) => p.id === id);
+        if (f && hitsWall(doc, f)) {
+          dispatch({ type: "undo" });
+          notify("There's no room for it there.");
+        }
+      },
+    },
     // A room's label opens its numbers on Check & improve, and its name and
     // type on Walls.
     roomCard: !pickedInfo ? null : inAnalyse ? (
@@ -1600,6 +1633,7 @@ export function Editor2D() {
         setPlacing(null);
         setFanRoom(null);
         setPickedAppliance(null);
+        setPickedPiece(null);
         setPickedRoom(null);
         setSplitting(false);
         setDividerFrom(null);
@@ -1623,6 +1657,9 @@ export function Editor2D() {
       ) {
         dispatch({ type: "delete-appliance", id: pickedAppliance });
         setPickedAppliance(null);
+      } else if ((key === "delete" || key === "backspace") && pickedPiece) {
+        dispatch({ type: "delete-furniture", id: pickedPiece });
+        setPickedPiece(null);
       } else if (key === "delete" || key === "backspace") {
         deleteSelected();
       } else if (tool === "wall" && drawFrom && /^[0-9.]$/.test(key)) {

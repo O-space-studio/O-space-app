@@ -1565,7 +1565,7 @@ export function DividerDelete({
 }
 
 /** How a piece on the plan is drawn: an idea's, one already in the home, one being placed, or one that hits a wall. */
-export type PieceTone = "idea" | "placed" | "draft" | "blocked";
+export type PieceTone = "idea" | "placed" | "picked" | "draft" | "blocked";
 
 const PIECE_TONE: Record<PieceTone, { shape: string; text: string }> = {
   idea: {
@@ -1576,6 +1576,7 @@ const PIECE_TONE: Record<PieceTone, { shape: string; text: string }> = {
     shape: "fill-muted/80 stroke-muted-foreground/60",
     text: "fill-muted-foreground",
   },
+  picked: { shape: "fill-secondary stroke-primary", text: "fill-primary" },
   draft: { shape: "fill-secondary/70 stroke-primary", text: "fill-primary" },
   blocked: {
     shape: "fill-destructive/15 stroke-destructive",
