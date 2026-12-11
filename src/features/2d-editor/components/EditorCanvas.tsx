@@ -620,12 +620,13 @@ export function EditorCanvas({
   /**
    * Where a new wall starts: a corner of a wall's outline, a point on one of
    * its faces (a click inside a wall picks its nearer face), or open floor.
+   * Among `shapes`, by default those the wall in hand may start from.
    */
-  const outlineSnap = (world: Vec): Snap => {
+  const outlineSnap = (world: Vec, shapes = startShapes): Snap => {
     // Corners pull from further than faces: they're what walls join at.
     let corner: Vec | null = null;
     let cornerD = snapRadius * 1.5;
-    for (const s of startShapes) {
+    for (const s of shapes) {
       for (const c of s.corners) {
         const d = dist(c.p, world);
         if (d <= cornerD) {
@@ -650,9 +651,9 @@ export function EditorCanvas({
       }
       return point;
     };
-    const near = nearestFace(startShapes, snapRadius);
+    const near = nearestFace(shapes, snapRadius);
     if (near) return { point: near, kind: "face" };
-    const within = startShapes.find((s) =>
+    const within = shapes.find((s) =>
       s.pieces.some(
         (p) =>
           world.x >= p.x0 &&
@@ -765,7 +766,8 @@ export function EditorCanvas({
           return { point: proj.point, kind: "face" as const, across: null };
         }
       }
-      const { point, kind } = outlineSnap(world);
+      // Any wall, ö.Wall partitions and their joints included.
+      const { point, kind } = outlineSnap(world, outlines);
       let across = kind === "corner" ? lineAcross(point, world) : null;
       // A boundary in the way, nearer than the facing wall, is where it stops.
       if (across) {
@@ -814,12 +816,28 @@ export function EditorCanvas({
         join: met.join,
       };
     }
-    const near = outlineSnap(end);
-    const onLine =
-      near.kind !== "none" && Math.abs(near.point[cross] - from[cross]) <= EPS;
+    // The first wall or boundary straight ahead: an end near it, or past
+    // it, lands right on it, so the line meets it square.
+    const dir = end[axis] < from[axis] ? -1 : 1;
+    const band = minWallLength(doc) / 4;
+    const wall = faceAhead(
+      outlines,
+      axis,
+      from[axis],
+      dir,
+      from[cross] - band,
+      from[cross] + band,
+    );
+    const line = boundaryAhead(from, axis, dir);
+    const stop =
+      wall === null ? line : line === null ? wall : Math.min(wall, line);
+    const reached = (end[axis] - from[axis]) * dir;
+    const onStop = stop !== null && reached >= stop - reach;
     return {
-      point: onLine ? near.point : end,
-      kind: onLine ? near.kind : ("none" as const),
+      point: onStop
+        ? ({ ...from, [axis]: from[axis] + dir * stop } as Vec)
+        : end,
+      kind: onStop ? ("face" as const) : ("none" as const),
       across: null,
     };
   };
