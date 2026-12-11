@@ -50,9 +50,7 @@ import { type Space } from "../spaces";
 import type { Idea, Style, Variant } from "../suggest";
 import { airconRooms, suggestAppliances, wantsFor } from "../suggestAppliance";
 import type { Fix, FixAction } from "../fixes";
-import { keepClear } from "../circulation";
 
-import { seeThrough } from "../isovist";
 import { deleteNode, deleteOpening, deleteWall } from "../ops";
 import { placeFromMeasurement } from "../partition";
 import { airconSpot, fanSpot, type ApplianceSpot } from "../placeAppliance";
@@ -471,7 +469,6 @@ export function Editor2D() {
     roomMap,
     infos,
     day,
-    circ,
     goals,
     fixes,
   } = useAnalysis(airDoc, roomsOn, eye, dividers, tags, visibility, air, {
@@ -650,27 +647,6 @@ export function Editor2D() {
       }),
     [currentIdea, airDoc],
   );
-  // Where people walk and step up to doors, which layout ideas keep clear:
-  // shown while looking at a room, marking one, or looking at an idea.
-  const showClear = selectedRoom !== null || splitting || !!currentIdea;
-  const clearField = useMemo((): CellField | null => {
-    if (!inAnalyse || !showClear || !grid || !circ) return null;
-    const mask = keepClear(grid, circ, null);
-    for (const cells of circ.approaches.values()) {
-      for (const k of cells) if (seeThrough(grid, k)) mask[k] = 1;
-    }
-    return {
-      nx: grid.nx,
-      nz: grid.nz,
-      cell: grid.cell,
-      x0: grid.minX,
-      z0: grid.minZ,
-      inside: mask,
-      values: new Float32Array(grid.n),
-      min: 0,
-      max: 1,
-    };
-  }, [inAnalyse, showClear, grid, circ]);
 
   /**
    * Work out ideas for a goal, in the room at `target` (or the whole plan),
@@ -855,7 +831,6 @@ export function Editor2D() {
       divider: splitting ? { from: dividerFrom } : null,
       onDividerPoint: () => {},
       pickRoom: null,
-      clear: clearField,
       rejected,
       ideaRoom,
       furniture,
@@ -893,7 +868,6 @@ export function Editor2D() {
     onHoverRoom,
     preview,
     rejected,
-    clearField,
     ideaRoom,
     furniture,
   ]);
