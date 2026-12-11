@@ -96,7 +96,15 @@ import {
 import type { JointSpot } from "../outlineDoc";
 import { CanvasChips, Legend } from "./CanvasChips";
 import { FURNITURE, floorWalls, hitsWall, pieceCorners } from "../furniture3d";
-import { LAYOUTS, layoutPieces, screenRect } from "../layoutTemplates";
+import { furnish } from "../furnish";
+import {
+  LAYOUTS,
+  USES,
+  layoutPieces,
+  screenRect,
+  type LayoutUse,
+} from "../layoutTemplates";
+import { describeFound, detectRooms } from "../rooms";
 import { LayoutPicker } from "./LayoutPicker";
 import { fromFloor, toFloor } from "../walls3d";
 import {
@@ -997,6 +1005,33 @@ export function Editor2D() {
     if (!grid || !roomMap || !at) return;
     setTags((t) => retag(grid, analysed, roomMap, t, room, at, change, info));
   };
+  /**
+   * Turn a whole room into a study, guest room and so on: its type and name,
+   * then the use's pieces laid out in it, as the 3D Ideas tab lays them out.
+   */
+  const makeRoom = (room: number, use: LayoutUse) => {
+    const u = USES.find((x) => x.id === use);
+    const info = infos[room];
+    if (!u || !info) return;
+    changeRoom(room, { type: u.type, name: u.room });
+    const found = detectRooms(doc, dividers);
+    const k = found ? found.grid.at(info.anchor.x, info.anchor.z) : -1;
+    const i = found && k >= 0 ? found.label[k] : -1;
+    if (!found || i < 0) return;
+    const { of, analysis } = describeFound(doc, found, tags, dividers);
+    const types = LAYOUTS.find((l) => l.use === use)!.slots.map((s) => s.type);
+    const { added } = furnish(
+      doc,
+      found,
+      of,
+      analysis,
+      types.map((type) => ({ room: i, type, color: FURNITURE[type].color })),
+    );
+    if (added.length) dispatch({ type: "add-furnitures", add: added });
+    if (added.length < types.length) {
+      notify(`Not all of the ${u.room.toLowerCase()} fits in ${info.name}.`);
+    }
+  };
   /** `changeRoom` from the room's card: a new type keeps the user's own name. */
   const nameRoom = (room: number, change: RoomChange) => {
     const name =
@@ -1062,6 +1097,11 @@ export function Editor2D() {
         info={pickedInfo}
         onChange={(change) => nameRoom(pickedInfo.room, change)}
         onClose={() => setPickedRoom(null)}
+        onMake={
+          advanced && designing
+            ? (use) => makeRoom(pickedInfo.room, use)
+            : undefined
+        }
       />
     ) : null,
     suggestions: inAnalyse
