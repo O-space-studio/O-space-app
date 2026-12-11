@@ -1,10 +1,5 @@
-import type { Furniture, FurnitureType } from "@/lib/schema";
-import { FURNITURE, turned } from "./furniture3d";
-import type { Vec } from "./geometry";
-import { nextId } from "./ops";
-import type { RoomType } from "./roomTypes";
-import type { Doc } from "./types";
-import { fromFloor, toFloor } from "./walls3d";
+import type { FurnitureType } from "@/lib/schema";
+import { FURNITURE } from "./furniture3d";
 
 /** What a layout is for. */
 export type LayoutGroup = "work" | "sleep" | "relax";
@@ -15,11 +10,11 @@ export const GROUPS: { id: LayoutGroup; name: string }[] = [
   { id: "relax", name: "Relax" },
 ];
 
-/** The room a layout's set becomes when it's made a space of its own. */
-export const SPACE_OF: Record<LayoutGroup, { name: string; type: RoomType }> = {
-  work: { name: "Work area", type: "study" },
-  sleep: { name: "Sleep area", type: "bedroom" },
-  relax: { name: "Lounge area", type: "living" },
+/** What a space is called on the plan, by what its layout is for. */
+const SPACE_NAME: Record<LayoutGroup, string> = {
+  work: "Work area",
+  sleep: "Sleep area",
+  relax: "Lounge area",
 };
 
 /** The gap between pieces along a wall, metres. */
@@ -38,11 +33,11 @@ export interface LayoutTemplate {
   id: string;
   group: LayoutGroup;
   name: string;
-  /** Pieces side by side along the back wall, or a fixed arrangement. */
+  /** What it fits, side by side along the back wall, or a fixed arrangement: sizes the space. */
   pieces: FurnitureType[] | Omit<Slot, "w" | "d">[];
 }
 
-/** Ready-made layouts, backs against a wall. */
+/** Ready-made layouts: each suggests a space, sized for its pieces. */
 export const LAYOUTS: LayoutTemplate[] = [
   {
     id: "desk-shelf",
@@ -109,57 +104,67 @@ export function outlineOf(slots: Slot[]) {
   };
 }
 
-/** A marked-out area's side, metres: it becomes a room of its own. */
+/** Floor kept in front of a layout, to pull out a chair or get into bed, m. */
+export const FRONT_M = 0.8;
+
+/** The id a marked-out area has in place of a layout's. */
+export const AREA_ID = "area";
+/** A marked-out area's side, metres. */
 export const AREA_SIDE = 2;
 
-/**
- * An area as a flat box with its middle at `centre` (drawing units):
- * checked against walls and drawn like a rug.
- */
-export function areaBox(centre: Vec, turnDeg: number) {
-  return {
-    type: "rug" as const,
-    ...centre,
-    turnDeg,
-    w: AREA_SIDE,
-    d: AREA_SIDE,
-  };
+/** A space suggested on the plan: where its middle is (drawing units) and its quarter-turn. */
+export interface Space {
+  id: string;
+  /** A layout's id, or `AREA_ID`. */
+  layout: string;
+  x: number;
+  y: number;
+  turn: number;
+}
+
+/** A space's size, across and deep, metres: the layout's outline and room in front. */
+export function spaceSize(layout: string) {
+  const l = LAYOUTS.find((x) => x.id === layout);
+  if (!l) return { w: AREA_SIDE, d: AREA_SIDE };
+  const o = outlineOf(slotsFor(l));
+  return { w: o.w, d: o.d + FRONT_M };
+}
+
+/** A space's name on the plan, and with its size. */
+export function spaceName(layout: string) {
+  const l = LAYOUTS.find((x) => x.id === layout);
+  return l ? SPACE_NAME[l.group] : "New space";
+}
+export function spaceLabel(layout: string) {
+  const { w, d } = spaceSize(layout);
+  return `${spaceName(layout)} · ${w.toFixed(1)} × ${d.toFixed(1)} m`;
+}
+
+/** What a layout fits, as a phrase: "a desk and a bookshelf". */
+export function fits(layout: LayoutTemplate) {
+  const counts = new Map<string, number>();
+  for (const s of slotsFor(layout)) {
+    if (s.type === "rug") continue;
+    const name = FURNITURE[s.type].name.toLowerCase();
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const parts = [...counts].map(([name, n]) =>
+    n === 1 ? `a ${name}` : `${n} ${name}s`,
+  );
+  return parts.length > 1
+    ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`
+    : parts[0];
 }
 
 /**
- * A layout's pieces with its middle at `centre` (drawing units),
- * turned by `turnDeg`, as furniture with fresh ids. Null without a scale.
+ * A space as a flat box with its middle at `x`, `y` (drawing units), turned
+ * by `turn`: `pieceCorners` gives its four corners.
  */
-export function layoutPieces(
-  doc: Doc,
-  layout: LayoutTemplate,
-  centre: Vec,
-  turnDeg: number,
-): Furniture[] | null {
-  const c = toFloor(doc, centre);
-  if (!c) return null;
-  const slots = slotsFor(layout);
-  const box = outlineOf(slots);
-  const ids = (doc.furniture ?? []).map((f) => f.id);
-  const pieces: Furniture[] = [];
-  for (const s of slots) {
-    // The piece's middle from the layout's middle, in the layout's frame.
-    const o = turned(
-      turnDeg,
-      s.left + s.w / 2 - box.w / 2,
-      s.back + s.d / 2 - box.d / 2,
-    );
-    const p = fromFloor(doc, { x: c.x + o.x, y: c.y + o.y });
-    if (!p) return null;
-    const id = nextId("f", ids);
-    ids.push(id);
-    pieces.push({
-      id,
-      type: s.type,
-      ...p,
-      turnDeg,
-      color: FURNITURE[s.type].color,
-    });
-  }
-  return pieces;
+export function spaceBox({
+  layout,
+  x,
+  y,
+  turn,
+}: Pick<Space, "layout" | "x" | "y" | "turn">) {
+  return { type: "rug" as const, x, y, turnDeg: turn, ...spaceSize(layout) };
 }

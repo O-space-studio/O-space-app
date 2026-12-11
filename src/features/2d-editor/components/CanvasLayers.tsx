@@ -1565,33 +1565,15 @@ export function DividerDelete({
 }
 
 /**
- * How a piece on the plan is drawn: an idea's, one already in the home, one
- * being placed, or one that hits a wall; or the dashed outline of the floor a
- * set needs.
+ * How a piece on the plan is drawn: an idea's, or the dashed outline of a
+ * space a layout suggests (picked is stronger).
  */
-export type PieceTone =
-  | "idea"
-  | "placed"
-  | "picked"
-  | "draft"
-  | "blocked"
-  | "outline"
-  | "outline-picked";
+export type PieceTone = "idea" | "outline" | "outline-picked";
 
 const PIECE_TONE: Record<PieceTone, { shape: string; text: string }> = {
   idea: {
     shape: "fill-violet-400/40 stroke-violet-700",
     text: "fill-violet-950",
-  },
-  placed: {
-    shape: "fill-muted/80 stroke-muted-foreground/60",
-    text: "fill-muted-foreground",
-  },
-  picked: { shape: "fill-secondary stroke-primary", text: "fill-primary" },
-  draft: { shape: "fill-secondary/70 stroke-primary", text: "fill-primary" },
-  blocked: {
-    shape: "fill-destructive/15 stroke-destructive",
-    text: "fill-destructive",
   },
   outline: {
     shape: "fill-secondary/20 stroke-primary/50",

@@ -1,23 +1,30 @@
 "use client";
 
-import { Columns3, SquareSplitHorizontal, Trash2, X } from "lucide-react";
+import {
+  Columns3,
+  RotateCw,
+  SquareSplitHorizontal,
+  Trash2,
+  X,
+} from "lucide-react";
 import { Button } from "@/lib/ui/button";
 
 /**
- * A placed set of furniture picked on the plan: it moves as one, and its
- * dashed outline shows the floor it needs, to draw a zone divider or walls
- * along.
+ * A suggested space picked on the plan: its dashed outline shows the floor it
+ * needs, to draw a zone divider or ö.Walls along.
  */
-export function SetCard({
+export function SpaceCard({
   name,
   onBoundary,
   onWalls,
+  onRotate,
   onRemove,
   onClose,
 }: {
   name: string;
   onBoundary: () => void;
   onWalls: () => void;
+  onRotate: () => void;
   onRemove: () => void;
   onClose: () => void;
 }) {
@@ -39,13 +46,13 @@ export function SetCard({
         </Button>
       </div>
       <p className="text-muted-foreground">
-        Drag it to move it, any time. Move single pieces in 3D. The dashed
-        outline is the floor it needs, with room in front to use it.
+        Drag it to move it, any time. The dashed outline is the floor it needs.
       </p>
       <div className="flex flex-col gap-1.5">
-        <span className="font-medium">Make it a space of its own</span>
+        <span className="font-medium">Make it a room</span>
         <p className="text-xs text-muted-foreground">
-          Draw a zone divider or ö.Walls along the outline.
+          Draw a zone divider or ö.Walls along the outline. Once it&rsquo;s a
+          room, set its type and we can suggest furniture for it.
         </p>
         <div className="flex flex-wrap gap-1.5">
           <Button variant="outline" size="sm" onClick={onBoundary}>
@@ -58,15 +65,17 @@ export function SetCard({
           </Button>
         </div>
       </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="self-start"
-        onClick={onRemove}
-      >
-        <Trash2 />
-        Remove
-      </Button>
+      <div className="flex gap-1.5">
+        <Button variant="outline" size="sm" onClick={onRotate}>
+          <RotateCw />
+          Rotate
+          <kbd className="text-xs text-muted-foreground">R</kbd>
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onRemove}>
+          <Trash2 />
+          Remove
+        </Button>
+      </div>
     </section>
   );
 }
