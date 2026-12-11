@@ -11,6 +11,7 @@ import {
   type Dispatch,
   type ReactNode,
 } from "react";
+import { useAdvanced } from "@/lib/mode";
 import type { Appliance, Furniture, Light, Socket } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/lib/ui/tabs";
@@ -143,14 +144,19 @@ export function Visualiser({
   const [snapWalls, setSnapWalls] = useState(false);
   const [lighting, setLighting] = useState<Lighting>("day");
   // Which of Airflow and Temperature is on, if either, and Temperature's reading.
-  const [lens, setLens] = useState<"speed" | "temp" | null>(
+  const [lensOn, setLens] = useState<"speed" | "temp" | null>(
     startWithAir ? "speed" : null,
   );
+  // Airflow and Temperature, and adding aircons and fans with them, are
+  // Advanced mode tools; leaving it turns them off.
+  const advanced = useAdvanced();
+  const lens = advanced ? lensOn : null;
   const [coolMode, setCoolMode] = useState<CoolMode>("feels");
   const heat: Heat | null =
     lens === "temp" && coolMode === "feels" ? "feels" : lens;
   const [wind, setWind] = useState<Wind>("N");
-  const [placing, setPlacing] = useState<Appliance["type"] | null>(null);
+  const [placingOn, setPlacing] = useState<Appliance["type"] | null>(null);
+  const placing = advanced ? placingOn : null;
   const [placingLight, setPlacingLight] = useState<Light["type"] | null>(null);
   const [lightTone, setLightTone] = useState<Light["tone"]>("warm-white");
   const [placingSocket, setPlacingSocket] = useState<Socket["type"] | null>(
@@ -521,24 +527,25 @@ export function Visualiser({
                   >
                     Lower plan walls
                   </Toggle>
-                  {(
-                    [
-                      ["speed", "Airflow"],
-                      ["temp", "Temperature"],
-                    ] as const
-                  ).map(([id, label]) => (
-                    <Toggle
-                      key={id}
-                      size="sm"
-                      pressed={lens === id}
-                      onPressedChange={(on) => {
-                        setLens(on ? id : null);
-                        setPlacing(null);
-                      }}
-                    >
-                      {label}
-                    </Toggle>
-                  ))}
+                  {advanced &&
+                    (
+                      [
+                        ["speed", "Airflow"],
+                        ["temp", "Temperature"],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <Toggle
+                        key={id}
+                        size="sm"
+                        pressed={lens === id}
+                        onPressedChange={(on) => {
+                          setLens(on ? id : null);
+                          setPlacing(null);
+                        }}
+                      >
+                        {label}
+                      </Toggle>
+                    ))}
                 </div>
                 <div
                   role="group"

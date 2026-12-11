@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdvanced } from "@/lib/mode";
 import { Progress } from "@/lib/ui/progress";
 import { Separator } from "@/lib/ui/separator";
 import type { GoalId } from "../goalPresets";
@@ -50,6 +51,7 @@ export function NewWallsPanel({
   dividers: number;
   drawing: boolean;
 }) {
+  const advanced = useAdvanced();
   const running = state.status === "running";
   const result = state.status === "done" && !stale ? state.result : null;
 
@@ -67,50 +69,55 @@ export function NewWallsPanel({
         )}
       </section>
 
-      <Separator />
+      {/* Finding spots for new spaces is an Advanced mode tool. */}
+      {advanced && (
+        <>
+          <Separator />
 
-      <section className="flex flex-col gap-2" aria-label="Add a space">
-        <h3 className="text-h4">Add a space</h3>
-        <p className="text-sm text-muted-foreground">
-          Describe it and we&rsquo;ll show the best spots.
-        </p>
-        <SpaceCard
-          space={space}
-          onSpace={onSpace}
-          others={others}
-          onAdd={onAddSpace}
-          onRemove={onRemoveSpace}
-          hack={hack}
-          onHack={onHack}
-          onFind={() => onGoal("space")}
-          onPick={() => onPickSpace(picking !== "space")}
-          picking={picking === "space"}
-          busy={running}
-        />
-        {running && (
-          <Progress value={Math.round(state.progress * 100)}>
-            <span className="text-sm text-muted-foreground">
-              Trying layouts for you…
-            </span>
-          </Progress>
-        )}
-        {stale && state.status === "done" && (
-          <p className="text-sm text-muted-foreground">
-            Your plan has changed since. Pick again for fresh ideas.
-          </p>
-        )}
-        {result?.message && (
-          <p className="text-muted-foreground">{result.message}</p>
-        )}
-        {ideasShown > 0 && (
-          <p className="rounded-md bg-muted px-2 py-1.5">
-            {ideasShown === 1
-              ? "An idea is on the plan."
-              : `${ideasShown} ideas are on the plan.`}{" "}
-            Pick a way to build it, then Apply.
-          </p>
-        )}
-      </section>
+          <section className="flex flex-col gap-2" aria-label="Add a space">
+            <h3 className="text-h4">Add a space</h3>
+            <p className="text-sm text-muted-foreground">
+              Describe it and we&rsquo;ll show the best spots.
+            </p>
+            <SpaceCard
+              space={space}
+              onSpace={onSpace}
+              others={others}
+              onAdd={onAddSpace}
+              onRemove={onRemoveSpace}
+              hack={hack}
+              onHack={onHack}
+              onFind={() => onGoal("space")}
+              onPick={() => onPickSpace(picking !== "space")}
+              picking={picking === "space"}
+              busy={running}
+            />
+            {running && (
+              <Progress value={Math.round(state.progress * 100)}>
+                <span className="text-sm text-muted-foreground">
+                  Trying layouts for you…
+                </span>
+              </Progress>
+            )}
+            {stale && state.status === "done" && (
+              <p className="text-sm text-muted-foreground">
+                Your plan has changed since. Pick again for fresh ideas.
+              </p>
+            )}
+            {result?.message && (
+              <p className="text-muted-foreground">{result.message}</p>
+            )}
+            {ideasShown > 0 && (
+              <p className="rounded-md bg-muted px-2 py-1.5">
+                {ideasShown === 1
+                  ? "An idea is on the plan."
+                  : `${ideasShown} ideas are on the plan.`}{" "}
+                Pick a way to build it, then Apply.
+              </p>
+            )}
+          </section>
+        </>
+      )}
     </div>
   );
 }

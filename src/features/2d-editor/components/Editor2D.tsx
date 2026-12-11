@@ -15,6 +15,7 @@ import type { Appliance } from "@/lib/schema";
 import { Button } from "@/lib/ui/button";
 import { Card, CardContent } from "@/lib/ui/card";
 import { resetJourney, updateJourney, useJourney } from "@/lib/journey";
+import { isAdvanced, useAdvanced } from "@/lib/mode";
 import { JourneyNav } from "@/lib/ui/journey-nav";
 import {
   STEP_BAR_SPACE,
@@ -198,6 +199,8 @@ export function Editor2D() {
   const [state, dispatch] = useReducer(reducer, initialState);
   // How far the project has got, kept for this browser tab.
   const journey = useJourney();
+  // Basic mode hides Check & improve and Walls' search for new spaces.
+  const advanced = useAdvanced();
   const [chosenTool, setTool] = useState<Tool>("select");
   // Which wall the wall tool draws: an ö.Wall, or one of the flat's own.
   const [owall, setOwall] = useState(false);
@@ -241,7 +244,9 @@ export function Editor2D() {
   const [tourReplay, setTourReplay] = useState<TourId | null>(null);
   const router = useRouter();
   // The Analyse step: the 2D plan with isovists and airflow over it.
-  const [analysing, setAnalysing] = useState(false);
+  const [analysingOn, setAnalysing] = useState(false);
+  // Leaving Advanced mode leaves Check & improve; turning it back on returns.
+  const analysing = analysingOn && advanced;
   const [eye, setEye] = useState<Vec | null>(null);
   const [overlay, setOverlay] = useState<Overlay>("seen");
   // Adding an aircon or fan in Check & improve, and the one selected.
@@ -277,7 +282,8 @@ export function Editor2D() {
   const [pickedRoom, setPickedRoom] = useState<number | null>(null);
   // Layout ideas: the goal waiting for a room to be clicked, the cursor while
   // choosing, and the idea being previewed.
-  const [goalPicking, setGoalPicking] = useState<GoalId | null>(null);
+  const [goalPickingOn, setGoalPicking] = useState<GoalId | null>(null);
+  const goalPicking = advanced ? goalPickingOn : null;
   const [hoverRoom, setHoverRoom] = useState(-1);
   // The idea shown on the plan, and the way to build it the user picked.
   const [ideaIndex, setIdeaIndex] = useState(0);
@@ -445,7 +451,8 @@ export function Editor2D() {
   );
   const airflow = useAirflow(airDoc, wind, inAnalyse);
   const visibility = useVisibility(airDoc, inAnalyse);
-  const suggestions = useSuggestions(roomsOn);
+  // Layout ideas come only from Advanced mode's tools.
+  const suggestions = useSuggestions(roomsOn && advanced);
   const ideas = suggestions.state;
   // Ideas are for the plan they were worked out on; any wall change retires them.
   const staleIdeas = ideas.status !== "idle" && ideas.req.doc !== airDoc;
@@ -1279,7 +1286,9 @@ export function Editor2D() {
       return;
     }
     if (arrival.view === "analyse") {
-      setAnalysing(true);
+      // The hook still says Basic on this first render, so read it directly.
+      if (isAdvanced()) setAnalysing(true);
+      else notify("Turn on Advanced in the top bar for Check & improve.");
       return;
     }
     if (arrival.look) dispatch({ type: "apply-look", lookId: arrival.look });
@@ -1741,11 +1750,20 @@ export function Editor2D() {
             }
           : {
               back: backPart,
-              next: withIssues({
-                // Confirms the plan on the way.
-                label: "Next: Check & improve",
-                onClick: leaveFor(startAnalyse),
-              }),
+              // Confirms the plan on the way.
+              next: withIssues(
+                advanced
+                  ? {
+                      label: "Next: Check & improve",
+                      onClick: leaveFor(startAnalyse),
+                    }
+                  : {
+                      label: "Next: Quiz",
+                      onClick: leaveFor(
+                        confirmQuiz ?? (() => router.push("/quiz")),
+                      ),
+                    },
+              ),
             };
 
   // The Plan part: picking or changing the plan, with nothing else around.
