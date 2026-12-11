@@ -173,20 +173,6 @@ export function fixesFor(
           impact: 0.5 * s.areaM2,
         });
         break;
-      case "space":
-        fixes.push({
-          ...base,
-          why: `${goal.detail} Under half feels closed in.`,
-          actionLabel: "Show ways to open up",
-          // With none of the user's walls to move, look at knocking down.
-          action: {
-            kind: "ideas",
-            goalId: "open",
-            target: null,
-            ...(!userWalls && { knockDown: true }),
-          },
-        });
-        break;
       case "daylight":
         fixes.push({
           ...base,
