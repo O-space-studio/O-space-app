@@ -2354,6 +2354,13 @@ export function EditorCanvas({
             />
           )}
 
+          {/* Layout suggestions sit above the floor plan and under the walls. */}
+          {analysis?.furniture.map((f, i) => (
+            <FurniturePiece key={`f${i}`} {...f} k={k} />
+          ))}
+          {layout?.pieces.map((f, i) => (
+            <FurniturePiece key={`l${i}`} {...f} k={k} />
+          ))}
           {/* One group, so overlapping wall pieces fade as one shape. */}
           {settings.showWalls && (
             <g opacity={settings.wallOpacity}>
@@ -2431,12 +2438,6 @@ export function EditorCanvas({
               k={k}
             />
           )}
-          {analysis?.furniture.map((f, i) => (
-            <FurniturePiece key={`f${i}`} {...f} k={k} />
-          ))}
-          {layout?.pieces.map((f, i) => (
-            <FurniturePiece key={`l${i}`} {...f} k={k} />
-          ))}
           {analysis?.rejected.map((d, i) => (
             <RejectedLine
               key={`r${i}`}
