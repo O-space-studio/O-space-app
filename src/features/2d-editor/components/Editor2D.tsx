@@ -1039,8 +1039,9 @@ export function Editor2D() {
       across?: Vec,
       join?: DividerJoin,
       closes = false,
+      gap?: { dividers: { a: Vec; b: Vec }[]; from: Vec },
     ) => {
-      const from = dividerFrom ?? (across ? at : null);
+      const from = gap?.from ?? dividerFrom ?? (across ? at : null);
       const to = dividerFrom ? at : across;
       if (!from || !to) {
         setDividerFrom(at);
@@ -1056,7 +1057,11 @@ export function Editor2D() {
       setDividerFrom(dividerFrom && !closes && !drawThen ? to : null);
       // The boundary this one meets moves its end onto it.
       const joined = dividers.map((d, i) =>
-        join && i === join.index ? { ...d, [join.end]: join.to } : d,
+        gap
+          ? { ...d, a: gap.dividers[i].a, b: gap.dividers[i].b }
+          : join && i === join.index
+            ? { ...d, [join.end]: join.to }
+            : d,
       );
       const next = [...joined, { id: nextDividerId(dividers), a: from, b: to }];
       changeDividers(next);

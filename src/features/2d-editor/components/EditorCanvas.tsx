@@ -87,6 +87,7 @@ import type { AirField } from "../airflow";
 import type { CellField } from "../analysis";
 import type { Isovist } from "../isovist";
 import {
+  closeGap,
   dividerEnd,
   moveDivider,
   runsAlong,
@@ -281,6 +282,8 @@ export interface AnalysisLayer {
     across?: Vec,
     join?: DividerJoin,
     closes?: boolean,
+    /** Meeting a dot a little off: the boundaries squared up, and the start. */
+    gap?: { dividers: { a: Vec; b: Vec }[]; from: Vec },
   ) => void;
   /** The picked boundary, and picking one (absent: they can't be picked). */
   activeDivider?: number | null;
@@ -822,6 +825,17 @@ export function EditorCanvas({
         }
       }
       return { point, kind, across };
+    }
+    // Near another boundary's end dot, even a little off straight: the lines
+    // square up to meet it, closing the gap.
+    for (const d of others) {
+      for (const dot of [d.a, d.b]) {
+        if (dist(dot, world) > reach || dist(dot, from) <= EPS) continue;
+        const gap = closeGap(analysis?.dividers ?? [], from, dot);
+        if (gap) {
+          return { point: gap.to, kind: "node" as const, across: null, gap };
+        }
+      }
     }
     const end = dividerEnd(from, world);
     const axis = end.y === from.y ? "x" : "y";
@@ -1537,6 +1551,7 @@ export function EditorCanvas({
         "join" in s ? s.join : undefined,
         // An end on a wall or another boundary closes the room.
         !!from && s.kind !== "none",
+        "gap" in s ? s.gap : undefined,
       );
       return;
     }
@@ -2327,7 +2342,11 @@ export function EditorCanvas({
           {analysis?.preview?.dividers.map((d, i) => (
             <DividerLine key={`p${i}`} a={d.a} b={d.b} k={k} ghost />
           ))}
-          {(movingDividers ?? analysis?.dividers)?.map((d, i) => (
+          {(
+            movingDividers ??
+            (divHover && "gap" in divHover ? divHover.gap?.dividers : null) ??
+            analysis?.dividers
+          )?.map((d, i) => (
             <DividerLine
               key={i}
               a={d.a}
@@ -2354,7 +2373,11 @@ export function EditorCanvas({
             <>
               {analysis.divider.from ? (
                 <DividerLine
-                  a={analysis.divider.from}
+                  a={
+                    "gap" in divHover && divHover.gap
+                      ? divHover.gap.from
+                      : analysis.divider.from
+                  }
                   b={divHover.point}
                   k={k}
                   ghost
