@@ -99,12 +99,15 @@ import {
   AREA_SIDE,
   LAYOUTS,
   ROOMS,
+  SPACE_OF,
   areaBox,
   layoutPieces,
   slotsFor,
 } from "../layoutTemplates";
 import { describeFound, detectRooms } from "../rooms";
 import { LayoutPicker } from "./LayoutPicker";
+import { SetCard } from "./SetCard";
+import { openSpace, walledSpace } from "../encloseSet";
 import { fromFloor, toFloor } from "../walls3d";
 import {
   type DividerJoin,
@@ -651,6 +654,47 @@ export function Editor2D() {
     ],
     [homeFurniture, sets, pickedSet, currentIdea, airDoc],
   );
+  /**
+   * Make the picked set a space of its own: room boundaries along its open
+   * sides, or ö.Walls with a door, and a room tag naming it. Undo takes it
+   * all back in one step.
+   */
+  const makeSpace = (walled: boolean) => {
+    if (!pickedSet) return;
+    const pieces = (doc.furniture ?? []).filter((p) =>
+      pickedSet.pieces.includes(p.id),
+    );
+    const group = LAYOUTS.find((l) => l.id === pickedSet.layout)?.group;
+    const space = SPACE_OF[group ?? "work"];
+    const made = walled
+      ? walledSpace(doc, pieces, partitionThickness)
+      : openSpace(doc, pieces);
+    if ("error" in made) {
+      notify(made.error);
+      return;
+    }
+    if ("doc" in made) {
+      setLastApply({ after: made.doc, tags, dividers });
+      dispatch({
+        type: "apply-walls",
+        walls: made.doc.walls,
+        nodes: made.doc.nodes,
+        openings: made.doc.openings,
+      });
+    } else {
+      setDividerLog((log) => [
+        ...log,
+        { before: dividers, at: state.past.length, tags },
+      ]);
+      let next = dividers;
+      for (const [a, b] of made.lines) {
+        next = [...next, { id: nextDividerId(next), a, b }];
+      }
+      setDividers(next);
+    }
+    setTags((t) => [{ ...made.at, type: space.type, name: space.name }, ...t]);
+    setPickedPiece(null);
+  };
   /** Remember pieces put in together, so they move as one. */
   const addSet = (layout: string, pieces: Furniture[]) => {
     const ids = pieces.map((p) => p.id);
@@ -1055,12 +1099,7 @@ export function Editor2D() {
     // A set is picked and dragged as one: one undo step a drag, and back
     // where it was if any of it ends up in a wall. Single pieces move in 3D.
     pieces: {
-      onPick: (id) => {
-        setPickedPiece(id);
-        if (id) {
-          notify("Drag to move this set, any time. Move single pieces in 3D.");
-        }
-      },
+      onPick: setPickedPiece,
       onMove: (id, at) => {
         const grabbed = doc.furniture?.find((p) => p.id === id);
         const set = setOf(id)?.pieces;
@@ -2009,6 +2048,24 @@ export function Editor2D() {
               {advanced && (
                 <>
                   <Separator />
+                  {pickedSet && (
+                    <SetCard
+                      name={
+                        LAYOUTS.find((l) => l.id === pickedSet.layout)?.name ??
+                        "Furniture"
+                      }
+                      onOpen={() => makeSpace(false)}
+                      onWalls={() => makeSpace(true)}
+                      onRemove={() => {
+                        dispatch({
+                          type: "delete-furnitures",
+                          ids: pickedSet.pieces,
+                        });
+                        setPickedPiece(null);
+                      }}
+                      onClose={() => setPickedPiece(null)}
+                    />
+                  )}
                   <LayoutPicker
                     picked={draft?.id ?? null}
                     onPick={(id) =>
