@@ -1071,7 +1071,7 @@ function wallBetween(d: Doc, p: Vec, q: Vec) {
 }
 
 /** A new panel wall from p to q, with a door near p's end or q's end, or none. */
-function panelWall(
+export function panelWall(
   doc: Doc,
   p: Vec,
   q: Vec,
