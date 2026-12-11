@@ -46,7 +46,7 @@ function CoffeeTable({ className }: { className?: string }) {
   );
 }
 
-/** A desk and its chair, from the side: a table top on legs, a seat and back beside it. */
+/** A desk and its chair, from the side: a chair with a tall back facing a table on legs. */
 function DeskChair({ className }: { className?: string }) {
   return (
     <svg
@@ -59,8 +59,8 @@ function DeskChair({ className }: { className?: string }) {
       aria-hidden="true"
       className={className}
     >
-      <path d="M2 8h12M4 8v11M12 8v11" />
-      <path d="M21 6v8M16 14h5M17 14v5M21 14v5" />
+      <path d="M9 9h13M11 9v11M20 9v11" />
+      <path d="M3 4v11M3 15h6M5 15v5" />
     </svg>
   );
 }
