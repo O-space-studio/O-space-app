@@ -95,8 +95,13 @@ import {
 } from "../types";
 import type { JointSpot } from "../outlineDoc";
 import { CanvasChips, Legend } from "./CanvasChips";
-import { pieceCorners } from "../furniture3d";
-import { spaceBox, spaceLabel, spaceName } from "../layoutTemplates";
+import { FURNITURE, pieceCorners } from "../furniture3d";
+import {
+  spaceBox,
+  spaceLabel,
+  spaceName,
+  spacePieces,
+} from "../layoutTemplates";
 import { LayoutPicker } from "./LayoutPicker";
 import { SpaceCard } from "./SpaceCard";
 import { fromFloor, toFloor } from "../walls3d";
@@ -141,6 +146,21 @@ import { useSuggestions } from "./useSuggestions";
 import { Visualiser } from "./Visualiser";
 
 /** The next free divider id: d1, d2, … */
+/** What a space's layout suggests fits in it, drawn faintly: never in the plan's furniture. */
+const spaceFurniture = (doc: Doc, space: Parameters<typeof spacePieces>[1]) =>
+  (spacePieces(doc, space) ?? []).flatMap((p) => {
+    const corners = pieceCorners(doc, p);
+    return corners
+      ? [
+          {
+            label: FURNITURE[p.type].name,
+            corners,
+            tone: "suggestion" as const,
+          },
+        ]
+      : [];
+  });
+
 const nextDividerId = (ds: { id: string }[]) =>
   `d${Math.max(0, ...ds.map((d) => Number(d.id.slice(1)) || 0)) + 1}`;
 
@@ -627,6 +647,7 @@ export function Editor2D() {
                     ? ("outline-picked" as const)
                     : ("outline" as const),
               },
+              ...spaceFurniture(airDoc, space),
             ]
           : [];
       }),
@@ -694,15 +715,21 @@ export function Editor2D() {
   const layoutDraft: LayoutDraft | null =
     draft && designing
       ? {
-          pieces: draftCorners
-            ? [
-                {
-                  label: spaceLabel(draft.id),
-                  corners: draftCorners,
-                  tone: "outline" as const,
-                },
-              ]
-            : [],
+          pieces:
+            draftCorners && draft.at
+              ? [
+                  {
+                    label: spaceLabel(draft.id),
+                    corners: draftCorners,
+                    tone: "outline" as const,
+                  },
+                  ...spaceFurniture(doc, {
+                    layout: draft.id,
+                    ...draft.at,
+                    turn: draft.turn,
+                  }),
+                ]
+              : [],
           onMove: (at) => setDraft((d) => d && { ...d, at }),
           onPlace: placeDraft,
         }
