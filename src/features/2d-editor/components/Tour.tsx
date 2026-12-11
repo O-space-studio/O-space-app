@@ -18,6 +18,9 @@ const PAD = 6;
 /** The gap between the lit element and the card. */
 const GAP = PAD + 8;
 
+/** The tour on screen. Another that wants to open waits for it to close. */
+let showing: object | null = null;
+
 /**
  * A step-by-step tour of a part of the editor: the page dims, one element at
  * a time is lit, and a card beside it says what it's for. It opens by itself
@@ -44,18 +47,35 @@ export function Tour({
   } | null>(null);
   const nextButton = useRef<HTMLButtonElement>(null);
   const card = useRef<HTMLDivElement>(null);
+  // This tour's place in `showing`.
+  const me = useRef({});
 
-  // Start once the part has laid out, with only the steps whose element shows.
+  // Start once the part has laid out, with only the steps whose element
+  // shows, and once no other tour is on screen.
   useEffect(() => {
     if (!replay && tourSeen(id)) return;
-    const frame = requestAnimationFrame(() => {
+    let frame = 0;
+    const start = () => {
+      if (showing && showing !== me.current) {
+        frame = requestAnimationFrame(start);
+        return;
+      }
       const shown = TOURS[id].filter((s) => document.querySelector(s.target));
       if (!shown.length) return;
+      showing = me.current;
       setAt(0);
       setSteps(shown);
-    });
+    };
+    frame = requestAnimationFrame(start);
     return () => cancelAnimationFrame(frame);
   }, [id, replay]);
+  // Gone before it was closed (its part left): let the next tour in.
+  useEffect(() => {
+    const mine = me.current;
+    return () => {
+      if (showing === mine) showing = null;
+    };
+  }, []);
 
   // Follow the lit element every frame, so resizes, scrolling and panels
   // settling never leave the light behind.
@@ -98,6 +118,7 @@ export function Tour({
 
   const close = () => {
     markTourSeen(id);
+    showing = null;
     setSteps(null);
     setTarget(null);
     onClose();
