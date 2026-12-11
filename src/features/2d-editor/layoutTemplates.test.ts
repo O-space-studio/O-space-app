@@ -5,74 +5,59 @@ import sample from "@/lib/schema/samples/layout-2room-flexi.json";
 import { Layout } from "@/lib/schema";
 import { pieceCorners } from "./furniture3d";
 import {
+  AREA_ID,
   AREA_SIDE,
+  FRONT_M,
   LAYOUTS,
-  areaBox,
-  layoutPieces,
+  fits,
   outlineOf,
   slotsFor,
+  spaceBox,
+  spaceLabel,
+  spaceSize,
 } from "./layoutTemplates";
-import { wallEnds } from "./geometry";
 import { initialState, reducer } from "./state";
 import { toFloor } from "./walls3d";
 
-const start = reducer(initialState, {
+const doc = reducer(initialState, {
   type: "load-layout",
   layout: Layout.parse(sample),
-});
-const doc = start.doc;
-const away = { x: 1, y: 1 }; // clear of every wall in the sample
+}).doc;
+const at = { x: 380, y: 550 };
 
-// Every layout's pieces stay inside its outline, however it's turned.
+// A layout's space holds its pieces' outline, and FRONT_M more in front.
 for (const layout of LAYOUTS) {
-  const box = outlineOf(slotsFor(layout));
-  for (const turn of [0, 90]) {
-    const pieces = layoutPieces(doc, layout, away, turn)!;
-    assert.equal(pieces.length, layout.pieces.length);
-    assert.equal(new Set(pieces.map((p) => p.id)).size, pieces.length);
-    const c = toFloor(doc, away)!;
-    const [hw, hd] =
-      turn === 0 ? [box.w / 2, box.d / 2] : [box.d / 2, box.w / 2];
-    for (const p of pieces) {
-      for (const q of pieceCorners(doc, p)!) {
-        const f = toFloor(doc, q)!;
-        assert.ok(
-          Math.abs(f.x - c.x) <= hw + 1e-6 && Math.abs(f.y - c.y) <= hd + 1e-6,
-          `${layout.id} at ${turn}°: ${p.type} is outside the layout`,
-        );
-      }
-    }
-  }
+  const o = outlineOf(slotsFor(layout));
+  const { w, d } = spaceSize(layout.id);
+  assert.equal(w, o.w);
+  assert.ok(Math.abs(d - (o.d + FRONT_M)) < 1e-9);
+}
+assert.deepEqual(spaceSize(AREA_ID), { w: AREA_SIDE, d: AREA_SIDE });
+
+// Its box is that size, and swaps sides when turned a quarter.
+for (const turn of [0, 90]) {
+  const { w, d } = spaceSize("desk-shelf");
+  const corners = pieceCorners(
+    doc,
+    spaceBox({ layout: "desk-shelf", ...at, turn }),
+  )!.map((q) => toFloor(doc, q)!);
+  const span = (k: "x" | "y") =>
+    Math.max(...corners.map((c) => c[k])) -
+    Math.min(...corners.map((c) => c[k]));
+  const [sx, sy] = turn === 0 ? [w, d] : [d, w];
+  assert.ok(Math.abs(span("x") - sx) < 1e-6 && Math.abs(span("y") - sy) < 1e-6);
 }
 
-// An area's box is its size.
-const corners = pieceCorners(doc, areaBox(away, 30))!.map((q) =>
-  toFloor(doc, q)!,
+// Names, sizes and what each fits read plainly.
+assert.equal(spaceLabel("desk-shelf"), "Work area · 2.7 × 1.5 m");
+assert.equal(spaceLabel(AREA_ID), "New space · 2.0 × 2.0 m");
+assert.equal(
+  fits(LAYOUTS.find((l) => l.id === "desk-shelf")!),
+  "a desk and a bookshelf",
 );
-for (let i = 0; i < 4; i++) {
-  const [p, q] = [corners[i], corners[(i + 1) % 4]];
-  assert.ok(Math.abs(Math.hypot(p.x - q.x, p.y - q.y) - AREA_SIDE) < 1e-6);
-}
-
-const desk = LAYOUTS.find((l) => l.id === "desk-shelf")!;
-
-// Adding a layout is one undo step.
-let s = reducer(start, {
-  type: "add-furnitures",
-  add: layoutPieces(doc, desk, away, 0)!,
-});
-assert.equal(s.doc.furniture?.length, 2);
-s = reducer(s, { type: "undo" });
-assert.equal(s.doc.furniture?.length ?? 0, 0);
-
-// Across a wall, none of it goes in.
-const [a, b] = wallEnds(doc, doc.walls[0])!;
-const onWall = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-s = reducer(start, {
-  type: "add-furnitures",
-  add: layoutPieces(doc, desk, onWall, 0)!,
-});
-assert.equal(s.doc.furniture?.length ?? 0, 0);
-assert.ok(s.error);
+assert.equal(
+  fits(LAYOUTS.find((l) => l.id === "two-armchairs")!),
+  "2 armchairs and a floor lamp",
+);
 
 console.log("layout templates ok");

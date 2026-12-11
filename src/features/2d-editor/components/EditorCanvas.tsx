@@ -257,11 +257,10 @@ export interface AnalysisLayer {
     at?: Vec;
     labelAt?: Vec;
   }[];
-  /** Picking the home's pieces, and dragging one (`onDrop` once it's let go). */
+  /** Picking the suggested spaces, and dragging one. */
   pieces?: {
     onPick: (id: string | null) => void;
     onMove: (id: string, at: Vec) => void;
-    onDrop: (id: string) => void;
   };
   eye: Vec | null;
   isovist: Isovist | null;
@@ -1618,7 +1617,7 @@ export function EditorCanvas({
       setDragKind("piece");
       return;
     }
-    analysis?.pieces?.onPick(null);
+    if (tool === "select") analysis?.pieces?.onPick(null);
 
     if (analysis?.pickRoom) {
       analysis.pickRoom(world);
@@ -1878,7 +1877,6 @@ export function EditorCanvas({
       }
       setMovingDividers(null);
     }
-    if (d?.kind === "piece" && d.started) analysis?.pieces?.onDrop(d.id);
     if (d?.kind === "appliance") {
       if (d.started && e.type === "pointerup" && movingAppliance?.id === d.id) {
         analysis?.appliances?.onMove(d.id, movingAppliance.spot);

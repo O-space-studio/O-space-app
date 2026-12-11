@@ -279,9 +279,7 @@ export type Action =
       free?: boolean;
     }
   /** Several pieces as one undo step; none go in if any hits a wall. */
-  | { type: "add-furnitures"; add: Furniture[] }
   | { type: "delete-furniture"; id: string }
-  | { type: "delete-furnitures"; ids: string[] }
   | { type: "clear-furniture" }
   | { type: "set-north"; northDeg: number }
   | { type: "set-underlay"; underlay: Underlay | undefined }
@@ -1093,15 +1091,6 @@ function step(state: EditorState, action: Action): EditorState {
         doc: { ...doc, furniture: [...furniture, piece] },
       });
     }
-    case "add-furnitures": {
-      if (action.add.some((f) => hitsWall(doc, f))) {
-        return { ...state, error: "There's no room for it there." };
-      }
-      return commit(state, {
-        ok: true,
-        doc: { ...doc, furniture: [...(doc.furniture ?? []), ...action.add] },
-      });
-    }
     case "set-furniture": {
       // Furniture can't be moved or turned into a wall. One already in a
       // wall can still be moved, so it can be taken out of it.
@@ -1145,14 +1134,6 @@ function step(state: EditorState, action: Action): EditorState {
         doc: {
           ...doc,
           furniture: doc.furniture?.filter((f) => f.id !== action.id),
-        },
-      });
-    case "delete-furnitures":
-      return commit(state, {
-        ok: true,
-        doc: {
-          ...doc,
-          furniture: doc.furniture?.filter((f) => !action.ids.includes(f.id)),
         },
       });
     case "clear-furniture":

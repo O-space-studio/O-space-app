@@ -5,15 +5,14 @@ import type { CSSProperties } from "react";
 import { Button } from "@/lib/ui/button";
 import { cn } from "@/lib/utils";
 import {
+  AREA_ID,
   AREA_SIDE,
   GROUPS,
   LAYOUTS,
-  outlineOf,
-  slotsFor,
+  fits,
+  spaceSize,
   type LayoutGroup,
-  type Slot,
 } from "../layoutTemplates";
-import { FURNITURE_ICON } from "./icons";
 
 const GROUP_ICON = {
   work: Laptop,
@@ -21,55 +20,28 @@ const GROUP_ICON = {
   relax: Sofa,
 } satisfies Record<LayoutGroup, unknown>;
 
-/** A layout from above: each piece a box with its icon. */
-function Thumb({ slots }: { slots: Slot[] }) {
-  const box = outlineOf(slots);
-  const pc = (v: number, of: number) => `${(v / of) * 100}%`;
+const CARD =
+  "flex flex-col gap-1 rounded-xl border border-transparent bg-card p-2 text-left text-xs outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50";
+
+/** A space from above: a dashed box in its shape. */
+function Thumb({ w, d }: { w: number; d: number }) {
   return (
     <div className="flex h-16 items-center justify-center" aria-hidden="true">
-      <div
+      <span
         className={cn(
-          "relative aspect-(--ratio) max-h-full max-w-full",
-          // Wide layouts fill the width, deep ones the height.
-          box.w / box.d > 2.5 ? "w-full" : "h-full",
+          "aspect-(--ratio) max-h-full max-w-full rounded-sm border-2 border-dashed border-primary/50 bg-secondary/30",
+          // Wide spaces fill the width, deep ones the height.
+          w / d > 2.5 ? "w-full" : "h-full",
         )}
-        style={{ "--ratio": `${box.w} / ${box.d}` } as CSSProperties}
-      >
-        {slots.map((s, i) => {
-          const Icon = FURNITURE_ICON[s.type];
-          return (
-            <span
-              key={i}
-              className={cn(
-                "absolute top-(--top) left-(--left) flex h-(--h) w-(--w) items-center justify-center rounded-sm border",
-                s.type === "rug"
-                  ? "border-border bg-muted"
-                  : "border-primary/40 bg-secondary/70 text-primary",
-              )}
-              style={
-                {
-                  "--left": pc(s.left, box.w),
-                  "--top": pc(s.back, box.d),
-                  "--w": pc(s.w, box.w),
-                  "--h": pc(s.d, box.d),
-                } as CSSProperties
-              }
-            >
-              {s.type !== "rug" && <Icon className="size-3.5 shrink-0" />}
-            </span>
-          );
-        })}
-      </div>
+        style={{ "--ratio": `${w} / ${d}` } as CSSProperties}
+      />
     </div>
   );
 }
 
-const CARD =
-  "flex flex-col gap-1 rounded-xl border border-transparent bg-card p-2 text-left text-xs outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50";
-
 /**
- * Ready-made layouts to drop on the plan, by what they're for; `picked` is
- * the one following the cursor ("area" for a marked-out space).
+ * Spaces to drop on the plan, by what they're for: each an outline to draw
+ * a zone divider or walls along. `picked` is the one following the cursor.
  */
 export function LayoutPicker({
   picked,
@@ -85,7 +57,8 @@ export function LayoutPicker({
       <div>
         <h3 className="text-h4">Add a space</h3>
         <p className="text-sm text-muted-foreground">
-          Pick a layout, then click the plan to drop it.
+          Pick one, then click the plan to drop it. Draw a zone divider or walls
+          along it to make it a room.
         </p>
       </div>
 
@@ -94,7 +67,7 @@ export function LayoutPicker({
           <span>Click the plan to put it there. Esc cancels.</span>
           <Button variant="outline" size="sm" onClick={onTurn}>
             <RotateCw />
-            Turn
+            Rotate
             <kbd className="text-xs text-muted-foreground">R</kbd>
           </Button>
         </div>
@@ -110,7 +83,7 @@ export function LayoutPicker({
             </h4>
             <div className="grid grid-cols-2 gap-2">
               {LAYOUTS.filter((l) => l.group === group.id).map((l) => {
-                const slots = slotsFor(l);
+                const { w, d } = spaceSize(l.id);
                 return (
                   <button
                     key={l.id}
@@ -122,10 +95,13 @@ export function LayoutPicker({
                       picked === l.id && "border-primary bg-muted",
                     )}
                   >
-                    <Thumb slots={slots} />
+                    <Thumb w={w} d={d} />
                     <span className="font-medium">{l.name}</span>
                     <span className="text-muted-foreground">
-                      Needs {outlineOf(slots).w.toFixed(1)} m of wall
+                      {w.toFixed(1)} × {d.toFixed(1)} m
+                    </span>
+                    <span className="text-muted-foreground">
+                      Fits {fits(l)}
                     </span>
                   </button>
                 );
@@ -141,25 +117,19 @@ export function LayoutPicker({
           Mark an area
         </h4>
         <p className="text-xs text-muted-foreground">
-          A space of its own, like an exercise space or a play corner. Its edges
-          are room boundaries you can change.
+          A space of its own, like an exercise space or a play corner.
         </p>
         <button
           type="button"
-          aria-pressed={picked === "area"}
-          onClick={() => onPick("area")}
+          aria-pressed={picked === AREA_ID}
+          onClick={() => onPick(AREA_ID)}
           className={cn(
             CARD,
             "w-[calc(50%-0.25rem)]",
-            picked === "area" && "border-primary bg-muted",
+            picked === AREA_ID && "border-primary bg-muted",
           )}
         >
-          <div
-            className="flex h-16 items-center justify-center"
-            aria-hidden="true"
-          >
-            <span className="aspect-square h-full rounded-sm border-2 border-dashed border-primary/50 bg-secondary/30" />
-          </div>
+          <Thumb w={AREA_SIDE} d={AREA_SIDE} />
           <span className="font-medium">New space</span>
           <span className="text-muted-foreground">
             {AREA_SIDE} × {AREA_SIDE} m

@@ -18,9 +18,6 @@ export function NewWallsPanel({
       <p className="text-sm text-muted-foreground">
         Click a room on the plan to name it.
       </p>
-      <p className="text-sm text-muted-foreground">
-        Drag a set of furniture to move it. Delete removes it.
-      </p>
       {dividers > 0 && !drawing && (
         <p className="text-sm text-muted-foreground">
           Click a zone divider on the plan to delete it.
