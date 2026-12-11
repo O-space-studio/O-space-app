@@ -4,7 +4,7 @@ import { CollapsibleLegend } from "@/lib/ui/collapsible-legend";
 import { OWALL_TOP_COLOR } from "../walls3d";
 import { KeyRow, LEGEND } from "./CanvasChips";
 
-/** Which walls are which in the 3D view, like the 2D editor's legend. */
+/** Which walls and zone dividers are which in the 3D view, like the 2D editor's legend. */
 export function WallLegend() {
   return (
     <CollapsibleLegend title="Legend" className={LEGEND}>
@@ -33,6 +33,20 @@ export function WallLegend() {
           }
         >
           Existing wall
+        </KeyRow>
+        <KeyRow
+          swatch={
+            // The violet of a zone divider's dashes on the 3D floor.
+            <path
+              d="M1 7h28"
+              strokeWidth="2"
+              strokeDasharray="5 3"
+              strokeLinecap="round"
+              stroke="#8b5cf6"
+            />
+          }
+        >
+          Zone divider (not built)
         </KeyRow>
       </ul>
     </CollapsibleLegend>
