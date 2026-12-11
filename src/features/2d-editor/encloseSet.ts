@@ -124,7 +124,10 @@ const NOT_SQUARE = "Turn it square to the walls in 3D first.";
 const WALLED = "It already has walls all round.";
 
 /** Room boundaries along a set's open sides, and where its room tag goes. */
-export function openSpace(doc: Doc, pieces: Furniture[]) {
+export function openSpace(
+  doc: Doc,
+  pieces: Furniture[],
+): { error: string } | { at: Vec; lines: [Vec, Vec][] } {
   const space = setSpace(doc, pieces);
   if (!space) return { error: NOT_SQUARE };
   if (!space.open.length) return { error: WALLED };
@@ -139,7 +142,11 @@ export function openSpace(doc: Doc, pieces: Furniture[]) {
  * furniture, with a door in the front wall (or the longest one that takes
  * it). The plan with them added, and where the room tag goes.
  */
-export function walledSpace(doc: Doc, pieces: Furniture[], thickness: number) {
+export function walledSpace(
+  doc: Doc,
+  pieces: Furniture[],
+  thickness: number,
+): { error: string } | { doc: Doc; at: Vec } {
   const space = setSpace(doc, pieces);
   if (!space) return { error: NOT_SQUARE };
   if (!space.open.length) return { error: WALLED };
