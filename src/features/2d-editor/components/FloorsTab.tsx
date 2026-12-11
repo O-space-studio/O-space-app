@@ -68,7 +68,7 @@ export function FloorsTab({
             aria-pressed={room === key}
             onClick={() => onRoom(key)}
             className={cn(
-              "flex items-center gap-1.5 rounded-full border border-transparent bg-muted/50 px-3 py-1.5 text-sm hover:bg-muted",
+              "flex items-center gap-1.5 rounded-full border border-transparent bg-card px-3 py-1.5 text-sm hover:bg-muted",
               room === key && "border-primary bg-muted",
             )}
           >
@@ -91,7 +91,7 @@ export function FloorsTab({
               aria-pressed={on(p.floor)}
               onClick={() => set(p.floor)}
               className={cn(
-                "relative flex flex-col overflow-hidden rounded-xl border border-transparent bg-muted/50 pb-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                "relative flex flex-col overflow-hidden rounded-xl border border-transparent bg-card pb-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
                 on(p.floor)
                   ? "border-primary ring-1 ring-primary"
                   : "hover:bg-muted",

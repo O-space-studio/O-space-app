@@ -694,7 +694,7 @@ export function Visualiser({
             value={tab}
             onValueChange={(v) => choose(v as Tab)}
             // A box that hugs the tabs and stays in view while the panel scrolls.
-            className="sticky top-2 z-10 rounded-xl bg-muted/70 p-1 backdrop-blur-md"
+            className="sticky top-2 z-10 rounded-xl bg-muted p-1 shadow-xs"
           >
             {/* On a narrow panel the tabs wrap onto a second row. */}
             <TabsList

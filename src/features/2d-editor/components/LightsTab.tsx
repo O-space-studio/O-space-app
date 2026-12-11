@@ -38,7 +38,7 @@ function ToneButtons({
           title={`${TONES[t].label}, ${TONES[t].kelvin}K`}
           onClick={() => onTone(t)}
           className={cn(
-            "flex items-center gap-1.5 rounded-lg border border-transparent bg-muted/50 px-2 py-1 text-xs hover:bg-muted",
+            "flex items-center gap-1.5 rounded-lg border border-transparent bg-muted px-2 py-1 text-xs hover:bg-secondary/50",
             tone === t && "border-primary ring-1 ring-primary",
           )}
         >
@@ -111,7 +111,7 @@ export function LightsTab({
               aria-pressed={placing === type}
               onClick={() => onPlacing(placing === type ? null : type)}
               className={cn(
-                "flex flex-col items-center gap-1.5 rounded-xl border border-transparent bg-muted/50 px-3 py-3 text-center text-sm hover:bg-muted",
+                "flex flex-col items-center gap-1.5 rounded-xl border border-transparent bg-card px-3 py-3 text-center text-sm hover:bg-muted",
                 placing === type && "border-primary ring-1 ring-primary",
               )}
             >
@@ -161,7 +161,7 @@ export function LightsTab({
         const name = found?.rooms[r]?.name ?? "Outside the rooms";
         const tones = new Set(list.map((l) => l.tone));
         return (
-          <section key={r} className="mb-3 rounded-xl bg-muted/50 p-3">
+          <section key={r} className="mb-3 rounded-xl bg-card p-3">
             <h4 className="mb-2 text-sm font-medium">{name}</h4>
             <ToneButtons
               tone={tones.size === 1 ? list[0].tone : null}

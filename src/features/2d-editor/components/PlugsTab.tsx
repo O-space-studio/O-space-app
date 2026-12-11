@@ -57,7 +57,7 @@ export function PlugsTab({
               aria-pressed={placing === type}
               onClick={() => onPlacing(placing === type ? null : type)}
               className={cn(
-                "flex flex-col items-center gap-1.5 rounded-xl border border-transparent bg-muted/50 px-3 py-3 text-center text-sm hover:bg-muted",
+                "flex flex-col items-center gap-1.5 rounded-xl border border-transparent bg-card px-3 py-3 text-center text-sm hover:bg-muted",
                 placing === type && "border-primary ring-1 ring-primary",
               )}
             >
@@ -84,7 +84,7 @@ export function PlugsTab({
           <div
             key={s.id}
             className={cn(
-              "mb-2 flex items-center gap-2 rounded-xl border border-transparent bg-muted/50 py-1.5 pr-1.5 pl-3.5",
+              "mb-2 flex items-center gap-2 rounded-xl border border-transparent bg-card py-1.5 pr-1.5 pl-3.5",
               on && "border-primary ring-1 ring-primary",
             )}
           >

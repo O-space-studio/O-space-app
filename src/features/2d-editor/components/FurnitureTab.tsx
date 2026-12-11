@@ -340,7 +340,7 @@ export function FurnitureTab({
                     "rounded-full border border-transparent px-2.5 py-1 text-sm",
                     i === target
                       ? "border-primary bg-primary text-primary-foreground"
-                      : "bg-muted/50 hover:bg-muted",
+                      : "bg-card hover:bg-muted",
                   )}
                 >
                   {r.name}
@@ -355,7 +355,7 @@ export function FurnitureTab({
                     key={kind}
                     type="button"
                     onClick={() => add(kind)}
-                    className="flex items-center gap-2.5 rounded-xl bg-muted/50 px-3 py-2 text-left text-sm hover:bg-muted"
+                    className="flex items-center gap-2.5 rounded-xl bg-card px-3 py-2 text-left text-sm hover:bg-muted"
                   >
                     <Icon className="size-5 shrink-0" aria-hidden="true" />
                     <span>
@@ -412,7 +412,7 @@ export function FurnitureTab({
                     ref={isOpen ? open : undefined}
                     className={cn(
                       // Clear of the tab bar when scrolled into view.
-                      "scroll-mt-20 rounded-xl border border-transparent bg-muted/50",
+                      "scroll-mt-20 rounded-xl border border-transparent bg-card",
                       isOpen && "border-primary",
                       misplaced && "border-destructive",
                     )}

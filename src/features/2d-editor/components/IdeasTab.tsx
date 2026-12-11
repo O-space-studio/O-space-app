@@ -234,7 +234,7 @@ export function IdeasTab({
             <li
               key={look.id}
               className={cn(
-                "rounded-xl border bg-muted/50 pb-2",
+                "rounded-xl border bg-card pb-2",
                 on
                   ? "border-primary ring-1 ring-primary"
                   : "border-transparent",
