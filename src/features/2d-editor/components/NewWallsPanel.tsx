@@ -60,7 +60,11 @@ export function NewWallsPanel({
 
   return (
     <div className="flex flex-col gap-4 text-sm">
-      <section className="flex flex-col gap-1.5" aria-label="Rooms">
+      <section
+        id="rooms-panel"
+        className="flex flex-col gap-1.5"
+        aria-label="Rooms"
+      >
         <h3 className="text-h4">Rooms</h3>
         {drawing && <DividerExplainer />}
         <p className="text-sm text-muted-foreground">
