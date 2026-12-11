@@ -98,9 +98,10 @@ import { FURNITURE, floorWalls, hitsWall, pieceCorners } from "../furniture3d";
 import { furnish } from "../furnish";
 import {
   LAYOUTS,
-  USES,
+  ROOMS,
   layoutPieces,
-  type LayoutUse,
+  slotsFor,
+  type LayoutSize,
 } from "../layoutTemplates";
 import { describeFound, detectRooms } from "../rooms";
 import { LayoutPicker } from "./LayoutPicker";
@@ -645,13 +646,14 @@ export function Editor2D() {
     turn: number;
     following: boolean;
   } | null>(null);
+  const [layoutSize, setLayoutSize] = useState<LayoutSize>("M");
   const draftTemplate = draft && LAYOUTS.find((l) => l.id === draft.id);
   const draftPieces = useMemo(
     () =>
       draftTemplate && draft?.at
-        ? layoutPieces(doc, draftTemplate, draft.at, draft.turn)
+        ? layoutPieces(doc, draftTemplate, layoutSize, draft.at, draft.turn)
         : null,
-    [doc, draftTemplate, draft],
+    [doc, draftTemplate, layoutSize, draft],
   );
   const draftHits = useMemo(() => {
     const walls = floorWalls(doc);
@@ -939,17 +941,17 @@ export function Editor2D() {
    * Turn a whole room into a study, guest room and so on: its type and name,
    * then the use's pieces laid out in it, as the 3D Ideas tab lays them out.
    */
-  const makeRoom = (room: number, use: LayoutUse) => {
-    const u = USES.find((x) => x.id === use);
+  const makeRoom = (room: number, made: (typeof ROOMS)[number]) => {
     const info = infos[room];
-    if (!u || !info) return;
-    changeRoom(room, { type: u.type, name: u.room });
+    const layout = LAYOUTS.find((l) => l.id === made.layout);
+    if (!info || !layout) return;
+    changeRoom(room, { type: made.type, name: made.name });
     const found = detectRooms(doc, dividers);
     const k = found ? found.grid.at(info.anchor.x, info.anchor.z) : -1;
     const i = found && k >= 0 ? found.label[k] : -1;
     if (!found || i < 0) return;
     const { of, analysis } = describeFound(doc, found, tags, dividers);
-    const types = LAYOUTS.find((l) => l.use === use)!.slots.map((s) => s.type);
+    const types = slotsFor(layout, "M").map((s) => s.type);
     const { added } = furnish(
       doc,
       found,
@@ -959,7 +961,7 @@ export function Editor2D() {
     );
     if (added.length) dispatch({ type: "add-furnitures", add: added });
     if (added.length < types.length) {
-      notify(`Not all of the ${u.room.toLowerCase()} fits in ${info.name}.`);
+      notify(`Not all of the ${made.name.toLowerCase()} fits in ${info.name}.`);
     }
   };
   /** `changeRoom` from the room's card: a new type keeps the user's own name. */
@@ -1028,7 +1030,7 @@ export function Editor2D() {
         onClose={() => setPickedRoom(null)}
         onMake={
           advanced && designing
-            ? (use) => makeRoom(pickedInfo.room, use)
+            ? (made) => makeRoom(pickedInfo.room, made)
             : undefined
         }
       />
@@ -1927,6 +1929,8 @@ export function Editor2D() {
                         following: !d?.at,
                       }))
                     }
+                    size={layoutSize}
+                    onSize={setLayoutSize}
                     onTurn={turnDraft}
                     onPlace={placeDraft}
                     onCancel={() => setDraft(null)}

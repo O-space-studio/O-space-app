@@ -12,7 +12,7 @@ import {
 } from "@/lib/ui/dropdown-menu";
 import { Input } from "@/lib/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
-import { USES, type LayoutUse } from "../layoutTemplates";
+import { ROOMS } from "../layoutTemplates";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/lib/ui/tooltip";
 import {
   ROOM_LABEL,
@@ -49,7 +49,7 @@ export function RoomCard({
   onChange: (change: RoomChange) => void;
   onClose: () => void;
   /** Turn the whole room into a study, guest room and so on (Advanced mode). */
-  onMake?: (use: LayoutUse) => void;
+  onMake?: (room: (typeof ROOMS)[number]) => void;
 }) {
   const card = useRef<HTMLDivElement>(null);
   const privacy = visibilityChoice(info.visibility);
@@ -177,14 +177,14 @@ export function RoomCard({
         <div className="flex flex-col gap-1">
           <span className="font-medium">Make this a…</span>
           <div className="flex flex-wrap gap-1.5">
-            {USES.map((u) => (
+            {ROOMS.map((r) => (
               <Button
-                key={u.id}
+                key={r.name}
                 variant="outline"
                 size="sm"
-                onClick={() => onMake(u.id)}
+                onClick={() => onMake(r)}
               >
-                {u.room}
+                {r.name}
               </Button>
             ))}
           </div>
