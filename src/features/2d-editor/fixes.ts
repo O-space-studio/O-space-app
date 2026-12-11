@@ -205,7 +205,7 @@ export function fixesFor(
     fixes.push({
       id: `merged-${s.room}`,
       title: `Is part of ${s.name} really a bedroom or study?`,
-      why: "If a room opens onto the living room with no door, draw a line where it ends, so we can judge it on its own.",
+      why: "If a room opens onto the living room with no door, draw a zone divider where it ends, so we can judge it on its own.",
       actionLabel: "Mark a room",
       action: { kind: "boundary" },
       impact: 0.06 * s.areaM2,

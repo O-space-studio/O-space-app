@@ -1865,7 +1865,7 @@ export function Editor2D() {
     ? toolHint(tool, drawStep, !!doc.scale, owall)
     : drawThen
       ? `Draw a line between ${drawThen.room} and the living room. Esc stops.`
-      : "Click each corner, or just once by a wall end. Esc stops.";
+      : "Start at a wall, then click where the divider ends. It runs straight. Esc stops.";
 
   return (
     <TooltipProvider>

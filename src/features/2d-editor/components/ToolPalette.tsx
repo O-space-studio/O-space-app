@@ -160,10 +160,11 @@ export function ToolPalette({
                 tip={
                   <span className="flex flex-col gap-1">
                     <span>
-                      Draw a room boundary <Kbd>B</Kbd>
+                      Draw a zone divider <Kbd>B</Kbd>
                     </span>
                     <span className="text-background/70">
-                      Splits a room virtually (without a physical wall)
+                      An invisible line across open floor that splits it into
+                      two rooms, like kitchen and living. Nothing is built.
                     </span>
                   </span>
                 }
@@ -176,7 +177,7 @@ export function ToolPalette({
                   className={BUTTON}
                 >
                   <SquareSplitHorizontal />
-                  Boundary
+                  Zone divider
                 </button>
               </WithTip>
             )}

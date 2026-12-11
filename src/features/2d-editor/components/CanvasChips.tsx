@@ -92,7 +92,7 @@ function KeyLegend() {
           />
         }
       >
-        Virtual room boundary
+        Zone divider (not built)
       </KeyRow>
       <KeyRow
         swatch={
