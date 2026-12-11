@@ -105,7 +105,9 @@ export const SavedRooms = z.object({
   tags: RoomTagList.catch([]),
   dividers: z.array(z.object({ id: z.string(), a: Point, b: Point })).catch([]),
   /** Ids of furniture put in together from a layout, which moves as one. */
-  sets: z.array(z.array(z.string())).catch([]),
+  sets: z
+    .array(z.object({ layout: z.string(), pieces: z.array(z.string()) }))
+    .catch([]),
 });
 export type SavedRooms = z.infer<typeof SavedRooms>;
 
