@@ -40,7 +40,7 @@ export function KeyRow({
 }
 
 /** What the lines on the plan mean. */
-function KeyLegend() {
+function KeyLegend({ hasSpaces }: { hasSpaces: boolean }) {
   return (
     <ul className="flex flex-col gap-2 text-sm text-muted-foreground">
       <KeyRow
@@ -148,6 +148,25 @@ function KeyLegend() {
       >
         Door
       </KeyRow>
+      {hasSpaces && (
+        <KeyRow
+          swatch={
+            <rect
+              x="1"
+              y="2"
+              width="28"
+              height="10"
+              rx="1"
+              fill="none"
+              strokeWidth="1.5"
+              strokeDasharray="4 3"
+              className="stroke-primary"
+            />
+          }
+        >
+          Space outline (draw along it)
+        </KeyRow>
+      )}
     </ul>
   );
 }
@@ -156,11 +175,11 @@ function KeyLegend() {
  * What the lines on the plan mean, under the canvas switches. Open until the
  * user collapses it to the word "Legend".
  */
-export function Legend() {
+export function Legend({ hasSpaces }: { hasSpaces: boolean }) {
   // The title is styled like the "Floor plan image" switch above it.
   return (
     <CollapsibleLegend title="Legend" className={LEGEND}>
-      <KeyLegend />
+      <KeyLegend hasSpaces={hasSpaces} />
     </CollapsibleLegend>
   );
 }
