@@ -15,6 +15,13 @@ export const GROUPS: { id: LayoutGroup; name: string }[] = [
   { id: "relax", name: "Relax" },
 ];
 
+/** The room a layout's set becomes when it's made a space of its own. */
+export const SPACE_OF: Record<LayoutGroup, { name: string; type: RoomType }> = {
+  work: { name: "Work area", type: "study" },
+  sleep: { name: "Sleep area", type: "bedroom" },
+  relax: { name: "Lounge area", type: "living" },
+};
+
 /** The gap between pieces along a wall, metres. */
 const GAP = 0.1;
 
