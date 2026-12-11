@@ -2093,7 +2093,7 @@ export function Editor2D() {
                         setSettings((s) => ({ ...s, wallOpacity }))
                       }
                     />
-                    <Legend />
+                    <Legend hasSpaces={spaces.length > 0} />
                   </div>
                 )}
               </div>
