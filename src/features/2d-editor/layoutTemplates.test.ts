@@ -7,6 +7,7 @@ import { pieceCorners } from "./furniture3d";
 import {
   LAYOUTS,
   SIZES,
+  areaBox,
   layoutPieces,
   outlineOf,
   slotsFor,
@@ -45,6 +46,18 @@ for (const layout of LAYOUTS) {
       }
     }
   }
+}
+
+// An area's box is its size, and swaps sides when turned a quarter.
+for (const turn of [0, 90]) {
+  const corners = pieceCorners(doc, areaBox(away, "L", turn))!.map((q) =>
+    toFloor(doc, q)!,
+  );
+  const span = (k: "x" | "y") =>
+    Math.max(...corners.map((c) => c[k])) -
+    Math.min(...corners.map((c) => c[k]));
+  const [w, d] = turn === 0 ? [2.5, 3] : [3, 2.5];
+  assert.ok(Math.abs(span("x") - w) < 1e-6 && Math.abs(span("y") - d) < 1e-6);
 }
 
 // A small desk is stored at its own width; the usual size isn't stored.

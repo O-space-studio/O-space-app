@@ -1,11 +1,13 @@
 "use client";
 
-import { BedDouble, Laptop, RotateCw, Sofa } from "lucide-react";
+import { BedDouble, Laptop, RotateCw, Sofa, SquareDashed } from "lucide-react";
 import type { CSSProperties } from "react";
 import { Button } from "@/lib/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/lib/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import {
+  AREAS,
+  AREA_SIZES,
   GROUPS,
   LAYOUTS,
   SIZES,
@@ -183,6 +185,48 @@ export function LayoutPicker({
           </div>
         );
       })}
+
+      <div className="flex flex-col gap-1.5">
+        <h4 className="flex items-center gap-1.5 text-sm font-medium">
+          <SquareDashed className="size-4 text-muted-foreground" />
+          Mark an area
+        </h4>
+        <p className="text-xs text-muted-foreground">
+          A box that becomes its own named space. Add furniture in 3D.
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          {AREAS.map((name, i) => {
+            const id = `area:${i}`;
+            const [w, d] = AREA_SIZES[size];
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={draft?.id === id}
+                onClick={() => onPick(id)}
+                className={cn(
+                  "flex flex-col gap-1 rounded-xl border border-transparent bg-card p-2 text-left text-xs outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
+                  draft?.id === id && "border-primary bg-muted",
+                )}
+              >
+                <div
+                  className="flex h-16 items-center justify-center"
+                  aria-hidden="true"
+                >
+                  <span
+                    className="aspect-(--ratio) h-full rounded-sm border-2 border-dashed border-primary/50 bg-secondary/30"
+                    style={{ "--ratio": `${w} / ${d}` } as CSSProperties}
+                  />
+                </div>
+                <span className="font-medium">{name}</span>
+                <span className="text-muted-foreground">
+                  {w} × {d} m
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
     </section>
   );
 }
