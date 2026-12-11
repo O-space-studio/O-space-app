@@ -2,10 +2,19 @@ import { cn } from "@/lib/utils";
 
 /**
  * The loading overlay: dims the whole screen and plays the spinner. Always
- * mounted, so it fades out as well as in. It waits a moment before fading
- * in, so quick work shows nothing. Shown by `LoadingCover`.
+ * mounted, so it fades out as well as in. Shown by `LoadingCover`.
  */
-export function PageLoading({ show }: { show: boolean }) {
+/** The fade, in ms: keep in step with `duration-300` below. */
+export const FADE_MS = 300;
+
+export function PageLoading({
+  show,
+  delayed,
+}: {
+  show: boolean;
+  /** Wait a moment before fading in, so quick work shows nothing. */
+  delayed: boolean;
+}) {
   return (
     <div
       role="status"
@@ -14,7 +23,9 @@ export function PageLoading({ show }: { show: boolean }) {
       className={cn(
         // Dark in both modes on purpose, like the dialog overlay.
         "fixed inset-0 z-100 flex flex-col items-center justify-center gap-3 bg-black/50 transition-opacity duration-300 supports-backdrop-filter:backdrop-blur-xs motion-reduce:transition-none",
-        show ? "opacity-100 delay-300" : "pointer-events-none opacity-0",
+        show
+          ? cn("opacity-100", delayed && "delay-300")
+          : "pointer-events-none opacity-0",
       )}
     >
       <video

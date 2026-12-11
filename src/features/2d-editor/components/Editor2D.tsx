@@ -1338,15 +1338,15 @@ export function Editor2D() {
   // with a partition, or asking first without one.
   const confirmQuiz = hasPartitions ? undefined : () => setAskQuiz(true);
 
+  const showView = (next: View) => {
+    setView(next);
+    setAnalysing(false);
+    setSelection(null);
+    setRuler(null);
+    setDrawFrom(null);
+  };
   // Switching views re-renders the whole stage, so it runs behind the cover.
-  const switchView = (next: View) =>
-    withCover(() => {
-      setView(next);
-      setAnalysing(false);
-      setSelection(null);
-      setRuler(null);
-      setDrawFrom(null);
-    });
+  const switchView = (next: View) => withCover(() => showView(next));
 
   const startAnalyse = () =>
     withCover(() => {
@@ -1928,7 +1928,7 @@ export function Editor2D() {
             actions={{
               analyse: leaveFor(startAnalyse),
               quiz: leaveFor(confirmQuiz ?? (() => goTo("/quiz"))),
-              "3d": leaveFor(() => switchView("3d")),
+              "3d": () => withCover(leaveFor(() => showView("3d"))),
               buy: leaveFor(() => goTo("/buy")),
             }}
           />

@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { PageLoading } from "./page-loading";
+import { FADE_MS, PageLoading } from "./page-loading";
 
 /**
  * A full-screen cover for work that freezes the page: moving to another page,
@@ -11,12 +11,15 @@ import { PageLoading } from "./page-loading";
  * browser from painting, so the cover is painted first, then the work runs.
  */
 let visible = false;
+/** Up at once, no delay: work is about to freeze the page. */
+let urgent = false;
 /** Pages and views still loading, from `useLoadingCover`. */
 let holds = 0;
 let failsafe: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 
 function setVisible(on: boolean) {
+  if (!on) urgent = false;
   if (on === visible) return;
   visible = on;
   clearTimeout(failsafe);
@@ -26,6 +29,7 @@ function setVisible(on: boolean) {
   for (const listener of listeners) listener();
 }
 
+const isUrgent = () => urgent;
 const isOn = () => visible || holds > 0;
 
 /** Keep the cover up while `active`: for a page or view still loading. */
@@ -57,26 +61,24 @@ export function cancelCover() {
 }
 
 /**
- * Run `fn` behind the cover: paint the cover, run `fn`, and lift the cover
- * once the frame after its render has painted.
+ * Run `fn` behind the cover: fade the cover in at once, run `fn` once it's
+ * up, and lift the cover once the frame after its render has painted.
  */
 export function withCover(fn: () => void) {
+  urgent = true;
   flushSync(() => setVisible(true));
-  // A frame for the cover to paint, then the heavy work in a fresh task.
-  requestAnimationFrame(() =>
-    setTimeout(() => {
-      fn();
-      // A frame can't start until the work's render has committed.
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => setVisible(false)),
-      );
-    }),
-  );
+  // A frozen page can't animate the fade, so the work waits for it to end.
+  setTimeout(() => {
+    fn();
+    // A frame can't start until the work's render has committed.
+    requestAnimationFrame(() => requestAnimationFrame(() => setVisible(false)));
+  }, FADE_MS);
 }
 
 /** The cover itself, once in the root layout. */
 export function LoadingCover() {
   const on = useSyncExternalStore(subscribe, isOn, () => false);
+  const now = useSyncExternalStore(subscribe, isUrgent, () => false);
   const pathname = usePathname();
 
   // Clicking a link to another page covers the screen until it renders.
@@ -98,5 +100,5 @@ export function LoadingCover() {
   // The new page has rendered.
   useEffect(() => setVisible(false), [pathname]);
 
-  return <PageLoading show={on} />;
+  return <PageLoading show={on} delayed={!now} />;
 }
