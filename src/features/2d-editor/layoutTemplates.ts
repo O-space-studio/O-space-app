@@ -126,13 +126,6 @@ export function areaBox(centre: Vec, turnDeg: number) {
   };
 }
 
-/** Rooms a whole room can be made into, each laid out like one layout. */
-export const ROOMS: { name: string; type: RoomType; layout: string }[] = [
-  { name: "Study", type: "study", layout: "desk-shelf" },
-  { name: "Guest room", type: "bedroom", layout: "double-wardrobe" },
-  { name: "Lounge", type: "living", layout: "two-armchairs" },
-];
-
 /**
  * A layout's pieces with its middle at `centre` (drawing units),
  * turned by `turnDeg`, as furniture with fresh ids. Null without a scale.
