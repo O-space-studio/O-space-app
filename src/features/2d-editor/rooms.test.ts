@@ -215,12 +215,17 @@ assert.equal(
   const d = flat({ door: false });
   const set = (tags: RoomTag[], change: Parameters<typeof retag>[6]) =>
     retag(a.g, d, a.r, tags, room, SOUTH, change, a.infos[room]);
-  const nursery = set([], { type: "bedroom", name: "Nursery" });
+  // Only an "other" room is the user's to name.
+  const nursery = set([], { type: "other", name: "Nursery" });
   assert.equal(name(nursery), "Nursery");
   const study = set(nursery, { type: "study" });
   assert.equal(name(study), "Study", "a new type drops the old name");
-  assert.equal(name(set(study, { name: "Den" })), "Den");
-  assert.equal(name(set(set(study, { name: "Den" }), { name: " " })), "Study");
+  assert.equal(
+    name(set(study, { name: "Den" })),
+    "Study",
+    "a typed room keeps its type's name",
+  );
+  assert.equal(name(set(nursery, { name: " " })), "Room");
   assert.deepEqual(
     untag(a.g, d, a.r, study, room),
     [],
