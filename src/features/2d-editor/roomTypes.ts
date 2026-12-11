@@ -520,9 +520,13 @@ export function describeRooms(
     return {
       room,
       type,
+      // A room is called by its type, which is what the analysis goes by; only
+      // an "other" room is the user's to name.
       name:
-        tag?.name ??
-        (label && label.type === type ? label.name : ROOM_LABEL[type]),
+        type !== "other"
+          ? ROOM_LABEL[type]
+          : (tag?.name ??
+            (label?.type === type ? label.name : ROOM_LABEL[type])),
       visibility: tag?.visibility ?? DEFAULT_VISIBILITY[type],
       wants: tag?.wants ?? {},
       tagged: !!tag,
@@ -566,9 +570,10 @@ export type RoomChange = Partial<
 
 /**
  * Set a room's type, visibility, wishes or name, adding a tag at `at`
- * (drawing units) if none falls in it yet. A new type without a new name
- * drops the old name, so a room once called "Nursery" made a study is
- * called Study. An empty name goes back to the type's.
+ * (drawing units) if none falls in it yet. Only an "other" room has a name
+ * of its own: any other type is called by it, so a room once called
+ * "Nursery" made a study is called Study. An empty name goes back to the
+ * type's.
  */
 export function retag(
   g: Grid,
@@ -590,6 +595,8 @@ export function retag(
     if (name && name !== ROOM_LABEL[next.type]) next.name = name;
     else delete next.name;
   } else if (change.type) delete next.name;
+  // Only an "other" room keeps a name of its own.
+  if (next.type !== "other") delete next.name;
   return i >= 0 ? tags.map((t, n) => (n === i ? next : t)) : [...tags, next];
 }
 

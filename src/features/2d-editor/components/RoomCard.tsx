@@ -2,6 +2,7 @@
 
 import { ChevronDown, Info, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useAdvanced } from "@/lib/mode";
 import { Button } from "@/lib/ui/button";
 import {
   DropdownMenu,
@@ -35,8 +36,9 @@ const typeName = (t: RoomType) => (t === "other" ? "Other" : ROOM_LABEL[t]);
 const NO_PRIVACY = ["living", "storage", "corridor"];
 
 /**
- * A room's name, what it's for and how private it should be, under its label
- * on the Walls plan.
+ * What a room is, and how private it should be (in Advanced mode), under its
+ * label on the Walls plan. Its type names it; only an "other" room takes a
+ * name of its own.
  */
 export function RoomCard({
   info,
@@ -48,6 +50,7 @@ export function RoomCard({
   onClose: () => void;
 }) {
   const card = useRef<HTMLDivElement>(null);
+  const advanced = useAdvanced();
   const privacy = visibilityChoice(info.visibility);
   const rename = (value: string) => {
     if (value.trim() !== info.name) onChange({ name: value });
@@ -87,15 +90,17 @@ export function RoomCard({
             <Info />
           </TooltipTrigger>
           <TooltipContent className="flex max-w-64 flex-col items-start gap-1">
-            <p>Check &amp; improve uses this.</p>
             <p>
-              Type sets how much fresh air the room needs. A storage room needs
-              little; a living room needs a lot.
+              What the room is sets the furniture and lights in 3D, how much
+              fresh air and cooling it needs, and where fans and aircon go. A
+              storage room needs little air; a living room needs a lot.
             </p>
-            <p>
-              Private warns if people can see into the room. Bedrooms and
-              bathrooms are usually private.
-            </p>
+            {advanced && (
+              <p>
+                Private warns if people can see into the room. Bedrooms and
+                bathrooms are usually private.
+              </p>
+            )}
           </TooltipContent>
         </Tooltip>
         <Button
@@ -109,7 +114,7 @@ export function RoomCard({
         </Button>
       </div>
       <div className="flex flex-col gap-1">
-        <span className="font-medium">Type</span>
+        <span className="font-medium">What is this room?</span>
         <DropdownMenu>
           <DropdownMenuTrigger
             render={<Button variant="outline" size="sm" />}
@@ -132,20 +137,31 @@ export function RoomCard({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <label className="flex flex-col gap-1">
-        <span className="font-medium">Name</span>
-        <Input
-          // A fresh field when the name changes from elsewhere (its type).
-          key={info.name}
-          defaultValue={info.name}
-          maxLength={40}
-          onBlur={(e) => rename(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-          }}
-        />
-      </label>
-      {!NO_PRIVACY.includes(info.type) && (
+      {!info.tagged && (
+        <div className="flex flex-col gap-1.5 rounded-md bg-muted px-2.5 py-2">
+          <p>We guessed this. Is it right?</p>
+          <Button size="sm" onClick={() => onChange({ type: info.type })}>
+            Yes, that&rsquo;s right
+          </Button>
+        </div>
+      )}
+      {info.type === "other" && (
+        <label className="flex flex-col gap-1">
+          <span className="font-medium">Name it</span>
+          <Input
+            // A fresh field when the name changes from elsewhere (its type).
+            key={info.name}
+            defaultValue={info.name}
+            placeholder="e.g. Play area"
+            maxLength={40}
+            onBlur={(e) => rename(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+            }}
+          />
+        </label>
+      )}
+      {advanced && !NO_PRIVACY.includes(info.type) && (
         <div className="flex flex-col gap-1">
           <span className="font-medium">How private is this room?</span>
           <ToggleGroup

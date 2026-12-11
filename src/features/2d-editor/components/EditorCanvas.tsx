@@ -257,7 +257,7 @@ export interface AnalysisLayer {
   rooms: {
     name: string;
     at: Vec;
-    status: "ok" | "fix" | null;
+    status: "ok" | "fix" | "check" | null;
     selected: boolean;
   }[];
   onRoom: (index: number) => void;

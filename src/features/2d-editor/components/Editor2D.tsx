@@ -816,11 +816,15 @@ export function Editor2D() {
               {
                 name: info.name,
                 at,
-                status: !mine.length
-                  ? null
-                  : mine.some((g) => g.met === false)
-                    ? ("fix" as const)
-                    : ("ok" as const),
+                // On Walls, a room whose type we only guessed asks to be checked.
+                status:
+                  designing && !info.tagged
+                    ? ("check" as const)
+                    : !mine.length
+                      ? null
+                      : mine.some((g) => g.met === false)
+                        ? ("fix" as const)
+                        : ("ok" as const),
                 selected: selectedRoom === info.room,
               },
             ]
@@ -1848,6 +1852,7 @@ export function Editor2D() {
                 stale={staleIdeas}
                 dividers={dividers.length}
                 drawing={splitting}
+                unchecked={infos.filter((i) => !i.tagged).length}
               />
             </>
           )

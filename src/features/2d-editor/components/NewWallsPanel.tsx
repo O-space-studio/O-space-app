@@ -29,6 +29,7 @@ export function NewWallsPanel({
   stale,
   dividers,
   drawing,
+  unchecked,
 }: {
   /** How many layout ideas are on the plan right now. */
   ideasShown: number;
@@ -50,6 +51,8 @@ export function NewWallsPanel({
   stale: boolean;
   dividers: number;
   drawing: boolean;
+  /** Rooms whose type we only guessed. */
+  unchecked: number;
 }) {
   const advanced = useAdvanced();
   const running = state.status === "running";
@@ -61,7 +64,9 @@ export function NewWallsPanel({
         <h3 className="text-h4">Rooms</h3>
         {drawing && <DividerExplainer />}
         <p className="text-sm text-muted-foreground">
-          Click a room on the plan to name it.
+          {unchecked > 0
+            ? `${unchecked} ${unchecked === 1 ? "room" : "rooms"} to check. We guessed what ${unchecked === 1 ? "it is" : "they are"}: click each one marked ? to confirm it.`
+            : "Click a room on the plan to change what it is."}
         </p>
         {dividers > 0 && !drawing && (
           <p className="text-sm text-muted-foreground">
