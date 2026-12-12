@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { FLOORS, SOFAS, type FloorId, type SofaId } from "@/lib/looks";
 import { FieldRequirement } from "@/lib/ui/field";
 import {
@@ -7,6 +8,7 @@ import {
   StepHeading,
   type Issues,
 } from "./parts";
+import { SofaShape } from "./RoomPreview";
 
 const EMPTY = "#F3EFE8";
 
@@ -23,6 +25,11 @@ function FloorSwatch({ id }: { id: FloorId }) {
           <stop offset="0" stopColor={f.back} />
           <stop offset="1" stopColor={f.front} />
         </linearGradient>
+        {/* Sunlight catching the far end, as in the room previews. */}
+        <linearGradient id={`sheen-${id}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#FFFBF2" stopOpacity=".35" />
+          <stop offset="1" stopColor="#FFFBF2" stopOpacity="0" />
+        </linearGradient>
       </defs>
       <rect
         width="160"
@@ -36,6 +43,7 @@ function FloorSwatch({ id }: { id: FloorId }) {
           ))}
         {f.lines === "tile" && <line x1="0" y1="35" x2="160" y2="35" />}
       </g>
+      {f.lines && <rect width="160" height="70" fill={`url(#sheen-${id})`} />}
       {!f.lines && (
         <text
           x="80"
@@ -52,29 +60,42 @@ function FloorSwatch({ id }: { id: FloorId }) {
 }
 
 function SofaSwatch({ id }: { id: SofaId }) {
-  const s = SOFAS[id];
+  // SVG ids must be unique on the page and plain enough for url(#…).
+  const blur = `sofa${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   return (
-    <svg viewBox="0 0 160 70" className="block h-[70px] w-full">
-      <rect width="160" height="70" fill={EMPTY} />
+    // Framed on the sofa as RoomPreview draws it.
+    <svg
+      viewBox="220 221 360 158"
+      preserveAspectRatio="xMidYMid slice"
+      className="block h-[70px] w-full"
+    >
+      <rect x="220" y="221" width="360" height="158" fill={EMPTY} />
       {id === "none" ? (
         <rect
-          x="34"
-          y="18"
-          width="92"
-          height="40"
-          rx="10"
+          x="258"
+          y="266"
+          width="284"
+          height="72"
+          rx="8"
           fill="none"
           stroke="#A39B8E"
-          strokeDasharray="5 4"
+          strokeWidth="2.5"
+          strokeDasharray="10 8"
         />
       ) : (
         <>
-          <rect x="38" y="16" width="84" height="24" rx="8" fill={s.back} />
-          <rect x="34" y="34" width="92" height="22" rx="7" fill={s.seat} />
-          <rect x="28" y="26" width="14" height="32" rx="6" fill={s.back} />
-          <rect x="118" y="26" width="14" height="32" rx="6" fill={s.back} />
-          <rect x="50" y="22" width="20" height="14" rx="4" fill={s.cushion} />
-          <rect x="90" y="22" width="20" height="14" rx="4" fill={s.cushion} />
+          <filter id={blur}>
+            <feGaussianBlur stdDeviation="5" />
+          </filter>
+          <ellipse
+            cx="400"
+            cy="342"
+            rx="150"
+            ry="10"
+            opacity=".22"
+            filter={`url(#${blur})`}
+          />
+          <SofaShape sofa={SOFAS[id]} />
         </>
       )}
     </svg>
