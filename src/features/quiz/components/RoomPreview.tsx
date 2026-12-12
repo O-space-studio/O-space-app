@@ -24,6 +24,19 @@ const accentPoints = [
   .map(([x, t]) => `${x},${onRight(x, t)}`)
   .join(" ");
 
+/** Leaf shadows from a tree outside: [cx, cy, rx, ry, angle], as on the landing page. */
+const DAPPLE = [
+  [470, 130, 26, 9, 30],
+  [520, 160, 22, 8, -20],
+  [560, 118, 18, 7, 50],
+  [500, 205, 20, 7, 10],
+  [330, 372, 34, 8, -15],
+  [400, 395, 28, 7, 20],
+  [470, 365, 30, 7, -35],
+  [255, 410, 32, 8, 25],
+  [560, 440, 36, 9, -10],
+] as const;
+
 /** A finish as an SVG fill: its catalogue photo, tiled, or its colour. */
 function FinishPattern({ id, finishId }: { id: string; finishId: string }) {
   const f = finish(finishId);
@@ -103,22 +116,68 @@ export function RoomPreview({
           <stop offset="0" stopColor={fl.back} />
           <stop offset="1" stopColor={fl.front} />
         </linearGradient>
-        <linearGradient id={`${uid}d`} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#fff" stopOpacity=".18" />
-          <stop offset=".5" stopColor="#fff" stopOpacity="0" />
-          <stop offset="1" stopColor="#000" stopOpacity=".08" />
-        </linearGradient>
+        {/* Sunlight from the upper right, as DAY_LIGHT on the quiz page. */}
+        <radialGradient id={`${uid}d`} cx=".88" cy=".06" r=".7">
+          <stop offset="0" stopColor="#FFFBF2" stopOpacity=".45" />
+          <stop offset="1" stopColor="#FFFBF2" stopOpacity="0" />
+        </radialGradient>
+        {/* User space, so thin lines (no bounding-box width) still blur. */}
+        <filter
+          id={`${uid}s`}
+          filterUnits="userSpaceOnUse"
+          x="0"
+          y="0"
+          width="800"
+          height="500"
+        >
+          <feGaussianBlur stdDeviation="5" />
+        </filter>
+        <filter
+          id={`${uid}l`}
+          filterUnits="userSpaceOnUse"
+          x="0"
+          y="0"
+          width="800"
+          height="500"
+        >
+          <feGaussianBlur stdDeviation="9" />
+        </filter>
       </defs>
       <polygon points="0,0 800,0 600,80 200,80" fill="#F7F5F0" />
       <polygon points="0,0 200,80 200,340 0,500" fill={fill("m")} />
-      <polygon points="0,0 200,80 200,340 0,500" fill="#000" opacity=".06" />
+      <polygon points="0,0 200,80 200,340 0,500" fill="#000" opacity=".12" />
       <polygon points="800,0 600,80 600,340 800,500" fill={fill("m")} />
-      <polygon points="800,0 600,80 600,340 800,500" fill="#000" opacity=".1" />
+      <polygon
+        points="800,0 600,80 600,340 800,500"
+        fill="#000"
+        opacity=".03"
+      />
       <polygon points="200,80 600,80 600,340 200,340" fill={fill("h")} />
       <polygon points={accentPoints} fill={fill("a")} />
       <polygon points="0,500 200,340 600,340 800,500" fill={fill("f")} />
       <g stroke={fl.back} strokeWidth="1.5">
         {joints}
+      </g>
+      {/* Soft shade where walls and floor meet */}
+      <path
+        d="M200,80 V340 H600 V80 M0,500 L200,340 M600,340 L800,500"
+        fill="none"
+        stroke="#000"
+        strokeWidth="12"
+        opacity=".12"
+        filter={`url(#${uid}s)`}
+      />
+      <g fill="#000" opacity=".08" filter={`url(#${uid}l)`}>
+        {DAPPLE.map(([cx, cy, rx, ry, a]) => (
+          <ellipse
+            key={`${cx},${cy}`}
+            cx={cx}
+            cy={cy}
+            rx={rx}
+            ry={ry}
+            transform={`rotate(${a} ${cx} ${cy})`}
+          />
+        ))}
       </g>
       {/* Window on the left wall */}
       <polygon
@@ -129,6 +188,13 @@ export function RoomPreview({
       />
       {/* Rug, sofa, coffee table, lamp and plant */}
       <ellipse cx="400" cy="425" rx="200" ry="38" fill="#E9E1D3" opacity=".9" />
+      {/* Contact shadows under the sofa, table, lamp and plant */}
+      <g fill="#000" opacity=".22" filter={`url(#${uid}s)`}>
+        <ellipse cx="400" cy="342" rx="150" ry="10" />
+        <ellipse cx="400" cy="430" rx="64" ry="6" />
+        <ellipse cx="232" cy="341" rx="14" ry="4" />
+        <ellipse cx="575" cy="341" rx="20" ry="5" />
+      </g>
       <rect x="270" y="262" width="260" height="46" rx="14" fill={so.back} />
       <rect x="262" y="296" width="276" height="44" rx="12" fill={so.seat} />
       <rect x="252" y="280" width="30" height="62" rx="12" fill={so.back} />
@@ -149,7 +215,7 @@ export function RoomPreview({
       <path d="M212 200 L248 200 L240 176 L220 176 Z" fill="#F3E6CC" />
       <rect x="560" y="300" width="26" height="40" rx="4" fill="#C9BBA6" />
       <ellipse cx="573" cy="282" rx="22" ry="30" fill="#7D8C6A" />
-      {/* Daylight from the left */}
+      {/* Daylight from the upper right */}
       <rect width="800" height="500" fill={fill("d")} />
     </svg>
   );
