@@ -182,6 +182,7 @@ export function WallsTab({
   onPick,
   dispatch,
   suggest = null,
+  lookId = null,
   onIdeas,
 }: {
   doc: Doc;
@@ -190,6 +191,8 @@ export function WallsTab({
   dispatch: Dispatch<Action>;
   /** From the feng shui lens: the elements that suit where the picked face is. */
   suggest?: { palace: Palace; elements: Element[]; reason: string } | null;
+  /** A look to show the walls of without applying it, over the chosen one. */
+  lookId?: string | null;
   /** Opens the Ideas tab, where the look is chosen. */
   onIdeas?: () => void;
 }) {
@@ -237,7 +240,8 @@ export function WallsTab({
     }
   };
 
-  const look = LOOKS.find((l) => l.id === journey.look);
+  const look = LOOKS.find((l) => l.id === (lookId ?? journey.look));
+  const unapplied = !!lookId && lookId !== journey.look;
   const picks = look ? [look.main, look.highlight, look.accent] : [];
   const q = query.trim().toLowerCase();
   const match = (id: string) =>
@@ -354,6 +358,7 @@ export function WallsTab({
             {look ? (
               <>
                 Look: <b className="font-medium text-foreground">{look.name}</b>
+                {unapplied && " (not applied yet)"}
                 {" · "}
               </>
             ) : null}

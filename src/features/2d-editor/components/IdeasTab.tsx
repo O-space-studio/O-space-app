@@ -15,6 +15,7 @@ import { rank } from "@/lib/rank";
 import { Button } from "@/lib/ui/button";
 import { Spinner } from "@/lib/ui/link-pending";
 import { cn } from "@/lib/utils";
+import { ReplaceFinishesDialog } from "./ReplaceFinishesDialog";
 import {
   makeIdeas,
   styleAction,
@@ -22,7 +23,7 @@ import {
   type Idea,
   type Ideas,
 } from "../ideas";
-import { applyLook } from "../ops";
+import { applyLook, finishedLookFaces } from "../ops";
 import type { Rooms } from "../rooms";
 import type { RoomInfo } from "../roomTypes";
 import { materialById } from "../schema";
@@ -89,6 +90,8 @@ export function IdeasTab({
   onIdeas,
   added,
   onAdded,
+  onApplied,
+  onSeeWalls,
   onBusy,
 }: {
   dispatch: Dispatch<Action>;
@@ -103,6 +106,10 @@ export function IdeasTab({
   /** The pieces the last applied idea added, to swap out for the next one. */
   added: Furniture[];
   onAdded: (added: Furniture[]) => void;
+  /** A look went on the walls. */
+  onApplied: () => void;
+  /** Opens the Walls tab on this look's finishes, applying nothing. */
+  onSeeWalls: (lookId: string) => void;
   /** While the AI is styling, so the 3D view can say so. */
   onBusy: (busy: boolean) => void;
 }) {
@@ -112,6 +119,10 @@ export function IdeasTab({
   const [pending, start] = useTransition();
   /** The look being styled, whose button shows the wait. */
   const [styling, setStyling] = useState<string | null>(null);
+  /** A look waiting on the answer to "Replace your wall finishes?". */
+  const [asking, setAsking] = useState<{ look: Look; go: () => void } | null>(
+    null,
+  );
   // The plan as it is now, for when the AI answers: it may have changed.
   const latest = useRef({ doc, found });
   useEffect(() => {
@@ -180,6 +191,16 @@ export function IdeasTab({
   const choose = (look: Look) =>
     updateJourney((j) => ({ ...j, look: look.id }));
 
+  /**
+   * Runs `go`, first asking if there's a finish on the walls for it to
+   * replace, whoever put it there: the user, or a look applied before.
+   */
+  const unlessFinished = (look: Look, go: () => void) => {
+    if (finishedLookFaces(doc) > 0) {
+      setAsking({ look, go });
+    } else go();
+  };
+
   const apply = (look: Look, idea: Idea, rooms: RoomBrief[]) => {
     const { style } = idea;
     const { doc, found } = latest.current;
@@ -195,6 +216,7 @@ export function IdeasTab({
     dispatch(action);
     choose(look);
     onAdded(placed.added);
+    onApplied();
     setOutcome({
       name: style.name,
       why: style.why,
@@ -277,9 +299,11 @@ export function IdeasTab({
                     size="sm"
                     disabled={pending}
                     onClick={() =>
-                      idea && current
-                        ? apply(look, idea, current.rooms)
-                        : generate(look)
+                      unlessFinished(look, () =>
+                        idea && current
+                          ? apply(look, idea, current.rooms)
+                          : generate(look),
+                      )
                     }
                   >
                     {pending && styling === look.id ? (
@@ -295,12 +319,24 @@ export function IdeasTab({
                     size="sm"
                     variant="outline"
                     disabled={pending}
-                    onClick={() => {
-                      dispatch({ type: "apply-look", lookId: look.id });
-                      choose(look);
-                    }}
+                    onClick={() =>
+                      unlessFinished(look, () => {
+                        dispatch({ type: "apply-look", lookId: look.id });
+                        choose(look);
+                        onApplied();
+                      })
+                    }
                   >
                     Finishes only
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={pending}
+                    onClick={() => onSeeWalls(look.id)}
+                  >
+                    See walls
                   </Button>
                 </div>
               </div>
@@ -338,6 +374,15 @@ export function IdeasTab({
           )}
         </div>
       )}
+      <ReplaceFinishesDialog
+        look={asking?.look.name ?? null}
+        faces={finishedLookFaces(doc)}
+        onCancel={() => setAsking(null)}
+        onReplace={() => {
+          asking?.go();
+          setAsking(null);
+        }}
+      />
     </div>
   );
 }
