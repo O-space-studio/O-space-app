@@ -1263,16 +1263,20 @@ export function Editor2D() {
     setFlipped(false);
   };
 
-  const placement =
-    tool === "measure" && ruler?.b
-      ? placeFromMeasurement(
-          doc,
-          computeFaces(doc),
-          ruler,
-          partitionThickness,
-          flipped,
-        )
-      : null;
+  // Memoised: working out every wall face is too slow for each render while measuring.
+  const placement = useMemo(
+    () =>
+      tool === "measure" && ruler?.b
+        ? placeFromMeasurement(
+            doc,
+            computeFaces(doc),
+            ruler,
+            partitionThickness,
+            flipped,
+          )
+        : null,
+    [tool, ruler, doc, partitionThickness, flipped],
+  );
 
   /** Switch to drawing a wall that starts where the measurement put it. */
   const startWallFromMeasurement = () => {
