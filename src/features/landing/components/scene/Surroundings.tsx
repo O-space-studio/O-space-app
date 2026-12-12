@@ -224,13 +224,12 @@ function PaperLabel({
   );
 }
 
-/** Points the dappled light should fall across: floor, and paper beyond the flat. */
-const DAPPLE_AT = [
-  new THREE.Vector3(1.5, 0, 1.2),
-  new THREE.Vector3(-1.5, 0, 1.0),
-  new THREE.Vector3(3.9, PAPER_Y, 2.4),
-  new THREE.Vector3(-4.0, PAPER_Y, 1.8),
-];
+/**
+ * Points on the floor the dappled light should fall across: the open floor by
+ * the dining table. Not the paper, where leaf shadows with no tree look like
+ * stains, nor the pale rug and sofa, where they look like marks.
+ */
+const DAPPLE_AT = [new THREE.Vector3(-1.5, 0, 1.0)];
 
 /**
  * Sprigs of leaves between the sun and the flat. They are never drawn, only

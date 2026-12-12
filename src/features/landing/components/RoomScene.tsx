@@ -296,8 +296,11 @@ function Flat({ stage: s, inside, layer, instant, finish, clipMs }: FlatProps) {
   );
 }
 
-/** Full quality on capable devices; lighter settings on phones and slow machines. */
-type Quality = "high" | "low";
+/**
+ * Full quality on capable devices; lighter settings on phones and slow
+ * machines; and the finest, regardless of cost, for recording the landing video.
+ */
+type Quality = "capture" | "high" | "low";
 
 /**
  * Soft, photographic light. A warm low sun comes through the north windows and
@@ -336,7 +339,7 @@ function Lights({
     if (moving) state.invalidate();
   });
 
-  const shadowSize = quality === "high" ? 2048 : 1024;
+  const shadowSize = { capture: 4096, high: 2048, low: 1024 }[quality];
   return (
     <>
       <hemisphereLight ref={sky} args={["#fffaf4", "#e6dccd", 1.05]} />
@@ -357,7 +360,8 @@ function Lights({
         shadow-mapSize={[shadowSize, shadowSize]}
         shadow-bias={-0.0004}
         shadow-normalBias={0.015}
-        shadow-radius={quality === "high" ? 7 : 9}
+        // In texels, so twice the map takes twice the radius for the same softness.
+        shadow-radius={{ capture: 14, high: 7, low: 9 }[quality]}
         shadow-intensity={0.75}
         shadow-camera-left={-7}
         shadow-camera-right={7}
@@ -387,8 +391,14 @@ function Lights({
  * the sofa, along the base of each wall) that makes a model read as real.
  * Half resolution keeps it cheap; it's soft by nature.
  */
+const AO_QUALITY = {
+  capture: "ultra",
+  high: "medium",
+  low: "performance",
+} as const;
+
 function Effects({ quality }: { quality: Quality }) {
-  const high = quality === "high";
+  const high = quality !== "low";
   return (
     <EffectComposer multisampling={high ? 4 : 0}>
       <N8AO
@@ -396,8 +406,8 @@ function Effects({ quality }: { quality: Quality }) {
         distanceFalloff={0.6}
         intensity={high ? 2.4 : 1.8}
         color="#3c2a20"
-        halfRes
-        quality={high ? "medium" : "performance"}
+        halfRes={quality !== "capture"}
+        quality={AO_QUALITY[quality]}
       />
     </EffectComposer>
   );
@@ -550,7 +560,7 @@ export default function RoomScene(props: RoomSceneProps) {
   );
   // Step down if the device can't keep up.
   const [quality, setQuality] = useState<Quality>(() =>
-    capture ? "high" : startingQuality(),
+    capture ? "capture" : startingQuality(),
   );
   const shared = useMemo(
     () => ({ instant, dim: inside ? 0.82 : 0 }),
