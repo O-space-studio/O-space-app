@@ -18,9 +18,9 @@ size and scaled down in step 2.
 | `inside-wide`   | `/dev/record-landing?clip=inside&w=1920&h=1080`   |
 | `inside-tall`   | `/dev/record-landing?clip=inside&w=1080&h=2160`   |
 
-The inside clip is 35.4 s (1062 frames): two 17.7 s passes through the layers.
+The inside clip is 28.4 s (852 frames): two 14.2 s passes through the layers.
 Each pass shows "Brackets" with the neutral finish (2.6 s), steps the finish
-panels through `FINISH_CYCLE` (11 × 0.9 s), then shows "Connectors" and
+panels through `FINISH_CYCLE` (8 × 0.8 s), then shows "Connectors" and
 "Wall Core" (2.6 s each). In the first pass, "Brackets" is the fly-in; it
 plays once.
 
@@ -31,7 +31,7 @@ the connectors as their captions start. The core stays put. Every piece
 comes back together in the last second of "Wall Core", and the camera drifts
 once around the wall per pass, so each pass ends as it began. The timings
 live in `src/features/landing/explode.ts` (checked by `npm test -- explode`). The second pass starts with the camera inside the wall, and the
-landing page loops it, jumping back to 17.7 s (frame 531,
+landing page loops it, jumping back to 14.2 s (frame 426,
 `INSIDE_LOOP_START_MS`) when the clip ends. The timings live in
 `src/features/landing/story.ts` (`LAYER_DURATIONS_MS`, `FINISH_MS`); the
 recorder and the landing page both read them, so change them there and
@@ -43,8 +43,8 @@ re-record.
 a re-recorded clip must get a new filename, or returning visitors keep playing
 the old one (out of step with the captions if the timings changed).
 
-Every clip carries a version: `inside-wide-v7.mp4`. Bump `CLIP_VERSION` in
-`src/features/landing/story.ts` (`v7` → `v8`), encode all four clips to the
+Every clip carries a version: `inside-wide-v8.mp4`. Bump `CLIP_VERSION` in
+`src/features/landing/story.ts` (`v8` → `v9`), encode all four clips to the
 new names below, and `git rm` the old version's eight files (four clips, four
 posters).
 
@@ -52,14 +52,14 @@ posters).
 
 From the project root, with `NAME` set to the output name above, and `OUT` to
 the published name, `$NAME-$V` where `V` is `CLIP_VERSION` (for example
-`OUT=inside-wide-v7`):
+`OUT=inside-wide-v8`):
 
 ```sh
 # CRF 20 with aq-mode 3 keeps the soft shadows and flat walls free of blocks
 # and banding. The colour flags convert and tag as BT.709, which browsers
 # assume for HD video, so the page colours come out exactly. A keyframe every
 # two seconds keeps seeking to a stage quick; for inside clips add
-# -force_key_frames 17.7 too, so jumping back to the loop start doesn't stall.
+# -force_key_frames 14.2 too, so jumping back to the loop start doesn't stall.
 ffmpeg -framerate 30 -i .landing-frames/$NAME/frame_%05d.png \
   -vf "scale=iw/2:ih/2:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p" \
   -c:v libx264 -preset veryslow -tune animation -crf 20 -x264-params aq-mode=3 -g 60 \

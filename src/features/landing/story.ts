@@ -51,15 +51,12 @@ export const FINISH_LAYER = 1;
 export const FINISH_CYCLE = [
   "OAK-01", // light oak
   "ACOUSTIC-FELT-11", // navy
-  "TOUCH-01", // warm white
   "GLOSSY-05", // charcoal
   "STONE-DANISH-TRAVERTINE", // travertine
   "HUE-METALIC-1-2", // dark bronze
   "ACOUSTIC-FABRIC-04", // warm greige
   "HUE-LEATHER-1-2", // dark taupe
   "HUE-2-4", // beige
-  "REAL-03", // mid-brown timber
-  "STONE-FANTASY-FOREST", // white granite
 ];
 /**
  * Finishes in FINISH_CYCLE shown with their catalogue photo: the wood and
@@ -72,7 +69,7 @@ export const FINISH_PHOTOS = new Set([
   "STONE-FANTASY-FOREST",
 ]);
 /** How long each finish in FINISH_CYCLE stays on the wall. */
-export const FINISH_MS = 900;
+export const FINISH_MS = 800;
 /** The opened wall's finish before the cycle starts: the off-white on the flat's other walls. */
 export const FINISH_NEUTRAL = "HUE-1-1";
 
@@ -127,7 +124,7 @@ export function layerAt(ms: number) {
  * (next.config.ts), so re-recorded clips need new names or visitors keep the
  * old ones: bump this and name the new files to match (docs/landing-video.md).
  */
-export const CLIP_VERSION = "v7";
+export const CLIP_VERSION = "v8";
 
 /** Pre-recorded clips of the 3D flat, rendered from RoomScene. */
 export const videoUrl = (
