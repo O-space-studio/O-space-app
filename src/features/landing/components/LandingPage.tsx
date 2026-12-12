@@ -8,6 +8,7 @@ import {
   CHAPTER_MS,
   CHAPTERS,
   INSIDE_LOOP_START_MS,
+  chapterAt,
   LAYERS,
   layerAt,
   layerSlice,
@@ -191,12 +192,7 @@ export function LandingPage() {
           onLoadedData={(e) => overviewLoaded(e.currentTarget)}
           onError={() => setSceneReady(true)}
           onTimeUpdate={(e) =>
-            setStep(
-              Math.min(
-                CHAPTERS.length - 1,
-                Math.floor((e.currentTarget.currentTime * 1000) / CHAPTER_MS),
-              ),
-            )
+            setStep(chapterAt(e.currentTarget.currentTime * 1000))
           }
           className="absolute inset-0 size-full object-cover"
         />

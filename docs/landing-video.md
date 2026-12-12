@@ -18,6 +18,11 @@ size and scaled down in step 2.
 | `inside-wide`   | `/dev/record-landing?clip=inside&w=1920&h=1080`   |
 | `inside-tall`   | `/dev/record-landing?clip=inside&w=1080&h=2160`   |
 
+The overview clip is 28 s (840 frames). It opens settled on "Today", changes
+stage every 6 s, and after "Working from home" goes back to "Today" over the
+last 4 s (`RETURN_MS` in `src/features/landing/story.ts`), so it loops
+without a jump.
+
 The inside clip is 28.4 s (852 frames): two 14.2 s passes through the layers.
 Each pass shows "Brackets" with the neutral finish (2.6 s), steps the finish
 panels through `FINISH_CYCLE` (8 × 0.8 s), then shows "Connectors" and
@@ -43,8 +48,8 @@ re-record.
 a re-recorded clip must get a new filename, or returning visitors keep playing
 the old one (out of step with the captions if the timings changed).
 
-Every clip carries a version: `inside-wide-v8.mp4`. Bump `CLIP_VERSION` in
-`src/features/landing/story.ts` (`v8` → `v9`), encode all four clips to the
+Every clip carries a version: `inside-wide-v9.mp4`. Bump `CLIP_VERSION` in
+`src/features/landing/story.ts` (`v9` → `v10`), encode all four clips to the
 new names below, and `git rm` the old version's eight files (four clips, four
 posters).
 
@@ -52,7 +57,7 @@ posters).
 
 From the project root, with `NAME` set to the output name above, and `OUT` to
 the published name, `$NAME-$V` where `V` is `CLIP_VERSION` (for example
-`OUT=inside-wide-v8`):
+`OUT=inside-wide-v9`):
 
 ```sh
 # CRF 20 with aq-mode 3 keeps the soft shadows and flat walls free of blocks

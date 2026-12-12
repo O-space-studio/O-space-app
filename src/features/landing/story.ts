@@ -75,6 +75,17 @@ export const FINISH_NEUTRAL = "HUE-1-1";
 
 /** How long each life stage, and each wall layer, stays on screen. The videos are cut to these. */
 export const CHAPTER_MS = 6000;
+/**
+ * The overview clip opens settled on the first stage. After the last one, it
+ * goes back to the first over this long, so it loops without a jump.
+ */
+export const RETURN_MS = 4000;
+export const OVERVIEW_CLIP_MS = CHAPTERS.length * CHAPTER_MS + RETURN_MS;
+/** The life stage on screen `ms` into the overview clip: the first again during the return. */
+export function chapterAt(ms: number) {
+  const i = Math.floor(ms / CHAPTER_MS);
+  return i < CHAPTERS.length ? i : 0;
+}
 export const LAYER_MS = 2600;
 /** Each wall layer's time on screen. The finish panels stay until every finish has shown. */
 export const LAYER_DURATIONS_MS = LAYERS.map((_, i) =>
@@ -124,7 +135,7 @@ export function layerAt(ms: number) {
  * (next.config.ts), so re-recorded clips need new names or visitors keep the
  * old ones: bump this and name the new files to match (docs/landing-video.md).
  */
-export const CLIP_VERSION = "v8";
+export const CLIP_VERSION = "v9";
 
 /** Pre-recorded clips of the 3D flat, rendered from RoomScene. */
 export const videoUrl = (
