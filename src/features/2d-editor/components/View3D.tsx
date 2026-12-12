@@ -1058,12 +1058,6 @@ export default function View3D({
     }
   }, [shellDoc, lowPlan, lighting, dividers]);
 
-  // Walking, the front door stays shut: there's no landing outside to see.
-  const frontDoor = useMemo(
-    () => (walking ? walkStart(doc)?.door : undefined),
-    [walking, doc],
-  );
-
   useEffect(() => {
     const w = world.current;
     if (!w) return;
@@ -1076,7 +1070,9 @@ export default function View3D({
       id: string,
     ) => picked?.kind === kind && picked.id === id;
     for (const d of built.doors) {
-      const swung = d.id === frontDoor ? 0 : (open.get(d.id) ?? 1);
+      // Walking, every door is drawn shut but the walker passes through it:
+      // an open leaf stands in the way where a closed one doesn't.
+      const swung = walking ? 0 : (open.get(d.id) ?? 1);
       w.walls.add(doorMesh(d, swung, isPicked("opening", d.id)));
     }
     for (const pane of built.windows) {
@@ -1147,7 +1143,7 @@ export default function View3D({
       const b = toFloor(doc, d.b);
       if (a && b) w.walls.add(boundaryMesh(a, b));
     }
-  }, [doc, open, picked, lowPlan, socketPads, dividers, moving, frontDoor]);
+  }, [doc, open, picked, lowPlan, socketPads, dividers, moving, walking]);
 
   // Walking: the camera at eye height inside the front door, the mouse to
   // look around once the view is clicked, WASD or the arrows to walk.
