@@ -12,6 +12,7 @@ import { addOpening, addWall } from "./ops";
 import {
   JOIN_ONLY,
   addCap,
+  addCapWall,
   addJointWall,
   blocksIn,
   blocksOf,
@@ -28,7 +29,7 @@ import {
 } from "./outlineDoc";
 import { POINT_ONLY, type Rect } from "./outline";
 import { countPanels } from "./panels";
-import { docFromLayout, docToLayout } from "./state";
+import { docFromLayout, docToLayout, initialState, reducer } from "./state";
 import { emptyDoc, type Doc } from "./types";
 import default2 from "./templates/default-2room.json";
 import default3 from "./templates/default-3room.json";
@@ -863,4 +864,46 @@ console.log("outlineDoc ok");
   const half = p.runs.find((r) => r.y0 === 1300 && r.x0 > 2000)!;
   const across = slideRun(doc, "edit", p.index, half, 150);
   assert.ok(!across.ok && /straight on/.test(across.error));
+}
+
+// A wall out of a free end's + brings its end cap with it, as one change.
+{
+  const doc = room();
+  const drawn = drawWall(doc, "user", {
+    x0: 1450,
+    y0: 100,
+    x1: 1550,
+    y1: 1600,
+  });
+  assert.ok(drawn.ok);
+  const shapes = docShapes(drawn.doc);
+  const index = shapes.findIndex((x) => x.group === "user:");
+  const spot = {
+    shapeIndex: index,
+    run: blocksIn(shapes[index]).runs[0],
+    at: 1600,
+    mode: "insert" as const,
+    cap: true,
+  };
+  const out = { axis: "x" as const, side: 1 as const };
+  const walled = addCapWall(drawn.doc, spot, out, 900, PANEL);
+  assert.ok(walled.ok, walled.ok ? "" : walled.error);
+  const part = blocksIn(
+    docShapes(walled.doc).find((x) => x.group === "user:")!,
+  );
+  // The cap is now the corner joint, with the new run leaving its side.
+  assert.equal(part.runs.length, 2);
+  assert.deepEqual(part.joints, [{ x0: 1450, x1: 1550, y0: 1600, y1: 1700 }]);
+  assert.equal(countPanels(walled.doc)!.gapMm, 0);
+  // In the editor it is one undo step, taking cap and wall back together.
+  const placed = reducer(
+    { ...initialState, phase: "edit", doc: drawn.doc },
+    { type: "cap-wall", spot, out, length: 900 },
+  );
+  assert.equal(placed.past.length, 1);
+  assert.equal(reducer(placed, { type: "undo" }).doc, drawn.doc);
+  // Too short a wall: refused, and the doc as it was (no cap left behind).
+  const short = addCapWall(drawn.doc, spot, out, 100, PANEL);
+  assert.equal(short.ok, false);
+  assert.equal(blocksIn(docShapes(drawn.doc)[index]).caps.length, 0);
 }

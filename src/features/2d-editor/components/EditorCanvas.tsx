@@ -60,12 +60,14 @@ import {
   type DocShape,
   PARTITIONS,
   addJointWall,
-  addCap,
+  addCapWall,
   blocksIn,
   openSides,
   freeEnds,
   legFrom,
   planJoint,
+  withCap,
+  type JointSide,
   type JointSpot,
 } from "../outlineDoc";
 import {
@@ -76,7 +78,13 @@ import {
   resolveEnd,
   type NearMiss,
 } from "../endStop";
-import { boxSide, lineEnd, startAcrossWall, startPastWall } from "../wallDraft";
+import {
+  boxSide,
+  lineEnd,
+  separated,
+  startAcrossWall,
+  startPastWall,
+} from "../wallDraft";
 import { inBuildingWall, planSpan } from "../panels";
 import type { AirField } from "../airflow";
 import type { CellField } from "../analysis";
@@ -360,7 +368,7 @@ function inside(p: Vec, poly: Vec[]) {
 }
 
 /** Where a click on an ö.Wall starts: a joint, or (`cap`) an end cap. */
-type StartSpot = JointSpot & { cap?: boolean };
+type StartSpot = JointSpot;
 
 /** Move boundary `index`'s end `end` to `to`, where a new one meets it. */
 export interface DividerJoin {
@@ -683,6 +691,11 @@ export function EditorCanvas({
     drawJoint && drawJoint.from === drawFrom ? drawJoint.spot : null;
   /** One 150 mm panel, in drawing units. */
   const panel = unitsOf(PANEL_STEP_MM);
+  // The doc with the end cap a wall drawn from a free end would bring.
+  const capped = useMemo(
+    () => (joint?.cap ? withCap(doc, joint, panel) : null),
+    [doc, joint, panel],
+  );
   // ö.Walls only join each other through joints, so a new ö.Wall starts
   // from, and reaches, the flat's own walls; while checking the plan, any.
   const startShapes = freeThickness
@@ -1201,7 +1214,28 @@ export function EditorCanvas({
    * and its length in whole panels, unless it reaches a face of the flat's.
    */
   const legAt = (spot: JointSpot, world: Vec, typed?: number) => {
-    const plan = planJoint(shapes, spot, panel);
+    // From a free end, the cap isn't in the doc yet: the wall is worked out
+    // against the doc with one, and the side comes from the cursor.
+    let at = spot;
+    let within = shapes;
+    let via: { cap: JointSpot; out: JointSide } | null = null;
+    if (spot.cap) {
+      if (!capped?.ok) return null;
+      const { shapes: capShapes, shapeIndex, cap } = capped;
+      const to = {
+        x: world.x - (cap.x0 + cap.x1) / 2,
+        y: world.y - (cap.y0 + cap.y1) / 2,
+      };
+      const heading = (o: JointSide) => (o.axis === "x" ? to.x : to.y) * o.side;
+      const out = openSides(capShapes, capShapes[shapeIndex], cap).sort(
+        (p, q) => heading(q) - heading(p),
+      )[0];
+      if (!out) return null;
+      at = { shapeIndex, run: cap, at: 0, mode: "existing", out };
+      within = capShapes;
+      via = { cap: spot, out };
+    }
+    const plan = planJoint(within, at, panel);
     if (!plan.ok) return null;
     const cross = plan.axis === "x" ? "y" : "x";
     // Out of a joint that's already there, the side is the + clicked.
@@ -1229,14 +1263,28 @@ export function EditorCanvas({
       nearMiss: stop.nearMiss,
       along: cross,
       rect: legFrom(plan, side, length),
+      via,
     };
   };
 
   /** Add a joint and the wall out of it. Returns why it couldn't, or null. */
-  const placeLeg = (spot: JointSpot, side: 1 | -1, length: number) => {
-    const op = addJointWall(doc, spot, side, length, panel);
+  const placeLeg = (
+    spot: JointSpot,
+    leg: {
+      side: 1 | -1;
+      length: number;
+      via: { cap: JointSpot; out: JointSide } | null;
+    },
+  ) => {
+    const { side, length, via } = leg;
+    // From a free end, the cap and the wall go in together, as one step.
+    const op = via
+      ? addCapWall(doc, via.cap, via.out, length, panel)
+      : addJointWall(doc, spot, side, length, panel);
     if (!op.ok) return op.error;
-    dispatch({ type: "joint-wall", spot, side, length });
+    if (via)
+      dispatch({ type: "cap-wall", spot: via.cap, out: via.out, length });
+    else dispatch({ type: "joint-wall", spot, side, length });
     onDrawFrom(null);
     return null;
   };
@@ -1256,12 +1304,7 @@ export function EditorCanvas({
     if (!drawFrom) {
       // On an ö.Wall: a joint, which the new wall then leaves from.
       const spot = jointSpotAt(world);
-      if (spot?.cap) {
-        const op = addCap(doc, spot, panel);
-        if (!op.ok) onNotice(op.error);
-        else dispatch({ type: "add-cap", spot });
-        return;
-      }
+      // A free end's + starts the wall like any joint: its cap goes in with it.
       if (spot) {
         const plan = planJoint(shapes, spot, panel);
         if (!plan.ok) {
@@ -1283,7 +1326,7 @@ export function EditorCanvas({
     if (joint) {
       const leg = legAt(joint, world);
       const problem = leg
-        ? placeLeg(joint, leg.side, leg.length)
+        ? placeLeg(joint, leg)
         : "That wall has changed. Start again.";
       if (problem) onNotice(problem);
       return;
@@ -1489,7 +1532,7 @@ export function EditorCanvas({
         // Snaps in legAt, like a wall drawn from anywhere else.
         const leg = legAt(joint, hover, units);
         return leg
-          ? placeLeg(joint, leg.side, leg.length)
+          ? placeLeg(joint, leg)
           : "That wall has changed. Start again.";
       }
       // Only the length is needed: the number places the wall.
@@ -2161,7 +2204,16 @@ export function EditorCanvas({
     draftRect
       ? !checkPlacement([draftRect], together)
       : wallDraft?.step === "leg" && joint
-        ? addJointWall(doc, joint, wallDraft.side, wallDraft.length, panel).ok
+        ? (wallDraft.via
+            ? addCapWall(
+                doc,
+                wallDraft.via.cap,
+                wallDraft.via.out,
+                wallDraft.length,
+                panel,
+              )
+            : addJointWall(doc, joint, wallDraft.side, wallDraft.length, panel)
+          ).ok
         : true;
   // Drawn the wrong way. A flat's wall: the box turned back over the wall its
   // line starts on. An ö.Wall, a set thickness so drawn in one step: it heads
@@ -2583,7 +2635,14 @@ export function EditorCanvas({
             k={k}
           />
           {tool === "wall" && !drawFrom && (
-            <JointPlus at={pluses.map((p) => p.at)} k={k} />
+            <JointPlus
+              at={separated(
+                pluses.map((p) => p.at),
+                hover,
+                12 / k,
+              )}
+              k={k}
+            />
           )}
           {tool === "select" && selected && (
             <CornerDots corners={selected.shape.corners} k={k} />

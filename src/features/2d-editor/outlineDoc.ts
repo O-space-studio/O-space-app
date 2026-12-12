@@ -1177,6 +1177,8 @@ export interface JointSpot {
   mode: "insert" | "replace" | "existing";
   /** For `existing`: the open side of it the new run leaves from. */
   out?: JointSide;
+  /** For `insert` at a free end: the spot is for an end cap, not a joint. */
+  cap?: boolean;
 }
 
 /** A planned joint: where it goes, and the shape's blocks with it in. */
@@ -1472,6 +1474,62 @@ export function addCap(doc: Doc, spot: JointSpot, panel: number): Op {
   return rebuild(doc, shape.wallIds, PARTITIONS, plan.rects, {
     caps: [...plan.caps, plan.joint],
   });
+}
+
+/**
+ * The doc with an end cap on a free end, and the cap's place in it: what a
+ * wall started from that end leaves from. Nothing is changed in `doc`.
+ */
+export function withCap(doc: Doc, spot: JointSpot, panel: number) {
+  const plan = planJoint(docShapes(doc), { ...spot, mode: "insert" }, panel);
+  if (!plan.ok) return { ok: false as const, error: plan.error };
+  const capped = addCap(doc, spot, panel);
+  if (!capped.ok) return { ok: false as const, error: capped.error };
+  const shapes = docShapes(capped.doc);
+  const shapeIndex = shapes.findIndex((s) =>
+    s.caps.some((c) => sameRect(c, plan.joint)),
+  );
+  if (shapeIndex < 0) {
+    return {
+      ok: false as const,
+      error: "That end has changed. Pick it again.",
+    };
+  }
+  return {
+    ok: true as const,
+    doc: capped.doc,
+    shapes,
+    shapeIndex,
+    cap: plan.joint,
+  };
+}
+
+/**
+ * Put an end cap on a free end and a new wall out of one side of it, as one
+ * change: nothing is added if the wall can't be.
+ */
+export function addCapWall(
+  doc: Doc,
+  spot: JointSpot,
+  out: JointSide,
+  length: number,
+  panel: number,
+): Op {
+  const capped = withCap(doc, spot, panel);
+  if (!capped.ok) return fail(capped.error);
+  return addJointWall(
+    capped.doc,
+    {
+      shapeIndex: capped.shapeIndex,
+      run: capped.cap,
+      at: 0,
+      mode: "existing",
+      out,
+    },
+    out.side,
+    length,
+    panel,
+  );
 }
 
 /**

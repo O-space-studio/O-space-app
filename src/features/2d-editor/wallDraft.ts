@@ -259,3 +259,29 @@ export function startAcrossWall(
   if ((end[along] - past) * dir < min - EPS) return null;
   return { ...from, [along]: past } as Vec;
 }
+
+/**
+ * The points to draw as markers `size` across: where two or more would
+ * overlap, only the one nearest `near` (the cursor), so there's never a pile
+ * of them. All of them stay for the cursor to pick.
+ */
+export function separated(
+  points: Vec[],
+  near: Vec | null,
+  size: number,
+): Vec[] {
+  const order = near
+    ? [...points].sort(
+        (p, q) =>
+          Math.hypot(p.x - near.x, p.y - near.y) -
+          Math.hypot(q.x - near.x, q.y - near.y),
+      )
+    : points;
+  const shown: Vec[] = [];
+  for (const p of order) {
+    if (!shown.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < size)) {
+      shown.push(p);
+    }
+  }
+  return shown;
+}

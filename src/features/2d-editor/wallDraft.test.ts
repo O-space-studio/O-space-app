@@ -2,7 +2,13 @@
 // npm test -- wallDraft
 import assert from "node:assert/strict";
 import type { Face } from "./outline";
-import { boxSide, lineEnd, startAcrossWall, startPastWall } from "./wallDraft";
+import {
+  boxSide,
+  lineEnd,
+  separated,
+  startAcrossWall,
+  startPastWall,
+} from "./wallDraft";
 
 const face = (axis: "x" | "y", at: number, from: number, to: number): Face => ({
   a: axis === "x" ? { x: at, y: from } : { x: from, y: at },
@@ -234,4 +240,15 @@ assert.equal(boxSide(from, run, { x: 500, y: 400 }, slab).thickness, 400);
     startAcrossWall({ x: 1000, y: 0 }, { x: 1300, y: 0 }, [wall, next], 50),
     { x: 1200, y: 0 },
   );
+}
+
+// Markers that would overlap: only the one nearest the cursor is drawn.
+{
+  const a = { x: 0, y: 0 };
+  const b = { x: 8, y: 0 };
+  const far = { x: 100, y: 0 };
+  assert.deepEqual(separated([a, b, far], null, 12), [a, far]);
+  assert.deepEqual(separated([a, b, far], { x: 9, y: 0 }, 12), [b, far]);
+  // Clear of each other: all drawn.
+  assert.equal(separated([a, far], null, 12).length, 2);
 }
