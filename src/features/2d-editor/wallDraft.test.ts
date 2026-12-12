@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import type { Face } from "./outline";
 import {
   boxSide,
+  landing,
   lineEnd,
   separated,
   sideToward,
@@ -270,4 +271,31 @@ assert.equal(boxSide(from, run, { x: 500, y: 400 }, slab).thickness, 400);
   // Left or up, where nothing is open: the nearest open side still wins.
   assert.ok(sideToward(open, joint, { x: -400, y: 150 }));
   assert.equal(sideToward([], joint, { x: 0, y: 0 }), undefined);
+}
+
+// A drawn wall landing on the side of another ö.Wall's run.
+{
+  const run = { x0: 0, y0: 1000, x1: 3000, y1: 1100 };
+  // From below, across 100 wide: lands on the run's lower face.
+  assert.deepEqual(landing({ x0: 1000, y0: 0, x1: 1100, y1: 1000 }, [run]), {
+    run,
+    at: { x: 1050, y: 1000 },
+    side: -1,
+  });
+  // From above: its upper face.
+  assert.deepEqual(landing({ x0: 1000, y0: 1100, x1: 1100, y1: 2000 }, [run]), {
+    run,
+    at: { x: 1050, y: 1100 },
+    side: 1,
+  });
+  // Partly off the run's end: that's a corner, not a T.
+  assert.equal(landing({ x0: 2950, y0: 0, x1: 3050, y1: 1000 }, [run]), null);
+  // In line with the run, end to end: not a T.
+  assert.equal(
+    landing({ x0: 3000, y0: 1000, x1: 4000, y1: 1100 }, [run]),
+    null,
+  );
+  // Short of it, or along it.
+  assert.equal(landing({ x0: 1000, y0: 0, x1: 1100, y1: 900 }, [run]), null);
+  assert.equal(landing({ x0: 0, y0: 1100, x1: 2000, y1: 1200 }, [run]), null);
 }

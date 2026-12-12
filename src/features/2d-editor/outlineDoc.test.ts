@@ -28,6 +28,7 @@ import {
   slideRun,
 } from "./outlineDoc";
 import { POINT_ONLY, type Rect } from "./outline";
+import { landing } from "./wallDraft";
 import { countPanels } from "./panels";
 import { docFromLayout, docToLayout, initialState, reducer } from "./state";
 import { emptyDoc, type Doc } from "./types";
@@ -906,4 +907,39 @@ console.log("outlineDoc ok");
   const short = addCapWall(drawn.doc, spot, out, 100, PANEL);
   assert.equal(short.ok, false);
   assert.equal(blocksIn(docShapes(drawn.doc)[index]).caps.length, 0);
+}
+
+// An ö.Wall drawn from a building wall to end on another ö.Wall's side
+// becomes a T joint on that wall: the same joint the + makes.
+{
+  const base = room();
+  const across = drawWall(base, "user", {
+    x0: 100,
+    y0: 1500,
+    x1: 2500,
+    y1: 1600,
+  });
+  assert.ok(across.ok, across.ok ? "" : across.error);
+  const shapes = docShapes(across.doc);
+  const index = shapes.findIndex((x) => x.group === "user:");
+  const runs = blocksIn(shapes[index]).runs;
+  // Drawn down from the top wall's face to the run's face.
+  const drawn = { x0: 1000, y0: 100, x1: 1100, y1: 1500 };
+  // Refused as a plain wall: it would touch another ö.Wall.
+  const plain = drawWall(across.doc, "user", drawn);
+  assert.ok(!plain.ok && plain.error === JOIN_ONLY);
+  const hit = landing(drawn, runs);
+  assert.ok(hit && hit.side === -1);
+  const spot = {
+    shapeIndex: index,
+    run: hit.run,
+    at: 1000,
+    mode: "insert" as const,
+  };
+  const t = addJointWall(across.doc, spot, hit.side, 1400, PANEL);
+  assert.ok(t.ok, t.ok ? "" : t.error);
+  const after = blocksIn(docShapes(t.doc).find((x) => x.group === "user:")!);
+  assert.equal(after.runs.length, 3);
+  assert.deepEqual(after.joints, [{ x0: 1000, x1: 1100, y0: 1500, y1: 1600 }]);
+  assert.equal(countPanels(t.doc)!.gapMm, 0);
 }

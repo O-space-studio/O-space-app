@@ -302,3 +302,35 @@ export function sideToward<T extends { axis: Axis; side: 1 | -1 }>(
   const heading = (o: T) => (o.axis === "x" ? to.x : to.y) * o.side;
   return [...sides].sort((p, q) => heading(q) - heading(p))[0];
 }
+
+/**
+ * Where a drawn wall lands on the side of a run of another ö.Wall: the run,
+ * the point on its face the wall's end is at, and which side of the run the
+ * wall is on. The wall has to run across the run, along the whole width of
+ * its end against the run's side. Null when it doesn't: it meets the run's end
+ * or goes along it, or touches none.
+ */
+export function landing(
+  rect: Rect,
+  runs: Rect[],
+): { run: Rect; at: Vec; side: 1 | -1 } | null {
+  const axisOf = (r: Rect): Axis => (r.x1 - r.x0 >= r.y1 - r.y0 ? "x" : "y");
+  const span = (r: Rect, a: Axis) =>
+    a === "x" ? ([r.x0, r.x1] as const) : ([r.y0, r.y1] as const);
+  const long = axisOf(rect);
+  for (const run of runs) {
+    const runAxis = axisOf(run);
+    if (runAxis === long || contact(run, rect) !== "edge") continue;
+    const [r0, r1] = span(rect, runAxis);
+    const [a0, a1] = span(run, runAxis);
+    if (r0 < a0 - EPS || r1 > a1 + EPS) continue;
+    const [c0, c1] = span(run, long);
+    const [s0, s1] = span(rect, long);
+    const side = s0 + s1 > c0 + c1 ? 1 : -1;
+    const at = { x: 0, y: 0 };
+    at[runAxis] = (r0 + r1) / 2;
+    at[long] = side > 0 ? c1 : c0;
+    return { run, at, side };
+  }
+  return null;
+}

@@ -80,6 +80,7 @@ import {
 } from "../endStop";
 import {
   boxSide,
+  landing,
   lineEnd,
   separated,
   sideToward,
@@ -668,11 +669,13 @@ export function EditorCanvas({
     length: number,
     fixedOnWall: boolean,
     typed: boolean,
+    // A starter mounts on a building wall's tracks, not on another ö.Wall.
+    takesStarter = true,
   ) => {
     const stop = resolveEnd({
       rawMm: mmOf(length),
       fixedOnWall,
-      target: ahead === null ? null : { mm: mmOf(ahead), takesStarter: true },
+      target: ahead === null ? null : { mm: mmOf(ahead), takesStarter },
       reachMm: typed ? TYPED_REACH_MM : mmOf(snapRadius),
       typed,
     });
@@ -973,11 +976,24 @@ export function EditorCanvas({
       );
     if (!freeThickness && doc.scale) {
       // An ö.Wall: the same rules as every other way of setting its length.
+      // A building wall ahead, or another ö.Wall, whichever is first.
+      const wallAhead = faceAhead(startShapes, along, from[along], dir, lo, hi);
+      const partAhead = faceAhead(
+        outlines.filter((o) => o.group === PARTITIONS),
+        along,
+        from[along],
+        dir,
+        lo,
+        hi,
+      );
+      const onPart =
+        partAhead !== null && (wallAhead === null || partAhead < wallAhead);
       const stop = endStopAt(
-        faceAhead(startShapes, along, from[along], dir, lo, hi),
+        onPart ? partAhead : wallAhead,
         length,
         startOnWall,
         typed !== undefined,
+        !onPart,
       );
       length = stop.units;
       reached = stop.reached;
@@ -1160,12 +1176,12 @@ export function EditorCanvas({
    * Where a joint would go for the cursor: the + past a free end, or the
    * nearest whole panel along a run, counted from its fixed end.
    */
-  const jointSpotAt = (world: Vec): StartSpot | null => {
+  const jointSpotAt = (world: Vec, onRuns = false): StartSpot | null => {
     if (freeThickness || !doc.scale || panel <= 0) return null;
     const mode = alt ? "replace" : "insert";
     let found: StartSpot | null = null;
     let bestD = snapRadius * 1.5;
-    for (const plus of pluses) {
+    for (const plus of onRuns ? [] : pluses) {
       const d = dist(plus.at, world);
       if (d <= bestD) {
         // Alt on a run's +: swap its end panel for a joint instead of a cap.
@@ -1208,6 +1224,31 @@ export function EditorCanvas({
       }
     }
     return found;
+  };
+
+  /**
+   * An ö.Wall drawn to end on the side of another one: where it lands, then
+   * the joint the target takes there, at the nearest panel step, with the new
+   * wall leaving it. So the wall may slide along its start, by up to half a
+   * panel, to line up. Null when it doesn't land on a run's side.
+   */
+  const ontoWall = (rect: Rect, length: number) => {
+    if (freeThickness || !doc.scale) return null;
+    for (let i = 0; i < shapes.length; i++) {
+      const hit = landing(rect, blocks[i]?.runs ?? []);
+      if (!hit) continue;
+      const spot = jointSpotAt(hit.at, true);
+      if (spot?.run !== hit.run) return null;
+      const plan = planJoint(shapes, spot, panel);
+      return {
+        spot,
+        side: hit.side,
+        length,
+        plan,
+        rect: plan.ok ? legFrom(plan, hit.side, length) : rect,
+      };
+    }
+    return null;
   };
 
   /**
@@ -1308,6 +1349,12 @@ export function EditorCanvas({
     return null;
   };
 
+  /** Place a drawn ö.Wall: a T joint on the wall it lands on, else as drawn. */
+  const placeDrawn = (r: { rect: Rect; length: number }) => {
+    const onto = ontoWall(r.rect, r.length);
+    return onto ? placeLeg({ ...onto, via: null }) : placeRect(r.rect);
+  };
+
   /** Take the next step of drawing a wall at `world`: start, length, thickness. */
   const drawStep = (world: Vec) => {
     if (!drawFrom) {
@@ -1343,7 +1390,7 @@ export function EditorCanvas({
     const settled = sideFor(drawFrom, world);
     if (settled) {
       if (dist(world, drawFrom) < EPS) return;
-      const problem = placeRect(rectAt(drawFrom, settled, world).rect);
+      const problem = placeDrawn(rectAt(drawFrom, settled, world));
       if (problem) onNotice(problem);
       return;
     }
@@ -1547,7 +1594,7 @@ export function EditorCanvas({
       // starter where it starts on a building wall.
       const settled = sideFor(drawFrom, hover);
       if (settled) {
-        return placeRect(rectAt(drawFrom, settled, hover, units).rect);
+        return placeDrawn(rectAt(drawFrom, settled, hover, units));
       }
       // First the length: the line toward the cursor.
       if (!line) {
@@ -2164,24 +2211,31 @@ export function EditorCanvas({
               return leg && { step: "leg" as const, ...leg };
             })()
           : settledSide
-            ? {
-                step: "length" as const,
-                ...rectAt(drawFrom, settledSide, hover),
-              }
+            ? (() => {
+                const r = rectAt(drawFrom, settledSide, hover);
+                return {
+                  step: "length" as const,
+                  ...r,
+                  onto: ontoWall(r.rect, r.length),
+                };
+              })()
             : !line
               ? { step: "line" as const, ...lineAt(drawFrom, hover) }
               : { step: "thickness" as const, ...boxAt(drawFrom, line, hover) };
   // The joint the cursor would put in, or the one being drawn from.
+  const onto = wallDraft?.step === "length" ? wallDraft.onto : null;
   const draftJoint = startPlan?.ok
     ? startPlan.joint
     : wallDraft?.step === "leg"
       ? wallDraft.plan.joint
-      : null;
+      : onto?.plan.ok
+        ? onto.plan.joint
+        : null;
   const draftRect =
     wallDraft?.step === "length" ||
     wallDraft?.step === "leg" ||
     wallDraft?.step === "thickness"
-      ? wallDraft.rect
+      ? (onto?.rect ?? wallDraft.rect)
       : null;
   /**
    * The starters an ö.Wall being drawn would have, for its length label:
@@ -2206,9 +2260,10 @@ export function EditorCanvas({
     nearMiss: NearMiss | null;
   }) =>
     `${mm(draft.length)}${draft.reached ? " to wall" : ""}${startersLabel(draft)}${draft.nearMiss ? ` · ${nearMissLabel(draft.nearMiss)}` : ""}`;
-  const draftValid =
-    (wallDraft?.step === "length" || wallDraft?.step === "thickness") &&
-    draftRect
+  const draftValid = onto
+    ? addJointWall(doc, onto.spot, onto.side, onto.length, panel).ok
+    : (wallDraft?.step === "length" || wallDraft?.step === "thickness") &&
+        draftRect
       ? !checkPlacement([draftRect], together)
       : wallDraft?.step === "leg" && joint
         ? (wallDraft.via
