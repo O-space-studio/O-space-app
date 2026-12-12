@@ -1670,9 +1670,14 @@ export function Editor2D() {
 
   /** Shows a part's tour again, from the nav bar. */
   const tourButton = (id: TourId) => (
-    <Button variant="ghost" size="sm" onClick={() => setTourReplay(id)}>
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label="Tour"
+      title="Tour"
+      onClick={() => setTourReplay(id)}
+    >
       <CircleHelp aria-hidden="true" />
-      Tour
     </Button>
   );
 
@@ -1694,12 +1699,8 @@ export function Editor2D() {
           }
           tags={tags}
           dividers={dividers}
-          extra={
-            <>
-              {tourButton("3d")}
-              {exportButton}
-            </>
-          }
+          tour={tourButton("3d")}
+          extra={exportButton}
         />
         <Tour
           key="3d"
@@ -1900,12 +1901,7 @@ export function Editor2D() {
             : editorParts.at === 2
               ? "walls"
               : null;
-  const navExtra = (
-    <>
-      {tourId && tourButton(tourId)}
-      {exportButton}
-    </>
-  );
+  const navTour = tourId && tourButton(tourId);
   // The card at the top of the panel for the open part.
   const stepCard =
     editorParts.at === 1 ? (
@@ -2011,7 +2007,8 @@ export function Editor2D() {
             overlay
             current="analyse"
             onSave={saveNow}
-            extra={navExtra}
+            tour={navTour}
+            extra={exportButton}
             saved={
               saveFailed
                 ? {
@@ -2030,7 +2027,8 @@ export function Editor2D() {
             overlay
             current="editor"
             parts={editorParts}
-            extra={navExtra}
+            tour={navTour}
+            extra={exportButton}
             onSave={phase === "empty" ? undefined : saveNow}
             saved={
               phase === "empty"

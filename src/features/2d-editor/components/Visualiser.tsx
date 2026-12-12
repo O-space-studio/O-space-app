@@ -94,6 +94,7 @@ export function Visualiser({
   startWithAir = false,
   tags,
   dividers,
+  tour,
   extra,
 }: {
   doc: Doc;
@@ -111,6 +112,8 @@ export function Visualiser({
   tags: RoomTag[];
   /** Room boundaries from Check & improve, which split rooms here too. */
   dividers: RoomDivider[];
+  /** The page's help button, beside the logo. */
+  tour?: ReactNode;
   /** More buttons for the bar, like Export. */
   extra?: ReactNode;
 }) {
@@ -392,6 +395,7 @@ export function Visualiser({
         actions={{ editor: onBack, analyse: onAnalyse }}
         onSave={onSave}
         saved={saved}
+        tour={tour}
         extra={extra}
       />
       <div

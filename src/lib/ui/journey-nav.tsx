@@ -182,6 +182,7 @@ export function JourneyNav({
   parts,
   actions,
   saved = true,
+  tour,
   extra,
   overlay = false,
 }: {
@@ -189,7 +190,7 @@ export function JourneyNav({
   parts?: StepParts;
   actions?: Partial<Record<JourneyStep, () => void>>;
   /**
-   * Whether the work is saved: true for "Saved on this device", a note
+   * Whether the work is saved: true for "Saved", a note
    * (like "Saving…" or why it isn't saved yet), a warning when saving
    * failed, or null to say nothing (no work yet).
    */
@@ -198,7 +199,9 @@ export function JourneyNav({
   onSave?: () => void;
   /** Why it can't be saved yet, which disables the Save button. */
   cantSave?: string | null;
-  /** More buttons for the page, beside the saved status (like Export). */
+  /** A help button for the page, beside the logo (the Tour). */
+  tour?: ReactNode;
+  /** More buttons for the page, at the right (like Export). */
   extra?: ReactNode;
   /**
    * Floats over the page (which clears `NAV_SPACE` at its top), fading into
@@ -323,59 +326,62 @@ export function JourneyNav({
           })}
         </ol>
       </nav>
-      {/* Whether the work is kept. */}
-      <div className="flex flex-col items-end gap-1 justify-self-end pt-1 text-xs">
-        <span className="flex items-center gap-2">
-          {saved && (
-            <span
-              role="status"
-              className={cn(
-                "flex items-center gap-1.5",
-                typeof saved === "object"
-                  ? "text-destructive"
-                  : "text-muted-foreground",
-              )}
-            >
-              {saved === true && (
-                <Check aria-hidden="true" className="size-3.5 text-ring" />
-              )}
-              {saved === true
-                ? "Saved on this device"
-                : typeof saved === "object"
-                  ? saved.warn
-                  : saved}
-            </span>
-          )}
-          {extra}
-          <span className="flex items-center gap-1.5">
-            <Switch
-              id="advanced-mode"
-              size="sm"
-              checked={advanced}
-              onCheckedChange={setAdvanced}
-            />
-            <Label
-              htmlFor="advanced-mode"
-              title="Show the analysis tools: Check & improve, airflow and temperature maps, and finding spots for new spaces"
-              className="text-xs font-normal text-muted-foreground"
-            >
-              Advanced
-            </Label>
+      {/* The utility controls, at the right: the save status, help, export, Advanced. */}
+      <div className="flex items-center gap-3 justify-self-end pt-1 text-xs whitespace-nowrap shrink-0">
+        {saved && (
+          <span
+            role="status"
+            title="Saved on this device"
+            className={cn(
+              "flex shrink-0 items-center gap-1.5",
+              typeof saved === "object"
+                ? "text-destructive"
+                : "text-muted-foreground",
+            )}
+          >
+            {saved === true && (
+              <Check aria-hidden="true" className="size-3.5 text-ring" />
+            )}
+            {saved === true
+              ? "Saved"
+              : typeof saved === "object"
+                ? saved.warn
+                : saved}
           </span>
-          {/* Hidden for now: auto-save keeps the plan on this device after
-              every change, so a Save button isn't needed. */}
-          {/* {onSave && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!!cantSave}
-              title={cantSave ?? undefined}
-              onClick={onSave}
-            >
-              Save
-            </Button>
-          )} */}
+        )}
+        {saved && (tour || extra) && (
+          <span aria-hidden="true" className="h-4 w-px bg-border" />
+        )}
+        {tour}
+        {extra}
+        <span className="flex shrink-0 items-center gap-1.5">
+          <Switch
+            id="advanced-mode"
+            size="sm"
+            checked={advanced}
+            onCheckedChange={setAdvanced}
+          />
+          <Label
+            htmlFor="advanced-mode"
+            title="Show the analysis tools: Check & improve, airflow and temperature maps, and finding spots for new spaces"
+            className="text-xs font-normal text-muted-foreground"
+          >
+            Advanced
+          </Label>
         </span>
+        {/* Hidden for now: auto-save keeps the plan on this device after
+            every change, so a Save button isn't needed. */}
+        {/* {onSave && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!!cantSave}
+            title={cantSave ?? undefined}
+            onClick={onSave}
+          >
+            Save
+          </Button>
+        )} */}
       </div>
     </header>
   );
