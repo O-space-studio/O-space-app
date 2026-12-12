@@ -116,31 +116,34 @@ function centreIn(
 
 /** Each sky photo and light, loaded once and kept for the next walk. */
 const skies = new Map<string, Promise<THREE.Texture>>();
-function skyPhoto(url: string) {
+/** Keeps `url`'s load, but forgets a failed one so the next walk tries again. */
+function remember(url: string, load: () => Promise<THREE.Texture>) {
   if (!skies.has(url)) {
     skies.set(
       url,
-      new THREE.TextureLoader().loadAsync(url).then((t) => {
-        t.mapping = THREE.EquirectangularReflectionMapping;
-        t.colorSpace = THREE.SRGBColorSpace;
-        return t;
+      load().catch((e: unknown) => {
+        skies.delete(url);
+        throw e;
       }),
     );
   }
   return skies.get(url)!;
 }
-function skyLight(url: string) {
-  if (!skies.has(url)) {
-    skies.set(
-      url,
-      new HDRLoader().loadAsync(url).then((t) => {
-        t.mapping = THREE.EquirectangularReflectionMapping;
-        return t;
-      }),
-    );
-  }
-  return skies.get(url)!;
-}
+const skyPhoto = (url: string) =>
+  remember(url, () =>
+    new THREE.TextureLoader().loadAsync(url).then((t) => {
+      t.mapping = THREE.EquirectangularReflectionMapping;
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }),
+  );
+const skyLight = (url: string) =>
+  remember(url, () =>
+    new HDRLoader().loadAsync(url).then((t) => {
+      t.mapping = THREE.EquirectangularReflectionMapping;
+      return t;
+    }),
+  );
 
 /** Matt white ceiling paint, seen from below (the floor's shape faces up). */
 const CEILING = plasterOn(
@@ -1494,6 +1497,8 @@ export default function View3D({
         ground.visible = false;
         dirty.current = true;
       },
+      // Offline or missing: the walk keeps the plan view's studio sky.
+      () => {},
     );
     // The sky photo is the world far away: glossy finishes indoors would show
     // the skyline in it. They reflect the plan view's plain studio room instead,
