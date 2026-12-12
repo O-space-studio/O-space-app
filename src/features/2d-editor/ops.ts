@@ -1196,6 +1196,42 @@ export function paintSurface(
   });
 }
 
+/** Whether a face belongs to walls the user drew (a look goes on those). */
+const ownFace = (s: SurfaceGeo) =>
+  s.parts.every((p) => p.wall.origin === "user");
+
+/**
+ * How many of the user's wall faces have a finish now: what a look would
+ * replace.
+ */
+export function finishedLookFaces(doc: Doc): number {
+  const own = computeSurfaces(doc, computeFaces(doc)).filter(ownFace);
+  return doc.surfaces.filter(
+    (s) => s.finishes.length > 0 && matchSurface(s, own),
+  ).length;
+}
+
+/** The finishes on the walls, as a string: equal while nothing is repainted. */
+export const surfaceSig = (doc: Doc) =>
+  JSON.stringify(
+    doc.surfaces
+      .map((s) => [
+        s.at,
+        s.from,
+        s.to,
+        s.facing,
+        s.finishes.map((f) => f.material),
+      ])
+      .map((s) => JSON.stringify(s))
+      .sort(),
+  );
+
+/** A face's part in a look, from roles given by place; undefined when not given. */
+export const roleFromPlaces =
+  (faceRoles: readonly (Place & { role: Role })[]) =>
+  (face: SurfaceGeo): Role | undefined =>
+    faceRoles.find((f) => matchSurface(f, [face]))?.role;
+
 /** The finishes of a starting look, by the part of the room they go on. */
 type LookFinishes = Record<Role, string>;
 
@@ -1225,7 +1261,7 @@ export function applyLook(
   }
   const metresPerUnit = doc.scale.metresPerUnit;
   const faces = computeSurfaces(doc, computeFaces(doc))
-    .filter((s) => s.parts.every((p) => p.wall.origin === "user"))
+    .filter(ownFace)
     .sort((a, b) => b.to - b.from - (a.to - a.from));
   if (faces.length === 0) {
     return fail(

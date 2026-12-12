@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { LOOKS } from "@/lib/looks";
 import { computeFaces, computeSurfaces } from "./faces";
-import { applyLook } from "./ops";
+import { applyLook, finishedLookFaces, surfaceSig } from "./ops";
 import { detectRooms, roomInFront } from "./rooms";
 import { initialState, reducer } from "./state";
 import { emptyDoc, type Doc, type Origin } from "./types";
@@ -183,5 +183,20 @@ assert.deepEqual(sides(plain.doc), {
   east: look.highlight,
   west: look.highlight,
 });
+
+// What a look would replace: nothing on a bare plan, every finished face of
+// the user's walls once a look (or a hand-painted wall) is on.
+assert.equal(finishedLookFaces(drawn), 0);
+assert.equal(finishedLookFaces(op.doc), 12);
+const handPainted = reducer(editing, {
+  type: "apply-look",
+  lookId: look.id,
+});
+assert.equal(finishedLookFaces(handPainted.doc), 12);
+// The signature says when the finishes are still the ones a look left.
+assert.equal(surfaceSig(op.doc), surfaceSig(handPainted.doc));
+const other = applyLook(op.doc, LOOKS[1]);
+assert.ok(other.ok);
+assert.notEqual(surfaceSig(other.doc), surfaceSig(op.doc));
 
 console.log("look: all checks passed");

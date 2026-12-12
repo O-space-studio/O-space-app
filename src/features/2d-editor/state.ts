@@ -13,12 +13,7 @@ import {
   type WallKind,
 } from "@/lib/schema";
 import { LOOKS, type Role } from "@/lib/looks";
-import {
-  computeFaces,
-  computeSurfaces,
-  matchSurface,
-  surfaceNeedsRedo,
-} from "./faces";
+import { computeFaces, computeSurfaces, surfaceNeedsRedo } from "./faces";
 import type { FacePlace } from "./style";
 import { refitFinishes } from "./refitFinishes";
 import { FURNITURE, floorWalls, hitsWall } from "./furniture3d";
@@ -45,6 +40,7 @@ import {
   nextId,
   paintSurface,
   removeStubs,
+  roleFromPlaces,
   slideWall,
   setOpeningWidth,
   setWallLength,
@@ -793,11 +789,7 @@ function step(state: EditorState, action: Action): EditorState {
         return { ...state, error: "That look isn't in the catalogue." };
       // Furniture, floors and colours go on even when there are no O.space
       // walls to paint yet (the card says so); the look needs drawn walls.
-      const painted = applyLook(
-        doc,
-        look,
-        (face) => action.faceRoles.find((f) => matchSurface(f, [face]))?.role,
-      );
+      const painted = applyLook(doc, look, roleFromPlaces(action.faceRoles));
       const base = painted.ok ? painted.doc : doc;
       const colour = new Map(action.pieces.map((p) => [p.id, p.color]));
       return commit(state, {
