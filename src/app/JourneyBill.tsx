@@ -5,7 +5,12 @@
  * reads the plan again after each save, here or in another tab.
  */
 import { useEffect, useState } from "react";
-import { loadPlan, loadRooms, PLAN_SAVED } from "@/features/2d-editor/persist";
+import {
+  loadPlan,
+  loadRooms,
+  PLAN_SAVED,
+  savedPlanText,
+} from "@/features/2d-editor/persist";
 import { ROOM_PICKED, roomItems } from "@/features/2d-editor/roomItems";
 import { docFromLayout } from "@/features/2d-editor/state";
 import {
@@ -15,15 +20,14 @@ import {
 import { splitBill } from "@/features/running-bill/split";
 import { PRICE_LIST, materialName } from "@/lib/pricing/priceList";
 import { priceDesign, type PriceInput } from "@/lib/pricing/pricing";
+import type { Layout } from "@/lib/schema";
 import { readPriceInput } from "./readPriceInput";
 
 const price = (input: PriceInput) =>
   priceDesign(input, PRICE_LIST, materialName);
 
 /** The rooms of the saved plan, each priced. */
-function readRooms() {
-  const layout = loadPlan();
-  if (!layout) return null;
+function readRooms(layout: Layout) {
   const { tags, dividers } = loadRooms();
   const found = roomItems(docFromLayout(layout), tags, dividers);
   return {
@@ -42,7 +46,8 @@ function readRooms() {
  * The rooms are only worked out while the bill is open.
  */
 function readBill(open: boolean): Bill | null {
-  const plan = readPriceInput();
+  const layout = loadPlan();
+  const plan = readPriceInput(layout);
   switch (plan.status) {
     case "no-plan":
       return null;
@@ -52,7 +57,7 @@ function readBill(open: boolean): Bill | null {
       return { note: "nothing to price yet" };
     case "ready": {
       const quote = price(plan.input);
-      const found = open ? readRooms() : null;
+      const found = open && layout ? readRooms(layout) : null;
       return {
         quote,
         rooms: found ? splitBill(quote, found.rooms, found.others) : [],
@@ -67,7 +72,14 @@ export function JourneyBill() {
   // Read after the page loads: the plan is in the browser's storage.
   const [bill, setBill] = useState<Bill | null>(null);
   useEffect(() => {
-    const read = () => setBill(readBill(open));
+    // Every edit in the editor saves: skip the work when nothing priced changed.
+    let last: string | null = null;
+    const read = () => {
+      const text = savedPlanText();
+      if (text === last) return;
+      last = text;
+      setBill(readBill(open));
+    };
     read();
     window.addEventListener(PLAN_SAVED, read);
     window.addEventListener("storage", read);

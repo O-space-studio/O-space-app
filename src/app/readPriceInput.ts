@@ -19,9 +19,8 @@ export type PlanPrice =
   | { status: "empty" }
   | { status: "ready"; input: PriceInput };
 
-/** What the saved plan needs. */
-export function readPriceInput(): PlanPrice {
-  const layout = loadPlan();
+/** What the saved plan needs; pass `layout` when it's loaded already. */
+export function readPriceInput(layout = loadPlan()): PlanPrice {
   if (!layout) return { status: "no-plan" };
   if (!layout.scale || layout.ceilingHeightM === null) {
     return { status: "unsized" };
