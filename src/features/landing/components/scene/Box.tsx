@@ -5,6 +5,7 @@ import * as THREE from "three";
 import type { Finish } from "../../finishes";
 import { COLORS, FLOOR } from "../../story";
 import {
+  EASE,
   METRES_PER_UNIT,
   S,
   SETTLED,
@@ -25,7 +26,7 @@ export interface BoxProps {
   z?: number;
   color: string;
   up?: boolean;
-  /** Milliseconds to wait before rising or sinking. */
+  /** Milliseconds to wait before rising. Sinking starts at once, to clear the way. */
   delay?: number;
   /**
    * 0 = full colour, 1 = faded into the night. Blocks with shared materials
@@ -144,14 +145,15 @@ export function Box(props: BoxProps) {
       motion.current = { up, changedAt: now };
     }
     const k = easeStep(dt, p.instant);
-    const waiting = now - motion.current.changedAt < (p.delay ?? 0) / 1000;
+    const waiting =
+      up && now - motion.current.changedAt < (p.delay ?? 0) / 1000;
 
     let moving = waiting;
-    const ease = (current: number, goal: number) => {
+    const ease = (current: number, goal: number, rate = k) => {
       const gap = goal - current;
       if (Math.abs(gap) <= SETTLED) return goal;
       moving = true;
-      return current + gap * k;
+      return current + gap * rate;
     };
     const place = p.snap ? (_: number, goal: number) => goal : ease;
     g.position.x = place(g.position.x, (p.x + p.w / 2 - FLOOR.w / 2) * S);
@@ -159,7 +161,10 @@ export function Box(props: BoxProps) {
     g.position.z = place(g.position.z, (p.y + p.d / 2 - FLOOR.d / 2) * S);
     g.scale.x = place(g.scale.x, p.w / start.w);
     g.scale.z = place(g.scale.z, p.d / start.d);
-    if (!waiting) g.scale.y = ease(g.scale.y, up ? p.h / start.h : 0.001);
+    // Sinks twice as fast, so it's gone before anything moves into its place.
+    if (up && !waiting) g.scale.y = ease(g.scale.y, p.h / start.h);
+    if (!up)
+      g.scale.y = ease(g.scale.y, 0.001, easeStep(dt, p.instant, EASE * 2));
     // Sinking, gone once lower than the floor track: a flatter sliver z-fights with the floor.
     g.visible = up ? g.scale.y > 0.004 : g.scale.y * start.h > 2;
 
