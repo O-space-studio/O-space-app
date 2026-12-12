@@ -99,9 +99,8 @@ function DividerExplainer() {
         </text>
       </svg>
       <p className="text-sm text-muted-foreground">
-        Splits one open space into two rooms. Draw across the floor where one
-        ends and the next begins. No need to draw around a room: its walls
-        already do that.
+        Splits one open space into two rooms. No walls involved: draw a line
+        across the floor where one room ends and the next begins.
       </p>
     </div>
   );

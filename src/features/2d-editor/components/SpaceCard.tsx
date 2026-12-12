@@ -51,8 +51,7 @@ export function SpaceCard({
       <div className="flex flex-col gap-1.5">
         <span className="font-medium">Make it a room</span>
         <p className="text-xs text-muted-foreground">
-          Draw a zone divider or ö.Walls along the outline. Once it&rsquo;s a
-          room, set its type and we can suggest furniture for it.
+          Check each wall matches your flat. Draw your new walls with ö.Wall.
         </p>
         <div className="flex flex-wrap gap-1.5">
           <Button variant="outline" size="sm" onClick={onBoundary}>
