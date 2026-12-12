@@ -160,7 +160,8 @@ export function Box(props: BoxProps) {
     g.scale.x = place(g.scale.x, p.w / start.w);
     g.scale.z = place(g.scale.z, p.d / start.d);
     if (!waiting) g.scale.y = ease(g.scale.y, up ? p.h / start.h : 0.001);
-    g.visible = g.scale.y > 0.004;
+    // Sinking, gone once lower than the floor track: a flatter sliver z-fights with the floor.
+    g.visible = up ? g.scale.y > 0.004 : g.scale.y * start.h > 2;
 
     // Blocks with their own look fade and glow on their own.
     const m = material.current;
