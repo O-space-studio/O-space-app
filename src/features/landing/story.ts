@@ -51,15 +51,12 @@ export const FINISH_LAYER = 1;
 export const FINISH_CYCLE = [
   "OAK-01", // light oak
   "ACOUSTIC-FELT-11", // navy
-  "TOUCH-01", // warm white
   "GLOSSY-05", // charcoal
   "STONE-DANISH-TRAVERTINE", // travertine
   "HUE-METALIC-1-2", // dark bronze
   "ACOUSTIC-FABRIC-04", // warm greige
   "HUE-LEATHER-1-2", // dark taupe
   "HUE-2-4", // beige
-  "REAL-03", // mid-brown timber
-  "STONE-FANTASY-FOREST", // white granite
 ];
 /**
  * Finishes in FINISH_CYCLE shown with their catalogue photo: the wood and
@@ -72,12 +69,23 @@ export const FINISH_PHOTOS = new Set([
   "STONE-FANTASY-FOREST",
 ]);
 /** How long each finish in FINISH_CYCLE stays on the wall. */
-export const FINISH_MS = 900;
+export const FINISH_MS = 800;
 /** The opened wall's finish before the cycle starts: the off-white on the flat's other walls. */
 export const FINISH_NEUTRAL = "HUE-1-1";
 
 /** How long each life stage, and each wall layer, stays on screen. The videos are cut to these. */
 export const CHAPTER_MS = 6000;
+/**
+ * The overview clip opens settled on the first stage. After the last one, it
+ * goes back to the first over this long, so it loops without a jump.
+ */
+export const RETURN_MS = 4000;
+export const OVERVIEW_CLIP_MS = CHAPTERS.length * CHAPTER_MS + RETURN_MS;
+/** The life stage on screen `ms` into the overview clip: the first again during the return. */
+export function chapterAt(ms: number) {
+  const i = Math.floor(ms / CHAPTER_MS);
+  return i < CHAPTERS.length ? i : 0;
+}
 export const LAYER_MS = 2600;
 /** Each wall layer's time on screen. The finish panels stay until every finish has shown. */
 export const LAYER_DURATIONS_MS = LAYERS.map((_, i) =>
@@ -123,26 +131,18 @@ export function layerAt(ms: number) {
 }
 
 /**
- * Version in the inside clips' filenames. public/landing is cached for up to a
- * week (next.config.ts), so re-recorded clips need new names or visitors keep
- * the old ones: bump this and name the new files to match (docs/landing-video.md).
+ * Version in the clips' filenames. public/landing is cached for up to a week
+ * (next.config.ts), so re-recorded clips need new names or visitors keep the
+ * old ones: bump this and name the new files to match (docs/landing-video.md).
  */
-export const INSIDE_CLIP_VERSION = "v6";
+export const CLIP_VERSION = "v9";
 
 /** Pre-recorded clips of the 3D flat, rendered from RoomScene. */
 export const videoUrl = (
   clip: "overview" | "inside",
-  theme: "light" | "dark",
   shape: "wide" | "tall",
   ext: "mp4" | "webp",
-) =>
-  clip === "inside"
-    ? `/landing/inside-${shape}-${INSIDE_CLIP_VERSION}.${ext}`
-    : `/landing/overview-${theme}-${shape}.${ext}`;
-
-/** The inside clip's fly-in played backwards: from the wall back out to the home. */
-export const zoomOutUrl = (shape: "wide" | "tall") =>
-  `/landing/inside-${shape}-${INSIDE_CLIP_VERSION}-out.mp4`;
+) => `/landing/${clip}-${shape}-${CLIP_VERSION}.${ext}`;
 
 export const FLOOR = { w: 600, d: 400 };
 /** Wall thickness and height. */

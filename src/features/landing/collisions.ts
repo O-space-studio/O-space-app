@@ -221,11 +221,14 @@ export function choreograph(from: Stage, to: Stage): Frame[] {
   const liftedOut = (key: MovingWall) => hits.has(key);
   const down = (w: PlanWall): PlanWall => ({ ...w, up: false });
 
-  // 1. Clear the way: walls going away, and walls in the way, sink.
+  // 1. Clear the way: walls going away, walls in the way, and furniture
+  // going away sink, so nothing moves in while they still stand.
   const clear: Stage = {
     ...from,
     n1: liftedOut("n1") || !to.n1.up ? down(from.n1) : from.n1,
     n2: liftedOut("n2") || !to.n2.up ? down(from.n2) : from.n2,
+    kid: { ...from.kid, up: from.kid.up && to.kid.up },
+    desk: from.desk && to.desk,
   };
   // 2. Rearrange: furniture moves; free walls slide; lifted walls move while down.
   const placeWall = (key: MovingWall) =>
@@ -237,11 +240,12 @@ export function choreograph(from: Stage, to: Stage): Frame[] {
     kid: { ...to.kid, up: from.kid.up && to.kid.up },
     desk: from.desk && to.desk,
   };
-  // 3. Rise: everything takes its final place. When no standing wall has to
-  // sink first (only a rising one was in the way), skip straight to step 2.
-  const mustClear = MOVING.some(
-    (key) => from[key].up && (liftedOut(key) || !to[key].up),
-  );
+  // 3. Rise: everything takes its final place. When nothing standing has to
+  // sink first (only a rising wall was in the way), skip straight to step 2.
+  const mustClear =
+    MOVING.some((key) => from[key].up && (liftedOut(key) || !to[key].up)) ||
+    (from.desk && !to.desk) ||
+    (from.kid.up && !to.kid.up);
   if (!mustClear) {
     return [
       { stage: rearrange, delay: 0 },

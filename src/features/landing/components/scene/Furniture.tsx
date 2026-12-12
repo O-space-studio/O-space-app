@@ -234,8 +234,9 @@ export function Table({ common, x, y }: Piece & { x: number; y: number }) {
           roughness={0.6}
         />
       ))}
-      {[x + 12, x + w - 28].map((cx) => (
-        <group key={cx}>
+      {/* Keyed by place, not position, so the chairs move with the table */}
+      {[x + 12, x + w - 28].map((cx, i) => (
+        <group key={i}>
           <Chair common={common} x={cx} y={y - 17} facing={1} />
           <Chair common={common} x={cx} y={y + d + 1} facing={-1} />
         </group>

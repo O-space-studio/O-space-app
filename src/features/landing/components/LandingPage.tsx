@@ -2,18 +2,17 @@
 
 import { ChevronLeft, Pause, Play } from "lucide-react";
 import Link from "next/link";
-import { useTheme } from "next-themes";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
 import {
   CHAPTER_MS,
   CHAPTERS,
   INSIDE_LOOP_START_MS,
+  chapterAt,
   LAYERS,
   layerAt,
   layerSlice,
   videoUrl,
-  zoomOutUrl,
 } from "../story";
 import { Logo } from "@/lib/ui/logo";
 import { StartPlanningLink } from "./StartPlanningLink";
@@ -66,8 +65,6 @@ const NIGHT_LIGHT = [
 export function LandingPage() {
   const [step, setStep] = useState(0);
   const [inside, setInside] = useState(false);
-  /** Playing the zoom-out from the wall back to the home. */
-  const [leaving, setLeaving] = useState(false);
   const [layer, setLayer] = useState(0);
   const [sceneReady, setSceneReady] = useState(false);
   const reducedMotion = useSyncExternalStore(
@@ -84,31 +81,27 @@ export function LandingPage() {
     () => false,
   );
   const shape = portrait ? "tall" : "wide";
-  // The server can't know the theme, so the first render uses light like the
-  // server did, then switches after hydration. Otherwise dark mode hydrates
-  // with the light clip's src and React never patches it.
+  // The server can't know the screen's shape, so until hydration it renders
+  // the wide clip, which shouldn't start downloading yet.
   const hydrated = useSyncExternalStore(
     subscribeToNothing,
     () => true,
     () => false,
   );
-  const resolvedTheme = useTheme().resolvedTheme;
-  const theme = hydrated && resolvedTheme === "dark" ? "dark" : "light";
 
   // The flat is pre-recorded: one looping clip of
   // the life stages, one of a wall's layers. The captions follow the video.
   const overview = useRef<HTMLVideoElement>(null);
   const layers = useRef<HTMLVideoElement>(null);
-  const zoomOut = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const active = (inside ? layers : overview).current;
     (inside ? overview : layers).current?.pause();
-    // Not before hydration: theme and shape are still the server's guess, and
+    // Not before hydration: shape is still the server's guess, and
     // playing that clip would download it for nothing.
     if (!active || !hydrated) return;
     if (playing) active.play().catch(() => setPlayChoice(false));
     else active.pause();
-  }, [inside, playing, theme, shape, hydrated]);
+  }, [inside, playing, shape, hydrated]);
 
   /** The overview clip has its first frame: show the scene. */
   const overviewLoaded = (video: HTMLVideoElement) => {
@@ -128,7 +121,7 @@ export function LandingPage() {
     if (video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
       overviewLoadedRef.current(video);
     }
-  }, [theme, shape]);
+  }, [shape]);
 
   const pick = (i: number) => {
     const video = (inside ? layers : overview).current;
@@ -147,20 +140,21 @@ export function LandingPage() {
   return (
     <main
       className={cn(
-        "relative isolate h-svh overflow-hidden bg-background text-foreground transition-colors duration-[1400ms]",
-        // Still the dimmed room while zooming back out.
-        (inside || leaving) && "dark",
+        "relative isolate h-svh overflow-hidden bg-background text-foreground transition-colors duration-(--fade)",
+        // Every fade takes its time going into a wall, but coming back is
+        // quick, so the page answers the click at once.
+        inside ? "dark [--fade:1400ms]" : "[--fade:500ms]",
       )}
     >
       {/* Backdrop: daylight, or the dimmed room while looking inside a wall */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 opacity-100 transition-opacity duration-[1400ms] dark:opacity-0"
+        className="pointer-events-none absolute inset-0 -z-10 opacity-100 transition-opacity duration-(--fade) dark:opacity-0"
         style={{ backgroundImage: DAY_LIGHT }}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 opacity-0 transition-opacity duration-[1400ms] dark:opacity-100"
+        className="pointer-events-none absolute inset-0 -z-10 opacity-0 transition-opacity duration-(--fade) dark:opacity-100"
         style={{ backgroundImage: NIGHT_LIGHT }}
       />
       {/* Faint drafting columns, as on a sheet of plan paper, fading out
@@ -188,9 +182,9 @@ export function LandingPage() {
       >
         <video
           ref={overview}
-          key={`overview-${theme}-${shape}`}
-          src={videoUrl("overview", theme, shape, "mp4")}
-          poster={videoUrl("overview", theme, shape, "webp")}
+          key={`overview-${shape}`}
+          src={videoUrl("overview", shape, "mp4")}
+          poster={videoUrl("overview", shape, "webp")}
           muted
           loop
           playsInline
@@ -198,20 +192,15 @@ export function LandingPage() {
           onLoadedData={(e) => overviewLoaded(e.currentTarget)}
           onError={() => setSceneReady(true)}
           onTimeUpdate={(e) =>
-            setStep(
-              Math.min(
-                CHAPTERS.length - 1,
-                Math.floor((e.currentTarget.currentTime * 1000) / CHAPTER_MS),
-              ),
-            )
+            setStep(chapterAt(e.currentTarget.currentTime * 1000))
           }
           className="absolute inset-0 size-full object-cover"
         />
         <video
           ref={layers}
           key={`inside-${shape}`}
-          src={videoUrl("inside", theme, shape, "mp4")}
-          poster={videoUrl("inside", theme, shape, "webp")}
+          src={videoUrl("inside", shape, "mp4")}
+          poster={videoUrl("inside", shape, "webp")}
           muted
           playsInline
           preload="none"
@@ -224,25 +213,8 @@ export function LandingPage() {
             e.currentTarget.play().catch(() => setPlayChoice(false));
           }}
           className={cn(
-            "absolute inset-0 size-full object-cover transition-opacity duration-[1400ms]",
+            "absolute inset-0 size-full object-cover transition-opacity duration-(--fade)",
             inside ? "opacity-100" : "opacity-0",
-          )}
-        />
-        {/* Over both: the camera pulls back out of the wall, then this fades
-            into the home clip, already playing underneath. */}
-        <video
-          ref={zoomOut}
-          key={`out-${shape}`}
-          src={zoomOutUrl(shape)}
-          muted
-          playsInline
-          preload={inside ? "auto" : "none"}
-          onEnded={() => setLeaving(false)}
-          className={cn(
-            "absolute inset-0 size-full object-cover transition-opacity",
-            leaving
-              ? "opacity-100 duration-300"
-              : "opacity-0 duration-[1400ms]",
           )}
         />
       </div>
@@ -250,7 +222,7 @@ export function LandingPage() {
       {/* A soft veil of the page colour behind the text, as on a photo hero */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 z-[1] h-[58%] bg-linear-to-b from-background/90 via-background/55 to-transparent transition-colors duration-[1400ms]"
+        className="pointer-events-none absolute inset-x-0 top-0 z-[1] h-[58%] bg-linear-to-b from-background/90 via-background/55 to-transparent transition-colors duration-(--fade)"
       />
 
       {/* Sizes follow the screen height too, so the page always fits without scrolling. */}
@@ -264,13 +236,13 @@ export function LandingPage() {
         </Link>
         <h1 className="mt-[clamp(0.75rem,4vh,2.5rem)] max-w-[14ch] font-heading text-[clamp(2.5rem,min(9vw,8.4vh),5rem)] leading-[1.05] tracking-[-0.019em] text-balance md:max-w-none">
           {inside ? "Inside " : "Spaces that "}
-          {/* The one word in brand brown (sand in the dark) */}
-          <em className="tracking-[-0.0125em] text-primary transition-colors duration-[1400ms]">
+          {/* The one word in brand brown (sand inside a wall) */}
+          <em className="tracking-[-0.0125em] text-primary transition-colors duration-(--fade)">
             {inside ? "every" : "evolve"}
           </em>
           {inside ? " wall" : " with you"}
         </h1>
-        <p className="mt-[clamp(0.5rem,1.6vh,1rem)] max-w-[34ch] font-heading text-[clamp(1.0625rem,2.2vh,1.375rem)] leading-[1.36] text-balance text-muted-foreground transition-colors duration-[1400ms] md:max-w-none">
+        <p className="mt-[clamp(0.5rem,1.6vh,1rem)] max-w-[34ch] font-heading text-[clamp(1.0625rem,2.2vh,1.375rem)] leading-[1.36] text-balance text-muted-foreground transition-colors duration-(--fade) md:max-w-none">
           {inside
             ? "Four layers, engineered to come apart and move with you."
             : "Solidity of a real room without the commitment of a drywall"}
@@ -364,17 +336,7 @@ export function LandingPage() {
         <button
           type="button"
           onClick={() => {
-            const out = zoomOut.current;
-            if (!inside) {
-              out?.pause();
-              setLeaving(false);
-              if (layers.current) layers.current.currentTime = 0;
-            } else if (playing && out) {
-              // Zoom back out, mirroring the way in; paused, it just fades.
-              out.currentTime = 0;
-              setLeaving(true);
-              out.play().catch(() => setLeaving(false));
-            }
+            if (!inside && layers.current) layers.current.currentTime = 0;
             setInside(!inside);
             setLayer(0);
           }}

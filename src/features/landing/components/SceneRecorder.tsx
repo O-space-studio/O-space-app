@@ -5,9 +5,9 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
-  CHAPTER_MS,
-  CHAPTERS,
   INSIDE_CLIP_MS,
+  OVERVIEW_CLIP_MS,
+  chapterAt,
   finishAt,
   layerAt,
 } from "../story";
@@ -22,8 +22,14 @@ const RoomScene = dynamic(() => import("./RoomScene"), { ssr: false });
  */
 
 const FPS = 30;
-/** --background in light and dark (globals.css). */
-const BACKGROUND = { light: "#f7f5f0", dark: "#242525" };
+/**
+ * --background (globals.css) behind each clip: the page's light one for the
+ * home, its .dark one for the dimmed room around an opened wall.
+ */
+const BACKGROUND: Record<Clip, string> = {
+  overview: "#f7f5f0",
+  inside: "#242525",
+};
 
 interface Shot {
   step: number;
@@ -40,17 +46,13 @@ const SCRIPTS: Record<
   Clip,
   { before: Shot; seconds: number; at: (t: number) => Shot }
 > = {
-  // Starts settled on the last stage, so the clip loops without a jump.
+  // Starts settled on the first stage and ends back on it (see RETURN_MS in
+  // story.ts), so the clip loops without a jump.
   overview: {
-    before: {
-      step: CHAPTERS.length - 1,
-      view: "overview",
-      layer: 0,
-      finish: -1,
-    },
-    seconds: (CHAPTERS.length * CHAPTER_MS) / 1000,
+    before: { step: 0, view: "overview", layer: 0, finish: -1 },
+    seconds: OVERVIEW_CLIP_MS / 1000,
     at: (t) => ({
-      step: Math.floor((t * 1000) / CHAPTER_MS),
+      step: chapterAt(Math.round(t * 1000)),
       view: "overview",
       layer: 0,
       finish: -1,
@@ -98,12 +100,10 @@ function recordingClock() {
 
 export function SceneRecorder({
   clip,
-  theme,
   width,
   height,
 }: {
   clip: Clip;
-  theme: "light" | "dark";
   width: number;
   height: number;
 }) {
@@ -149,11 +149,10 @@ export function SceneRecorder({
   async function record() {
     const state = scene.current;
     if (!state) return;
-    // The files in public/landing take these names, plus INSIDE_CLIP_VERSION
-    // for inside clips (see story.ts videoUrl and docs/landing-video.md).
+    // The files in public/landing take these names, plus CLIP_VERSION
+    // (see story.ts videoUrl and docs/landing-video.md).
     const shape = width > height ? "wide" : "tall";
-    const name =
-      clip === "inside" ? `inside-${shape}` : `overview-${theme}-${shape}`;
+    const name = `${clip}-${shape}`;
     recording.current = true;
     const frames = Math.round(script.seconds * FPS);
     for (let i = 0; i < frames; i++) {
@@ -186,7 +185,7 @@ export function SceneRecorder({
           disabled={status === "Loading…"}
           className="rounded-md border px-3 py-1.5"
         >
-          Record {clip} ({theme}, {width}×{height})
+          Record {clip} ({width}×{height})
         </button>
         <span aria-live="polite">{status}</span>
       </div>
@@ -199,7 +198,7 @@ export function SceneRecorder({
           finish={shot.finish}
           clipMs={shot.ms}
           instant={false}
-          capture={{ background: BACKGROUND[theme], schedule: time.schedule }}
+          capture={{ background: BACKGROUND[clip], schedule: time.schedule }}
           onReady={(state) => {
             scene.current = state;
             setStatus("Ready (let it settle, then record)");

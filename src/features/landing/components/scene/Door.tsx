@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { COLORS, CUT, DOOR_H, T, type Doorway } from "../../story";
 import { Box } from "./Box";
 import {
+  EASE,
   S,
   SETTLED,
   easeStep,
@@ -71,18 +72,21 @@ function Leaf({ door, common }: { door: Doorway; common: Shared }) {
     const k = easeStep(dt, common.instant);
     const p = pose(door);
     let moving = false;
-    const ease = (current: number, goal: number) => {
+    const ease = (current: number, goal: number, rate = k) => {
       const gap = goal - current;
       if (Math.abs(gap) <= SETTLED) return goal;
       moving = true;
-      return current + gap * k;
+      return current + gap * rate;
     };
     g.position.x = ease(g.position.x, p.x);
     g.position.z = ease(g.position.z, p.z);
     g.rotation.y = ease(g.rotation.y, p.angle);
     g.scale.x = ease(g.scale.x, p.width / start.width);
-    g.scale.y = ease(g.scale.y, door.up ? 1 : 0.001);
-    g.visible = g.scale.y > 0.004;
+    // Sinks and hides like a Box (Box.tsx), so no sliver is left on the floor.
+    g.scale.y = door.up
+      ? ease(g.scale.y, 1)
+      : ease(g.scale.y, 0.001, easeStep(dt, common.instant, EASE * 2));
+    g.visible = door.up ? g.scale.y > 0.004 : g.scale.y * (DRAWN_H - 6) > 2;
     if (moving) state.invalidate();
   });
 

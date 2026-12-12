@@ -7,7 +7,7 @@ import { FrameInput } from "../schema";
 const FRAMES = path.join(process.cwd(), ".landing-frames");
 const MAX_BYTES = 64 * 1024 * 1024;
 
-// POST /api/dev/landing-frames?name=overview-light-wide&index=0, body: one PNG.
+// POST /api/dev/landing-frames?name=overview-wide&index=0, body: one PNG.
 // Dev-only: saves frames from /dev/record-landing. Frame 0 clears the clip's old frames.
 export async function POST(request: Request) {
   if (process.env.NODE_ENV === "production") {
