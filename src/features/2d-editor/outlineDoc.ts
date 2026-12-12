@@ -1225,6 +1225,7 @@ function carve(
   const onWall = (a: number) => inBuildingWall(doc, probe(a));
   const loStarter = onWall(lo - 5 * unit);
   const hiStarter = onWall(hi + 5 * unit);
+  if (!loStarter && !hiStarter) return { bounded: true as const };
   const mm = (u: number) => Math.round(u / unit);
   const along = (a: number, b: number): Rect =>
     axis === "x"
@@ -1330,6 +1331,12 @@ export function planJoint(
           : null;
   if (!end) {
     const carved = doc && carve(doc, { axis, lo, hi, c0, c1, at });
+    if (carved && "bounded" in carved) {
+      return {
+        ok: false,
+        error: "Can't add a joint: this ö.Wall is bounded by other ö.Walls.",
+      };
+    }
     if (carved) {
       const { head, joint, tail, at: where } = carved;
       return {

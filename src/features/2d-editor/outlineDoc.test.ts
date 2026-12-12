@@ -817,6 +817,48 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
   assert.equal(countPanels(short.doc)!.tJoints, 1);
 }
 
+{
+  // A run with other ö.Walls at both ends has no starter to take up a joint.
+  let doc = room();
+  const take = (op: ReturnType<typeof drawWall>) => {
+    assert.ok(op.ok, op.ok ? "" : op.error);
+    doc = op.doc;
+  };
+  take(drawWall(doc, "user", { x0: 1450, y0: 100, x1: 1550, y1: 1600 }));
+  let p = partitionOf(doc);
+  take(
+    addJointWall(
+      doc,
+      { shapeIndex: p.index, run: p.runs[0], at: 1600, mode: "insert" },
+      1,
+      1200,
+      PANEL,
+    ),
+  );
+  p = partitionOf(doc);
+  const foot = p.runs.find((r) => r.y0 === 1600)!;
+  take(
+    addJointWall(
+      doc,
+      { shapeIndex: p.index, run: foot, at: foot.x1, mode: "insert" },
+      -1,
+      900,
+      PANEL,
+    ),
+  );
+  p = partitionOf(doc);
+  const middle = p.runs.find((r) => r.y0 === 1600)!;
+  const refused = addJointWall(
+    doc,
+    { shapeIndex: p.index, run: middle, at: 2100, mode: "insert" },
+    1,
+    600,
+    PANEL,
+  );
+  assert.ok(!refused.ok);
+  assert.match(refused.error, /bounded by other ö\.Walls/);
+}
+
 console.log("outlineDoc ok");
 
 // An L moves in or out by one side: the run and its joint slide across, and
