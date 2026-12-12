@@ -10,6 +10,8 @@ import type { Doc } from "./types";
 
 let waiting: Doc | null = null;
 let queued = false;
+/** The grid last worked out: an unchanged one (only appliances moved) needs no new field. */
+let lastKey: string | null = null;
 
 function run() {
   queued = false;
@@ -18,9 +20,12 @@ function run() {
   if (!doc) return;
   const g = gridFor(doc);
   if (!g) {
+    lastKey = null;
     self.postMessage(null);
     return;
   }
+  if (g.key === lastKey) return;
+  lastKey = g.key;
   const field: VisField = visibilityField(g);
   self.postMessage(field, {
     transfer: [field.inside.buffer, field.area.buffer, field.maxM.buffer],
