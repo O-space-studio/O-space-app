@@ -1299,11 +1299,24 @@ export function EditorCanvas({
         : [plan.joint.y0, plan.joint.y1];
     // A joint takes no starter, so only the far end can have one: on a
     // building wall it reaches.
+    const wallAhead = faceAhead(startShapes, cross, face, side, j0, j1);
+    // Another ö.Wall ahead: the wall may end on it, and joins it there.
+    const partAhead = faceAhead(
+      shapes.filter((s, i) => i !== at.shapeIndex && s.group === PARTITIONS),
+      cross,
+      face,
+      side,
+      j0,
+      j1,
+    );
+    const onPart =
+      partAhead !== null && (wallAhead === null || partAhead < wallAhead);
     const stop = endStopAt(
-      faceAhead(startShapes, cross, face, side, j0, j1),
+      onPart ? partAhead : wallAhead,
       typed ?? Math.abs(world[cross] - face),
       false,
       typed !== undefined,
+      !onPart,
     );
     const length = stop.units;
     return {

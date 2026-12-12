@@ -24,6 +24,7 @@ import {
 } from "./outline";
 import { isCapWall, isWallLocked, nextId, type Op } from "./ops";
 import { inBuildingWall, isBuildable } from "./runPlan";
+import { landing } from "./wallDraft";
 import type { Doc, EditorOpening, EditorWall, Origin, Phase } from "./types";
 
 /**
@@ -1517,13 +1518,82 @@ export function addJointWall(
   const others = shapes.filter((s) => s !== shape);
   const problem = newProblem(shape.pieces, rects, others);
   if (problem) return fail(problem);
-  if (others.some((s) => s.group === PARTITIONS && touches(rects, s.pieces))) {
-    return fail(JOIN_ONLY);
+  const reached = others.filter(
+    (s) => s.group === PARTITIONS && touches(rects, s.pieces),
+  );
+  if (reached.length) {
+    return bridgeTo(doc, shapes, { shape, plan, leg }, reached, panel);
   }
   return rebuild(doc, shape.wallIds, PARTITIONS, rects, {
     shifts: plan.shifts,
     blocked: plan.blocked,
     caps: plan.caps,
+  });
+}
+
+/**
+ * A new wall that ends on the side of another ö.Wall's run: that run takes a
+ * joint exactly where the wall lands, and the two walls become one. Both
+ * joints must line up, else it says by how much they don't.
+ */
+function bridgeTo(
+  doc: Doc,
+  shapes: DocShape[],
+  from: {
+    shape: DocShape;
+    plan: { ok: true } & JointPlan;
+    leg: Rect;
+  },
+  reached: DocShape[],
+  panel: number,
+): Op {
+  const { shape, plan, leg } = from;
+  const far = reached[0];
+  const hit = reached.length === 1 ? landing(leg, blocksIn(far).runs) : null;
+  if (!hit) return fail(JOIN_ONLY);
+  const axis = axisOf(hit.run);
+  const [j0, j1] = span(leg, axis);
+  const shapeIndex = shapes.indexOf(far);
+  let there: ({ ok: true } & JointPlan) | null = null;
+  let near = Infinity;
+  // The joint goes in at the leg's start or its end, whichever way it grows.
+  for (const at of [j0, j1]) {
+    const tried = planJoint(
+      shapes,
+      { shapeIndex, run: hit.run, at, mode: "insert" },
+      panel,
+      doc,
+    );
+    if (!tried.ok) return fail(tried.error);
+    const [k0, k1] = span(tried.joint, axis);
+    const off = Math.abs(k0 - j0) + Math.abs(k1 - j1);
+    if (off < near) {
+      near = off;
+      there = tried;
+    }
+  }
+  if (!there || near > EPS) {
+    return fail(
+      "That wall doesn't line up with a joint spot on the wall it meets. Move its start along.",
+    );
+  }
+  const rects = [...plan.rects, ...there.rects, leg];
+  const own = [...plan.rects, ...there.rects].filter(
+    (r) => !sameRect(r, plan.joint) && !sameRect(r, there.joint),
+  );
+  if (own.some((r) => ["edge", "overlap"].includes(contact(r, leg)))) {
+    return fail("That would run into the rest of this wall.");
+  }
+  const others = shapes.filter((s) => s !== shape && s !== far);
+  const problem = newProblem([...shape.pieces, ...far.pieces], rects, others);
+  if (problem) return fail(problem);
+  if (others.some((s) => s.group === PARTITIONS && touches(rects, s.pieces))) {
+    return fail(JOIN_ONLY);
+  }
+  return rebuild(doc, [...shape.wallIds, ...far.wallIds], PARTITIONS, rects, {
+    shifts: [...plan.shifts, ...there.shifts],
+    blocked: [...plan.blocked, ...there.blocked],
+    caps: [...plan.caps, ...there.caps],
   });
 }
 

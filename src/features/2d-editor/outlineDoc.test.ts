@@ -772,6 +772,51 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
   assert.equal(countPanels(t.doc)!.tJoints, 1);
 }
 
+{
+  // A wall from a T joint on one ö.Wall across to another: both walls take a
+  // joint, line up, and become one shape, in one step.
+  let doc = room();
+  for (const x of [1000, 3050]) {
+    const w = drawWall(doc, "user", {
+      x0: x - 50,
+      y0: 100,
+      x1: x + 50,
+      y1: 1500,
+    });
+    assert.ok(w.ok, w.ok ? "" : w.error);
+    doc = w.doc;
+  }
+  const shapes = docShapes(doc).filter((s) => s.group === "user:");
+  assert.equal(shapes.length, 2);
+  const first = docShapes(doc).findIndex((s) => s.group === "user:");
+  const run = blocksIn(docShapes(doc)[first]).runs[0];
+  const across = addJointWall(
+    doc,
+    { shapeIndex: first, run, at: 900, mode: "insert" },
+    run.x1 < 2000 ? 1 : -1,
+    1950,
+    PANEL,
+  );
+  assert.ok(across.ok, across.ok ? "" : across.error);
+  assert.equal(
+    docShapes(across.doc).filter((s) => s.group === "user:").length,
+    1,
+    "the two walls are one shape",
+  );
+  assert.equal(countPanels(across.doc)!.tJoints, 2);
+  assert.equal(countPanels(across.doc)!.gapMm, 0);
+  // Stopping short of the far wall is still an ordinary T on the first one.
+  const short = addJointWall(
+    doc,
+    { shapeIndex: first, run, at: 900, mode: "insert" },
+    run.x1 < 2000 ? 1 : -1,
+    1800,
+    PANEL,
+  );
+  assert.ok(short.ok, short.ok ? "" : short.error);
+  assert.equal(countPanels(short.doc)!.tJoints, 1);
+}
+
 console.log("outlineDoc ok");
 
 // An L moves in or out by one side: the run and its joint slide across, and
