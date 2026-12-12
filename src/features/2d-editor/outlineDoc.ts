@@ -1528,6 +1528,36 @@ function intrudes(
   return hit ? OVERLAP : null;
 }
 
+/**
+ * Whether every run a step adds or moves (in `after`, not in `before`, and
+ * not one of `joints`) builds from whole panels, with a starter only at an
+ * end on a building wall.
+ */
+function buildsWhole(
+  doc: Doc,
+  before: Rect[],
+  after: Rect[],
+  joints: Rect[],
+): boolean {
+  if (!doc.scale) return true;
+  const unit = fromMetres(doc.scale, 0.001);
+  const mm = (v: number) => Math.round(v / unit);
+  const skip = [...before, ...joints];
+  return after
+    .filter((r) => !skip.some((b) => sameRect(b, r)))
+    .every((r) => {
+      const axis = axisOf(r);
+      const [lo, hi] = span(r, axis);
+      const [c0, c1] = span(r, axis === "x" ? "y" : "x");
+      const mid = (c0 + c1) / 2;
+      const onWall = (a: number) =>
+        inBuildingWall(doc, axis === "x" ? { x: a, y: mid } : { x: mid, y: a });
+      const starters =
+        Number(onWall(lo - 5 * unit)) + Number(onWall(hi + 5 * unit));
+      return isBuildable(mm(hi - lo), starters);
+    });
+}
+
 /** A shape's blocks: its runs, joints and end caps. */
 const allBlocks = (shape: Shape & { caps?: Rect[] }) => {
   const { runs, joints, caps } = blocksIn(shape);
@@ -1633,6 +1663,18 @@ function bridgeTo(
     newProblem([...shape.pieces, ...far.pieces], rects, others) ??
     intrudes(doc, [...allBlocks(shape), ...allBlocks(far)], rects, others);
   if (problem) return fail(problem);
+  // The joint goes where the wall lands, which needn't be on the far wall's
+  // panel steps: then its panels either side wouldn't come out whole.
+  if (
+    !buildsWhole(doc, [...allBlocks(shape), ...allBlocks(far)], rects, [
+      plan.joint,
+      there.joint,
+    ])
+  ) {
+    return fail(
+      "The wall it meets can't take a joint there and keep its panels whole. Move the new wall along to line up with them.",
+    );
+  }
   if (others.some((s) => s.group === PARTITIONS && touches(rects, s.pieces))) {
     return fail(JOIN_ONLY);
   }

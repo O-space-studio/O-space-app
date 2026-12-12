@@ -901,6 +901,41 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
   }
 }
 
+{
+  // A wall from a joint across to a free-standing ö.Wall: the far wall takes
+  // its joint where the wall lands. Off its panel steps, its panels either
+  // side wouldn't be whole, so that's refused; lined up, it joins.
+  for (const [farTop, joins] of [
+    [200, false],
+    [250, true],
+  ] as const) {
+    let doc = room();
+    for (const [x, y0, y1] of [
+      [1000, 100, 1600],
+      [2425, farTop, farTop + 1500],
+    ]) {
+      const op = drawWall(doc, "user", { x0: x, y0, x1: x + 75, y1 });
+      assert.ok(op.ok, op.ok ? "" : op.error);
+      doc = op.doc;
+    }
+    const shapes = docShapes(doc);
+    const index = shapes.findIndex(
+      (s) => s.group === "user:" && s.pieces.some((r) => r.x0 === 1000),
+    );
+    const run = blocksOf(shapes[index].pieces).runs[0];
+    const op = addJointWall(
+      doc,
+      { shapeIndex: index, run, at: 400, mode: "insert" },
+      1,
+      1350,
+      PANEL,
+    );
+    assert.equal(op.ok, joins, `far wall from y ${farTop}`);
+    if (op.ok) assert.equal(countPanels(op.doc)!.gapMm, 0);
+    else assert.match(op.error, /keep its panels whole/);
+  }
+}
+
 console.log("outlineDoc ok");
 
 // An L moves in or out by one side: the run and its joint slide across, and
