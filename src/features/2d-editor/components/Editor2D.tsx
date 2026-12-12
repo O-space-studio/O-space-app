@@ -96,6 +96,7 @@ import { CanvasChips, Legend } from "./CanvasChips";
 import { FURNITURE, pieceCorners } from "../furniture3d";
 import {
   spaceBox,
+  fitSpace,
   spaceLabel,
   spaceName,
   spacePieces,
@@ -664,7 +665,11 @@ export function Editor2D() {
   const pickedSpaceInfo = spaces.find((s) => s.id === pickedSpace);
   const turnSpace = (id: string) =>
     setSpaces((all) =>
-      all.map((s) => (s.id === id ? { ...s, turn: (s.turn + 90) % 360 } : s)),
+      all.map((s) => {
+        if (s.id !== id) return s;
+        const turn = (s.turn + 90) % 360;
+        return { ...s, turn, ...(fitSpace(doc, { ...s, turn }, s) ?? s) };
+      }),
     );
   const removeSpace = (id: string) => {
     setSpaces((all) => all.filter((s) => s.id !== id));
@@ -678,18 +683,28 @@ export function Editor2D() {
     at: Vec | null;
     turn: number;
   } | null>(null);
-  const turnDraft = () =>
-    setDraft((d) => d && { ...d, turn: (d.turn + 90) % 360 });
-  const placeDraft = (at: Vec) => {
+  const turnDraft = useCallback(
+    () =>
+      setDraft((d) => {
+        if (!d) return d;
+        const turn = (d.turn + 90) % 360;
+        const at = d.at && fitSpace(doc, { layout: d.id, turn }, d.at);
+        return { ...d, turn, at: at ?? d.at };
+      }),
+    [doc],
+  );
+  // Put down where the outline shows: the last spot inside the home.
+  const placeDraft = (click: Vec) => {
     if (!draft) return;
+    const at =
+      draft.at ?? fitSpace(doc, { layout: draft.id, turn: draft.turn }, click);
+    if (!at) return;
     const id = nextId(
       "s",
       spaces.map((s) => s.id),
     );
-    setSpaces((all) => [
-      ...all,
-      { id, layout: draft.id, x: at.x, y: at.y, turn: draft.turn },
-    ]);
+    const space = { layout: draft.id, turn: draft.turn };
+    setSpaces((all) => [...all, { id, ...space, ...at }]);
     setPickedSpace(id);
     setDraft(null);
   };
@@ -704,7 +719,7 @@ export function Editor2D() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [draft]);
+  }, [draft, turnDraft]);
   const draftCorners =
     draft?.at &&
     pieceCorners(
@@ -729,7 +744,15 @@ export function Editor2D() {
                   }),
                 ]
               : [],
-          onMove: (at) => setDraft((d) => d && { ...d, at }),
+          onMove: (at) =>
+            setDraft(
+              (d) =>
+                d && {
+                  ...d,
+                  // Outside the home, the outline stays at its last spot in it.
+                  at: fitSpace(doc, { ...d, layout: d.id }, at) ?? d.at,
+                },
+            ),
           onPlace: placeDraft,
         }
       : null;
@@ -1011,7 +1034,9 @@ export function Editor2D() {
       onPick: setPickedSpace,
       onMove: (id, at) =>
         setSpaces((all) =>
-          all.map((sp) => (sp.id === id ? { ...sp, x: at.x, y: at.y } : sp)),
+          all.map((sp) =>
+            sp.id === id ? { ...sp, ...(fitSpace(doc, sp, at) ?? sp) } : sp,
+          ),
         ),
     },
     // A room's label opens its numbers on Check & improve, and its name and
