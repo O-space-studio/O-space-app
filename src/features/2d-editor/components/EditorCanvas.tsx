@@ -82,6 +82,7 @@ import {
   boxSide,
   lineEnd,
   separated,
+  sideToward,
   startAcrossWall,
   startPastWall,
 } from "../wallDraft";
@@ -1214,26 +1215,35 @@ export function EditorCanvas({
    * and its length in whole panels, unless it reaches a face of the flat's.
    */
   const legAt = (spot: JointSpot, world: Vec, typed?: number) => {
-    // From a free end, the cap isn't in the doc yet: the wall is worked out
-    // against the doc with one, and the side comes from the cursor.
+    // Out of a joint or a free end, a wall may leave by any open side, the
+    // one the cursor is toward, whichever + was clicked. A free end's cap
+    // isn't in the doc yet: the wall is worked out against the doc with one.
     let at = spot;
     let within = shapes;
     let via: { cap: JointSpot; out: JointSide } | null = null;
-    if (spot.cap) {
-      if (!capped?.ok) return null;
-      const { shapes: capShapes, shapeIndex, cap } = capped;
-      const to = {
-        x: world.x - (cap.x0 + cap.x1) / 2,
-        y: world.y - (cap.y0 + cap.y1) / 2,
-      };
-      const heading = (o: JointSide) => (o.axis === "x" ? to.x : to.y) * o.side;
-      const out = openSides(capShapes, capShapes[shapeIndex], cap).sort(
-        (p, q) => heading(q) - heading(p),
-      )[0];
+    const joint = spot.cap
+      ? capped?.ok
+        ? {
+            shapes: capped.shapes,
+            shapeIndex: capped.shapeIndex,
+            rect: capped.cap,
+          }
+        : null
+      : spot.mode === "existing"
+        ? { shapes, shapeIndex: spot.shapeIndex, rect: spot.run }
+        : undefined;
+    if (joint === null) return null;
+    if (joint) {
+      const { shapes: among, shapeIndex, rect } = joint;
+      const out = sideToward(
+        openSides(among, among[shapeIndex], rect),
+        rect,
+        world,
+      );
       if (!out) return null;
-      at = { shapeIndex, run: cap, at: 0, mode: "existing", out };
-      within = capShapes;
-      via = { cap: spot, out };
+      at = { shapeIndex, run: rect, at: 0, mode: "existing", out };
+      within = among;
+      if (spot.cap) via = { cap: spot, out };
     }
     const plan = planJoint(within, at, panel);
     if (!plan.ok) return null;
@@ -1263,20 +1273,19 @@ export function EditorCanvas({
       nearMiss: stop.nearMiss,
       along: cross,
       rect: legFrom(plan, side, length),
+      spot: at,
       via,
     };
   };
 
   /** Add a joint and the wall out of it. Returns why it couldn't, or null. */
-  const placeLeg = (
-    spot: JointSpot,
-    leg: {
-      side: 1 | -1;
-      length: number;
-      via: { cap: JointSpot; out: JointSide } | null;
-    },
-  ) => {
-    const { side, length, via } = leg;
+  const placeLeg = (leg: {
+    spot: JointSpot;
+    side: 1 | -1;
+    length: number;
+    via: { cap: JointSpot; out: JointSide } | null;
+  }) => {
+    const { spot, side, length, via } = leg;
     // From a free end, the cap and the wall go in together, as one step.
     const op = via
       ? addCapWall(doc, via.cap, via.out, length, panel)
@@ -1326,7 +1335,7 @@ export function EditorCanvas({
     if (joint) {
       const leg = legAt(joint, world);
       const problem = leg
-        ? placeLeg(joint, leg)
+        ? placeLeg(leg)
         : "That wall has changed. Start again.";
       if (problem) onNotice(problem);
       return;
@@ -1531,9 +1540,7 @@ export function EditorCanvas({
       if (joint) {
         // Snaps in legAt, like a wall drawn from anywhere else.
         const leg = legAt(joint, hover, units);
-        return leg
-          ? placeLeg(joint, leg)
-          : "That wall has changed. Start again.";
+        return leg ? placeLeg(leg) : "That wall has changed. Start again.";
       }
       // Only the length is needed: the number places the wall.
       // An ö.Wall's typed length snaps in rectAt: whole panels, and a
@@ -2212,7 +2219,13 @@ export function EditorCanvas({
                 wallDraft.length,
                 panel,
               )
-            : addJointWall(doc, joint, wallDraft.side, wallDraft.length, panel)
+            : addJointWall(
+                doc,
+                wallDraft.spot,
+                wallDraft.side,
+                wallDraft.length,
+                panel,
+              )
           ).ok
         : true;
   // Drawn the wrong way. A flat's wall: the box turned back over the wall its

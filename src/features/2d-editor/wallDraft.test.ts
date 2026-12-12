@@ -6,6 +6,7 @@ import {
   boxSide,
   lineEnd,
   separated,
+  sideToward,
   startAcrossWall,
   startPastWall,
 } from "./wallDraft";
@@ -251,4 +252,22 @@ assert.equal(boxSide(from, run, { x: 500, y: 400 }, slab).thickness, 400);
   assert.deepEqual(separated([a, b, far], { x: 9, y: 0 }, 12), [b, far]);
   // Clear of each other: all drawn.
   assert.equal(separated([a, far], null, 12).length, 2);
+}
+
+// A corner joint open to the right and below: the wall leaves toward the
+// cursor, whichever + was clicked.
+{
+  const joint = { x0: 100, y0: 100, x1: 200, y1: 200 };
+  const open = [
+    { axis: "x" as const, side: 1 as const },
+    { axis: "y" as const, side: 1 as const },
+  ];
+  // Clicked on the bottom +, then pulled out to the right.
+  assert.deepEqual(sideToward(open, joint, { x: 600, y: 160 }), open[0]);
+  // Pointing down, and at the bottom + itself.
+  assert.deepEqual(sideToward(open, joint, { x: 150, y: 500 }), open[1]);
+  assert.deepEqual(sideToward(open, joint, { x: 150, y: 250 }), open[1]);
+  // Left or up, where nothing is open: the nearest open side still wins.
+  assert.ok(sideToward(open, joint, { x: -400, y: 150 }));
+  assert.equal(sideToward([], joint, { x: 0, y: 0 }), undefined);
 }

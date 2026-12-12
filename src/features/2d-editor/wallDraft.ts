@@ -285,3 +285,20 @@ export function separated(
   }
   return shown;
 }
+
+/**
+ * The open side of a joint the cursor is most toward, so a wall can leave by
+ * any of them whichever + was clicked. Undefined when none are open.
+ */
+export function sideToward<T extends { axis: Axis; side: 1 | -1 }>(
+  sides: T[],
+  joint: Rect,
+  cursor: Vec,
+): T | undefined {
+  const to = {
+    x: cursor.x - (joint.x0 + joint.x1) / 2,
+    y: cursor.y - (joint.y0 + joint.y1) / 2,
+  };
+  const heading = (o: T) => (o.axis === "x" ? to.x : to.y) * o.side;
+  return [...sides].sort((p, q) => heading(q) - heading(p))[0];
+}
