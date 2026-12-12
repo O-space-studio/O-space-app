@@ -23,12 +23,7 @@ import {
   type Idea,
   type Ideas,
 } from "../ideas";
-import {
-  applyLook,
-  finishedLookFaces,
-  roleFromPlaces,
-  surfaceSig,
-} from "../ops";
+import { applyLook, finishedLookFaces } from "../ops";
 import type { Rooms } from "../rooms";
 import type { RoomInfo } from "../roomTypes";
 import { materialById } from "../schema";
@@ -95,7 +90,6 @@ export function IdeasTab({
   onIdeas,
   added,
   onAdded,
-  applied,
   onApplied,
   onSeeWalls,
   onBusy,
@@ -112,12 +106,8 @@ export function IdeasTab({
   /** The pieces the last applied idea added, to swap out for the next one. */
   added: Furniture[];
   onAdded: (added: Furniture[]) => void;
-  /**
-   * The wall finishes the last look left, as `surfaceSig` says: while the
-   * walls still match, nothing of the user's is about to be replaced.
-   */
-  applied: string | null;
-  onApplied: (sig: string | null) => void;
+  /** A look went on the walls. */
+  onApplied: () => void;
   /** Opens the Walls tab on this look's finishes, applying nothing. */
   onSeeWalls: (lookId: string) => void;
   /** While the AI is styling, so the 3D view can say so. */
@@ -202,11 +192,11 @@ export function IdeasTab({
     updateJourney((j) => ({ ...j, look: look.id }));
 
   /**
-   * Runs `go`, first asking if it would replace finishes the user put on
-   * the walls (not ones the last look left there).
+   * Runs `go`, first asking if there's a finish on the walls for it to
+   * replace, whoever put it there: the user, or a look applied before.
    */
   const unlessFinished = (look: Look, go: () => void) => {
-    if (finishedLookFaces(doc) > 0 && surfaceSig(doc) !== applied) {
+    if (finishedLookFaces(doc) > 0) {
       setAsking({ look, go });
     } else go();
   };
@@ -226,8 +216,7 @@ export function IdeasTab({
     dispatch(action);
     choose(look);
     onAdded(placed.added);
-    const painted = applyLook(doc, look, roleFromPlaces(action.faceRoles));
-    onApplied(painted.ok ? surfaceSig(painted.doc) : null);
+    onApplied();
     setOutcome({
       name: style.name,
       why: style.why,
@@ -334,8 +323,7 @@ export function IdeasTab({
                       unlessFinished(look, () => {
                         dispatch({ type: "apply-look", lookId: look.id });
                         choose(look);
-                        const painted = applyLook(doc, look);
-                        onApplied(painted.ok ? surfaceSig(painted.doc) : null);
+                        onApplied();
                       })
                     }
                   >

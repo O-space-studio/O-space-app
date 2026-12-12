@@ -40,8 +40,8 @@ export function ReplaceFinishesDialog({
           <AlertDialogTitle>Replace your wall finishes?</AlertDialogTitle>
           <AlertDialogDescription>
             {look} will change the finishes on all {faces} finished wall{" "}
-            {faces === 1 ? "face" : "faces"}, including any you set yourself.
-            Undo brings them back.
+            {faces === 1 ? "face" : "faces"}, whether you chose them or an
+            earlier look put them there. Undo brings them back.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

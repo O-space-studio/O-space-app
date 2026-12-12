@@ -126,8 +126,6 @@ export function Visualiser({
   /** The Ideas tab's AI styles, and the pieces the last applied one added. */
   const [ideas, setIdeas] = useState<Ideas | null>(null);
   const [ideaPieces, setIdeaPieces] = useState<Furniture[]>([]);
-  /** The wall finishes the last applied look left (`surfaceSig`). */
-  const [lookSig, setLookSig] = useState<string | null>(null);
   /** A look whose walls the Walls tab shows without it being applied. */
   const [curated, setCurated] = useState<string | null>(null);
   /** Photos taken while walking, kept for this visit. */
@@ -781,11 +779,7 @@ export function Visualiser({
                 onIdeas={setIdeas}
                 added={ideaPieces}
                 onAdded={setIdeaPieces}
-                applied={lookSig}
-                onApplied={(sig) => {
-                  setLookSig(sig);
-                  setCurated(null);
-                }}
+                onApplied={() => setCurated(null)}
                 onSeeWalls={(id) => {
                   setCurated(id);
                   choose("Walls");

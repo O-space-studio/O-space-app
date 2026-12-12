@@ -1211,21 +1211,6 @@ export function finishedLookFaces(doc: Doc): number {
   ).length;
 }
 
-/** The finishes on the walls, as a string: equal while nothing is repainted. */
-export const surfaceSig = (doc: Doc) =>
-  JSON.stringify(
-    doc.surfaces
-      .map((s) => [
-        s.at,
-        s.from,
-        s.to,
-        s.facing,
-        s.finishes.map((f) => f.material),
-      ])
-      .map((s) => JSON.stringify(s))
-      .sort(),
-  );
-
 /** A face's part in a look, from roles given by place; undefined when not given. */
 export const roleFromPlaces =
   (faceRoles: readonly (Place & { role: Role })[]) =>

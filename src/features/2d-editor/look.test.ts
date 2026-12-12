@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { LOOKS } from "@/lib/looks";
 import { computeFaces, computeSurfaces } from "./faces";
-import { applyLook, finishedLookFaces, surfaceSig } from "./ops";
+import { applyLook, finishedLookFaces } from "./ops";
 import { detectRooms, roomInFront } from "./rooms";
 import { initialState, reducer } from "./state";
 import { emptyDoc, type Doc, type Origin } from "./types";
@@ -193,10 +193,5 @@ const handPainted = reducer(editing, {
   lookId: look.id,
 });
 assert.equal(finishedLookFaces(handPainted.doc), 12);
-// The signature says when the finishes are still the ones a look left.
-assert.equal(surfaceSig(op.doc), surfaceSig(handPainted.doc));
-const other = applyLook(op.doc, LOOKS[1]);
-assert.ok(other.ok);
-assert.notEqual(surfaceSig(other.doc), surfaceSig(op.doc));
 
 console.log("look: all checks passed");
