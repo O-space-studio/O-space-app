@@ -1443,16 +1443,19 @@ export function Editor2D() {
   // Switching views re-renders the whole stage, so it runs behind the cover.
   const switchView = (next: View) => withCover(() => showView(next));
 
-  const startAnalyse = () =>
-    withCover(() => {
-      setView("2d");
-      setSelection(null);
-      setRuler(null);
-      setDrawFrom(null);
-      setTool("select");
-      setFanRoom(null);
-      setAnalysing(true);
-    });
+  const openAnalyse = () => {
+    setView("2d");
+    setSelection(null);
+    setRuler(null);
+    setDrawFrom(null);
+    setTool("select");
+    setFanRoom(null);
+    setAnalysing(true);
+  };
+  const startAnalyse = () => withCover(openAnalyse);
+  // Confirming the plan and opening Check & improve happen together, behind
+  // the cover: apart, Walls reopens the plan in between and Next needs two clicks.
+  const leaveForAnalyse = () => withCover(leaveFor(openAnalyse));
 
   /** Run something that replaces the plan, asking first if it has partitions. */
   /**
@@ -1869,7 +1872,7 @@ export function Editor2D() {
                 advanced
                   ? {
                       label: "Next: Check & improve",
-                      onClick: leaveFor(startAnalyse),
+                      onClick: leaveForAnalyse,
                     }
                   : {
                       label: "Next: Quiz",
@@ -2037,7 +2040,7 @@ export function Editor2D() {
                     : true
             }
             actions={{
-              analyse: leaveFor(startAnalyse),
+              analyse: leaveForAnalyse,
               quiz: leaveFor(confirmQuiz ?? (() => goTo("/quiz"))),
               "3d": () => withCover(leaveFor(() => showView("3d"))),
               buy: leaveFor(() => goTo("/buy")),
