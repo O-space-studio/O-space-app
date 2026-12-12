@@ -429,7 +429,9 @@ export function Editor2D() {
   // spots for spaces), without the heavier airflow and sightlines. Rooms are
   // only found once every wall runs straight.
   const crooked = useMemo(() => crookedWalls(doc).length > 0, [doc]);
-  const designing = partAt === 2 && view === "2d" && !analysing && !crooked;
+  // Not `analysing`: that can be left on while Check & improve can't open
+  // (an unconfirmed plan, no scale), which hid Add a space until Basic.
+  const designing = partAt === 2 && view === "2d" && !inAnalyse && !crooked;
   // Check & improve has no Layers chip, so the walls show as normal there;
   // the editor's own choice comes back on return. The floor plan keeps its.
   const canvasSettings = useMemo(
