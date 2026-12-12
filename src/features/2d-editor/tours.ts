@@ -19,7 +19,7 @@ export const TOURS: Record<TourId, TourStep[]> = {
     {
       target: '[aria-label="Your project"]',
       title: "Your project, step by step",
-      body: "Draw your flat, check it, pick a look, see it in 3D, then get a price.",
+      body: "You can jump between sections here",
     },
     {
       target: "#start-options",
@@ -29,14 +29,14 @@ export const TOURS: Record<TourId, TourStep[]> = {
     {
       target: '[aria-label="Back and next"]',
       title: "Then press Next",
-      body: "If anything's missing, Next shows you where.",
+      body: "Move on to the next section.",
     },
   ],
   scale: [
     {
       target: "#scale-measure",
       title: "Set the scale",
-      body: "Give one wall's real length, so every size is right. Templates come filled in.",
+      body: "If you chose our templates, it's prefilled. Otherwise, tell us one wall's length.",
     },
   ],
   walls: [
