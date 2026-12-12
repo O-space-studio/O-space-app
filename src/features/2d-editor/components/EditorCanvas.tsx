@@ -241,6 +241,8 @@ export interface AnalysisLayer {
   /** The heatmap's colour range, when not the field's own, and how it's spread. */
   range?: [number, number];
   scale?: "linear" | "sqrt";
+  /** Air speed, coloured in shades of blue. */
+  blues?: boolean;
   /** Wind arrows, when shown. */
   arrows: AirField | null;
   /** The room a layout idea proposes, shaded, with its name. */
@@ -2348,6 +2350,7 @@ export function EditorCanvas({
               lo={analysis.range?.[0]}
               hi={analysis.range?.[1]}
               scale={analysis.scale}
+              blues={analysis.blues}
             />
           )}
 
@@ -2422,9 +2425,7 @@ export function EditorCanvas({
               tint={IDEA_TINT}
             />
           )}
-          {analysis?.arrows && (
-            <FlowArrows doc={doc} field={analysis.arrows} k={k} />
-          )}
+          {analysis?.arrows && <FlowArrows doc={doc} field={analysis.arrows} />}
           {analysis?.preview && (
             <SuggestionPreview
               add={analysis.preview.add}

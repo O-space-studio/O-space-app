@@ -3,7 +3,7 @@ import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLigh
 import { TRACK_M, type Track } from "@/lib/power-track";
 import type { Appliance, Floor, Furniture, Light, Socket } from "@/lib/schema";
 import { blowDir, type AirField } from "./airflow";
-import { heatLevel, type Heat } from "./analysis";
+import { heatLevel, speedColour, type Heat } from "./analysis";
 import { facingVector, type SurfaceGeo } from "./faces";
 import { starInfo, type Chart } from "./fengshui";
 import {
@@ -1305,10 +1305,22 @@ export function addAirflow(group: THREE.Group, first: AirField, heat: Heat) {
         const k = j * f.nx + i;
         if (!f.inside[k]) continue;
         const warm = heatLevel(f, k, heat);
-        colour.setHSL(0.66 * (1 - warm), 0.85, 0.5, THREE.SRGBColorSpace);
+        if (heat === "speed") {
+          const [r, g, b] = speedColour(warm);
+          colour.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+        } else
+          colour.setHSL(0.66 * (1 - warm), 0.85, 0.5, THREE.SRGBColorSpace);
         // Texture rows run south to north once the plane is laid flat.
         const px = ((f.nz - 1 - j) * f.nx + i) * 4;
-        pixels.set([colour.r * 255, colour.g * 255, colour.b * 255, 170], px);
+        pixels.set(
+          [
+            colour.r * 255,
+            colour.g * 255,
+            colour.b * 255,
+            heat === "speed" ? 204 : 170,
+          ],
+          px,
+        );
       }
     }
     map.needsUpdate = true;

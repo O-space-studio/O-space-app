@@ -2,7 +2,7 @@
 // npm test -- comfort
 import assert from "node:assert/strict";
 import { AIRCON_C, OUTDOOR_C, type AirField } from "./airflow";
-import { heatLevel } from "./analysis";
+import { heatLevel, speedColour } from "./analysis";
 import {
   COMFORT,
   PREVAILING_OUTDOOR_C,
@@ -114,3 +114,11 @@ console.log("comfort ok", {
   "32 °C at 1 m/s": feelsLike(32, 1).toFixed(1),
   "25 °C at 1 m/s": feelsLike(25, 1).toFixed(1),
 });
+
+// Air speed's blues: pale when still, deep when fast, darker all the way.
+{
+  const light = (t: number) => speedColour(t).reduce((a, b) => a + b);
+  assert.deepEqual(speedColour(0), [191, 219, 254]);
+  assert.deepEqual(speedColour(1), [23, 37, 84]);
+  for (let t = 0; t < 1; t += 0.05) assert.ok(light(t + 0.05) < light(t));
+}

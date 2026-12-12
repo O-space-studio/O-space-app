@@ -106,6 +106,28 @@ export type Heat = "speed" | "temp" | "feels";
 export const hasHeat = (a: AirField, heat: Heat) =>
   heat === "speed" || (heat === "temp" ? !!a.temp : cooling(a));
 
+/**
+ * Air speed's colour, 0 still to 1 fast: one hue, pale to deep blue. Only the
+ * lightness changes, so it reads the same with any kind of colour blindness.
+ */
+const BLUES: [number, number, number][] = [
+  [191, 219, 254], // blue-200: still air must still read as blue on a white page
+  [147, 197, 253], // blue-300
+  [59, 130, 246], // blue-500
+  [29, 78, 216], // blue-700
+  [23, 37, 84], // blue-950
+];
+export function speedColour(t: number): [number, number, number] {
+  const x = Math.min(1, Math.max(0, t)) * (BLUES.length - 1);
+  const i = Math.min(BLUES.length - 2, Math.floor(x));
+  const [a, b] = [BLUES[i], BLUES[i + 1]];
+  return [0, 1, 2].map((c) => a[c] + (b[c] - a[c]) * (x - i)) as [
+    number,
+    number,
+    number,
+  ];
+}
+
 /** A spot's place on the blue (0) to red (1) scale. */
 export function heatLevel(a: AirField, k: number, heat: Heat) {
   // Square root, so slow air near the edges still shows some colour.
