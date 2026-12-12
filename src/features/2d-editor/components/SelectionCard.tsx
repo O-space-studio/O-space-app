@@ -43,13 +43,7 @@ import {
   wallPieces,
   type WallPiece,
 } from "../panels";
-import {
-  GLASS_MIN_MM,
-  GLASS_STEP_MM,
-  GLASS_WIDTHS_MM,
-  glassRunMm,
-  splitGlass,
-} from "../glass";
+import { GLASS_WIDTHS_MM } from "../glass";
 import type { Action } from "../state";
 import type {
   Doc,
@@ -228,9 +222,6 @@ function StarterSlider({
       <span className="text-sm text-muted-foreground tabular-nums">
         {STARTER_MAX_MM}
       </span>
-      <span className="w-16 shrink-0 text-right text-sm font-medium whitespace-nowrap tabular-nums">
-        {width === null && value === STARTER_MIN_MM ? "–" : `${value} mm`}
-      </span>
     </div>
   );
 }
@@ -353,7 +344,6 @@ export function SelectionCard({
         <Section
           title="Partition wall"
           badge={<Badge variant="secondary">ö.Wall</Badge>}
-          description="Added by you. Drag the handle at either end to change its length. On a joint, drag a side handle to move it in or out with the joint; the wall past the joint gets longer or shorter."
         >
           {joinedBothEnds(doc, wall) || heldBothEnds ? (
             <Group
@@ -376,7 +366,7 @@ export function SelectionCard({
                 !scale
                   ? "Set the scale to see lengths."
                   : fixedOnWall
-                    ? `From a building wall: whole ${PANEL_STEP_MM} mm steps, or ${STARTER_MIN_MM}–${STARTER_MAX_MM} mm more for a starter`
+                    ? `${PANEL_STEP_MM} mm steps · ${STARTER_MIN_MM}–${STARTER_MAX_MM} mm starter`
                     : `Snaps to ${PANEL_STEP_MM} mm steps`
               }
             >
@@ -395,7 +385,7 @@ export function SelectionCard({
               note={
                 gap > 0
                   ? `${gap} mm isn't covered by panels: this length can't be built. Change it, and it snaps to one that can.`
-                  : "Thickness is fixed by the ö.Wall system."
+                  : undefined
               }
             >
               <PanelStrip pieces={pieces} />
@@ -403,22 +393,10 @@ export function SelectionCard({
           )}
           {scale && fixedOnWall && (
             <Group
-              label="Starter panel"
-              aside={
+              label={
                 starters.length
-                  ? starters
-                      .map((p) => `${formatMmNumber(p.mm)} mm`)
-                      .join(" + ")
-                  : "None"
-              }
-              note={
-                betweenWalls
-                  ? `Stretches ${STARTER_MIN_MM}–${STARTER_MAX_MM} mm to fit, on the tracks of the building wall. Two share what's left evenly.`
-                  : slidable
-                    ? `One piece that stretches ${STARTER_MIN_MM}–${STARTER_MAX_MM} mm, on the tracks of the building wall. Drag to change it: the free end moves.`
-                    : heldBothEnds
-                      ? `One piece that stretches ${STARTER_MIN_MM}–${STARTER_MAX_MM} mm, on the tracks of the building wall. Move the joint to change it.`
-                      : `One piece that stretches ${STARTER_MIN_MM}–${STARTER_MAX_MM} mm. Move the door or window to change it.`
+                  ? `Starter panel · ${formatMmNumber(starters[0].mm)} mm`
+                  : "Starter panel"
               }
             >
               {slidable && (
@@ -435,7 +413,13 @@ export function SelectionCard({
           )}
           <Group
             label="Doors and glass"
-            note={`A door shows the places on your partitions where a ${OPENING_PANEL_MM} mm ö.Wall door fits. A glass panel goes in the middle of this wall: ${GLASS_WIDTHS_MM.join(", ")} mm wide, floor to ceiling, and it doesn't open.`}
+            note={
+              <>
+                Door · {OPENING_PANEL_MM} mm
+                <br />
+                Glass · {[...GLASS_WIDTHS_MM].reverse().join(" / ")} mm
+              </>
+            }
           >
             <div className="flex gap-2">
               <Button
@@ -695,10 +679,7 @@ export function SelectionCard({
               />
             </Group>
           )}
-          <Group
-            label="Opening"
-            note="Flip side swings it into the other room; flip hinge hangs it from the other end."
-          >
+          <Group label="Opening">
             <div className="flex gap-2">
               <Button
                 variant="outline"
@@ -734,33 +715,45 @@ export function SelectionCard({
         }
         description={
           onPartition
-            ? "Lets light through like a window, but it's part of your ö.Wall: a full-height panel that doesn't open. Drag it along the wall to move it, or drag its ends to resize it."
+            ? "ö.space's glass panel. Comes in fixed sizes."
             : description
         }
       >
         {width === null ? (
           <Row label="Width">Set the scale to measure</Row>
+        ) : onPartition ? (
+          <Group label="Width">
+            <div
+              role="group"
+              aria-label="Glass panel widths"
+              className="flex gap-1 rounded-lg bg-muted p-1"
+            >
+              {GLASS_WIDTHS_MM.map((mm) => (
+                <button
+                  key={mm}
+                  type="button"
+                  aria-pressed={Math.abs(mm - width) < 5}
+                  onClick={() => setWidth(mm)}
+                  className="flex h-11 flex-1 items-center justify-center rounded-md border border-transparent text-sm outline-none hover:bg-card/60 focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:border-primary aria-pressed:bg-card"
+                >
+                  {mm}
+                </button>
+              ))}
+            </div>
+          </Group>
         ) : (
           <Group
             label="Width"
             htmlFor="window-width-field"
-            note={
-              onPartition
-                ? `Glass comes in ${GLASS_WIDTHS_MM.join(", ")} mm panels, so it steps by ${GLASS_STEP_MM} mm from ${GLASS_MIN_MM} mm. Built as ${splitGlass(width).join(" + ")} mm.`
-                : "Steps by 100 mm"
-            }
+            note="Steps by 100 mm"
           >
             <MmField
               id="window-width-field"
               label="width"
               value={width}
-              step={onPartition ? GLASS_STEP_MM : 100}
+              step={100}
               onCommit={(mm) =>
-                setWidth(
-                  onPartition
-                    ? glassRunMm(mm)
-                    : Math.max(100, Math.round(mm / 100) * 100),
-                )
+                setWidth(Math.max(100, Math.round(mm / 100) * 100))
               }
             />
           </Group>

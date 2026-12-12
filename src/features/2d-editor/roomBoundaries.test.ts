@@ -121,12 +121,12 @@ let tags = retag(
   [],
   info.room,
   at,
-  { type: "bedroom", name: "Nursery" },
+  { type: "other", name: "Nursery" },
   info,
 );
 d = describeFound(doc, halves, tags, cut);
 assert.equal(nameRooms(halves, d.of).rooms[west].name, "Nursery");
-assert.equal(d.of[west]!.type, "bedroom");
+assert.equal(d.of[west]!.type, "other");
 assert.equal(d.of[west]!.tagged, true);
 // Reset goes back to the guess.
 tags = untag(halves.grid, doc, d.analysis, tags, d.of[west]!.room);

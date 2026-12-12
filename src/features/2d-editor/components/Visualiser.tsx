@@ -56,6 +56,7 @@ import {
   useWalkPhotos,
   versionMaking,
 } from "./useWalkPhotos";
+import { Tour } from "./Tour";
 import { ZoomControl } from "./ZoomControl";
 import { WallsTab } from "./WallsTab";
 
@@ -327,6 +328,7 @@ export function Visualiser({
     setPlacingSocket(null);
   };
 
+  const pickedFurniture = picked?.kind === "furniture";
   const pickedRef = useRef(picked);
   useEffect(() => {
     pickedRef.current = picked;
@@ -339,7 +341,10 @@ export function Visualiser({
         t instanceof HTMLElement &&
         (t.tagName === "INPUT" ||
           t.tagName === "TEXTAREA" ||
-          t.isContentEditable)
+          t.isContentEditable ||
+          // A dialog over the view, like the tour: Esc closes it, and
+          // Backspace there mustn't delete the picked piece.
+          t.closest('[role="dialog"]'))
       ) {
         return;
       }
@@ -593,16 +598,20 @@ export function Visualiser({
                     Walk through
                   </Toggle>
                 </div>
-                <div className={STAGE_BAR}>
-                  <Toggle
-                    size="sm"
-                    pressed={snapWalls}
-                    onPressedChange={setSnapWalls}
-                  >
-                    <Magnet aria-hidden />
-                    Snap to walls
-                  </Toggle>
-                </div>
+                {/* Only furniture snaps, so only shown with a piece picked.
+                    It stays on for drags while hidden. */}
+                {pickedFurniture && (
+                  <div id="snap-walls" className={STAGE_BAR}>
+                    <Toggle
+                      size="sm"
+                      pressed={snapWalls}
+                      onPressedChange={setSnapWalls}
+                    >
+                      <Magnet aria-hidden />
+                      Snap to walls
+                    </Toggle>
+                  </div>
+                )}
               </div>
               <div className="relative min-h-0 w-72 max-w-full flex-1">
                 <div
@@ -823,6 +832,10 @@ export function Visualiser({
           />
         </SidePanel>
       </div>
+      {/* The first time a piece is picked: where Snap to walls is. */}
+      {pickedFurniture && !walking && (
+        <Tour id="furniture" replay={false} onClose={() => {}} />
+      )}
     </div>
   );
 }

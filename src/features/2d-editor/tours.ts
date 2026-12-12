@@ -6,7 +6,8 @@ export interface TourStep {
   body: string;
 }
 
-export type TourId = "plan" | "scale" | "walls" | "analyse" | "3d";
+export type TourId =
+  "plan" | "scale" | "walls" | "rooms" | "analyse" | "3d" | "furniture";
 
 /**
  * A short tour for each part of the editor, shown the first time it opens.
@@ -18,7 +19,7 @@ export const TOURS: Record<TourId, TourStep[]> = {
     {
       target: '[aria-label="Your project"]',
       title: "Your project, step by step",
-      body: "Draw your flat, check it, pick a look, see it in 3D, then get a price.",
+      body: "You can jump between sections here",
     },
     {
       target: "#start-options",
@@ -28,14 +29,14 @@ export const TOURS: Record<TourId, TourStep[]> = {
     {
       target: '[aria-label="Back and next"]',
       title: "Then press Next",
-      body: "If anything's missing, Next shows you where.",
+      body: "Move on to the next section.",
     },
   ],
   scale: [
     {
       target: "#scale-measure",
       title: "Set the scale",
-      body: "Give one wall's real length, so every size is right. Templates come filled in.",
+      body: "If you chose our templates, it's prefilled. Otherwise, tell us one wall's length.",
     },
   ],
   walls: [
@@ -58,6 +59,20 @@ export const TOURS: Record<TourId, TourStep[]> = {
       target: '[aria-label="Selection properties"]',
       title: "Details",
       body: "What you select shows its settings here.",
+    },
+  ],
+  // Shown on Walls once the plan has rooms, after the walls tour: a room's
+  // type is only set from its label, which nothing else points to.
+  rooms: [
+    {
+      target: 'g[aria-label^="Room: "]',
+      title: "Set each room's type",
+      body: "Click a room's name to set its type, like bedroom or kitchen. Check & improve uses it.",
+    },
+    {
+      target: "#rooms-panel",
+      title: "? means we guessed",
+      body: "A dashed ? label is our guess at a room. Click it to confirm, and the ? goes.",
     },
   ],
   analyse: [
@@ -92,6 +107,14 @@ export const TOURS: Record<TourId, TourStep[]> = {
       target: '[aria-label="Walk through"]',
       title: "Walk through",
       body: "Stand inside your home and take photos as you go.",
+    },
+  ],
+  // Shown the first time a piece of furniture is clicked in 3D.
+  furniture: [
+    {
+      target: "#snap-walls",
+      title: "Snap to walls",
+      body: "Turn it on, then drag a piece near a wall: its back sits flush against it.",
     },
   ],
 };

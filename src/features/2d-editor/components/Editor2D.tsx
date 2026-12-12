@@ -54,9 +54,7 @@ import { type GoalId } from "../goalPresets";
 import type { Idea, Style, Variant } from "../suggest";
 import { airconRooms, suggestAppliances, wantsFor } from "../suggestAppliance";
 import type { Fix, FixAction } from "../fixes";
-import { keepClear } from "../circulation";
 
-import { seeThrough } from "../isovist";
 import { deleteNode, deleteOpening, deleteWall, nextId } from "../ops";
 import { placeFromMeasurement } from "../partition";
 import { airconSpot, fanSpot, type ApplianceSpot } from "../placeAppliance";
@@ -492,7 +490,6 @@ export function Editor2D() {
     roomMap,
     infos,
     day,
-    circ,
     goals,
     fixes,
   } = useAnalysis(airDoc, roomsOn, eye, dividers, tags, visibility, air, {
@@ -734,27 +731,6 @@ export function Editor2D() {
           onPlace: placeDraft,
         }
       : null;
-  // Where people walk and step up to doors, which layout ideas keep clear:
-  // shown while looking at a room, marking one, or looking at an idea.
-  const showClear = selectedRoom !== null || splitting || !!currentIdea;
-  const clearField = useMemo((): CellField | null => {
-    if (!inAnalyse || !showClear || !grid || !circ) return null;
-    const mask = keepClear(grid, circ, null);
-    for (const cells of circ.approaches.values()) {
-      for (const k of cells) if (seeThrough(grid, k)) mask[k] = 1;
-    }
-    return {
-      nx: grid.nx,
-      nz: grid.nz,
-      cell: grid.cell,
-      x0: grid.minX,
-      z0: grid.minZ,
-      inside: mask,
-      values: new Float32Array(grid.n),
-      min: 0,
-      max: 1,
-    };
-  }, [inAnalyse, showClear, grid, circ]);
 
   /**
    * Work out ideas for a goal, in the room at `target` (or the whole plan),
@@ -905,11 +881,15 @@ export function Editor2D() {
               {
                 name: info.name,
                 at,
-                status: !mine.length
-                  ? null
-                  : mine.some((g) => g.met === false)
-                    ? ("fix" as const)
-                    : ("ok" as const),
+                // On Walls, a room whose type we only guessed asks to be checked.
+                status:
+                  designing && !info.tagged
+                    ? ("check" as const)
+                    : !mine.length
+                      ? null
+                      : mine.some((g) => g.met === false)
+                        ? ("fix" as const)
+                        : ("ok" as const),
                 selected: selectedRoom === info.room,
               },
             ]
@@ -924,7 +904,6 @@ export function Editor2D() {
       divider: splitting ? { from: dividerFrom } : null,
       onDividerPoint: () => {},
       pickRoom: null,
-      clear: clearField,
       rejected,
       ideaRoom,
       furniture,
@@ -959,7 +938,6 @@ export function Editor2D() {
     dividerFrom,
     preview,
     rejected,
-    clearField,
     ideaRoom,
     furniture,
   ]);
@@ -979,6 +957,12 @@ export function Editor2D() {
         : undefined;
     changeRoom(room, name ? { ...change, name } : change);
   };
+
+  /** Opens the next room whose type we only guessed, or none when all are checked. */
+  const checkNext = (skip?: number) =>
+    setPickedRoom(
+      infos.find((i) => !i.tagged && i.room !== skip)?.room ?? null,
+    );
 
   /** Change the boundaries, remembering the old ones for undo. */
   const changeDividers = (next: RoomDivider[]) => {
@@ -1043,6 +1027,7 @@ export function Editor2D() {
         key={pickedInfo.room}
         info={pickedInfo}
         onChange={(change) => nameRoom(pickedInfo.room, change)}
+        onNext={() => checkNext(pickedInfo.room)}
         onClose={() => setPickedRoom(null)}
       />
     ) : null,
@@ -1932,7 +1917,12 @@ export function Editor2D() {
         ) : (
           !selection && (
             <>
-              <NewWallsPanel dividers={dividers.length} drawing={splitting} />
+              <NewWallsPanel
+                dividers={dividers.length}
+                drawing={splitting}
+                unchecked={infos.filter((i) => !i.tagged).length}
+                onCheckNext={() => checkNext()}
+              />
               <>
                 <Separator />
                 {pickedSpaceInfo && (
@@ -2340,6 +2330,11 @@ export function Editor2D() {
             replay={tourReplay === tourId}
             onClose={() => setTourReplay(null)}
           />
+        )}
+        {/* Once the plan has rooms: where a room's type is set. It waits
+            for the walls tour, and steps aside while that's replayed. */}
+        {tourId === "walls" && designing && infos.length > 0 && !tourReplay && (
+          <Tour id="rooms" replay={false} onClose={() => {}} />
         )}
         <ReplaceDialog
           open={!!pending}

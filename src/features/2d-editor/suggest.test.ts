@@ -169,7 +169,7 @@ assert.ok(
     i.styles.some(
       (v) =>
         v.style === "door" &&
-        v.goals.gained.includes("Nobody walking past can see into Nursery"),
+        v.goals.gained.includes("Nobody walking past can see into Bedroom"),
     ),
   ),
   JSON.stringify(nursery.ideas.map((i) => i.styles.map((v) => v.goals))),

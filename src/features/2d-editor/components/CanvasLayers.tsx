@@ -1157,10 +1157,17 @@ export function IsovistShape({
 /** A room label's text and size, in drawing units at zoom `k`. */
 export function roomLabelSize(
   name: string,
-  status: "ok" | "fix" | null,
+  status: "ok" | "fix" | "check" | null,
   k: number,
 ) {
-  const mark = status === "ok" ? " ✓" : status === "fix" ? " !" : "";
+  const mark =
+    status === "ok"
+      ? " ✓"
+      : status === "fix"
+        ? " !"
+        : status === "check"
+          ? " ?"
+          : "";
   const text = name + mark;
   // Sized for the 14 px text below, the app's body size.
   return { text, w: (text.length * 8 + 18) / k, h: 24 / k };
@@ -1176,8 +1183,11 @@ export function RoomLabel({
 }: {
   at: Vec;
   name: string;
-  /** Whether the room meets all its goals, or has something to fix. */
-  status: "ok" | "fix" | null;
+  /**
+   * Whether the room meets all its goals, or has something to fix; or
+   * "check", for a room we only guessed the type of, until it's confirmed.
+   */
+  status: "ok" | "fix" | "check" | null;
   selected: boolean;
   k: number;
   /** Absent: the label only says the name. */
@@ -1220,14 +1230,19 @@ export function RoomLabel({
         height={h}
         rx={h / 2}
         strokeWidth={1.5 / k}
+        strokeDasharray={
+          status === "check" && !selected ? `${4 / k} ${3 / k}` : undefined
+        }
         className={
           selected
             ? "fill-blue-500 stroke-blue-500"
-            : status === "fix"
-              ? // Amber is a fixed colour, so it needs its own dark shade
-                // (and text to match below), as the theme won't flip it.
-                "fill-amber-50 stroke-amber-500 dark:fill-amber-950"
-              : "fill-background/90 stroke-foreground/20"
+            : status === "check"
+              ? "fill-background/90 stroke-ring"
+              : status === "fix"
+                ? // Amber is a fixed colour, so it needs its own dark shade
+                  // (and text to match below), as the theme won't flip it.
+                  "fill-amber-50 stroke-amber-500 dark:fill-amber-950"
+                : "fill-background/90 stroke-foreground/20"
         }
       />
       <text

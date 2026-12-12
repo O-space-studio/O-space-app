@@ -9,7 +9,6 @@ import {
   AREA_SIDE,
   GROUPS,
   LAYOUTS,
-  fits,
   slotsFor,
   spaceSize,
   type LayoutGroup,
@@ -137,9 +136,6 @@ export function LayoutPicker({
                     <span className="font-medium">{l.name}</span>
                     <span className="text-muted-foreground">
                       {w.toFixed(1)} × {d.toFixed(1)} m
-                    </span>
-                    <span className="text-muted-foreground">
-                      Suggests {fits(l)}
                     </span>
                   </button>
                 );

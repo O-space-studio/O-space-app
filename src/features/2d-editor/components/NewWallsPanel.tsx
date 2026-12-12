@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/lib/ui/button";
+
 /**
  * Walls' rooms panel while nothing is selected: naming rooms and their
  * boundaries. Rooms are named on the plan (`RoomCard`).
@@ -7,17 +9,38 @@
 export function NewWallsPanel({
   dividers,
   drawing,
+  unchecked,
+  onCheckNext,
 }: {
   dividers: number;
   drawing: boolean;
+  /** Rooms whose type we only guessed. */
+  unchecked: number;
+  onCheckNext: () => void;
 }) {
   return (
-    <section className="flex flex-col gap-1.5 text-sm" aria-label="Rooms">
+    <section
+      id="rooms-panel"
+      className="flex flex-col gap-1.5 text-sm"
+      aria-label="Rooms"
+    >
       <h3 className="text-h4">Rooms</h3>
       {drawing && <DividerExplainer />}
       <p className="text-sm text-muted-foreground">
-        Click a room on the plan to name it.
+        {unchecked > 0
+          ? `${unchecked} ${unchecked === 1 ? "room" : "rooms"} to check. We guessed what ${unchecked === 1 ? "it is" : "they are"}: click each one marked ? to confirm it.`
+          : "Click a room on the plan to change what it is."}
       </p>
+      {unchecked > 0 && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="self-start"
+          onClick={onCheckNext}
+        >
+          Check next room
+        </Button>
+      )}
       {dividers > 0 && !drawing && (
         <p className="text-sm text-muted-foreground">
           Click a zone divider on the plan to delete it.
@@ -76,9 +99,8 @@ function DividerExplainer() {
         </text>
       </svg>
       <p className="text-sm text-muted-foreground">
-        Splits one open space into two rooms. Draw across the floor where one
-        ends and the next begins. No need to draw around a room: its walls
-        already do that.
+        Splits one open space into two rooms. No walls involved: draw a line
+        across the floor where one room ends and the next begins.
       </p>
     </div>
   );
