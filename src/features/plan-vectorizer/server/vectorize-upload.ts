@@ -32,6 +32,14 @@ export async function POST(request: Request) {
   ) {
     return new Response(null, { status: 404 });
   }
+  // Turn an oversized upload away before it takes a place in line or is read.
+  // The form's own fields add a little over the file's 20 MB limit.
+  if (Number(request.headers.get("content-length")) > 21 * 1024 * 1024) {
+    return Response.json(
+      { error: "Upload a PNG or JPEG under 20 MB" },
+      { status: 413 },
+    );
+  }
   // The upload is read only once its turn comes, so uploads waiting in line don't fill memory.
   const result = await inPlanVectorizerQueue(request.signal, () =>
     vectorize(request),
