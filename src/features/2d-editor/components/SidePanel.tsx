@@ -43,12 +43,15 @@ export function SidePanel({
   footer,
   className,
   rowAt = "md",
+  flushTop = false,
 }: {
   label: string;
   children: ReactNode;
   footer?: ReactNode;
   className?: string;
   rowAt?: "md" | "lg";
+  /** No top padding, so a sticky first child can sit flush with the top edge. */
+  flushTop?: boolean;
 }) {
   const [width, setWidth] = useState(storedWidth);
   useEffect(() => {
@@ -124,8 +127,25 @@ export function SidePanel({
       >
         {/* Sections keep their full height and the panel scrolls; without
             `shrink-0` they'd be squashed to fit and their ends cut off. */}
-        <div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto p-5 *:shrink-0">
-          {children}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div
+            className={cn(
+              "flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-5 pb-5 *:shrink-0",
+              flushTop ? "pt-0" : "pt-5",
+            )}
+          >
+            {children}
+          </div>
+          {/* Soft edges so cut-off content fades out rather than stopping hard.
+              They sit over the list, not in it, so cards stay crisp. */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-5 bg-linear-to-b from-background to-transparent"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-linear-to-b from-transparent to-background"
+          />
         </div>
         {footer && <footer className="shrink-0 border-t">{footer}</footer>}
       </aside>
