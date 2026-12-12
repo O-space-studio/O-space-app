@@ -699,27 +699,30 @@ export function Visualiser({
           label="Finish your design"
           className={cn("md:max-lg:max-h-[55vh]")}
         >
-          {/* Stays in view while the panel scrolls. The negative margins let
-              its background cover the panel's padding. */}
-          <Tabs
-            ref={tabBar}
-            value={tab}
-            onValueChange={(v) => choose(v as Tab)}
-            // A box that hugs the tabs and stays in view while the panel scrolls.
-            className="sticky top-2 z-10 rounded-xl bg-muted p-1 shadow-xs"
-          >
-            {/* On a narrow panel the tabs wrap onto a second row. */}
-            <TabsList
-              aria-label="Customise"
-              className="w-full flex-wrap bg-transparent group-data-horizontal/tabs:h-auto"
+          {/* Stays in view while the panel scrolls. The wrapper covers the
+              panel's padding and a blurred fade above the tabs, so content
+              scrolling under it can't be seen or clicked. */}
+          <div className="sticky top-0 z-10 -mx-5 -mt-5 bg-linear-to-b from-background/90 to-background/0 px-5 pt-5 pb-3 backdrop-blur-sm">
+            <Tabs
+              ref={tabBar}
+              value={tab}
+              onValueChange={(v) => choose(v as Tab)}
+              // A box that hugs the tabs.
+              className="rounded-xl bg-muted p-1 shadow-xs"
             >
-              {TABS.map((t) => (
-                <TabsTrigger key={t} value={t} className="h-7 flex-auto">
-                  {t}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+              {/* On a narrow panel the tabs wrap onto a second row. */}
+              <TabsList
+                aria-label="Customise"
+                className="w-full flex-wrap bg-transparent group-data-horizontal/tabs:h-auto"
+              >
+                {TABS.map((t) => (
+                  <TabsTrigger key={t} value={t} className="h-7 flex-auto">
+                    {t}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          </div>
           <ApplianceCard
             doc={doc}
             picked={picked}
