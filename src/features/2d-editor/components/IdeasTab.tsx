@@ -97,6 +97,7 @@ export function IdeasTab({
   onAdded,
   applied,
   onApplied,
+  onSeeWalls,
   onBusy,
 }: {
   dispatch: Dispatch<Action>;
@@ -117,6 +118,8 @@ export function IdeasTab({
    */
   applied: string | null;
   onApplied: (sig: string | null) => void;
+  /** Opens the Walls tab on this look's finishes, applying nothing. */
+  onSeeWalls: (lookId: string) => void;
   /** While the AI is styling, so the 3D view can say so. */
   onBusy: (busy: boolean) => void;
 }) {
@@ -337,6 +340,15 @@ export function IdeasTab({
                     }
                   >
                     Finishes only
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={pending}
+                    onClick={() => onSeeWalls(look.id)}
+                  >
+                    See walls
                   </Button>
                 </div>
               </div>

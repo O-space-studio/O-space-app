@@ -128,6 +128,8 @@ export function Visualiser({
   const [ideaPieces, setIdeaPieces] = useState<Furniture[]>([]);
   /** The wall finishes the last applied look left (`surfaceSig`). */
   const [lookSig, setLookSig] = useState<string | null>(null);
+  /** A look whose walls the Walls tab shows without it being applied. */
+  const [curated, setCurated] = useState<string | null>(null);
   /** Photos taken while walking, kept for this visit. */
   const walkPhotos = useWalkPhotos();
   /** The photo shown over the 3D view, or null for the view itself. */
@@ -735,7 +737,11 @@ export function Visualiser({
                 picked={picked}
                 onPick={setPicked}
                 dispatch={dispatch}
-                onIdeas={() => choose("Ideas")}
+                lookId={curated}
+                onIdeas={() => {
+                  setCurated(null);
+                  choose("Ideas");
+                }}
               />
             )}
             {tab === "Floors" && (
@@ -776,7 +782,14 @@ export function Visualiser({
                 added={ideaPieces}
                 onAdded={setIdeaPieces}
                 applied={lookSig}
-                onApplied={setLookSig}
+                onApplied={(sig) => {
+                  setLookSig(sig);
+                  setCurated(null);
+                }}
+                onSeeWalls={(id) => {
+                  setCurated(id);
+                  choose("Walls");
+                }}
                 onBusy={setStyling}
               />
             )}
