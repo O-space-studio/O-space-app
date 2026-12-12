@@ -859,6 +859,48 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
   assert.match(refused.error, /bounded by other ö\.Walls/);
 }
 
+{
+  // On a traced plan a drawing unit is many mm, so the shared tolerance would
+  // let a joint sit several mm into a wall. A run stopping 67-74 mm short of
+  // a building wall can't take a 75 mm joint or cap past that end.
+  const mpu = 0.017285; // the 2-room template's scale
+  const u = (mm: number) => mm / 1000 / mpu;
+  const traced = (): Doc => {
+    const d = room();
+    return {
+      ...d,
+      scale: { metresPerUnit: mpu, source: "user" },
+      nodes: d.nodes.map((n) => ({ ...n, x: u(n.x), y: u(n.y) })),
+      walls: d.walls.map((w) => ({ ...w, thickness: u(w.thickness) })),
+    };
+  };
+  for (const [shortMm, fits] of [
+    [70, false],
+    [74, false],
+    [76, true],
+  ] as const) {
+    const y0 = u(100 + shortMm);
+    const drawn = drawWall(traced(), "user", {
+      x0: u(1500),
+      y0,
+      x1: u(1575),
+      y1: y0 + u(1500),
+    });
+    assert.ok(drawn.ok, drawn.ok ? "" : drawn.error);
+    const p = partitionOf(drawn.doc);
+    const spot = {
+      shapeIndex: p.index,
+      run: p.runs[0],
+      at: y0,
+      mode: "insert" as const,
+    };
+    const joint = addJointWall(drawn.doc, spot, 1, u(600), u(PANEL));
+    const cap = addCap(drawn.doc, { ...spot, cap: true }, u(PANEL));
+    assert.equal(joint.ok, fits, `joint ${shortMm} mm short`);
+    assert.equal(cap.ok, fits, `cap ${shortMm} mm short`);
+  }
+}
+
 console.log("outlineDoc ok");
 
 // An L moves in or out by one side: the run and its joint slide across, and

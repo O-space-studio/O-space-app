@@ -10,6 +10,7 @@ import {
   toMetres,
 } from "./geometry";
 import {
+  OVERLAP,
   analyse,
   checkPlacement,
   contact,
@@ -1500,6 +1501,40 @@ export function legFrom(
 }
 
 /**
+ * How far one wall may reach into another and still count as touching, in mm.
+ * The shared tolerance is in drawing units, which on a traced plan can be
+ * several mm. Drawn walls snap to faces, but a joint is a set 75 mm square
+ * that doesn't, so it could sit that far into a wall unnoticed.
+ */
+const TOUCH_MM = 0.5;
+
+/**
+ * Whether the blocks a step adds or moves (those in `after` that aren't in
+ * `before`) run into another wall by more than `TOUCH_MM`.
+ */
+function intrudes(
+  doc: Doc,
+  before: Rect[],
+  after: Rect[],
+  others: Shape[],
+): string | null {
+  if (!doc.scale) return null;
+  const tol = fromMetres(doc.scale, TOUCH_MM / 1000);
+  const fresh = after.filter((r) => !before.some((b) => sameRect(b, r)));
+  const around = standing(others).flatMap((s) => s.pieces);
+  const hit = fresh.some((r) =>
+    around.some((p) => contact(r, p, tol) === "overlap"),
+  );
+  return hit ? OVERLAP : null;
+}
+
+/** A shape's blocks: its runs, joints and end caps. */
+const allBlocks = (shape: Shape & { caps?: Rect[] }) => {
+  const { runs, joints, caps } = blocksIn(shape);
+  return [...runs, ...joints, ...caps];
+};
+
+/**
  * Put a joint into an ö.Wall run and draw a new wall out of it: a corner at
  * the run's end, a T partway along.
  */
@@ -1523,7 +1558,9 @@ export function addJointWall(
   }
   const rects = [...plan.rects, leg];
   const others = shapes.filter((s) => s !== shape);
-  const problem = newProblem(shape.pieces, rects, others);
+  const problem =
+    newProblem(shape.pieces, rects, others) ??
+    intrudes(doc, allBlocks(shape), rects, others);
   if (problem) return fail(problem);
   const reached = others.filter(
     (s) => s.group === PARTITIONS && touches(rects, s.pieces),
@@ -1592,7 +1629,9 @@ function bridgeTo(
     return fail("That would run into the rest of this wall.");
   }
   const others = shapes.filter((s) => s !== shape && s !== far);
-  const problem = newProblem([...shape.pieces, ...far.pieces], rects, others);
+  const problem =
+    newProblem([...shape.pieces, ...far.pieces], rects, others) ??
+    intrudes(doc, [...allBlocks(shape), ...allBlocks(far)], rects, others);
   if (problem) return fail(problem);
   if (others.some((s) => s.group === PARTITIONS && touches(rects, s.pieces))) {
     return fail(JOIN_ONLY);
@@ -1617,7 +1656,9 @@ export function addCap(doc: Doc, spot: JointSpot, panel: number): Op {
     return fail("That end already has an end cap.");
   }
   const others = shapes.filter((s) => s !== shape);
-  const problem = newProblem(shape.pieces, plan.rects, others);
+  const problem =
+    newProblem(shape.pieces, plan.rects, others) ??
+    intrudes(doc, allBlocks(shape), plan.rects, others);
   if (problem) return fail(problem);
   if (
     others.some((s) => s.group === PARTITIONS && touches(plan.rects, s.pieces))
