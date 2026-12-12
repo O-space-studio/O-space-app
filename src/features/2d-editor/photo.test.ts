@@ -38,6 +38,8 @@ assert.equal(prompt.split(name).length - 1, 1);
 assert.ok(!prompt.includes("nope"));
 assert.match(prompt, /night/);
 assert.match(prompt, /Add nothing and take nothing away/);
+assert.match(prompt, /Do not restyle, replace or remove any furniture/);
+assert.match(prompt, /Do not add any object that is not in the render/);
 // No finishes on the walls yet: no line about them.
 assert.ok(!photoPrompt({ ...req, finishes: [] }).includes("O.space finishes"));
 

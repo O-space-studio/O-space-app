@@ -44,14 +44,17 @@ export function photoPrompt(req: PhotoRequest): string {
   });
   return [
     "Turn this 3D render of a room into a photorealistic interior photograph, as an architectural photographer would take it.",
-    "Keep exactly the same camera position, angle and framing, the same room shape, and every wall, door, window and piece of furniture where it is, at its size and in its colour. Add nothing and take nothing away.",
-    "Make the simple shapes look like real, well-made furniture and the surfaces like real materials, with natural light, soft shadows and reflections.",
+    "Make each shape in the render look like the real, well-made piece it stands for, and the surfaces like real materials, with natural light, soft shadows and reflections.",
     ...(finishes.length
       ? [
-          `The wall panels are real O.space finishes; keep each wall's colour and pattern: ${finishes.join("; ")}.`,
+          `The wall panels are real O.space finishes; keep each wall's colour and pattern. These are for the walls only, not the furniture: ${finishes.join("; ")}.`,
         ]
       : []),
     `Lighting: ${LIGHT[req.lighting]}.`,
     "No people, text, watermarks or borders.",
+    // Last, where the model weighs it most: looks with many finishes drifted into restyling the room.
+    "Keep exactly the same camera position, angle and framing, the same room shape, and every wall, door, window and piece of furniture where it is, at its size and in its colour. Every piece of furniture in the render must be in the photo, even one partly hidden or at the edge of the frame. Do not restyle, replace or remove any furniture; only make it look real. Add nothing and take nothing away.",
+    // The model likes to dress a room: it kept adding lamps and plants.
+    "Do not add any object that is not in the render: no extra lamps, plants, vases, cushions, throws, rugs, artwork, books or decor. Empty floor, walls and surfaces stay empty.",
   ].join("\n");
 }

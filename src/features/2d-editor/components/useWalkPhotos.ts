@@ -41,8 +41,10 @@ export interface WalkPhoto extends Render {
 export type Which = "own" | { lookId: string };
 
 /** The O.space finishes on a doc's walls. */
-export const finishesOf = (doc: Doc) =>
-  doc.surfaces.flatMap((s) => s.finishes.map((f) => f.material));
+/** Each once: a look panels many walls, and the server takes at most 20. */
+export const finishesOf = (doc: Doc) => [
+  ...new Set(doc.surfaces.flatMap((s) => s.finishes.map((f) => f.material))),
+];
 
 /**
  * The walk-through's photos for this visit, newest last. Making one
