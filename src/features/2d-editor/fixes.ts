@@ -85,7 +85,6 @@ export function fixesFor(
     const a = infos[room]?.anchor;
     return a ? fromFloor(doc, { x: a.x, y: a.z }) : null;
   };
-  const userWalls = doc.walls.some((w) => w.origin === "user");
 
   for (const goal of goals) {
     if (goal.met !== false) continue;
@@ -131,22 +130,6 @@ export function fixesFor(
                   },
                 }),
             impact: 1.5 * s.areaM2,
-          });
-        } else {
-          fixes.push({
-            ...base,
-            title: goal.label,
-            why: `${goal.detail} You wanted it in view.`,
-            ...(userWalls
-              ? {
-                  actionLabel: "Show ways to open it",
-                  action: {
-                    kind: "ideas" as const,
-                    goalId: "open" as const,
-                    target: null,
-                  },
-                }
-              : {}),
           });
         }
         break;
