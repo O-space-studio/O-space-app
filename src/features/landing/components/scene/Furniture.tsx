@@ -494,7 +494,8 @@ export function KidBed({
  */
 export function Desk({ common, up = true }: Piece) {
   const { x, y } = DESK;
-  const rising = { up, delay: 400 };
+  // Waits for the walls when rising; sinks at once, out of the way.
+  const rising = { up, delay: up ? 400 : 0 };
   const top = { color: COLORS.desk, roughness: 0.55 };
   const metal = {
     color: COLORS.frame,
