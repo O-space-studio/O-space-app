@@ -140,10 +140,6 @@ export const videoUrl = (
     ? `/landing/inside-${shape}-${INSIDE_CLIP_VERSION}.${ext}`
     : `/landing/overview-${theme}-${shape}.${ext}`;
 
-/** The inside clip's fly-in played backwards: from the wall back out to the home. */
-export const zoomOutUrl = (shape: "wide" | "tall") =>
-  `/landing/inside-${shape}-${INSIDE_CLIP_VERSION}-out.mp4`;
-
 export const FLOOR = { w: 600, d: 400 };
 /** Wall thickness and height. */
 export const T = 14;

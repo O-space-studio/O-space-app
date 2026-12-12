@@ -13,7 +13,6 @@ import {
   layerAt,
   layerSlice,
   videoUrl,
-  zoomOutUrl,
 } from "../story";
 import { Logo } from "@/lib/ui/logo";
 import { StartPlanningLink } from "./StartPlanningLink";
@@ -66,8 +65,6 @@ const NIGHT_LIGHT = [
 export function LandingPage() {
   const [step, setStep] = useState(0);
   const [inside, setInside] = useState(false);
-  /** Playing the zoom-out from the wall back to the home. */
-  const [leaving, setLeaving] = useState(false);
   const [layer, setLayer] = useState(0);
   const [sceneReady, setSceneReady] = useState(false);
   const reducedMotion = useSyncExternalStore(
@@ -99,7 +96,6 @@ export function LandingPage() {
   // the life stages, one of a wall's layers. The captions follow the video.
   const overview = useRef<HTMLVideoElement>(null);
   const layers = useRef<HTMLVideoElement>(null);
-  const zoomOut = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const active = (inside ? layers : overview).current;
     (inside ? overview : layers).current?.pause();
@@ -148,8 +144,7 @@ export function LandingPage() {
     <main
       className={cn(
         "relative isolate h-svh overflow-hidden bg-background text-foreground transition-colors duration-[1400ms]",
-        // Still the dimmed room while zooming back out.
-        (inside || leaving) && "dark",
+        inside && "dark",
       )}
     >
       {/* Backdrop: daylight, or the dimmed room while looking inside a wall */}
@@ -223,26 +218,10 @@ export function LandingPage() {
             e.currentTarget.currentTime = INSIDE_LOOP_START_MS / 1000;
             e.currentTarget.play().catch(() => setPlayChoice(false));
           }}
-          className={cn(
-            "absolute inset-0 size-full object-cover transition-opacity duration-[1400ms]",
-            inside ? "opacity-100" : "opacity-0",
-          )}
-        />
-        {/* Over both: the camera pulls back out of the wall, then this fades
-            into the home clip, already playing underneath. */}
-        <video
-          ref={zoomOut}
-          key={`out-${shape}`}
-          src={zoomOutUrl(shape)}
-          muted
-          playsInline
-          preload={inside ? "auto" : "none"}
-          onEnded={() => setLeaving(false)}
+          // Back to the home is a quick fade, so it answers the click at once.
           className={cn(
             "absolute inset-0 size-full object-cover transition-opacity",
-            leaving
-              ? "opacity-100 duration-300"
-              : "opacity-0 duration-[1400ms]",
+            inside ? "opacity-100 duration-[1400ms]" : "opacity-0 duration-500",
           )}
         />
       </div>
@@ -364,17 +343,7 @@ export function LandingPage() {
         <button
           type="button"
           onClick={() => {
-            const out = zoomOut.current;
-            if (!inside) {
-              out?.pause();
-              setLeaving(false);
-              if (layers.current) layers.current.currentTime = 0;
-            } else if (playing && out) {
-              // Zoom back out, mirroring the way in; paused, it just fades.
-              out.currentTime = 0;
-              setLeaving(true);
-              out.play().catch(() => setLeaving(false));
-            }
+            if (!inside && layers.current) layers.current.currentTime = 0;
             setInside(!inside);
             setLayer(0);
           }}
