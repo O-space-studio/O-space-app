@@ -700,6 +700,9 @@ export function EditorCanvas({
     () => (joint?.cap ? withCap(doc, joint, panel) : null),
     [doc, joint, panel],
   );
+  /** Why no wall comes out of the joint picked: its cap's reason, if it has one. */
+  const noLeg = () =>
+    capped && !capped.ok ? capped.error : "That wall has changed. Start again.";
   // ö.Walls only join each other through joints, so a new ö.Wall starts
   // from, and reaches, the flat's own walls; while checking the plan, any.
   const startShapes = freeThickness
@@ -1120,7 +1123,7 @@ export function EditorCanvas({
   };
 
   /**
-   * Every + on the ö.Walls: past each run's free end, for an end cap there;
+   * Every + on the ö.Walls: past each run's free end where an end cap fits;
    * and on each open side of a joint or cap, for a new wall out of it.
    */
   const pluses = useMemo(() => {
@@ -1129,7 +1132,7 @@ export function EditorCanvas({
       const b = blocks[shapeIndex];
       if (!b) return [];
       const ends = b.runs.flatMap((run) =>
-        freeEnds(shapes, shape, run).map((end) => {
+        freeEnds(shapes, shape, run).flatMap((end) => {
           const alongX = run.x1 - run.x0 >= run.y1 - run.y0;
           const at = alongX
             ? end === "hi"
@@ -1145,7 +1148,9 @@ export function EditorCanvas({
             mode: "insert",
             cap: true,
           };
-          return { at: plusAt(run, end), spot };
+          // No + where the cap would run into something.
+          if (!withCap(doc, spot, panel).ok) return [];
+          return [{ at: plusAt(run, end), spot }];
         }),
       );
       const sides = [...b.joints, ...b.caps].flatMap((joint) =>
@@ -1170,7 +1175,7 @@ export function EditorCanvas({
       );
       return [...ends, ...sides];
     });
-  }, [shapes, blocks, freeThickness]);
+  }, [shapes, blocks, freeThickness, doc, panel]);
 
   /**
    * Where a joint would go for the cursor: the + past a free end, or the
@@ -1394,9 +1399,7 @@ export function EditorCanvas({
     }
     if (joint) {
       const leg = legAt(joint, world);
-      const problem = leg
-        ? placeLeg(leg)
-        : "That wall has changed. Start again.";
+      const problem = leg ? placeLeg(leg) : noLeg();
       if (problem) onNotice(problem);
       return;
     }
@@ -1600,7 +1603,7 @@ export function EditorCanvas({
       if (joint) {
         // Snaps in legAt, like a wall drawn from anywhere else.
         const leg = legAt(joint, hover, units);
-        return leg ? placeLeg(leg) : "That wall has changed. Start again.";
+        return leg ? placeLeg(leg) : noLeg();
       }
       // Only the length is needed: the number places the wall.
       // An ö.Wall's typed length snaps in rectAt: whole panels, and a
