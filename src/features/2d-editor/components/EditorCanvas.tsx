@@ -76,12 +76,7 @@ import {
   resolveEnd,
   type NearMiss,
 } from "../endStop";
-import {
-  WRONG_WAY_HOLD_MS,
-  boxSide,
-  lineEnd,
-  startPastWall,
-} from "../wallDraft";
+import { boxSide, lineEnd, startAcrossWall, startPastWall } from "../wallDraft";
 import { inBuildingWall, planSpan } from "../panels";
 import type { AirField } from "../airflow";
 import type { CellField } from "../analysis";
@@ -2171,8 +2166,8 @@ export function EditorCanvas({
   // Drawn the wrong way. A flat's wall: the box turned back over the wall its
   // line starts on. An ö.Wall, a set thickness so drawn in one step: it heads
   // into the building wall it starts on. Its length stops at that wall's far
-  // face, so the box is taken out to the cursor instead. Held there a moment,
-  // the start moves past that wall.
+  // face, so the box is taken out to the cursor instead. The start then moves
+  // past that wall, at once.
   const wrongWay: { end: Vec; box: Rect } | null =
     draftValid || !drawFrom || !wallDraft
       ? null
@@ -2192,16 +2187,29 @@ export function EditorCanvas({
               return { end, box };
             })()
           : null;
+  const startPieces = outlines.flatMap((s) => s.pieces);
+  // The line pulled across the wall it starts on: its start goes to the far
+  // face as soon as the cursor is clear of it.
+  const acrossStart =
+    wallDraft?.step === "line" && drawFrom && hover
+      ? startAcrossWall(
+          drawFrom,
+          { ...drawFrom, [wallDraft.along]: hover[wallDraft.along] } as Vec,
+          startPieces,
+          minWallLength(doc),
+        )
+      : null;
   const pastStart =
-    wrongWay && drawFrom
+    acrossStart ??
+    (wrongWay && drawFrom
       ? startPastWall(
           drawFrom,
           wrongWay.end,
           wrongWay.box,
-          outlines.flatMap((s) => s.pieces),
+          startPieces,
           minWallLength(doc),
         )
-      : null;
+      : null);
   const wrongWayKey =
     pastStart && drawFrom
       ? `${drawFrom.x},${drawFrom.y}>${pastStart.x},${pastStart.y}`
@@ -2218,9 +2226,7 @@ export function EditorCanvas({
       : null;
   });
   useEffect(() => {
-    if (!wrongWayKey) return;
-    const timer = setTimeout(() => moveStart.current?.(), WRONG_WAY_HOLD_MS);
-    return () => clearTimeout(timer);
+    if (wrongWayKey) moveStart.current?.();
   }, [wrongWayKey]);
 
   // A measurement along a face is drawn just off it, into the room.
@@ -2654,11 +2660,7 @@ export function EditorCanvas({
 
           {draftRect && (
             <>
-              <RectGhost
-                rect={wrongWayKey && wrongWay ? wrongWay.box : draftRect}
-                valid={draftValid}
-                k={k}
-              />
+              <RectGhost rect={draftRect} valid={draftValid} k={k} />
               {(wallDraft?.step === "length" || wallDraft?.step === "leg") &&
                 scale && (
                   <DimensionLine

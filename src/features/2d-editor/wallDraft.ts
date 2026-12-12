@@ -174,9 +174,6 @@ export function boxSide(
   return { axis, sign, thickness: near ?? thickness };
 }
 
-/** How long the cursor stays pointing the wrong way before the start moves. */
-export const WRONG_WAY_HOLD_MS = 1000;
-
 /**
  * Where a wall being drawn should start instead, when its box turns back
  * over a wall it starts on: the line was drawn down that wall's side (from
@@ -214,5 +211,51 @@ export function startPastWall(
       ? { ...box, x0: dir > 0 ? past : b0, x1: dir > 0 ? b1 : past }
       : { ...box, y0: dir > 0 ? past : b0, y1: dir > 0 ? b1 : past };
   if (walls.some((w) => contact(w, moved) === "overlap")) return null;
+  return { ...from, [along]: past } as Vec;
+}
+
+/**
+ * Where a wall's line should start instead, when it's drawn from one face of
+ * a wall and the cursor is pulled to the other side of it: the start goes
+ * across to the wall's far face, so the line leaves it the way the cursor
+ * went. `end` is where the cursor is along the line. Null when the line
+ * doesn't head into a wall it starts on, or the cursor hasn't got `min`
+ * clear of the far face yet.
+ */
+export function startAcrossWall(
+  from: Vec,
+  end: Vec,
+  walls: Rect[],
+  min: number,
+): Vec | null {
+  const along: Axis =
+    Math.abs(end.x - from.x) >= Math.abs(end.y - from.y) ? "x" : "y";
+  const cross = other(along);
+  const dir = end[along] >= from[along] ? 1 : -1;
+  const span = (r: Rect, a: Axis) =>
+    a === "x" ? ([r.x0, r.x1] as const) : ([r.y0, r.y1] as const);
+  // Strictly inside, so a line along a wall's face, or off its end, isn't.
+  const holding = (at: number) =>
+    walls.find((w) => {
+      const [a0, a1] = span(w, along);
+      const [c0, c1] = span(w, cross);
+      return (
+        at > a0 + EPS &&
+        at < a1 - EPS &&
+        from[cross] > c0 + EPS &&
+        from[cross] < c1 - EPS
+      );
+    });
+  const step = Math.max(min / 10, EPS * 10);
+  let wall = holding(from[along] + dir * step);
+  if (!wall) return null;
+  let past = from[along];
+  // Through every wall in a row, such as an L of pieces.
+  while (wall) {
+    const [a0, a1] = span(wall, along);
+    past = dir > 0 ? a1 : a0;
+    wall = holding(past + dir * step);
+  }
+  if ((end[along] - past) * dir < min - EPS) return null;
   return { ...from, [along]: past } as Vec;
 }

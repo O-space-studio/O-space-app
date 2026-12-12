@@ -2,7 +2,7 @@
 // npm test -- wallDraft
 import assert from "node:assert/strict";
 import type { Face } from "./outline";
-import { boxSide, lineEnd, startPastWall } from "./wallDraft";
+import { boxSide, lineEnd, startAcrossWall, startPastWall } from "./wallDraft";
 
 const face = (axis: "x" | "y", at: number, from: number, to: number): Face => ({
   a: axis === "x" ? { x: at, y: from } : { x: from, y: at },
@@ -197,5 +197,41 @@ assert.equal(boxSide(from, run, { x: 500, y: 400 }, slab).thickness, 400);
       50,
     ),
     null,
+  );
+}
+
+// Pulling across the wall a line starts on: the start goes to the far face.
+{
+  const wall = { x0: 1000, y0: -500, x1: 1100, y1: 500 };
+  const right = { x: 1100, y: 0 };
+  // From the right face, the cursor pulled left past the wall.
+  assert.deepEqual(startAcrossWall(right, { x: 900, y: 0 }, [wall], 50), {
+    x: 1000,
+    y: 0,
+  });
+  // And back: from the left face, pulled right past it.
+  assert.deepEqual(
+    startAcrossWall({ x: 1000, y: 0 }, { x: 1200, y: 0 }, [wall], 50),
+    { x: 1100, y: 0 },
+  );
+  // Still in the wall, or not 50 clear of it: it stays where it was.
+  assert.equal(startAcrossWall(right, { x: 1050, y: 0 }, [wall], 50), null);
+  assert.equal(startAcrossWall(right, { x: 960, y: 0 }, [wall], 50), null);
+  // Heading away from the wall: it's drawn as it is.
+  assert.equal(startAcrossWall(right, { x: 1400, y: 0 }, [wall], 50), null);
+  // Along a wall's face, or off its end: not into it.
+  assert.equal(
+    startAcrossWall({ x: 1100, y: 100 }, { x: 1100, y: 400 }, [wall], 50),
+    null,
+  );
+  assert.equal(
+    startAcrossWall({ x: 1050, y: 500 }, { x: 1050, y: 900 }, [wall], 50),
+    null,
+  );
+  // Through a wall made of pieces in a row.
+  const next = { x0: 1100, y0: -500, x1: 1200, y1: 500 };
+  assert.deepEqual(
+    startAcrossWall({ x: 1000, y: 0 }, { x: 1300, y: 0 }, [wall, next], 50),
+    { x: 1200, y: 0 },
   );
 }
