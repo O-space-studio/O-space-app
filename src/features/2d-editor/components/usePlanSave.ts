@@ -67,7 +67,8 @@ export function usePlanSave(doc: Doc, saving: boolean, undoSteps: number) {
     return () => {
       document.removeEventListener("visibilitychange", onHide);
       window.removeEventListener("pagehide", flush);
-      // Leaving the editor for another step saves too.
+      // Leaving the editor for another step saves too, and only once.
+      if (saveTimer.current) clearTimeout(saveTimer.current);
       if (unsaved.current) savePlan(unsaved.current);
     };
   }, [writeSave]);

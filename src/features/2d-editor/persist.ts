@@ -1,7 +1,6 @@
 import { z } from "zod";
-import type { Layout } from "@/lib/schema";
+import { Layout } from "@/lib/schema";
 import { ROOM_TYPES, VISIBILITY, type Visibility } from "./roomTypes";
-import { parseEditorFile } from "./schema";
 import { docToLayout } from "./state";
 import type { Doc } from "./types";
 
@@ -171,8 +170,8 @@ export function loadPlan(): Layout | null {
       json.underlay = src ? { ...json.underlay, src } : undefined;
       savedImage = src;
     }
-    const file = parseEditorFile(JSON.stringify(json));
-    return file.kind === "layout" ? file.layout : null;
+    const layout = Layout.safeParse(json);
+    return layout.success ? layout.data : null;
   } catch {
     return null;
   }

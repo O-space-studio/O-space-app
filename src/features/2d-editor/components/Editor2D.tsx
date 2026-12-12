@@ -281,16 +281,14 @@ export function Editor2D() {
   // The Temperature map: how warm it feels (the default), or the air's own temperature.
   const [coolMode, setCoolMode] = useState<CoolMode>("feels");
   const [arrows, setArrows] = useState(true);
+  // The saved rooms, read from storage once for the three states below.
+  const [savedRooms] = useState(loadRooms);
   // What the user said about each room, kept as points so it survives edits.
-  const [tags, setTags] = useState<RoomTag[]>(() => loadRooms().tags);
+  const [tags, setTags] = useState<RoomTag[]>(savedRooms.tags);
   // Lines splitting rooms the plan merged, for the analysis only.
-  const [dividers, setDividers] = useState<RoomDivider[]>(
-    () => loadRooms().dividers,
-  );
+  const [dividers, setDividers] = useState<RoomDivider[]>(savedRooms.dividers);
   // Spaces suggested from layouts: outlines to draw dividers or walls along.
-  const [spaces, setSpaces] = useState<SavedRooms["spaces"]>(
-    () => loadRooms().spaces,
-  );
+  const [spaces, setSpaces] = useState<SavedRooms["spaces"]>(savedRooms.spaces);
   const [splittingOn, setSplitting] = useState(false);
   const [dividerFrom, setDividerFrom] = useState<Vec | null>(null);
   // Boundaries added or removed, so undo can take them back in order with walls.
@@ -1263,16 +1261,20 @@ export function Editor2D() {
     setFlipped(false);
   };
 
-  const placement =
-    tool === "measure" && ruler?.b
-      ? placeFromMeasurement(
-          doc,
-          computeFaces(doc),
-          ruler,
-          partitionThickness,
-          flipped,
-        )
-      : null;
+  // Memoised: working out every wall face is too slow for each render while measuring.
+  const placement = useMemo(
+    () =>
+      tool === "measure" && ruler?.b
+        ? placeFromMeasurement(
+            doc,
+            computeFaces(doc),
+            ruler,
+            partitionThickness,
+            flipped,
+          )
+        : null,
+    [tool, ruler, doc, partitionThickness, flipped],
+  );
 
   /** Switch to drawing a wall that starts where the measurement put it. */
   const startWallFromMeasurement = () => {
