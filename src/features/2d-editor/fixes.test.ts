@@ -202,26 +202,6 @@ assert.equal(fine.length, 1);
 assert.match(fine[0].title, /Every room goal is met/);
 assert.equal(fine[0].action, undefined);
 
-// A closed-in living room with no walls of the user's: look at knock-downs.
-const closed = [
-  {
-    room: 0,
-    kind: "space" as const,
-    label: "Living feels open",
-    met: false,
-    detail: "",
-  },
-];
-const flatRooms = describeRooms(g, flat(), r, []);
-const { scores } = fixes(flat(), [], []);
-const [open] = fixesFor(g, flat(), r, flatRooms, scores, closed, []);
-assert.deepEqual(open.action, {
-  kind: "ideas",
-  goalId: "open",
-  target: null,
-  knockDown: true,
-});
-
 console.log("fixes ok", {
   exposed: exposed.list.map((f) => f.title),
   stuffy: stuffy.list.map((f) => f.title),

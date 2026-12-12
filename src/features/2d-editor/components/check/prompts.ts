@@ -7,7 +7,6 @@ import type { Fix } from "../../fixes";
 const LINES: Record<string, [RegExp, (room: string) => string]> = {
   air: [/^(.+) doesn’t get fresh air$/, (r) => `${r} is stuffy`],
   cool: [/^(.+) doesn’t stay cool$/, (r) => `${r} is too warm`],
-  space: [/^(.+) doesn’t feel open$/, (r) => `${r} feels closed in`],
   daylight: [/^(.+) doesn’t get daylight$/, (r) => `${r} has no window`],
   merged: [
     /^Is part of (.+) really a bedroom or study\?$/,

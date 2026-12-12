@@ -278,6 +278,7 @@ export type Action =
        */
       free?: boolean;
     }
+  /** Several pieces as one undo step; none go in if any hits a wall. */
   | { type: "delete-furniture"; id: string }
   | { type: "clear-furniture" }
   | { type: "set-north"; northDeg: number }

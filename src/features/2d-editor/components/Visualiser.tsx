@@ -698,28 +698,36 @@ export function Visualiser({
           rowAt="lg"
           label="Finish your design"
           className={cn("md:max-lg:max-h-[55vh]")}
+          flushTop
         >
-          {/* Stays in view while the panel scrolls. The negative margins let
-              its background cover the panel's padding. */}
-          <Tabs
-            ref={tabBar}
-            value={tab}
-            onValueChange={(v) => choose(v as Tab)}
-            // A box that hugs the tabs and stays in view while the panel scrolls.
-            className="sticky top-2 z-10 rounded-xl bg-muted p-1 shadow-xs"
-          >
-            {/* On a narrow panel the tabs wrap onto a second row. */}
-            <TabsList
-              aria-label="Customise"
-              className="w-full flex-wrap bg-transparent group-data-horizontal/tabs:h-auto"
+          {/* Stays in view while the panel scrolls, flush with the panel's
+              rounded top. The blur band covers whatever scrolls under it,
+              and the tabs sit on top of it. */}
+          <div className="sticky top-0 z-10 -mx-5 overflow-hidden rounded-t-2xl px-5 pt-5 pb-4">
+            <div
+              aria-hidden
+              className="absolute inset-0 -z-10 bg-background/(--panel-opacity) backdrop-blur-lg [mask-image:linear-gradient(to_bottom,black_80%,transparent)]"
+            />
+            <Tabs
+              ref={tabBar}
+              value={tab}
+              onValueChange={(v) => choose(v as Tab)}
+              // A box that hugs the tabs.
+              className="relative rounded-xl bg-muted p-1 shadow-xs"
             >
-              {TABS.map((t) => (
-                <TabsTrigger key={t} value={t} className="h-7 flex-auto">
-                  {t}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+              {/* On a narrow panel the tabs wrap onto a second row. */}
+              <TabsList
+                aria-label="Customise"
+                className="w-full flex-wrap bg-transparent group-data-horizontal/tabs:h-auto"
+              >
+                {TABS.map((t) => (
+                  <TabsTrigger key={t} value={t} className="h-7 flex-auto">
+                    {t}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          </div>
           <ApplianceCard
             doc={doc}
             picked={picked}

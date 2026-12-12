@@ -16,7 +16,7 @@ const MIN_HALF_M = 0.3;
 /** A route keeps this far from walls when it can, m. */
 const COMFY_HALF_M = 0.45;
 /** Each route is kept clear this wide, m. */
-const ROUTE_WIDTH_M = 0.9;
+export const ROUTE_WIDTH_M = 0.9;
 /** Rooms smaller than this don't get a route to their middle (stores, ledges), m². */
 const MIN_ROOM_M2 = 3;
 

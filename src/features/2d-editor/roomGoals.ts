@@ -6,11 +6,10 @@ import type { SightCheck } from "./sightChecks";
 /**
  * What each room should give its people, as plain goals that are met or
  * not: out of sight (or in view) as wanted, daylight, fresh air, staying
- * cool with the aircon on, and a living room that feels open. Every goal
- * not met is something to fix.
+ * cool with the aircon on. Every goal not met is something to fix.
  */
 
-export type GoalKind = "privacy" | "daylight" | "air" | "cool" | "space";
+export type GoalKind = "privacy" | "daylight" | "air" | "cool";
 
 export interface RoomGoal {
   room: number;
@@ -42,8 +41,6 @@ const AIR: RoomType[] = [
 const COOL: RoomType[] = ["living", "bedroom"];
 /** Air hardly moves over more than this share: stuffy. */
 const STUFFY = 0.5;
-/** A living room that takes in this much of the home feels open. */
-const OPEN_REACH = 0.5;
 
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 
@@ -138,16 +135,6 @@ export function roomGoals(
           `No aircon on: the air is about ${airC.toFixed(0)} °C, and with its ${(s.breezeMs ?? 0).toFixed(1)} m/s breeze it’s comfortable up to ${s.comfortUpC.toFixed(1)} °C (ASHRAE 55’s model for homes cooled by open windows and fans).`,
         );
       }
-    }
-    if (type === "living") {
-      add(
-        "space",
-        `${name} feels open`,
-        s.reach >= OPEN_REACH,
-        s.reach > 0
-          ? `From a typical spot in it you see about ${Math.round(s.visibleAreaM2)} m² of your ${Math.round(s.visibleAreaM2 / s.reach)} m² home.`
-          : "From most spots you see little of your home.",
-      );
     }
   }
   return goals;

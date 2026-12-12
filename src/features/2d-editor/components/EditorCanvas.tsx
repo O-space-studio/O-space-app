@@ -131,6 +131,7 @@ import {
   OpeningShape,
   PartitionGhost,
   PieceOutline,
+  type PieceTone,
   WallOutlines,
   RectGhost,
   RejectedLine,
@@ -244,8 +245,20 @@ export interface AnalysisLayer {
   arrows: AirField | null;
   /** The room a layout idea proposes, shaded, with its name. */
   ideaRoom: { field: CellField; name: string; at: Vec } | null;
-  /** Furniture placed in the idea's space, drawing units. */
-  furniture: { label: string; corners: Vec[] }[];
+  /** Furniture on the plan (the home's, with its `id` and middle; an idea's), drawing units. */
+  furniture: {
+    label: string;
+    corners: Vec[];
+    tone?: PieceTone;
+    id?: string;
+    at?: Vec;
+    labelAt?: Vec;
+  }[];
+  /** Picking the suggested spaces, and dragging one. */
+  pieces?: {
+    onPick: (id: string | null) => void;
+    onMove: (id: string, at: Vec) => void;
+  };
   eye: Vec | null;
   isovist: Isovist | null;
   /** A click or drag on open floor moves the eye there. */
@@ -323,6 +336,34 @@ export interface AnalysisLayer {
   } | null;
 }
 
+/** A ready-made layout following the cursor; a click puts it there. */
+export interface LayoutDraft {
+  pieces: {
+    label: string;
+    corners: Vec[];
+    tone: PieceTone;
+    labelAt?: Vec;
+  }[];
+  onMove: (at: Vec) => void;
+  onPlace: (at: Vec) => void;
+}
+
+/** Whether `p` is inside the polygon `poly`. */
+function inside(p: Vec, poly: Vec[]) {
+  let hit = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if (
+      a.y > p.y !== b.y > p.y &&
+      p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x
+    ) {
+      hit = !hit;
+    }
+  }
+  return hit;
+}
+
 /** Where a click on an ö.Wall starts: a joint, or (`cap`) an end cap. */
 type StartSpot = JointSpot & { cap?: boolean };
 
@@ -345,6 +386,15 @@ type Drag =
   | { kind: "eye" }
   /** Dragging an aircon or fan; `x`, `y` are where the press began, on screen. */
   | { kind: "appliance"; id: string; started: boolean; x: number; y: number }
+  /** Dragging a piece of the home's furniture; `x`, `y` are where the press began, on screen. */
+  | {
+      kind: "piece";
+      id: string;
+      grab: Vec;
+      started: boolean;
+      x: number;
+      y: number;
+    }
   | { kind: "opening"; id: string; started: boolean }
   /**
    * Dragging a boundary: by one end (`end`), stretching it, or by its line,
@@ -421,6 +471,8 @@ interface Props {
   /** A wall face, door or window is being dragged (true), or let go. */
   onDragging?: (on: boolean) => void;
   analysis?: AnalysisLayer;
+  /** A ready-made layout being put on the plan. */
+  layout?: LayoutDraft | null;
   /** The editing tools, shown centred along the bottom, beside the zoom controls. */
   toolbar?: ReactNode;
   /**
@@ -516,6 +568,7 @@ export function EditorCanvas({
   onDragEnd,
   onDragging,
   analysis,
+  layout,
   toolbar,
   partitions = false,
   ref,
@@ -1522,6 +1575,12 @@ export function EditorCanvas({
       (d) => projectOnSegment(world, d.a, d.b).distance <= 6 / view.k,
     );
 
+  /** The home's piece of furniture under a point, topmost first. */
+  const pieceAt = (p: Vec) =>
+    analysis?.pieces
+      ? analysis.furniture.findLast((f) => f.id && inside(p, f.corners))
+      : undefined;
+
   // The wall or opening under a point; none while the walls are hidden.
   const pick = (p: Vec) =>
     settings.showWalls ? hitTest(doc, p, view.k, { nodes: false }) : null;
@@ -1534,6 +1593,28 @@ export function EditorCanvas({
     if (e.button !== 0) return;
     const world = nav.toWorld(e.clientX, e.clientY);
     onNotice(null);
+
+    // A layout being placed goes where the plan is clicked.
+    if (layout) {
+      layout.onPlace(world);
+      return;
+    }
+    // With Select, a press on a piece of furniture picks it, to drag or delete.
+    const piece = tool === "select" ? pieceAt(world) : undefined;
+    if (piece?.id && piece.at && analysis?.pieces) {
+      analysis.pieces.onPick(piece.id);
+      drag.current = {
+        kind: "piece",
+        id: piece.id,
+        grab: { x: world.x - piece.at.x, y: world.y - piece.at.y },
+        started: false,
+        x: e.clientX,
+        y: e.clientY,
+      };
+      setDragKind("piece");
+      return;
+    }
+    if (tool === "select") analysis?.pieces?.onPick(null);
 
     if (analysis?.pickRoom) {
       analysis.pickRoom(world);
@@ -1700,10 +1781,23 @@ export function EditorCanvas({
     setHover(world);
     if (e.altKey !== alt) setAlt(e.altKey);
     analysis?.onHover?.(world);
+    layout?.onMove(world);
     const d = drag.current;
     if (!d) return;
 
-    if (d.kind === "pan") {
+    if (d.kind === "piece") {
+      if (
+        !d.started &&
+        Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_PX
+      ) {
+        return;
+      }
+      d.started = true;
+      analysis?.pieces?.onMove(d.id, {
+        x: world.x - d.grab.x,
+        y: world.y - d.grab.y,
+      });
+    } else if (d.kind === "pan") {
       nav.setView({
         k: d.view.k,
         tx: d.view.tx + e.clientX - d.x,
@@ -2153,17 +2247,26 @@ export function EditorCanvas({
     analysis?.onDividerSelect
       ? dividerAt(hover)
       : -1;
+  const overPiece =
+    tool === "select" && !!hover && dragKind === null && !!pieceAt(hover);
   const cursor =
-    dragKind === "pan" || dragKind === "appliance" || dragKind === "divider"
+    dragKind === "pan" ||
+    dragKind === "appliance" ||
+    dragKind === "divider" ||
+    dragKind === "piece"
       ? "cursor-grabbing"
-      : overDivider >= 0
-        ? "cursor-move"
-        : tool === "select" &&
-            !analysis?.divider &&
-            !analysis?.pickRoom &&
-            !analysis?.placing
-          ? "cursor-default"
-          : "cursor-crosshair";
+      : layout
+        ? "cursor-copy"
+        : overPiece
+          ? "cursor-grab"
+          : overDivider >= 0
+            ? "cursor-move"
+            : tool === "select" &&
+                !analysis?.divider &&
+                !analysis?.pickRoom &&
+                !analysis?.placing
+              ? "cursor-default"
+              : "cursor-crosshair";
 
   // Room labels: hidden while placing an aircon or fan, so any spot can be
   // clicked, and moved off any aircon or fan they'd cover.
@@ -2248,6 +2351,13 @@ export function EditorCanvas({
             />
           )}
 
+          {/* Layout suggestions sit above the floor plan and under the walls. */}
+          {analysis?.furniture.map((f, i) => (
+            <FurniturePiece key={`f${i}`} {...f} k={k} />
+          ))}
+          {layout?.pieces.map((f, i) => (
+            <FurniturePiece key={`l${i}`} {...f} k={k} />
+          ))}
           {/* One group, so overlapping wall pieces fade as one shape. */}
           {settings.showWalls && (
             <g opacity={settings.wallOpacity}>
@@ -2322,9 +2432,6 @@ export function EditorCanvas({
               k={k}
             />
           )}
-          {analysis?.furniture.map((f, i) => (
-            <FurniturePiece key={`f${i}`} {...f} k={k} />
-          ))}
           {analysis?.rejected.map((d, i) => (
             <RejectedLine
               key={`r${i}`}

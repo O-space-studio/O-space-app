@@ -104,10 +104,22 @@ const RoomTagList = z.array(
 export const SavedRooms = z.object({
   tags: RoomTagList.catch([]),
   dividers: z.array(z.object({ id: z.string(), a: Point, b: Point })).catch([]),
+  /** Spaces suggested from a layout: outlines to draw dividers or walls along. */
+  spaces: z
+    .array(
+      z.object({
+        id: z.string(),
+        layout: z.string(),
+        x: z.number(),
+        y: z.number(),
+        turn: z.number(),
+      }),
+    )
+    .catch([]),
 });
 export type SavedRooms = z.infer<typeof SavedRooms>;
 
-const NO_ROOMS: SavedRooms = { tags: [], dividers: [] };
+const NO_ROOMS: SavedRooms = { tags: [], dividers: [], spaces: [] };
 
 export function saveRooms(rooms: SavedRooms) {
   try {
@@ -127,7 +139,7 @@ export function loadRooms(): SavedRooms {
     if (!text) return NO_ROOMS;
     const data: unknown = JSON.parse(text);
     return Array.isArray(data)
-      ? { tags: RoomTagList.parse(data), dividers: [] }
+      ? { tags: RoomTagList.parse(data), dividers: [], spaces: [] }
       : SavedRooms.parse(data);
   } catch {
     return NO_ROOMS;

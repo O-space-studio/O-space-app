@@ -95,6 +95,10 @@ const PIECE_FOR: Record<Fitted, Option> = {
   fridge: piece("fridge", 0.8, true),
 };
 
+/** The clear floor Ideas keeps in front of a piece, m: none for a rug or bedside table. */
+export const clearFront = (t: FurnitureType) =>
+  t in PIECE_FOR ? PIECE_FOR[t as Fitted].front : 0;
+
 const BEDS = ["double-bed", "single-bed", "kids-bed"] as const;
 type Bed = (typeof BEDS)[number];
 const isBed = (t: FurnitureType): t is Bed =>

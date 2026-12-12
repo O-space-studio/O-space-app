@@ -12,7 +12,6 @@ import {
   Flower2,
   FolderArchive,
   Lamp,
-  LampDesk,
   LampFloor,
   Library,
   Martini,
@@ -47,9 +46,28 @@ function CoffeeTable({ className }: { className?: string }) {
   );
 }
 
+/** A desk and its chair, from the side: a chair with a tall back facing a table on legs. */
+function DeskChair({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M9 9h13M11 9v11M20 9v11" />
+      <path d="M3 4v11M3 15h6M5 15v5" />
+    </svg>
+  );
+}
+
 export const FURNITURE_ICON: Record<
   Furniture["type"],
-  LucideIcon | typeof CoffeeTable
+  LucideIcon | typeof CoffeeTable | typeof DeskChair
 > = {
   sofa: Sofa,
   rug: RectangleHorizontal,
@@ -58,7 +76,7 @@ export const FURNITURE_ICON: Record<
   "double-bed": BedDouble,
   "kids-bed": Bed,
   wardrobe: DoorClosed,
-  desk: LampDesk,
+  desk: DeskChair,
   armchair: Armchair,
   "tv-console": Tv,
   sideboard: Columns2,
