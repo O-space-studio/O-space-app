@@ -132,13 +132,12 @@ export const INSIDE_CLIP_VERSION = "v6";
 /** Pre-recorded clips of the 3D flat, rendered from RoomScene. */
 export const videoUrl = (
   clip: "overview" | "inside",
-  theme: "light" | "dark",
   shape: "wide" | "tall",
   ext: "mp4" | "webp",
 ) =>
   clip === "inside"
     ? `/landing/inside-${shape}-${INSIDE_CLIP_VERSION}.${ext}`
-    : `/landing/overview-${theme}-${shape}.${ext}`;
+    : `/landing/overview-light-${shape}.${ext}`;
 
 export const FLOOR = { w: 600, d: 400 };
 /** Wall thickness and height. */

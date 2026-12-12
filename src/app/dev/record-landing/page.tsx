@@ -7,6 +7,6 @@ export default async function RecordLanding({
   searchParams,
 }: PageProps<"/dev/record-landing">) {
   if (process.env.NODE_ENV === "production") notFound();
-  const { clip, theme, w, h } = RecorderParams.parse(await searchParams);
-  return <SceneRecorder clip={clip} theme={theme} width={w} height={h} />;
+  const { clip, w, h } = RecorderParams.parse(await searchParams);
+  return <SceneRecorder clip={clip} width={w} height={h} />;
 }

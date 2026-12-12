@@ -22,8 +22,14 @@ const RoomScene = dynamic(() => import("./RoomScene"), { ssr: false });
  */
 
 const FPS = 30;
-/** --background in light and dark (globals.css). */
-const BACKGROUND = { light: "#f7f5f0", dark: "#242525" };
+/**
+ * --background (globals.css) behind each clip: the page's light one for the
+ * home, its .dark one for the dimmed room around an opened wall.
+ */
+const BACKGROUND: Record<Clip, string> = {
+  overview: "#f7f5f0",
+  inside: "#242525",
+};
 
 interface Shot {
   step: number;
@@ -98,12 +104,10 @@ function recordingClock() {
 
 export function SceneRecorder({
   clip,
-  theme,
   width,
   height,
 }: {
   clip: Clip;
-  theme: "light" | "dark";
   width: number;
   height: number;
 }) {
@@ -153,7 +157,7 @@ export function SceneRecorder({
     // for inside clips (see story.ts videoUrl and docs/landing-video.md).
     const shape = width > height ? "wide" : "tall";
     const name =
-      clip === "inside" ? `inside-${shape}` : `overview-${theme}-${shape}`;
+      clip === "inside" ? `inside-${shape}` : `overview-light-${shape}`;
     recording.current = true;
     const frames = Math.round(script.seconds * FPS);
     for (let i = 0; i < frames; i++) {
@@ -186,7 +190,7 @@ export function SceneRecorder({
           disabled={status === "Loading…"}
           className="rounded-md border px-3 py-1.5"
         >
-          Record {clip} ({theme}, {width}×{height})
+          Record {clip} ({width}×{height})
         </button>
         <span aria-live="polite">{status}</span>
       </div>
@@ -199,7 +203,7 @@ export function SceneRecorder({
           finish={shot.finish}
           clipMs={shot.ms}
           instant={false}
-          capture={{ background: BACKGROUND[theme], schedule: time.schedule }}
+          capture={{ background: BACKGROUND[clip], schedule: time.schedule }}
           onReady={(state) => {
             scene.current = state;
             setStatus("Ready (let it settle, then record)");

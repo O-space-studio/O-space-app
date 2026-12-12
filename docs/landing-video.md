@@ -11,14 +11,12 @@ Run `npm run dev` and open each URL in any browser. Wait until it says
 `.landing-frames/<output>/` in the project (gitignored), rendered at 2× the
 size and scaled down in step 2.
 
-| Output                | URL                                                           |
-| --------------------- | ------------------------------------------------------------- |
-| `overview-light-wide` | `/dev/record-landing?clip=overview&theme=light&w=1920&h=1080` |
-| `overview-light-tall` | `/dev/record-landing?clip=overview&theme=light&w=1080&h=2160` |
-| `overview-dark-wide`  | `/dev/record-landing?clip=overview&theme=dark&w=1920&h=1080`  |
-| `overview-dark-tall`  | `/dev/record-landing?clip=overview&theme=dark&w=1080&h=2160`  |
-| `inside-wide`         | `/dev/record-landing?clip=inside&theme=dark&w=1920&h=1080`    |
-| `inside-tall`         | `/dev/record-landing?clip=inside&theme=dark&w=1080&h=2160`    |
+| Output                | URL                                               |
+| --------------------- | ------------------------------------------------- |
+| `overview-light-wide` | `/dev/record-landing?clip=overview&w=1920&h=1080` |
+| `overview-light-tall` | `/dev/record-landing?clip=overview&w=1080&h=2160` |
+| `inside-wide`         | `/dev/record-landing?clip=inside&w=1920&h=1080`   |
+| `inside-tall`         | `/dev/record-landing?clip=inside&w=1080&h=2160`   |
 
 The inside clip is 35.4 s (1062 frames): two 17.7 s passes through the layers.
 Each pass shows "Brackets" with the neutral finish (2.6 s), steps the finish

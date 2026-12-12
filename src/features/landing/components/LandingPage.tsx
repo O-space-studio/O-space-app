@@ -2,7 +2,6 @@
 
 import { ChevronLeft, Pause, Play } from "lucide-react";
 import Link from "next/link";
-import { useTheme } from "next-themes";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
 import {
@@ -81,16 +80,13 @@ export function LandingPage() {
     () => false,
   );
   const shape = portrait ? "tall" : "wide";
-  // The server can't know the theme, so the first render uses light like the
-  // server did, then switches after hydration. Otherwise dark mode hydrates
-  // with the light clip's src and React never patches it.
+  // The server can't know the screen's shape, so until hydration it renders
+  // the wide clip, which shouldn't start downloading yet.
   const hydrated = useSyncExternalStore(
     subscribeToNothing,
     () => true,
     () => false,
   );
-  const resolvedTheme = useTheme().resolvedTheme;
-  const theme = hydrated && resolvedTheme === "dark" ? "dark" : "light";
 
   // The flat is pre-recorded: one looping clip of
   // the life stages, one of a wall's layers. The captions follow the video.
@@ -99,12 +95,12 @@ export function LandingPage() {
   useEffect(() => {
     const active = (inside ? layers : overview).current;
     (inside ? overview : layers).current?.pause();
-    // Not before hydration: theme and shape are still the server's guess, and
+    // Not before hydration: shape is still the server's guess, and
     // playing that clip would download it for nothing.
     if (!active || !hydrated) return;
     if (playing) active.play().catch(() => setPlayChoice(false));
     else active.pause();
-  }, [inside, playing, theme, shape, hydrated]);
+  }, [inside, playing, shape, hydrated]);
 
   /** The overview clip has its first frame: show the scene. */
   const overviewLoaded = (video: HTMLVideoElement) => {
@@ -124,7 +120,7 @@ export function LandingPage() {
     if (video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
       overviewLoadedRef.current(video);
     }
-  }, [theme, shape]);
+  }, [shape]);
 
   const pick = (i: number) => {
     const video = (inside ? layers : overview).current;
@@ -183,9 +179,9 @@ export function LandingPage() {
       >
         <video
           ref={overview}
-          key={`overview-${theme}-${shape}`}
-          src={videoUrl("overview", theme, shape, "mp4")}
-          poster={videoUrl("overview", theme, shape, "webp")}
+          key={`overview-${shape}`}
+          src={videoUrl("overview", shape, "mp4")}
+          poster={videoUrl("overview", shape, "webp")}
           muted
           loop
           playsInline
@@ -205,8 +201,8 @@ export function LandingPage() {
         <video
           ref={layers}
           key={`inside-${shape}`}
-          src={videoUrl("inside", theme, shape, "mp4")}
-          poster={videoUrl("inside", theme, shape, "webp")}
+          src={videoUrl("inside", shape, "mp4")}
+          poster={videoUrl("inside", shape, "webp")}
           muted
           playsInline
           preload="none"
@@ -243,7 +239,7 @@ export function LandingPage() {
         </Link>
         <h1 className="mt-[clamp(0.75rem,4vh,2.5rem)] max-w-[14ch] font-heading text-[clamp(2.5rem,min(9vw,8.4vh),5rem)] leading-[1.05] tracking-[-0.019em] text-balance md:max-w-none">
           {inside ? "Inside " : "Spaces that "}
-          {/* The one word in brand brown (sand in the dark) */}
+          {/* The one word in brand brown (sand inside a wall) */}
           <em className="tracking-[-0.0125em] text-primary transition-colors duration-[1400ms]">
             {inside ? "every" : "evolve"}
           </em>
