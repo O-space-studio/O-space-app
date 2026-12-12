@@ -693,7 +693,7 @@ export function Visualiser({
           {/* Stays in view while the panel scrolls. The wrapper covers the
               panel's padding and a blurred fade above the tabs, so content
               scrolling under it can't be seen or clicked. */}
-          <div className="sticky top-0 z-10 -mx-5 -mt-5 bg-linear-to-b from-background/90 to-background/0 px-5 pt-5 pb-3 backdrop-blur-sm">
+          <div className="sticky top-0 z-10 -mx-5 -mt-5 bg-linear-to-b from-background/80 to-background/0 px-5 pt-2 pb-8 backdrop-blur-md [mask-image:linear-gradient(to_bottom,black_50%,transparent)]">
             <Tabs
               ref={tabBar}
               value={tab}
