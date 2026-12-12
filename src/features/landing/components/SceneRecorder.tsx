@@ -153,11 +153,10 @@ export function SceneRecorder({
   async function record() {
     const state = scene.current;
     if (!state) return;
-    // The files in public/landing take these names, plus INSIDE_CLIP_VERSION
-    // for inside clips (see story.ts videoUrl and docs/landing-video.md).
+    // The files in public/landing take these names, plus CLIP_VERSION
+    // (see story.ts videoUrl and docs/landing-video.md).
     const shape = width > height ? "wide" : "tall";
-    const name =
-      clip === "inside" ? `inside-${shape}` : `overview-light-${shape}`;
+    const name = `${clip}-${shape}`;
     recording.current = true;
     const frames = Math.round(script.seconds * FPS);
     for (let i = 0; i < frames; i++) {

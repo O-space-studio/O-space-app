@@ -123,21 +123,18 @@ export function layerAt(ms: number) {
 }
 
 /**
- * Version in the inside clips' filenames. public/landing is cached for up to a
- * week (next.config.ts), so re-recorded clips need new names or visitors keep
- * the old ones: bump this and name the new files to match (docs/landing-video.md).
+ * Version in the clips' filenames. public/landing is cached for up to a week
+ * (next.config.ts), so re-recorded clips need new names or visitors keep the
+ * old ones: bump this and name the new files to match (docs/landing-video.md).
  */
-export const INSIDE_CLIP_VERSION = "v6";
+export const CLIP_VERSION = "v7";
 
 /** Pre-recorded clips of the 3D flat, rendered from RoomScene. */
 export const videoUrl = (
   clip: "overview" | "inside",
   shape: "wide" | "tall",
   ext: "mp4" | "webp",
-) =>
-  clip === "inside"
-    ? `/landing/inside-${shape}-${INSIDE_CLIP_VERSION}.${ext}`
-    : `/landing/overview-light-${shape}.${ext}`;
+) => `/landing/${clip}-${shape}-${CLIP_VERSION}.${ext}`;
 
 export const FLOOR = { w: 600, d: 400 };
 /** Wall thickness and height. */

@@ -10,6 +10,6 @@ export const RecorderParams = z.object({
 /** One recorded frame, posted by the recorder to /api/dev/landing-frames. */
 export const FrameInput = z.object({
   // Strict pattern: it becomes a folder name on disk.
-  name: z.string().regex(/^(overview-light|inside)-(wide|tall)$/),
+  name: z.string().regex(/^(overview|inside)-(wide|tall)$/),
   index: z.coerce.number().int().min(0).max(99_999),
 });
