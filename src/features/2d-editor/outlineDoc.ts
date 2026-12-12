@@ -10,6 +10,7 @@ import {
   toMetres,
 } from "./geometry";
 import {
+  OVERLAP,
   analyse,
   checkPlacement,
   contact,
@@ -24,6 +25,7 @@ import {
 } from "./outline";
 import { isCapWall, isWallLocked, nextId, type Op } from "./ops";
 import { inBuildingWall, isBuildable } from "./runPlan";
+import { landing } from "./wallDraft";
 import type { Doc, EditorOpening, EditorWall, Origin, Phase } from "./types";
 
 /**
@@ -1177,6 +1179,8 @@ export interface JointSpot {
   mode: "insert" | "replace" | "existing";
   /** For `existing`: the open side of it the new run leaves from. */
   out?: JointSide;
+  /** For `insert` at a free end: the spot is for an end cap, not a joint. */
+  cap?: boolean;
 }
 
 /** A planned joint: where it goes, and the shape's blocks with it in. */
@@ -1196,6 +1200,60 @@ export interface JointPlan {
 }
 
 /**
+ * A joint cut into a run whose ends can't move: the joint takes 75 mm of the
+ * run and nothing shifts. The starters at a building wall (50-100 mm) stretch
+ * to take up the difference, so only spots where both halves still build whole
+ * are allowed; the one nearest `at` wins. Null when there is none.
+ */
+function carve(
+  doc: Doc,
+  r: {
+    axis: Axis;
+    lo: number;
+    hi: number;
+    c0: number;
+    c1: number;
+    at: number;
+  },
+) {
+  if (!doc.scale) return null;
+  const { axis, lo, hi, c0, c1 } = r;
+  const unit = fromMetres(doc.scale, 0.001);
+  const t = c1 - c0;
+  const mid = (c0 + c1) / 2;
+  const probe = (a: number) =>
+    axis === "x" ? { x: a, y: mid } : { x: mid, y: a };
+  const onWall = (a: number) => inBuildingWall(doc, probe(a));
+  const loStarter = onWall(lo - 5 * unit);
+  const hiStarter = onWall(hi + 5 * unit);
+  if (!loStarter && !hiStarter) return { bounded: true as const };
+  const mm = (u: number) => Math.round(u / unit);
+  const along = (a: number, b: number): Rect =>
+    axis === "x"
+      ? { x0: a, x1: b, y0: c0, y1: c1 }
+      : { x0: c0, x1: c1, y0: a, y1: b };
+  const fits = (at: number) =>
+    at - lo > EPS &&
+    hi - (at + t) > EPS &&
+    isBuildable(mm(at - lo), Number(loStarter)) &&
+    isBuildable(mm(hi - at - t), Number(hiStarter));
+  const from = Math.max(lo, Math.min(hi - t, r.at));
+  for (let d = 0; d <= mm(hi - lo); d += 5) {
+    for (const at of [from + d * unit, from - d * unit]) {
+      if (fits(at)) {
+        return {
+          at,
+          head: along(lo, at),
+          joint: along(at, at + t),
+          tail: along(at + t, hi),
+        };
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * How a run takes a joint at a spot. Only the free end of the run moves,
  * along with the panels between it and the joint, so every run stays whole
  * panels. Nothing else may be attached to the part that moves.
@@ -1204,6 +1262,7 @@ export function planJoint(
   shapes: Shape[],
   spot: JointSpot,
   panel: number,
+  doc?: Doc,
 ): ({ ok: true } & JointPlan) | { ok: false; error: string } {
   const shape: (Shape & { caps?: Rect[] }) | undefined =
     shapes[spot.shapeIndex];
@@ -1272,10 +1331,38 @@ export function planJoint(
           ? "lo"
           : null;
   if (!end) {
+    const carved = doc && carve(doc, { axis, lo, hi, c0, c1, at });
+    if (carved && "bounded" in carved) {
+      return {
+        ok: false,
+        error: "Can't add a joint: this ö.Wall is bounded by other ö.Walls.",
+      };
+    }
+    if (carved) {
+      const { head, joint, tail, at: where } = carved;
+      return {
+        ok: true,
+        joint,
+        axis,
+        c0,
+        c1,
+        rects: [
+          ...runs.filter((r) => r !== run),
+          ...joints,
+          ...caps,
+          head,
+          tail,
+          joint,
+        ],
+        caps,
+        shifts: [],
+        blocked: [{ axis, c0, c1, from: where, to: where + t, by: 0 }],
+      };
+    }
     return {
       ok: false,
       error:
-        "Both ends of this wall are attached, so a joint can't go in without changing its length.",
+        "Both ends of this wall are attached, and no joint spot near there keeps its panels whole.",
     };
   }
   if (!movable(end)) {
@@ -1414,6 +1501,70 @@ export function legFrom(
 }
 
 /**
+ * How far one wall may reach into another and still count as touching, in mm.
+ * The shared tolerance is in drawing units, which on a traced plan can be
+ * several mm. Drawn walls snap to faces, but a joint is a set 75 mm square
+ * that doesn't, so it could sit that far into a wall unnoticed.
+ */
+const TOUCH_MM = 0.5;
+
+/**
+ * Whether the blocks a step adds or moves (those in `after` that aren't in
+ * `before`) run into another wall by more than `TOUCH_MM`.
+ */
+function intrudes(
+  doc: Doc,
+  before: Rect[],
+  after: Rect[],
+  others: Shape[],
+): string | null {
+  if (!doc.scale) return null;
+  const tol = fromMetres(doc.scale, TOUCH_MM / 1000);
+  const fresh = after.filter((r) => !before.some((b) => sameRect(b, r)));
+  const around = standing(others).flatMap((s) => s.pieces);
+  const hit = fresh.some((r) =>
+    around.some((p) => contact(r, p, tol) === "overlap"),
+  );
+  return hit ? OVERLAP : null;
+}
+
+/**
+ * Whether every run a step adds or moves (in `after`, not in `before`, and
+ * not one of `joints`) builds from whole panels, with a starter only at an
+ * end on a building wall.
+ */
+function buildsWhole(
+  doc: Doc,
+  before: Rect[],
+  after: Rect[],
+  joints: Rect[],
+): boolean {
+  if (!doc.scale) return true;
+  const unit = fromMetres(doc.scale, 0.001);
+  const mm = (v: number) => Math.round(v / unit);
+  const skip = [...before, ...joints];
+  return after
+    .filter((r) => !skip.some((b) => sameRect(b, r)))
+    .every((r) => {
+      const axis = axisOf(r);
+      const [lo, hi] = span(r, axis);
+      const [c0, c1] = span(r, axis === "x" ? "y" : "x");
+      const mid = (c0 + c1) / 2;
+      const onWall = (a: number) =>
+        inBuildingWall(doc, axis === "x" ? { x: a, y: mid } : { x: mid, y: a });
+      const starters =
+        Number(onWall(lo - 5 * unit)) + Number(onWall(hi + 5 * unit));
+      return isBuildable(mm(hi - lo), starters);
+    });
+}
+
+/** A shape's blocks: its runs, joints and end caps. */
+const allBlocks = (shape: Shape & { caps?: Rect[] }) => {
+  const { runs, joints, caps } = blocksIn(shape);
+  return [...runs, ...joints, ...caps];
+};
+
+/**
  * Put a joint into an ö.Wall run and draw a new wall out of it: a corner at
  * the run's end, a T partway along.
  */
@@ -1426,7 +1577,7 @@ export function addJointWall(
 ): Op {
   if (length < panel - EPS) return fail("That wall is too short.");
   const shapes = docShapes(doc);
-  const plan = planJoint(shapes, spot, panel);
+  const plan = planJoint(shapes, spot, panel, doc);
   if (!plan.ok) return fail(plan.error);
   const shape = shapes[spot.shapeIndex];
   const leg = legFrom(plan, plan.side ?? side, length);
@@ -1437,10 +1588,15 @@ export function addJointWall(
   }
   const rects = [...plan.rects, leg];
   const others = shapes.filter((s) => s !== shape);
-  const problem = newProblem(shape.pieces, rects, others);
+  const problem =
+    newProblem(shape.pieces, rects, others) ??
+    intrudes(doc, allBlocks(shape), rects, others);
   if (problem) return fail(problem);
-  if (others.some((s) => s.group === PARTITIONS && touches(rects, s.pieces))) {
-    return fail(JOIN_ONLY);
+  const reached = others.filter(
+    (s) => s.group === PARTITIONS && touches(rects, s.pieces),
+  );
+  if (reached.length) {
+    return bridgeTo(doc, shapes, { shape, plan, leg }, reached, panel);
   }
   return rebuild(doc, shape.wallIds, PARTITIONS, rects, {
     shifts: plan.shifts,
@@ -1450,19 +1606,101 @@ export function addJointWall(
 }
 
 /**
+ * A new wall that ends on the side of another ö.Wall's run: that run takes a
+ * joint exactly where the wall lands, and the two walls become one. Both
+ * joints must line up, else it says by how much they don't.
+ */
+function bridgeTo(
+  doc: Doc,
+  shapes: DocShape[],
+  from: {
+    shape: DocShape;
+    plan: { ok: true } & JointPlan;
+    leg: Rect;
+  },
+  reached: DocShape[],
+  panel: number,
+): Op {
+  const { shape, plan, leg } = from;
+  const far = reached[0];
+  const hit = reached.length === 1 ? landing(leg, blocksIn(far).runs) : null;
+  if (!hit) return fail(JOIN_ONLY);
+  const axis = axisOf(hit.run);
+  const [j0, j1] = span(leg, axis);
+  const shapeIndex = shapes.indexOf(far);
+  let there: ({ ok: true } & JointPlan) | null = null;
+  let near = Infinity;
+  // The joint goes in at the leg's start or its end, whichever way it grows.
+  for (const at of [j0, j1]) {
+    const tried = planJoint(
+      shapes,
+      { shapeIndex, run: hit.run, at, mode: "insert" },
+      panel,
+      doc,
+    );
+    if (!tried.ok) return fail(tried.error);
+    const [k0, k1] = span(tried.joint, axis);
+    const off = Math.abs(k0 - j0) + Math.abs(k1 - j1);
+    if (off < near) {
+      near = off;
+      there = tried;
+    }
+  }
+  if (!there || near > EPS) {
+    return fail(
+      "That wall doesn't line up with a joint spot on the wall it meets. Move its start along.",
+    );
+  }
+  const rects = [...plan.rects, ...there.rects, leg];
+  const own = [...plan.rects, ...there.rects].filter(
+    (r) => !sameRect(r, plan.joint) && !sameRect(r, there.joint),
+  );
+  if (own.some((r) => ["edge", "overlap"].includes(contact(r, leg)))) {
+    return fail("That would run into the rest of this wall.");
+  }
+  const others = shapes.filter((s) => s !== shape && s !== far);
+  const problem =
+    newProblem([...shape.pieces, ...far.pieces], rects, others) ??
+    intrudes(doc, [...allBlocks(shape), ...allBlocks(far)], rects, others);
+  if (problem) return fail(problem);
+  // The joint goes where the wall lands, which needn't be on the far wall's
+  // panel steps: then its panels either side wouldn't come out whole.
+  if (
+    !buildsWhole(doc, [...allBlocks(shape), ...allBlocks(far)], rects, [
+      plan.joint,
+      there.joint,
+    ])
+  ) {
+    return fail(
+      "The wall it meets can't take a joint there and keep its panels whole. Move the new wall along to line up with them.",
+    );
+  }
+  if (others.some((s) => s.group === PARTITIONS && touches(rects, s.pieces))) {
+    return fail(JOIN_ONLY);
+  }
+  return rebuild(doc, [...shape.wallIds, ...far.wallIds], PARTITIONS, rects, {
+    shifts: [...plan.shifts, ...there.shifts],
+    blocked: [...plan.blocked, ...there.blocked],
+    caps: [...plan.caps, ...there.caps],
+  });
+}
+
+/**
  * Put an end cap on the free end of an ö.Wall run: a joint with just that
  * run, past its last panel. New walls can then leave from either side of it.
  */
 export function addCap(doc: Doc, spot: JointSpot, panel: number): Op {
   const shapes = docShapes(doc);
-  const plan = planJoint(shapes, { ...spot, mode: "insert" }, panel);
+  const plan = planJoint(shapes, { ...spot, mode: "insert" }, panel, doc);
   if (!plan.ok) return fail(plan.error);
   const shape = shapes[spot.shapeIndex];
   if (shape.caps.some((c) => sameRect(c, plan.joint))) {
     return fail("That end already has an end cap.");
   }
   const others = shapes.filter((s) => s !== shape);
-  const problem = newProblem(shape.pieces, plan.rects, others);
+  const problem =
+    newProblem(shape.pieces, plan.rects, others) ??
+    intrudes(doc, allBlocks(shape), plan.rects, others);
   if (problem) return fail(problem);
   if (
     others.some((s) => s.group === PARTITIONS && touches(plan.rects, s.pieces))
@@ -1472,6 +1710,67 @@ export function addCap(doc: Doc, spot: JointSpot, panel: number): Op {
   return rebuild(doc, shape.wallIds, PARTITIONS, plan.rects, {
     caps: [...plan.caps, plan.joint],
   });
+}
+
+/**
+ * The doc with an end cap on a free end, and the cap's place in it: what a
+ * wall started from that end leaves from. Nothing is changed in `doc`.
+ */
+export function withCap(doc: Doc, spot: JointSpot, panel: number) {
+  const plan = planJoint(
+    docShapes(doc),
+    { ...spot, mode: "insert" },
+    panel,
+    doc,
+  );
+  if (!plan.ok) return { ok: false as const, error: plan.error };
+  const capped = addCap(doc, spot, panel);
+  if (!capped.ok) return { ok: false as const, error: capped.error };
+  const shapes = docShapes(capped.doc);
+  const shapeIndex = shapes.findIndex((s) =>
+    s.caps.some((c) => sameRect(c, plan.joint)),
+  );
+  if (shapeIndex < 0) {
+    return {
+      ok: false as const,
+      error: "That end has changed. Pick it again.",
+    };
+  }
+  return {
+    ok: true as const,
+    doc: capped.doc,
+    shapes,
+    shapeIndex,
+    cap: plan.joint,
+  };
+}
+
+/**
+ * Put an end cap on a free end and a new wall out of one side of it, as one
+ * change: nothing is added if the wall can't be.
+ */
+export function addCapWall(
+  doc: Doc,
+  spot: JointSpot,
+  out: JointSide,
+  length: number,
+  panel: number,
+): Op {
+  const capped = withCap(doc, spot, panel);
+  if (!capped.ok) return fail(capped.error);
+  return addJointWall(
+    capped.doc,
+    {
+      shapeIndex: capped.shapeIndex,
+      run: capped.cap,
+      at: 0,
+      mode: "existing",
+      out,
+    },
+    out.side,
+    length,
+    panel,
+  );
 }
 
 /**

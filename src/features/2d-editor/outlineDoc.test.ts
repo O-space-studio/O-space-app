@@ -12,6 +12,7 @@ import { addOpening, addWall } from "./ops";
 import {
   JOIN_ONLY,
   addCap,
+  addCapWall,
   addJointWall,
   blocksIn,
   blocksOf,
@@ -27,8 +28,9 @@ import {
   slideRun,
 } from "./outlineDoc";
 import { POINT_ONLY, type Rect } from "./outline";
+import { landing } from "./wallDraft";
 import { countPanels } from "./panels";
-import { docFromLayout, docToLayout } from "./state";
+import { docFromLayout, docToLayout, initialState, reducer } from "./state";
 import { emptyDoc, type Doc } from "./types";
 import default2 from "./templates/default-2room.json";
 import default3 from "./templates/default-3room.json";
@@ -283,19 +285,23 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
   });
   assert.ok(!corner.ok && corner.error === POINT_ONLY);
 
-  // The first wall is held at both ends, so a T can't go into it.
+  // The first wall is held at both ends (the building wall and a corner), so
+  // a T is cut in place: the 50-100 mm starter at the building wall takes up
+  // the joint's 75 mm, and nothing moves.
   p = partitionOf(doc);
   const upright = p.runs.find((r) => r.x0 === 1450)!;
-  assert.equal(
-    addJointWall(
-      doc,
-      { shapeIndex: p.index, run: upright, at: 700, mode: "insert" },
-      -1,
-      900,
-      PANEL,
-    ).ok,
-    false,
+  const carved = addJointWall(
+    doc,
+    { shapeIndex: p.index, run: upright, at: 700, mode: "insert" },
+    -1,
+    900,
+    PANEL,
   );
+  assert.ok(carved.ok, carved.ok ? "" : carved.error);
+  assert.equal(countPanels(carved.doc)!.gapMm, 0, "every run is whole panels");
+  const kept = partitionOf(carved.doc).runs.filter((r) => r.x0 === 1450);
+  assert.equal(Math.min(...kept.map((r) => r.y0)), upright.y0);
+  assert.equal(Math.max(...kept.map((r) => r.y1)), upright.y1);
 
   // A T partway along the foot, inserted: the foot's free end moves out by
   // the joint, and both halves stay whole panels.
@@ -745,6 +751,191 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
   assert.equal(countPanels(doc)!.gapMm, 0);
 }
 
+{
+  // A partition from building wall to building wall can take a T anywhere
+  // its two halves still build: the starters at both ends stretch.
+  let doc = room();
+  const wall = drawWall(doc, "user", { x0: 1950, y0: 100, x1: 2050, y1: 2900 });
+  assert.ok(wall.ok, wall.ok ? "" : wall.error);
+  doc = wall.doc;
+  const p = partitionOf(doc);
+  const run = p.runs[0];
+  const t = addJointWall(
+    doc,
+    { shapeIndex: p.index, run, at: 1400, mode: "insert" },
+    1,
+    900,
+    PANEL,
+  );
+  assert.ok(t.ok, t.ok ? "" : t.error);
+  assert.equal(countPanels(t.doc)!.gapMm, 0);
+  assert.equal(countPanels(t.doc)!.tJoints, 1);
+}
+
+{
+  // A wall from a T joint on one ö.Wall across to another: both walls take a
+  // joint, line up, and become one shape, in one step.
+  let doc = room();
+  for (const x of [1000, 3050]) {
+    const w = drawWall(doc, "user", {
+      x0: x - 50,
+      y0: 100,
+      x1: x + 50,
+      y1: 1500,
+    });
+    assert.ok(w.ok, w.ok ? "" : w.error);
+    doc = w.doc;
+  }
+  const shapes = docShapes(doc).filter((s) => s.group === "user:");
+  assert.equal(shapes.length, 2);
+  const first = docShapes(doc).findIndex((s) => s.group === "user:");
+  const run = blocksIn(docShapes(doc)[first]).runs[0];
+  const across = addJointWall(
+    doc,
+    { shapeIndex: first, run, at: 900, mode: "insert" },
+    run.x1 < 2000 ? 1 : -1,
+    1950,
+    PANEL,
+  );
+  assert.ok(across.ok, across.ok ? "" : across.error);
+  assert.equal(
+    docShapes(across.doc).filter((s) => s.group === "user:").length,
+    1,
+    "the two walls are one shape",
+  );
+  assert.equal(countPanels(across.doc)!.tJoints, 2);
+  assert.equal(countPanels(across.doc)!.gapMm, 0);
+  // Stopping short of the far wall is still an ordinary T on the first one.
+  const short = addJointWall(
+    doc,
+    { shapeIndex: first, run, at: 900, mode: "insert" },
+    run.x1 < 2000 ? 1 : -1,
+    1800,
+    PANEL,
+  );
+  assert.ok(short.ok, short.ok ? "" : short.error);
+  assert.equal(countPanels(short.doc)!.tJoints, 1);
+}
+
+{
+  // A run with other ö.Walls at both ends has no starter to take up a joint.
+  let doc = room();
+  const take = (op: ReturnType<typeof drawWall>) => {
+    assert.ok(op.ok, op.ok ? "" : op.error);
+    doc = op.doc;
+  };
+  take(drawWall(doc, "user", { x0: 1450, y0: 100, x1: 1550, y1: 1600 }));
+  let p = partitionOf(doc);
+  take(
+    addJointWall(
+      doc,
+      { shapeIndex: p.index, run: p.runs[0], at: 1600, mode: "insert" },
+      1,
+      1200,
+      PANEL,
+    ),
+  );
+  p = partitionOf(doc);
+  const foot = p.runs.find((r) => r.y0 === 1600)!;
+  take(
+    addJointWall(
+      doc,
+      { shapeIndex: p.index, run: foot, at: foot.x1, mode: "insert" },
+      -1,
+      900,
+      PANEL,
+    ),
+  );
+  p = partitionOf(doc);
+  const middle = p.runs.find((r) => r.y0 === 1600)!;
+  const refused = addJointWall(
+    doc,
+    { shapeIndex: p.index, run: middle, at: 2100, mode: "insert" },
+    1,
+    600,
+    PANEL,
+  );
+  assert.ok(!refused.ok);
+  assert.match(refused.error, /bounded by other ö\.Walls/);
+}
+
+{
+  // On a traced plan a drawing unit is many mm, so the shared tolerance would
+  // let a joint sit several mm into a wall. A run stopping 67-74 mm short of
+  // a building wall can't take a 75 mm joint or cap past that end.
+  const mpu = 0.017285; // the 2-room template's scale
+  const u = (mm: number) => mm / 1000 / mpu;
+  const traced = (): Doc => {
+    const d = room();
+    return {
+      ...d,
+      scale: { metresPerUnit: mpu, source: "user" },
+      nodes: d.nodes.map((n) => ({ ...n, x: u(n.x), y: u(n.y) })),
+      walls: d.walls.map((w) => ({ ...w, thickness: u(w.thickness) })),
+    };
+  };
+  for (const [shortMm, fits] of [
+    [70, false],
+    [74, false],
+    [76, true],
+  ] as const) {
+    const y0 = u(100 + shortMm);
+    const drawn = drawWall(traced(), "user", {
+      x0: u(1500),
+      y0,
+      x1: u(1575),
+      y1: y0 + u(1500),
+    });
+    assert.ok(drawn.ok, drawn.ok ? "" : drawn.error);
+    const p = partitionOf(drawn.doc);
+    const spot = {
+      shapeIndex: p.index,
+      run: p.runs[0],
+      at: y0,
+      mode: "insert" as const,
+    };
+    const joint = addJointWall(drawn.doc, spot, 1, u(600), u(PANEL));
+    const cap = addCap(drawn.doc, { ...spot, cap: true }, u(PANEL));
+    assert.equal(joint.ok, fits, `joint ${shortMm} mm short`);
+    assert.equal(cap.ok, fits, `cap ${shortMm} mm short`);
+  }
+}
+
+{
+  // A wall from a joint across to a free-standing ö.Wall: the far wall takes
+  // its joint where the wall lands. Off its panel steps, its panels either
+  // side wouldn't be whole, so that's refused; lined up, it joins.
+  for (const [farTop, joins] of [
+    [200, false],
+    [250, true],
+  ] as const) {
+    let doc = room();
+    for (const [x, y0, y1] of [
+      [1000, 100, 1600],
+      [2425, farTop, farTop + 1500],
+    ]) {
+      const op = drawWall(doc, "user", { x0: x, y0, x1: x + 75, y1 });
+      assert.ok(op.ok, op.ok ? "" : op.error);
+      doc = op.doc;
+    }
+    const shapes = docShapes(doc);
+    const index = shapes.findIndex(
+      (s) => s.group === "user:" && s.pieces.some((r) => r.x0 === 1000),
+    );
+    const run = blocksOf(shapes[index].pieces).runs[0];
+    const op = addJointWall(
+      doc,
+      { shapeIndex: index, run, at: 400, mode: "insert" },
+      1,
+      1350,
+      PANEL,
+    );
+    assert.equal(op.ok, joins, `far wall from y ${farTop}`);
+    if (op.ok) assert.equal(countPanels(op.doc)!.gapMm, 0);
+    else assert.match(op.error, /keep its panels whole/);
+  }
+}
+
 console.log("outlineDoc ok");
 
 // An L moves in or out by one side: the run and its joint slide across, and
@@ -863,4 +1054,81 @@ console.log("outlineDoc ok");
   const half = p.runs.find((r) => r.y0 === 1300 && r.x0 > 2000)!;
   const across = slideRun(doc, "edit", p.index, half, 150);
   assert.ok(!across.ok && /straight on/.test(across.error));
+}
+
+// A wall out of a free end's + brings its end cap with it, as one change.
+{
+  const doc = room();
+  const drawn = drawWall(doc, "user", {
+    x0: 1450,
+    y0: 100,
+    x1: 1550,
+    y1: 1600,
+  });
+  assert.ok(drawn.ok);
+  const shapes = docShapes(drawn.doc);
+  const index = shapes.findIndex((x) => x.group === "user:");
+  const spot = {
+    shapeIndex: index,
+    run: blocksIn(shapes[index]).runs[0],
+    at: 1600,
+    mode: "insert" as const,
+    cap: true,
+  };
+  const out = { axis: "x" as const, side: 1 as const };
+  const walled = addCapWall(drawn.doc, spot, out, 900, PANEL);
+  assert.ok(walled.ok, walled.ok ? "" : walled.error);
+  const part = blocksIn(
+    docShapes(walled.doc).find((x) => x.group === "user:")!,
+  );
+  // The cap is now the corner joint, with the new run leaving its side.
+  assert.equal(part.runs.length, 2);
+  assert.deepEqual(part.joints, [{ x0: 1450, x1: 1550, y0: 1600, y1: 1700 }]);
+  assert.equal(countPanels(walled.doc)!.gapMm, 0);
+  // In the editor it is one undo step, taking cap and wall back together.
+  const placed = reducer(
+    { ...initialState, phase: "edit", doc: drawn.doc },
+    { type: "cap-wall", spot, out, length: 900 },
+  );
+  assert.equal(placed.past.length, 1);
+  assert.equal(reducer(placed, { type: "undo" }).doc, drawn.doc);
+  // Too short a wall: refused, and the doc as it was (no cap left behind).
+  const short = addCapWall(drawn.doc, spot, out, 100, PANEL);
+  assert.equal(short.ok, false);
+  assert.equal(blocksIn(docShapes(drawn.doc)[index]).caps.length, 0);
+}
+
+// An ö.Wall drawn from a building wall to end on another ö.Wall's side
+// becomes a T joint on that wall: the same joint the + makes.
+{
+  const base = room();
+  const across = drawWall(base, "user", {
+    x0: 100,
+    y0: 1500,
+    x1: 2500,
+    y1: 1600,
+  });
+  assert.ok(across.ok, across.ok ? "" : across.error);
+  const shapes = docShapes(across.doc);
+  const index = shapes.findIndex((x) => x.group === "user:");
+  const runs = blocksIn(shapes[index]).runs;
+  // Drawn down from the top wall's face to the run's face.
+  const drawn = { x0: 1000, y0: 100, x1: 1100, y1: 1500 };
+  // Refused as a plain wall: it would touch another ö.Wall.
+  const plain = drawWall(across.doc, "user", drawn);
+  assert.ok(!plain.ok && plain.error === JOIN_ONLY);
+  const hit = landing(drawn, runs);
+  assert.ok(hit && hit.side === -1);
+  const spot = {
+    shapeIndex: index,
+    run: hit.run,
+    at: 1000,
+    mode: "insert" as const,
+  };
+  const t = addJointWall(across.doc, spot, hit.side, 1400, PANEL);
+  assert.ok(t.ok, t.ok ? "" : t.error);
+  const after = blocksIn(docShapes(t.doc).find((x) => x.group === "user:")!);
+  assert.equal(after.runs.length, 3);
+  assert.deepEqual(after.joints, [{ x0: 1000, x1: 1100, y0: 1500, y1: 1600 }]);
+  assert.equal(countPanels(t.doc)!.gapMm, 0);
 }

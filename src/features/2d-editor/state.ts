@@ -48,13 +48,14 @@ import {
 } from "./ops";
 import type { Rect } from "./outline";
 import {
-  addCap,
+  addCapWall,
   addJointWall,
   deletePiece,
   docShapes,
   drawWall,
   separateBlocks,
   setPieceLength,
+  type JointSide,
   type JointSpot,
 } from "./outlineDoc";
 import {
@@ -146,7 +147,7 @@ export type Action =
   /** A joint into an ö.Wall, and a new wall out of it on `side` of the run. */
   | { type: "joint-wall"; spot: JointSpot; side: 1 | -1; length: number }
   /** An end cap on an ö.Wall run's free end. */
-  | { type: "add-cap"; spot: JointSpot }
+  | { type: "cap-wall"; spot: JointSpot; out: JointSide; length: number }
   | {
       type: "add-opening";
       wallId: string;
@@ -959,13 +960,19 @@ function step(state: EditorState, action: Action): EditorState {
       });
     case "draw-wall":
       return commit(state, drawWall(doc, action.origin, action.rect));
-    case "add-cap":
+    case "cap-wall":
       if (!doc.scale) {
         return { ...state, error: "Set the scale before adding joints." };
       }
       return commit(
         state,
-        addCap(doc, action.spot, fromMetres(doc.scale, PANEL_STEP_MM / 1000)),
+        addCapWall(
+          doc,
+          action.spot,
+          action.out,
+          action.length,
+          fromMetres(doc.scale, PANEL_STEP_MM / 1000),
+        ),
       );
     case "joint-wall":
       if (!doc.scale) {
