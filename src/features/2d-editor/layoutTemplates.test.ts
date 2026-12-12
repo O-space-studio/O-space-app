@@ -7,7 +7,6 @@ import { pieceCorners } from "./furniture3d";
 import {
   AREA_ID,
   AREA_SIDE,
-  FRONT_M,
   LAYOUTS,
   fits,
   outlineOf,
@@ -26,13 +25,15 @@ const doc = reducer(initialState, {
 }).doc;
 const at = { x: 380, y: 550 };
 
-// A layout's space holds its pieces' outline, and FRONT_M more in front.
+// A layout's space holds its pieces' outline, with room in front for a
+// chair and a way past: two desks need a real study, not a corridor.
 for (const layout of LAYOUTS) {
   const o = outlineOf(slotsFor(layout));
   const { w, d } = spaceSize(layout.id);
   assert.equal(w, o.w);
-  assert.ok(Math.abs(d - (o.d + FRONT_M)) < 1e-9);
+  assert.ok(d >= o.d + 0.9);
 }
+assert.ok(Math.abs(spaceSize("two-desks").d - 2.4) < 1e-9);
 assert.deepEqual(spaceSize(AREA_ID), { w: AREA_SIDE, d: AREA_SIDE });
 
 // Its box is that size, and swaps sides when turned a quarter.
@@ -72,7 +73,7 @@ for (const turn of [0, 90, 180, 270]) {
 assert.equal(spacePieces(doc, { layout: AREA_ID, ...at, turn: 0 }), null);
 
 // Names, sizes and what each fits read plainly.
-assert.equal(spaceLabel("desk-shelf"), "Work area · 2.7 × 1.5 m");
+assert.equal(spaceLabel("desk-shelf"), "Work area · 2.7 × 2.4 m");
 assert.equal(spaceLabel(AREA_ID), "New space · 2.0 × 2.0 m");
 assert.equal(
   fits(LAYOUTS.find((l) => l.id === "desk-shelf")!),

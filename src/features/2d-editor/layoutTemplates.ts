@@ -1,5 +1,7 @@
 import type { FurnitureType } from "@/lib/schema";
 import { FURNITURE, turned } from "./furniture3d";
+import { ROUTE_WIDTH_M } from "./circulation";
+import { clearFront } from "./furnish";
 import type { Doc } from "./types";
 import { fromFloor, toFloor } from "./walls3d";
 
@@ -106,9 +108,6 @@ export function outlineOf(slots: Slot[]) {
   };
 }
 
-/** Floor kept in front of a layout, to pull out a chair or get into bed, m. */
-export const FRONT_M = 0.8;
-
 /** The id a marked-out area has in place of a layout's. */
 export const AREA_ID = "area";
 /** A marked-out area's side, metres. */
@@ -124,12 +123,17 @@ export interface Space {
   turn: number;
 }
 
-/** A space's size, across and deep, metres: the layout's outline and room in front. */
+/**
+ * A space's size, across and deep, metres: its pieces with the clear floor
+ * Ideas keeps in front of each (to pull out a chair, open a wardrobe), and a
+ * walking route past them, which Ideas never furnishes over.
+ */
 export function spaceSize(layout: string) {
   const l = LAYOUTS.find((x) => x.id === layout);
   if (!l) return { w: AREA_SIDE, d: AREA_SIDE };
-  const o = outlineOf(slotsFor(l));
-  return { w: o.w, d: o.d + FRONT_M };
+  const slots = slotsFor(l);
+  const used = Math.max(...slots.map((s) => s.back + s.d + clearFront(s.type)));
+  return { w: outlineOf(slots).w, d: used + ROUTE_WIDTH_M };
 }
 
 /** A space's name on the plan, and with its size. */
