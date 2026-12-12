@@ -1,6 +1,6 @@
 """Vectorise a floor plan image into a FloorplanDraft (src/lib/schema/draft.ts) for the 2D editor.
 
-    uv venv .venv && uv pip install --python .venv/bin/python opencv-python-headless numpy rapidocr onnxruntime
+    uv venv .venv && uv pip install --python .venv/bin/python -r requirements.txt
     .venv/bin/python src/features/plan-vectorizer/vectorize.py --image PLAN.png --out DRAFT.json
 
 vectorises one image (the editor's upload, via POST /api/plans/vectorize) and writes the draft, with the

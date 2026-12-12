@@ -1,6 +1,2 @@
-# Python for the floor plan reader: src/features/plan-vectorizer/vectorize.py
-opencv-python-headless
-numpy
-# optional: OCR reads the plan's scale from its dimension strings; without these, plans come back unscaled
-rapidocr
-onnxruntime
+# Python for the floor plan reader: the same pinned versions production uses, so plans read the same locally.
+-r src/features/plan-vectorizer/requirements.txt
