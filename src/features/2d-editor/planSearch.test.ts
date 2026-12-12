@@ -128,7 +128,6 @@ for (const k of knocks) {
 // down, it does, and the idea says which wall comes down.
 const req: SuggestRequest = {
   doc: flat,
-  wind: "N",
   goalId: "space",
   target: null,
   space: { kind: "enclosed", size: "L", purpose: "sleep" },
@@ -157,7 +156,6 @@ const flexi = docFromLayout({
 });
 const base: SuggestRequest = {
   doc: flexi,
-  wind: "N",
   goalId: "space",
   target: null,
   tags: [{ x: 360, y: 820, type: "kitchen" }],

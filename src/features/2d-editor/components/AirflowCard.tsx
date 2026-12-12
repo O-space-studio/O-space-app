@@ -45,19 +45,24 @@ export function AirflowCard({
     <Card size="sm" className="border shadow-xs ring-0">
       <CardContent className="flex flex-col gap-3 text-sm">
         {speed && (
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground">Wind from</span>
-            <ToggleGroup
-              value={[wind]}
-              onValueChange={(v) => v[0] && onWind(v[0] as Wind)}
-              aria-label="Wind from"
-            >
-              {Object.keys(WINDS).map((id) => (
-                <ToggleGroupItem key={id} value={id} size="sm">
-                  {id}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted-foreground">Show wind from</span>
+              <ToggleGroup
+                value={[wind]}
+                onValueChange={(v) => v[0] && onWind(v[0] as Wind)}
+                aria-label="Show the wind from"
+              >
+                {Object.keys(WINDS).map((id) => (
+                  <ToggleGroupItem key={id} value={id} size="sm">
+                    {id}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </div>
+            <p className="text-muted-foreground">
+              Changes only the view: the numbers use wind from every side.
+            </p>
           </div>
         )}
         <ViewDescription

@@ -10,7 +10,7 @@ import {
   type AirField,
   type Wind,
 } from "./airflow";
-import { AirSim, WIND_MS } from "./fluid";
+import { AirSim, STILL_MS, WIND_MS, combineWinds } from "./fluid";
 import { emptyDoc, type Doc, type EditorOpening } from "./types";
 
 /**
@@ -112,7 +112,23 @@ assert.ok(open.breezeMs > 0.2, `a breeze indoors: ${open.breezeMs} m/s`);
 assert.ok(open.stillShare < 0.7, `much of the room moves (${open.stillShare})`);
 
 // Wind along the window walls drives much less through than wind straight at them.
-assert.ok(settle(room(true), "E").ach < open.ach / 2);
+const along = settle(room(true), "E");
+assert.ok(along.ach < open.ach / 2);
+
+// Over both winds: each cell's speed and the numbers are the mean, and the
+// still share is counted from the mean speed.
+const both = combineWinds([open, along]);
+assert.ok(Math.abs(both.ach - (open.ach + along.ach) / 2) < 1e-6);
+const mid = open.speed.findIndex((_, k) => open.inside[k] === 1);
+assert.ok(
+  Math.abs(both.speed[mid] - (open.speed[mid] + along.speed[mid]) / 2) < 1e-6,
+);
+assert.equal(both.vx, open.vx, "the first wind's arrows");
+const indoorCells = both.inside.reduce((a, b) => a + b, 0);
+const stillCells = both.speed.filter(
+  (s, k) => both.inside[k] && s < STILL_MS,
+).length;
+assert.ok(Math.abs(both.stillShare - stillCells / indoorCells) < 1e-9);
 
 // No openings: no fresh air.
 const shut = settle(room(false));

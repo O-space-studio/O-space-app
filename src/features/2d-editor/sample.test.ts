@@ -59,7 +59,6 @@ const ask = (
   dividers: (typeof kitchen)[],
 ): SuggestRequest => ({
   doc,
-  wind: "N",
   goalId,
   target: null,
   tags: [{ x: 360, y: 820, type: "kitchen" }],

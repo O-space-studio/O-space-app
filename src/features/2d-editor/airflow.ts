@@ -66,10 +66,19 @@ export interface AirField {
 
 /** What the simulation reports: the plan now, and the original plan's air changes for comparison. */
 export interface Airflow {
+  /** The wind on show: what the map and arrows draw. */
   current: AirField;
-  /** Null until the original plan has settled. */
+  /**
+   * The air over wind from every side (see `combineWinds`): what verdicts,
+   * fixes and fan spots go by, so they don't change with the wind on show.
+   * Null until every wind has settled.
+   */
+  all: AirField | null;
+  /** Each wind's own settled air, in `WINDS` order, for ideas to start from; null with `all`. */
+  winds: AirField[] | null;
+  /** The original plan's air changes over every wind; null until it has settled. */
   baseAch: number | null;
-  /** Still changing after the last edit. */
+  /** The wind on show is still changing after the last edit. */
   settling: boolean;
 }
 

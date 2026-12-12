@@ -78,11 +78,11 @@ export function ViewOptions({
       {overlay === "airflow" && (
         <>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground">Breeze from</span>
+            <span className="text-muted-foreground">Show breeze from</span>
             <ToggleGroup
               value={[wind]}
               onValueChange={(v) => v[0] && onWind(v[0] as Wind)}
-              aria-label="Where the breeze comes from"
+              aria-label="Show the breeze from"
             >
               {(Object.keys(WINDS) as Wind[]).map((id) => (
                 <ToggleGroupItem
@@ -96,6 +96,10 @@ export function ViewOptions({
               ))}
             </ToggleGroup>
           </div>
+          <p className="text-muted-foreground">
+            Changes only the view: checks and suggestions use wind from every
+            side.
+          </p>
           <div className="flex items-center justify-between gap-2">
             <Label htmlFor="wind-arrows">Arrows</Label>
             <Switch
