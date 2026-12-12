@@ -1499,9 +1499,35 @@ export default function View3D({
         dirty.current = true;
       },
     );
+    // The sky photo is the world far away: glossy finishes indoors would show
+    // the skyline in it. They reflect the plan view's plain studio room instead,
+    // made once already, so it costs no extra drawing.
+    const glossy = new Map<THREE.MeshStandardMaterial, number>();
+    scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      for (const m of [o.material].flat()) {
+        if (
+          m instanceof THREE.MeshStandardMaterial &&
+          (m.roughness < 0.5 ||
+            m.metalness > 0.3 ||
+            (m instanceof THREE.MeshPhysicalMaterial && m.clearcoat > 0))
+        )
+          glossy.set(m, m.envMapIntensity);
+      }
+    });
+    for (const m of glossy.keys()) {
+      m.envMap = before.environment;
+      m.envMapIntensity = before.reflections;
+      m.needsUpdate = true;
+    }
     return () => {
       gone = true;
       lit?.dispose();
+      for (const [m, intensity] of glossy) {
+        m.envMap = null;
+        m.envMapIntensity = intensity;
+        m.needsUpdate = true;
+      }
       scene.background = before.background;
       scene.environment = before.environment;
       scene.environmentIntensity = before.reflections;
