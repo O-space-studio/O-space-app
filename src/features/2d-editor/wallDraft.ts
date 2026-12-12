@@ -12,6 +12,28 @@ import type { WallSide } from "./types";
 type Axis = "x" | "y";
 const other = (a: Axis): Axis => (a === "x" ? "y" : "x");
 
+/** A face the line or box would cross: how far along it is, and whether it faces back. */
+interface Hit {
+  reach: number;
+  entry: boolean;
+}
+
+/**
+ * Where a wall ahead should be met: its near face. A snap to anything past
+ * that face (the wall's far face or corner) comes back to it, so the new wall
+ * ends on the wall and joins it instead of running through it. A spot that
+ * wasn't snapped to stays as it is, unless it's inside the wall's body.
+ * Null when there's no wall to meet before `at`.
+ */
+function nearFace(hits: Hit[], at: number, snapped: boolean): number | null {
+  const sorted = [...hits].sort((p, q) => p.reach - q.reach);
+  const entry = sorted.find((h) => h.entry && h.reach < at - EPS);
+  if (!entry) return null;
+  if (snapped) return entry.reach;
+  const exit = sorted.find((h) => !h.entry && h.reach > entry.reach);
+  return exit && at < exit.reach ? entry.reach : null;
+}
+
 export interface Line {
   /** The axis it runs along, and which way. */
   along: Axis;
@@ -25,7 +47,8 @@ export interface Line {
 /**
  * The line from `from` toward `cursor`, along whichever axis the cursor is
  * further along. Its end goes to a corner within `snapR` of it, else to a
- * face it runs into within `snapR`, else to whole `step`s (0: as is). A
+ * face it runs into within `snapR`, else to whole `step`s (0: as is). A snap
+ * to a wall ends at the wall's near face, whichever side it was on. A
  * `typed` length is kept exactly.
  */
 export function lineEnd(
@@ -79,6 +102,27 @@ export function lineEnd(
     if (snap === "none" && opts.step > 0) {
       length = Math.max(opts.step, Math.round(raw / opts.step) * opts.step);
     }
+    const hits = opts.faces
+      .filter(
+        (f) =>
+          f.axis === along &&
+          from[cross] >= f.from - EPS &&
+          from[cross] <= f.to + EPS,
+      )
+      .map((f) => ({
+        reach: (f.at - from[along]) * dir,
+        entry: f.out[along] * dir < 0,
+      }))
+      .filter((h) => h.reach > EPS);
+    const near = nearFace(
+      hits,
+      snap === "none" ? raw : length,
+      snap !== "none",
+    );
+    if (near !== null) {
+      length = near;
+      snap = "face";
+    }
   }
   const end = { ...from, [along]: from[along] + dir * length } as Vec;
   return { along, dir, length, end: { x: end.x, y: end.y }, snap };
@@ -86,8 +130,9 @@ export function lineEnd(
 
 /**
  * The thickness of a drawn line, toward the side the cursor is on: how far
- * the cursor is from the line, to a face alongside within `snapR` (so it lines up with a wall it carries on
- * from), else whole `step`s, never under `min`.
+ * the cursor is from the line, to a face alongside within `snapR`, else whole
+ * `step`s, never under `min`. A snap to a wall alongside ends at its near
+ * face, as for a line.
  */
 export function boxSide(
   from: Vec,
@@ -109,12 +154,14 @@ export function boxSide(
   const [lo, hi] = a < b ? [a, b] : [b, a];
   let best = opts.snapR;
   let snapped: number | null = null;
+  const hits: Hit[] = [];
   for (const f of opts.faces) {
     // A face parallel to the line, beside it, on the cursor's side.
     if (f.axis !== axis || Math.min(f.to, hi) - Math.max(f.from, lo) <= EPS) {
       continue;
     }
     const reach = (f.at - from[axis]) * sign;
+    if (reach > EPS) hits.push({ reach, entry: f.out[axis] * sign < 0 });
     const d = Math.abs(reach - raw);
     if (reach >= opts.min - EPS && d <= best) {
       best = d;
@@ -122,7 +169,9 @@ export function boxSide(
     }
   }
   const stepped = opts.step > 0 ? Math.round(raw / opts.step) * opts.step : raw;
-  return { axis, sign, thickness: snapped ?? Math.max(opts.min, stepped) };
+  const thickness = snapped ?? Math.max(opts.min, stepped);
+  const near = nearFace(hits, snapped ?? raw, snapped !== null);
+  return { axis, sign, thickness: near ?? thickness };
 }
 
 /** How long the cursor stays pointing the wrong way before the start moves. */

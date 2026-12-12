@@ -48,14 +48,44 @@ assert.equal(
   "none",
 );
 
-// A corner beats a face, even when the face is nearer.
+// A corner with no wall in the way is snapped to as it is.
 line = lineEnd(
   from,
-  { x: 1000, y: 0 },
-  { ...base, corners: [{ x: 1012, y: 5 }] },
+  { x: 400, y: 0 },
+  { ...base, faces: [], corners: [{ x: 412, y: 5 }] },
 );
 assert.equal(line.snap, "corner");
-assert.equal(line.length, 1012);
+assert.equal(line.length, 412);
+
+// A wall 100 thick, from x = 1000 to 1100: its near face, its far face and
+// either far corner all end the line at the near face, so it joins there.
+const thick = [
+  { ...face("x", 1000, -500, 500) },
+  { ...face("x", 1100, -500, 500), out: { x: 1, y: 0 } },
+];
+const farCorners = [
+  { x: 1100, y: 500 },
+  { x: 1100, y: -500 },
+];
+const wall = { ...base, faces: thick, corners: farCorners };
+for (const x of [985, 1005, 1095, 1105]) {
+  line = lineEnd(from, { x, y: 4 }, wall);
+  assert.equal(line.length, 1000, `cursor at ${x}`);
+  assert.equal(line.snap, "face");
+}
+// The far corner, snapped to from the side, still comes back to the near face.
+line = lineEnd(from, { x: 1100, y: 480 }, wall);
+assert.equal(line.length, 1000);
+// Inside the body, away from both faces: still the near face.
+line = lineEnd(from, { x: 1050, y: 0 }, { ...wall, snapR: 20 });
+assert.equal(line.length, 1000);
+// Past the wall and out of reach, or short of it: no snap, no clamp.
+line = lineEnd(from, { x: 1203, y: 0 }, wall);
+assert.equal(line.snap, "none");
+assert.equal(line.length, 1200);
+assert.equal(lineEnd(from, { x: 903, y: 0 }, wall).length, 900);
+// Heading away from the wall: it's behind the start, so nothing to meet.
+assert.equal(lineEnd(from, { x: -400, y: 0 }, wall).length, 400);
 // Typed lengths stay exact, toward the cursor.
 line = lineEnd(from, { x: -999, y: 0 }, { ...base, typed: 1234 });
 assert.equal(line.length, 1234);
@@ -80,6 +110,20 @@ assert.equal(boxSide(from, run, { x: 0, y: -221 }, beside).thickness, 220);
 // A face past the line's end doesn't count.
 const past = { ...box, faces: [face("y", 230, 2500, 3000)] };
 assert.equal(boxSide(from, run, { x: 0, y: 221 }, past).thickness, 220);
+// A wall alongside, 100 thick from y = 230 to 330: snapping to its far face
+// (or from inside it) ends the box at the near face.
+const slab = {
+  ...box,
+  faces: [
+    face("y", 230, 0, 2000),
+    { ...face("y", 330, 0, 2000), out: { x: 0, y: 1 } },
+  ],
+};
+for (const y of [225, 300, 328, 335]) {
+  assert.equal(boxSide(from, run, { x: 500, y }, slab).thickness, 230, `${y}`);
+}
+// Out of reach of both faces, past the wall: as far as the cursor says.
+assert.equal(boxSide(from, run, { x: 500, y: 400 }, slab).thickness, 400);
 
 // Drawing the wrong way: a line down the end of a wall, from its corner, and
 // a box turned back over that wall. The start moves to where the wall ends.
