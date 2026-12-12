@@ -139,19 +139,21 @@ export function LandingPage() {
   return (
     <main
       className={cn(
-        "relative isolate h-svh overflow-hidden bg-background text-foreground transition-colors duration-[1400ms]",
-        inside && "dark",
+        "relative isolate h-svh overflow-hidden bg-background text-foreground transition-colors duration-(--fade)",
+        // Every fade takes its time going into a wall, but coming back is
+        // quick, so the page answers the click at once.
+        inside ? "dark [--fade:1400ms]" : "[--fade:500ms]",
       )}
     >
       {/* Backdrop: daylight, or the dimmed room while looking inside a wall */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 opacity-100 transition-opacity duration-[1400ms] dark:opacity-0"
+        className="pointer-events-none absolute inset-0 -z-10 opacity-100 transition-opacity duration-(--fade) dark:opacity-0"
         style={{ backgroundImage: DAY_LIGHT }}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 opacity-0 transition-opacity duration-[1400ms] dark:opacity-100"
+        className="pointer-events-none absolute inset-0 -z-10 opacity-0 transition-opacity duration-(--fade) dark:opacity-100"
         style={{ backgroundImage: NIGHT_LIGHT }}
       />
       {/* Faint drafting columns, as on a sheet of plan paper, fading out
@@ -214,10 +216,9 @@ export function LandingPage() {
             e.currentTarget.currentTime = INSIDE_LOOP_START_MS / 1000;
             e.currentTarget.play().catch(() => setPlayChoice(false));
           }}
-          // Back to the home is a quick fade, so it answers the click at once.
           className={cn(
-            "absolute inset-0 size-full object-cover transition-opacity",
-            inside ? "opacity-100 duration-[1400ms]" : "opacity-0 duration-500",
+            "absolute inset-0 size-full object-cover transition-opacity duration-(--fade)",
+            inside ? "opacity-100" : "opacity-0",
           )}
         />
       </div>
@@ -225,7 +226,7 @@ export function LandingPage() {
       {/* A soft veil of the page colour behind the text, as on a photo hero */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 z-[1] h-[58%] bg-linear-to-b from-background/90 via-background/55 to-transparent transition-colors duration-[1400ms]"
+        className="pointer-events-none absolute inset-x-0 top-0 z-[1] h-[58%] bg-linear-to-b from-background/90 via-background/55 to-transparent transition-colors duration-(--fade)"
       />
 
       {/* Sizes follow the screen height too, so the page always fits without scrolling. */}
@@ -240,12 +241,12 @@ export function LandingPage() {
         <h1 className="mt-[clamp(0.75rem,4vh,2.5rem)] max-w-[14ch] font-heading text-[clamp(2.5rem,min(9vw,8.4vh),5rem)] leading-[1.05] tracking-[-0.019em] text-balance md:max-w-none">
           {inside ? "Inside " : "Spaces that "}
           {/* The one word in brand brown (sand inside a wall) */}
-          <em className="tracking-[-0.0125em] text-primary transition-colors duration-[1400ms]">
+          <em className="tracking-[-0.0125em] text-primary transition-colors duration-(--fade)">
             {inside ? "every" : "evolve"}
           </em>
           {inside ? " wall" : " with you"}
         </h1>
-        <p className="mt-[clamp(0.5rem,1.6vh,1rem)] max-w-[34ch] font-heading text-[clamp(1.0625rem,2.2vh,1.375rem)] leading-[1.36] text-balance text-muted-foreground transition-colors duration-[1400ms] md:max-w-none">
+        <p className="mt-[clamp(0.5rem,1.6vh,1rem)] max-w-[34ch] font-heading text-[clamp(1.0625rem,2.2vh,1.375rem)] leading-[1.36] text-balance text-muted-foreground transition-colors duration-(--fade) md:max-w-none">
           {inside
             ? "Four layers, engineered to come apart and move with you."
             : "Solidity of a real room without the commitment of a drywall"}
