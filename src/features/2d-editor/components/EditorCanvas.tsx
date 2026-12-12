@@ -1239,7 +1239,7 @@ export function EditorCanvas({
       if (!hit) continue;
       const spot = jointSpotAt(hit.at, true);
       if (spot?.run !== hit.run) return null;
-      const plan = planJoint(shapes, spot, panel);
+      const plan = planJoint(shapes, spot, panel, doc);
       return {
         spot,
         side: hit.side,
@@ -1286,7 +1286,7 @@ export function EditorCanvas({
       within = among;
       if (spot.cap) via = { cap: spot, out };
     }
-    const plan = planJoint(within, at, panel);
+    const plan = planJoint(within, at, panel, doc);
     if (!plan.ok) return null;
     const cross = plan.axis === "x" ? "y" : "x";
     // Out of a joint that's already there, the side is the + clicked.
@@ -1362,7 +1362,7 @@ export function EditorCanvas({
       const spot = jointSpotAt(world);
       // A free end's + starts the wall like any joint: its cap goes in with it.
       if (spot) {
-        const plan = planJoint(shapes, spot, panel);
+        const plan = planJoint(shapes, spot, panel, doc);
         if (!plan.ok) {
           onNotice(plan.error);
           return;
@@ -2198,7 +2198,7 @@ export function EditorCanvas({
   // line (its length), or the whole rectangle it would make.
   const startSpot =
     tool === "wall" && hover && !drawFrom ? jointSpotAt(hover) : null;
-  const startPlan = startSpot && planJoint(shapes, startSpot, panel);
+  const startPlan = startSpot && planJoint(shapes, startSpot, panel, doc);
   const settledSide = drawFrom && hover ? sideFor(drawFrom, hover) : null;
   const wallDraft =
     tool !== "wall" || !hover || startSpot

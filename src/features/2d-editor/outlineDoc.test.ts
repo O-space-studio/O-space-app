@@ -285,19 +285,23 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
   });
   assert.ok(!corner.ok && corner.error === POINT_ONLY);
 
-  // The first wall is held at both ends, so a T can't go into it.
+  // The first wall is held at both ends (the building wall and a corner), so
+  // a T is cut in place: the 50-100 mm starter at the building wall takes up
+  // the joint's 75 mm, and nothing moves.
   p = partitionOf(doc);
   const upright = p.runs.find((r) => r.x0 === 1450)!;
-  assert.equal(
-    addJointWall(
-      doc,
-      { shapeIndex: p.index, run: upright, at: 700, mode: "insert" },
-      -1,
-      900,
-      PANEL,
-    ).ok,
-    false,
+  const carved = addJointWall(
+    doc,
+    { shapeIndex: p.index, run: upright, at: 700, mode: "insert" },
+    -1,
+    900,
+    PANEL,
   );
+  assert.ok(carved.ok, carved.ok ? "" : carved.error);
+  assert.equal(countPanels(carved.doc)!.gapMm, 0, "every run is whole panels");
+  const kept = partitionOf(carved.doc).runs.filter((r) => r.x0 === 1450);
+  assert.equal(Math.min(...kept.map((r) => r.y0)), upright.y0);
+  assert.equal(Math.max(...kept.map((r) => r.y1)), upright.y1);
 
   // A T partway along the foot, inserted: the foot's free end moves out by
   // the joint, and both halves stay whole panels.
@@ -745,6 +749,27 @@ const wallAlong = (doc: Doc, axis: "x" | "y", at: number) => {
   assert.deepEqual(shapes.find((x) => x.group === "user:")!.caps, []);
   assert.equal(countPanels(doc)!.caps, 0);
   assert.equal(countPanels(doc)!.gapMm, 0);
+}
+
+{
+  // A partition from building wall to building wall can take a T anywhere
+  // its two halves still build: the starters at both ends stretch.
+  let doc = room();
+  const wall = drawWall(doc, "user", { x0: 1950, y0: 100, x1: 2050, y1: 2900 });
+  assert.ok(wall.ok, wall.ok ? "" : wall.error);
+  doc = wall.doc;
+  const p = partitionOf(doc);
+  const run = p.runs[0];
+  const t = addJointWall(
+    doc,
+    { shapeIndex: p.index, run, at: 1400, mode: "insert" },
+    1,
+    900,
+    PANEL,
+  );
+  assert.ok(t.ok, t.ok ? "" : t.error);
+  assert.equal(countPanels(t.doc)!.gapMm, 0);
+  assert.equal(countPanels(t.doc)!.tJoints, 1);
 }
 
 console.log("outlineDoc ok");

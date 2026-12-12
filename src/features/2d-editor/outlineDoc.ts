@@ -1198,6 +1198,59 @@ export interface JointPlan {
 }
 
 /**
+ * A joint cut into a run whose ends can't move: the joint takes 75 mm of the
+ * run and nothing shifts. The starters at a building wall (50-100 mm) stretch
+ * to take up the difference, so only spots where both halves still build whole
+ * are allowed; the one nearest `at` wins. Null when there is none.
+ */
+function carve(
+  doc: Doc,
+  r: {
+    axis: Axis;
+    lo: number;
+    hi: number;
+    c0: number;
+    c1: number;
+    at: number;
+  },
+) {
+  if (!doc.scale) return null;
+  const { axis, lo, hi, c0, c1 } = r;
+  const unit = fromMetres(doc.scale, 0.001);
+  const t = c1 - c0;
+  const mid = (c0 + c1) / 2;
+  const probe = (a: number) =>
+    axis === "x" ? { x: a, y: mid } : { x: mid, y: a };
+  const onWall = (a: number) => inBuildingWall(doc, probe(a));
+  const loStarter = onWall(lo - 5 * unit);
+  const hiStarter = onWall(hi + 5 * unit);
+  const mm = (u: number) => Math.round(u / unit);
+  const along = (a: number, b: number): Rect =>
+    axis === "x"
+      ? { x0: a, x1: b, y0: c0, y1: c1 }
+      : { x0: c0, x1: c1, y0: a, y1: b };
+  const fits = (at: number) =>
+    at - lo > EPS &&
+    hi - (at + t) > EPS &&
+    isBuildable(mm(at - lo), Number(loStarter)) &&
+    isBuildable(mm(hi - at - t), Number(hiStarter));
+  const from = Math.max(lo, Math.min(hi - t, r.at));
+  for (let d = 0; d <= mm(hi - lo); d += 5) {
+    for (const at of [from + d * unit, from - d * unit]) {
+      if (fits(at)) {
+        return {
+          at,
+          head: along(lo, at),
+          joint: along(at, at + t),
+          tail: along(at + t, hi),
+        };
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * How a run takes a joint at a spot. Only the free end of the run moves,
  * along with the panels between it and the joint, so every run stays whole
  * panels. Nothing else may be attached to the part that moves.
@@ -1206,6 +1259,7 @@ export function planJoint(
   shapes: Shape[],
   spot: JointSpot,
   panel: number,
+  doc?: Doc,
 ): ({ ok: true } & JointPlan) | { ok: false; error: string } {
   const shape: (Shape & { caps?: Rect[] }) | undefined =
     shapes[spot.shapeIndex];
@@ -1274,10 +1328,32 @@ export function planJoint(
           ? "lo"
           : null;
   if (!end) {
+    const carved = doc && carve(doc, { axis, lo, hi, c0, c1, at });
+    if (carved) {
+      const { head, joint, tail, at: where } = carved;
+      return {
+        ok: true,
+        joint,
+        axis,
+        c0,
+        c1,
+        rects: [
+          ...runs.filter((r) => r !== run),
+          ...joints,
+          ...caps,
+          head,
+          tail,
+          joint,
+        ],
+        caps,
+        shifts: [],
+        blocked: [{ axis, c0, c1, from: where, to: where + t, by: 0 }],
+      };
+    }
     return {
       ok: false,
       error:
-        "Both ends of this wall are attached, so a joint can't go in without changing its length.",
+        "Both ends of this wall are attached, and no joint spot near there keeps its panels whole.",
     };
   }
   if (!movable(end)) {
@@ -1428,7 +1504,7 @@ export function addJointWall(
 ): Op {
   if (length < panel - EPS) return fail("That wall is too short.");
   const shapes = docShapes(doc);
-  const plan = planJoint(shapes, spot, panel);
+  const plan = planJoint(shapes, spot, panel, doc);
   if (!plan.ok) return fail(plan.error);
   const shape = shapes[spot.shapeIndex];
   const leg = legFrom(plan, plan.side ?? side, length);
@@ -1457,7 +1533,7 @@ export function addJointWall(
  */
 export function addCap(doc: Doc, spot: JointSpot, panel: number): Op {
   const shapes = docShapes(doc);
-  const plan = planJoint(shapes, { ...spot, mode: "insert" }, panel);
+  const plan = planJoint(shapes, { ...spot, mode: "insert" }, panel, doc);
   if (!plan.ok) return fail(plan.error);
   const shape = shapes[spot.shapeIndex];
   if (shape.caps.some((c) => sameRect(c, plan.joint))) {
@@ -1481,7 +1557,12 @@ export function addCap(doc: Doc, spot: JointSpot, panel: number): Op {
  * wall started from that end leaves from. Nothing is changed in `doc`.
  */
 export function withCap(doc: Doc, spot: JointSpot, panel: number) {
-  const plan = planJoint(docShapes(doc), { ...spot, mode: "insert" }, panel);
+  const plan = planJoint(
+    docShapes(doc),
+    { ...spot, mode: "insert" },
+    panel,
+    doc,
+  );
   if (!plan.ok) return { ok: false as const, error: plan.error };
   const capped = addCap(doc, spot, panel);
   if (!capped.ok) return { ok: false as const, error: capped.error };
