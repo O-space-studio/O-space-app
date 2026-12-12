@@ -159,6 +159,18 @@ export function clearPlan() {
   }
 }
 
+/**
+ * The saved plan and rooms as stored, without the image: unchanged text
+ * means an unchanged plan, so a reader can skip working it out again.
+ */
+export function savedPlanText(): string {
+  try {
+    return `${localStorage.getItem(KEY)}\n${localStorage.getItem(ROOMS_KEY)}`;
+  } catch {
+    return "";
+  }
+}
+
 /** The saved plan, or null when there is none or it no longer parses. */
 export function loadPlan(): Layout | null {
   try {
