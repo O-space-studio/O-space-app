@@ -53,7 +53,7 @@ import { useTryLooks } from "./useTryLooks";
 import {
   compareWith,
   pickVersion,
-  useWalkPhotos,
+  type useWalkPhotos,
   versionMaking,
 } from "./useWalkPhotos";
 import { Tour } from "./Tour";
@@ -96,6 +96,7 @@ export function Visualiser({
   dividers,
   tour,
   extra,
+  walkPhotos,
 }: {
   doc: Doc;
   dispatch: Dispatch<Action>;
@@ -116,6 +117,8 @@ export function Visualiser({
   tour?: ReactNode;
   /** More buttons for the bar, like Export. */
   extra?: ReactNode;
+  /** Photos taken while walking: kept by the editor, so going to 2D and back keeps them. */
+  walkPhotos: ReturnType<typeof useWalkPhotos>;
 }) {
   // The panel's tab: what's being finished. One step of the journey, not
   // a part of it, so the tabs can be used in any order.
@@ -131,8 +134,6 @@ export function Visualiser({
   const [ideaPieces, setIdeaPieces] = useState<Furniture[]>([]);
   /** A look whose walls the Walls tab shows without it being applied. */
   const [curated, setCurated] = useState<string | null>(null);
-  /** Photos taken while walking, kept for this visit. */
-  const walkPhotos = useWalkPhotos();
   /** The photo shown over the 3D view, or null for the view itself. */
   const [viewing, setViewing] = useState<number | null>(null);
   const viewingPhoto = walkPhotos.photos.find((p) => p.id === viewing);

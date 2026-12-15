@@ -143,6 +143,7 @@ import { useReadPlan } from "./useReadPlan";
 import { useVisibility } from "./useVisibility";
 import { useSuggestions } from "./useSuggestions";
 import { Visualiser } from "./Visualiser";
+import { useWalkPhotos } from "./useWalkPhotos";
 
 /** The next free divider id: d1, d2, … */
 /** What a space's layout suggests fits in it, drawn faintly: never in the plan's furniture. */
@@ -1362,6 +1363,8 @@ export function Editor2D() {
   // effect, so the restored plan (or 3D) is what first paints, not an empty
   // editor; `arrived` keeps the editor hidden until then.
   const [arrived, setArrived] = useState(false);
+  // Here, not in the 3D view, so its photos outlast a trip to 2D.
+  const walkPhotos = useWalkPhotos();
   useLoadingCover(!arrived);
   /* eslint-disable react-hooks/set-state-in-effect */
   useLayoutEffect(() => {
@@ -1701,6 +1704,7 @@ export function Editor2D() {
           dividers={dividers}
           tour={tourButton("3d")}
           extra={exportButton}
+          walkPhotos={walkPhotos}
         />
         <Tour
           key="3d"
