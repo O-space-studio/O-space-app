@@ -16,6 +16,7 @@ import {
   type Style,
   type StylePick,
 } from "../style";
+import { styleLimit, visitorId } from "./aiLimits";
 
 export type StyleResult =
   | { ok: true; style: Style; source: "ai" | "fallback" }
@@ -98,6 +99,9 @@ export async function generateStyle(input: unknown): Promise<StyleResult> {
   const hit = cache.get(key);
   if (hit) return { ok: true, style: enforceAnswers(req, hit), source: "ai" };
 
+  // Each call costs us money, so visitors have limits (see aiLimits.ts). Cached answers are free.
+  const use = styleLimit.take(await visitorId());
+  if (!use.ok) return use;
   try {
     const raw = await generateStructured({
       system: SYSTEM,
@@ -114,6 +118,7 @@ export async function generateStyle(input: unknown): Promise<StyleResult> {
     return { ok: true, style: enforceAnswers(req, pick), source: "ai" };
   } catch (e) {
     console.warn("generateStyle: using the fallback colours.", e);
+    use.giveBack();
     return {
       ok: true,
       style: enforceAnswers(req, fallbackPick(req)),
