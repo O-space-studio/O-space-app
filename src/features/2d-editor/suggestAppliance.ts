@@ -33,12 +33,12 @@ export interface Want {
 
 /**
  * What to suggest for, only once the user asks: aircons while one is being
- * added, else fans for the room whose button was clicked.
+ * added, else a fan or aircon for the room whose button was clicked.
  */
 export function wantsFor(
   infos: { room: number; name: string; type: string }[],
   placing: ApplianceSpot["type"] | null,
-  fanRoom: number | null,
+  asked: Omit<Want, "name"> | null,
 ): Want[] {
   if (placing === "aircon") {
     return infos
@@ -47,8 +47,8 @@ export function wantsFor(
   }
   if (placing) return [];
   return infos
-    .filter((i) => i.room === fanRoom)
-    .map(({ room, name }) => ({ room, name, need: "stuffy" }));
+    .filter((i) => i.room === asked?.room)
+    .map(({ room, name }) => ({ room, name, need: asked!.need }));
 }
 
 /** How far apart aircon spots are tried along a wall, in metres. */

@@ -119,7 +119,7 @@ export function CheckPanel({
   fixes: Fix[];
   /** Items that offer an aircon: too warm, with none in the room. */
   airconFixes: Set<string>;
-  onAircon: () => void;
+  onAircon: (fix: Fix) => void;
   onFix: (fix: Fix) => void;
   goals: RoomGoal[] | null;
   /** Layout ideas are being worked out, so fixes wait. */
@@ -154,7 +154,7 @@ export function CheckPanel({
               fix={f}
               busy={busy}
               onFix={onFix}
-              onAircon={airconFixes.has(f.id) ? onAircon : undefined}
+              onAircon={airconFixes.has(f.id) ? () => onAircon(f) : undefined}
             />
           ))}
         </ul>
