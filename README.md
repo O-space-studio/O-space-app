@@ -563,10 +563,10 @@ The tool loads these automatically when you open the project, so you don't need 
 
 ## Team
 
-| Name  | GitHub                                                   | Role             |
-| ----- | -------------------------------------------------------- | ---------------- |
-| Cy    | [@MimosaNinosa](https://github.com/MimosaNinosa)         | Tech lead        |
-| LuLu  | [@Dabberina](https://github.com/Dabberina)               | Tech lead        |
-| Reina | [@Reinatay](https://github.com/Reinatay)                 | Developer        |
-| Fion  | [@nothingfuns](https://github.com/nothignfuns)           | Developer and PM |
-| 123   | [@singaporeangoose](https://github.com/singaporeangoose) | Developer        |
+| Name  | GitHub                                                   | Role               |
+| ----- | -------------------------------------------------------- | ------------------ |
+| Cy    | [@MimosaNinosa](https://github.com/MimosaNinosa)         | Tech lead          |
+| LuLu  | [@Dabberina](https://github.com/Dabberina)               | Developer          |
+| Reina | [@Reinatay](https://github.com/Reinatay)                 | Designer           |
+| Fion  | [@nothingfuns](https://github.com/nothignfuns)           | Design lead and PM |
+| 123   | [@singaporeangoose](https://github.com/singaporeangoose) | Designer           |
