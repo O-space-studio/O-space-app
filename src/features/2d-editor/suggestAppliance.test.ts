@@ -147,10 +147,13 @@ const infos = [
   { room: 1, name: "Kitchen", type: "kitchen" },
 ];
 assert.deepEqual(wantsFor(infos, null, null), []);
-assert.deepEqual(wantsFor(infos, null, 1), [
+assert.deepEqual(wantsFor(infos, null, { room: 1, need: "stuffy" }), [
   { room: 1, name: "Kitchen", need: "stuffy" },
 ]);
-assert.deepEqual(wantsFor(infos, "floor-fan", 1), []);
+assert.deepEqual(wantsFor(infos, null, { room: 0, need: "aircon" }), [
+  { room: 0, name: "Bedroom", need: "aircon" },
+]);
+assert.deepEqual(wantsFor(infos, "floor-fan", { room: 1, need: "stuffy" }), []);
 assert.deepEqual(wantsFor(infos, "aircon", null), [
   { room: 0, name: "Bedroom", need: "aircon" },
 ]);

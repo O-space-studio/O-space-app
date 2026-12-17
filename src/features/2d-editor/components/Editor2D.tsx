@@ -52,7 +52,12 @@ import { fromMetres, wallEnds, type Vec } from "../geometry";
 import { OWALL_THICKNESS_MM } from "../panels";
 import { type GoalId } from "../goalPresets";
 import type { Idea, Style, Variant } from "../suggest";
-import { airconRooms, suggestAppliances, wantsFor } from "../suggestAppliance";
+import {
+  airconRooms,
+  suggestAppliances,
+  wantsFor,
+  type Want,
+} from "../suggestAppliance";
 import type { Fix, FixAction } from "../fixes";
 
 import { deleteNode, deleteOpening, deleteWall, nextId } from "../ops";
@@ -526,10 +531,10 @@ export function Editor2D() {
     () => (inAnalyse ? computeSurfaces(airDoc, computeFaces(airDoc)) : null),
     [inAnalyse, airDoc],
   );
-  // Suggested aircons and fans, only when asked: fans for the room whose
-  // to-fix button was clicked, aircons while one is being added.
+  // Suggested aircons and fans, only when asked: a fan or aircon for the room
+  // whose to-fix button was clicked, aircons while one is being added.
   const [ignored, setIgnored] = useState<string[]>([]);
-  const [fanRoom, setFanRoom] = useState<number | null>(null);
+  const [asked, setAsked] = useState<Omit<Want, "name"> | null>(null);
   // "Too warm" with no aircon there: those items offer one.
   const airconFixes = useMemo(() => {
     if (!grid || !roomMap) return new Set<string>();
@@ -550,7 +555,7 @@ export function Editor2D() {
       grid,
       airconSurfaces,
       roomMap,
-      wantsFor(infos, placing, fanRoom),
+      wantsFor(infos, placing, asked),
       allAir,
     );
   }, [
@@ -561,19 +566,20 @@ export function Editor2D() {
     airDoc,
     infos,
     placing,
-    fanRoom,
+    asked,
     allAir,
   ]);
   const shownSuggestions = suggested.filter((s) => !ignored.includes(s.id));
-  // Said on the map while an asked-for fan has nothing to show.
+  // Said on the map while an asked-for fan or aircon has nothing to show.
+  const thing = asked?.need === "aircon" ? "aircon" : "fan";
   const fanHint =
-    fanRoom === null || placing
+    asked === null || placing
       ? ""
-      : !allAir
+      : thing === "fan" && !allAir
         ? "Working out the airflow…"
         : !suggested.length
-          ? "No good spot to suggest there. Add a fan yourself instead."
-          : "Tap a faded fan to add it";
+          ? `No good spot to suggest there. Add ${thing === "fan" ? "a fan" : "an aircon"} yourself instead.`
+          : `Tap a faded ${thing} to add it`;
   // Walls moving can renumber the rooms; a stale pick is dropped.
   const selectedRoom =
     pickedRoom !== null && pickedRoom < infos.length ? pickedRoom : null;
@@ -815,13 +821,10 @@ export function Editor2D() {
   const addAppliance = (spot: ApplianceSpot) => {
     dispatch({ type: "place-appliance", appliance: spot });
     setPlacing(null);
-    setFanRoom(null);
-    // A fan shows on the Airflow map straight away.
-    if (
-      spot.type !== "aircon" &&
-      overlay !== "airflow" &&
-      overlay !== "coolness"
-    ) {
+    setAsked(null);
+    // An aircon shows on the Temperature map, a fan on the Airflow map.
+    if (spot.type === "aircon") setOverlay("coolness");
+    else if (overlay !== "airflow" && overlay !== "coolness") {
       setOverlay("airflow");
     }
   };
@@ -843,13 +846,17 @@ export function Editor2D() {
     } else if (action.kind === "open-window") {
       dispatch({ type: "set-opening-open", id: action.openingId, open: 1 });
     } else {
-      // Show where a fan could go in the item's room (its id ends with it).
-      setPickedAppliance(null);
-      setPlacing(null);
-      setIgnored([]);
-      setFanRoom(Number(fix.id.split("-").at(-1)));
-      setOverlay("airflow");
+      askFor(fix, "stuffy");
     }
+  };
+
+  /** Show where a fan or aircon could go in a fix item's room (its id ends with it). */
+  const askFor = (fix: Fix, need: Want["need"]) => {
+    setPickedAppliance(null);
+    setPlacing(null);
+    setIgnored([]);
+    setAsked({ room: Number(fix.id.split("-").at(-1)), need });
+    setOverlay(need === "aircon" ? "coolness" : "airflow");
   };
 
   // On Walls, the flat's own walls can be changed: a confirmed plan opens
@@ -1456,7 +1463,7 @@ export function Editor2D() {
     setRuler(null);
     setDrawFrom(null);
     setTool("select");
-    setFanRoom(null);
+    setAsked(null);
     setAnalysing(true);
   };
   const startAnalyse = () => withCover(openAnalyse);
@@ -1616,7 +1623,7 @@ export function Editor2D() {
         }
         setDrawThen(null);
         setPlacing(null);
-        setFanRoom(null);
+        setAsked(null);
         setPickedAppliance(null);
         setPickedSpace(null);
         setPickedRoom(null);
@@ -2305,10 +2312,7 @@ export function Editor2D() {
                 }}
                 fixes={fixes}
                 airconFixes={airconFixes}
-                onAircon={() => {
-                  setPickedAppliance(null);
-                  setPlacing("aircon");
-                }}
+                onAircon={(fix) => askFor(fix, "aircon")}
                 onFix={runFix}
                 goals={goals}
                 busy={ideas.status === "running"}
