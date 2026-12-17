@@ -28,8 +28,10 @@ function mail() {
     const transport = nodemailer.createTransport({
       host: env.SMTP_HOST,
       port: env.SMTP_PORT,
-      // Port 465 is encrypted from the start; 587 upgrades with STARTTLS.
+      // Port 465 is encrypted from the start; 587 upgrades with STARTTLS,
+      // and requireTLS refuses to send in plain text if the upgrade fails.
       secure: env.SMTP_PORT === 465,
+      requireTLS: true,
       auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
     });
     cached = { env, transport };
