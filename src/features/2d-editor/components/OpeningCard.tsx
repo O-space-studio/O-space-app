@@ -21,7 +21,7 @@ const STOPS = [
   { label: "Open", open: 1 },
 ];
 
-/** How far the door or window clicked in the 3D view is open, floating over it. */
+/** How far the door or window clicked in the 3D view or on the plan is open. */
 export function OpeningCard({
   doc,
   open,

@@ -2255,6 +2255,8 @@ export function Editor2D() {
               <MapViewCard
                 doc={doc}
                 dispatch={dispatch}
+                selection={selection}
+                onSelect={setSelection}
                 overlay={overlay}
                 onOverlay={setOverlay}
                 coolMode={coolMode}
