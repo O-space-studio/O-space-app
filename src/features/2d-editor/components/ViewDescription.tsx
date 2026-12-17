@@ -26,7 +26,13 @@ const NO_TEMPS = "Add an aircon to see temperatures.";
 /** Each view's heading, scale ends and explanation, the same on every screen. */
 const VIEWS: Record<
   Exclude<View, "none">,
-  { title?: string; ends?: [string, string]; about?: string }
+  {
+    title?: string;
+    ends?: [string, string];
+    /** The temperatures at the scale's ends. */
+    scale?: [string, string];
+    about?: string;
+  }
 > = {
   // Line of sight has no colour map: only the viewer's outline and its area,
   // explained by the tooltip beside it.
@@ -36,13 +42,15 @@ const VIEWS: Record<
     ends: ["Still", "Breezy"],
   },
   feels: {
-    title: "How cool it feels",
-    ends: [`Cool ${FEELS_MIN_C} °C`, `Warm ${OUTDOOR_C} °C`],
+    title: "Temperature",
+    ends: ["Cool", "Warm"],
+    scale: [`${FEELS_MIN_C} °C`, `${OUTDOOR_C} °C`],
     about: "A breeze makes a spot feel cooler than the air is.",
   },
   temp: {
-    title: "Real air temperature",
-    ends: [`Cool ${AIRCON_C} °C`, `Warm ${OUTDOOR_C} °C`],
+    title: "Temperature",
+    ends: ["Cool", "Warm"],
+    scale: [`${AIRCON_C} °C`, `${OUTDOOR_C} °C`],
     about: "The air itself. Fans don’t cool it; only an aircon does.",
   },
 };
@@ -83,51 +91,60 @@ export function ViewDescription({
   return (
     <div className="flex flex-col gap-3">
       {temperature && (
-        <ToggleGroup
-          value={[view === "feels" ? "feels" : "air"]}
-          onValueChange={(v) => v[0] && onCoolMode(v[0] as CoolMode)}
-          aria-label="Feels like or air temperature"
-          variant="outline"
-          className="w-full"
-        >
-          <ToggleGroupItem value="feels" size="sm" className="flex-1">
-            Feels like
-          </ToggleGroupItem>
-          <ToggleGroupItem value="air" size="sm" className="flex-1">
-            Air temp
-          </ToggleGroupItem>
-        </ToggleGroup>
+        <div className="flex flex-col gap-1">
+          <ToggleGroup
+            value={[view === "feels" ? "feels" : "air"]}
+            onValueChange={(v) => v[0] && onCoolMode(v[0] as CoolMode)}
+            aria-label="Feels like or air temperature"
+            variant="outline"
+            className="w-full"
+          >
+            <ToggleGroupItem value="feels" size="sm" className="flex-1">
+              Feels like
+            </ToggleGroupItem>
+            <ToggleGroupItem value="air" size="sm" className="flex-1">
+              Air temp
+            </ToggleGroupItem>
+          </ToggleGroup>
+          <p className="text-muted-foreground">{shown?.about}</p>
+        </div>
       )}
-      {missing ? (
-        <p className="text-muted-foreground">{missing}</p>
-      ) : (
-        shown?.ends && (
-          <div className="flex flex-col gap-1">
-            <p className="font-medium text-foreground">{shown.title}</p>
-            {/* The heatmap's colours, so the same in light and dark mode. */}
-            <div
-              className={
-                view === "speed"
-                  ? "h-2.5 rounded-full bg-linear-to-r from-blue-200 via-blue-500 to-blue-950 opacity-80"
-                  : "h-2.5 rounded-full bg-linear-to-r from-blue-600 via-green-500 to-red-600 opacity-80"
-              }
-            />
-            <div className="flex justify-between gap-2 text-foreground">
-              <span>{shown.ends[0]}</span>
-              <span>{shown.ends[1]}</span>
-            </div>
-          </div>
-        )
+      {shown?.ends && (
+        <div className="flex flex-col gap-1">
+          <p className="font-medium text-foreground">{shown.title}</p>
+          {/* The message takes the scale's place, so the card keeps its shape. */}
+          {missing ? (
+            <p className="text-muted-foreground">{missing}</p>
+          ) : (
+            <>
+              {/* The heatmap's colours, so the same in light and dark mode. */}
+              <div
+                className={
+                  view === "speed"
+                    ? "h-2.5 rounded-full bg-linear-to-r from-blue-200 via-blue-500 to-blue-950 opacity-80"
+                    : "h-2.5 rounded-full bg-linear-to-r from-blue-600 via-green-500 to-red-600 opacity-80"
+                }
+              />
+              <div className="flex justify-between gap-2 text-foreground">
+                <span>{shown.ends[0]}</span>
+                <span>{shown.ends[1]}</span>
+              </div>
+              {shown.scale && (
+                <div className="flex justify-between gap-2 text-xs text-muted-foreground tabular-nums">
+                  <span>{shown.scale[0]}</span>
+                  <span>{shown.scale[1]}</span>
+                </div>
+              )}
+            </>
+          )}
+        </div>
       )}
       {(view === "speed" || temperature) && (
         <OpeningsSwitch mode={mode} dispatch={dispatch} />
       )}
       {children}
-      {view !== "seen" && (
+      {(view === "speed" || view === "none" || air?.temp) && (
         <Details key={view}>
-          {shown?.about && (
-            <p className="text-muted-foreground">{shown.about}</p>
-          )}
           {view === "speed" && airflow && (
             <AirReadings airflow={airflow} mode={mode} />
           )}
